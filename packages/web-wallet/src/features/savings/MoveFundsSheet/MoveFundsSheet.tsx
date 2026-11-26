@@ -15,8 +15,8 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
+  FactBox,
   GradientText,
-  Icon,
   PrimaryGradientButton,
   Spinner,
   TopNavIconButton,
@@ -38,7 +38,6 @@ import {
 import { useProvingOutcome } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { Warning } from "../../../ui/Warning"
-import { DepositFact } from "../../../ui/screens/DepositFact"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
@@ -487,6 +486,13 @@ export function MoveFundsSheet({
     />
   )
 
+  // The protocol fee's line, under the L1 fee it is part of; none while quoting or with no such fee.
+  const feeNote = !quoting && quoted?.quote.withdrawalFee ? protocolFee : undefined
+  // What the move costs in all on a move in, or what lands on a move out.
+  const total = (shown: (value: bigint | undefined) => string) =>
+    feeOnTop
+      ? { label: fmt(copy.pays, { account: from }), value: shown(quoted?.value) }
+      : { label: fmt(copy.receives, { account: to }), value: `≈ ${figure(quoted?.net)}` }
   const run = async () => {
     if (!valid || quoted === undefined || !line) return
     outcome.start("building")
@@ -598,7 +604,11 @@ export function MoveFundsSheet({
     <Modal
       variant="bare"
       label={copy.label}
-      className={phase === "confirm" ? "ww-deposit-warning ww-sheet--detail" : "ww-deposit-warning"}
+      className={
+        phase === "confirm"
+          ? `ww-deposit-warning ww-sheet--detail ${styles.sheet}`
+          : `ww-deposit-warning ${styles.sheet}`
+      }
       onClose={dismiss}
     >
       {phase !== "working" && (
@@ -606,11 +616,6 @@ export function MoveFundsSheet({
           <div className="ww-deposit-warning__close">
             <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={dismiss} />
           </div>
-          {phase === "confirm" && (
-            <span className="ww-deposit__connect-icon">
-              <Icon name="earn" size={24} color="#fff" />
-            </span>
-          )}
           {!widget && (
             <GradientText size={24} weight={700}>
               {title}
@@ -694,7 +699,7 @@ export function MoveFundsSheet({
                 {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
               </span>
             </span>
-            <label className="ww-deposit__input ww-fund__amount">
+            <label className="ww-deposit__input ww-fund__amount zkm-field-focus">
               <span>
                 <input
                   aria-label={fmt(copy.amountFrom, { account: from })}
@@ -731,22 +736,10 @@ export function MoveFundsSheet({
                 {problem.text}
               </span>
             )}
-            <div className="ww-sheet__facts">
-              <DepositFact label={copy.l1Fee}>
-                <b>{figure(quoted?.fee)}</b>
-              </DepositFact>
-              {protocolFee}
-              <hr className="ww-divider" />
-              {feeOnTop ? (
-                <DepositFact label={fmt(copy.pays, { account: from })}>
-                  <b>{figure(quoted?.value)}</b>
-                </DepositFact>
-              ) : (
-                <DepositFact label={fmt(copy.receives, { account: to })}>
-                  <b>≈ {figure(quoted?.net)}</b>
-                </DepositFact>
-              )}
-            </div>
+            <FactBox
+              facts={[{ label: copy.l1Fee, value: figure(quoted?.fee), note: feeNote }]}
+              summary={[total(figure)]}
+            />
             {quoting && (
               <p
                 className="ww-sheet__note"
@@ -772,34 +765,21 @@ export function MoveFundsSheet({
       {phase === "confirm" && (
         <>
           <div className="ww-fund__fields">
-            <div className="ww-sheet__facts">
-              <DepositFact label={copy.from}>
-                {direction === "in" ? <b>{from}</b> : savingsFact}
-              </DepositFact>
-              <DepositFact label={copy.to}>
-                {direction === "in" || intoRow ? vaultFact(intoRow ?? row) : <b>{to}</b>}
-              </DepositFact>
-              <DepositFact label={copy.amount}>
-                <b>{exact(feeOnTop ? quoted?.net : quoted?.value)}</b>
-              </DepositFact>
-              <DepositFact label={copy.l1Fee}>
-                <b>{exact(quoted?.fee)}</b>
-              </DepositFact>
-              {protocolFee}
-              <hr className="ww-divider" />
-              {feeOnTop ? (
-                <DepositFact label={fmt(copy.pays, { account: from })}>
-                  <b>{exact(quoted?.value)}</b>
-                </DepositFact>
-              ) : (
-                <DepositFact label={fmt(copy.receives, { account: to })}>
-                  <b>≈ {figure(quoted?.net)}</b>
-                </DepositFact>
-              )}
-              <DepositFact label={copy.estimatedTime}>
-                <b>{moveEstimate(timing, Date.now())}</b>
-              </DepositFact>
-            </div>
+            <FactBox
+              facts={[
+                { label: copy.from, value: direction === "in" ? from : savingsFact },
+                {
+                  label: copy.to,
+                  value: direction === "in" || intoRow ? vaultFact(intoRow ?? row) : to,
+                },
+                { label: copy.amount, value: exact(feeOnTop ? quoted?.net : quoted?.value) },
+                { label: copy.l1Fee, value: exact(quoted?.fee), note: feeNote },
+              ]}
+              summary={[
+                total(exact),
+                { label: copy.estimatedTime, value: moveEstimate(timing, Date.now()) },
+              ]}
+            />
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}

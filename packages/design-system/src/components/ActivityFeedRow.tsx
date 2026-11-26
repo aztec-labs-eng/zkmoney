@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Shimmer, SkeletonBlock } from "./Effects"
 import { Icon } from "./Icon"
+import { TileBadge } from "./TileBadge"
 import type { TransactionRowAction } from "./ActivityListRow"
 
 /**
@@ -42,43 +43,13 @@ export interface ActivityFeedRowProps {
   testId?: string
 }
 
-function TileBadge({ badge, label }: { badge: Badge; label?: string }) {
-  return (
-    <span
-      className={`zkm-feed-row__badge zkm-feed-row__badge--${badge}`}
-      role={label ? "img" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-    >
-      {badge === "failed" ? (
-        <Icon name="x" size={10} strokeWidth={3} />
-      ) : badge === "waiting" ? (
-        <Icon name="clock" size={14} />
-      ) : (
-        <span className="zkm-spinner-icon">
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-            <path
-              d="M8.5 5A3.5 3.5 0 1 1 5 1.5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </span>
-      )}
-    </span>
-  )
-}
-
-type Badge = NonNullable<ActivityFeedRowProps["badge"]>
-
 function ActionButton({ action, size }: { action: TransactionRowAction; size?: "sm" }) {
   return (
     <button
       type="button"
       className={[
-        "zkm-btn-reset zkm-pressable zkm-activity-action",
-        `zkm-activity-action--${action.actionStyle ?? "neutral"}`,
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action",
+        action.actionStyle === "gradient" ? "zkm-gradient-button" : "zkm-activity-action--neutral",
         size && `zkm-activity-action--${size}`,
       ]
         .filter(Boolean)
@@ -119,7 +90,7 @@ export function ActivityFeedRow({
             {icon && <Icon name={icon} size={20} />}
           </span>
         )}
-        {badge && <TileBadge badge={badge} label={badgeLabel} />}
+        {badge && <TileBadge state={badge} label={badgeLabel} />}
       </span>
       <span className="zkm-feed-row__text">
         <span className="zkm-feed-row__title">{title}</span>

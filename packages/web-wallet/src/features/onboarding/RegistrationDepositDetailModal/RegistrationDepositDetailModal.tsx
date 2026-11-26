@@ -30,6 +30,7 @@ import {
   StatusBadge,
   TopNavIconButton,
   type StatusBadgeStyle,
+  TextLink,
 } from "@obsidion/web-ds"
 import {
   AddressRow,
@@ -528,26 +529,25 @@ export function ManualSweepAction({
       )}
       {stage === "destination" && (
         <input
-          className="ww-manual-sweep__destination"
+          className="ww-manual-sweep__destination zkm-field-focus"
           placeholder={copy.destination}
           value={destination}
           onChange={(e) => setDestination(e.target.value)}
         />
       )}
       {!refusal && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit-actions__link"
-          data-testid="manual-sweep"
+        <TextLink
+          testId="manual-sweep"
           onClick={() => void run()}
           disabled={busy || sweepBlocked || (stage === "destination" && !destination)}
+          size={13}
         >
           {busy
             ? stage === "passkey"
               ? notice ?? copy.passkey
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
             : copy.sweep}
-        </button>
+        </TextLink>
       )}
       {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       {!refusal && !busy && (

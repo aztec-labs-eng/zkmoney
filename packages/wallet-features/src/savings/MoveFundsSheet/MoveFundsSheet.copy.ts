@@ -1,7 +1,9 @@
 export default {
   fallbackEstimate: "Usually about 40 min",
-  main: "Main Account",
-  mainInitial: "M",
+  // Proposed copy, pending review.
+  main: "Wallet",
+  // Proposed copy, pending review.
+  mainInitial: "W",
   savings: "Savings",
   feeNotCovered: "The amount does not cover the L1 fee ({fee}).",
   quoteChanged: "Fees went up since your review: {fee} now. Nothing was sent.",
@@ -9,7 +11,8 @@ export default {
   close: "Close",
   title: {
     in: "Add to Savings",
-    out: "Move to Main Account",
+    // Proposed copy, pending review.
+    out: "Move to Wallet",
     route: "Move funds",
   },
   from: "From",

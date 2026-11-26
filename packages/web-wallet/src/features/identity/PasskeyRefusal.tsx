@@ -17,7 +17,7 @@ import {
   type RefusalState,
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import {
   STORED_ADDRESS_MISMATCH,
@@ -70,14 +70,9 @@ function LeftoverPasskeyLine() {
     >
       {LEFTOVER_PASSKEY_COPY.line}
       <br />{" "}
-      <a
-        className="ww-invite__link"
-        href={`${PASSKEYS_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`}
-        target="_blank"
-        rel="noreferrer"
-      >
+      <TextLink href={`${PASSKEYS_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`} inline>
         {LEFTOVER_PASSKEY_COPY.link}
-      </a>
+      </TextLink>
       .
     </p>
   )
@@ -90,14 +85,9 @@ function AppleFloorLine() {
       className="ww-paylink-summary__caption ww-passkey-refusal__message"
       data-testid="passkey-apple-floor"
     >
-      <a
-        className="ww-invite__link"
-        href={`${PASSKEYS_DOCS_URL}#${APPLE_FLOOR_COPY.anchor}`}
-        target="_blank"
-        rel="noreferrer"
-      >
+      <TextLink href={`${PASSKEYS_DOCS_URL}#${APPLE_FLOOR_COPY.anchor}`} inline>
         {APPLE_FLOOR_COPY.link}
-      </a>
+      </TextLink>
     </p>
   )
 }
@@ -272,10 +262,10 @@ export function PasskeyRefusal({
           telemetry={cardScreen ? { when: "after_miss", screen: cardScreen } : undefined}
         />
         {exits}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-invite__link ww-escape__report"
-          data-testid="passkey-report"
+        <TextLink
+          inline
+          className="ww-escape__report"
+          testId="passkey-report"
           onClick={() =>
             showReportableError(reportableCause(error), reportContext, {
               title: `Passkey refused: ${error.name}`,
@@ -283,7 +273,7 @@ export function PasskeyRefusal({
           }
         >
           Report this issue
-        </button>
+        </TextLink>
       </div>
     )
   }

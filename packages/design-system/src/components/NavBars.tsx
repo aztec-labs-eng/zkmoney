@@ -15,7 +15,9 @@ export interface TopNavBarProps {
 export function TopNavBar({ title, titleNode, leading, trailing, className }: TopNavBarProps) {
   return (
     <div className={["zkm-top-nav", className].filter(Boolean).join(" ")}>
-      <div className="zkm-top-nav__center">{titleNode ?? <span className="zkm-top-nav__title">{title}</span>}</div>
+      <div className="zkm-top-nav__center">
+        {titleNode ?? <span className="zkm-top-nav__title">{title}</span>}
+      </div>
       <div className="zkm-top-nav__slots">
         <div>{leading}</div>
         <div>{trailing}</div>
@@ -69,11 +71,11 @@ export function TopNavIconButton({
     <button
       type="button"
       className={[
-        "zkm-btn-reset zkm-glass-circle zkm-top-nav-icon",
+        "zkm-btn-reset zkm-hover zkm-glass-circle zkm-top-nav-icon",
         {
           glass: "zkm-glass-circle--faint",
           outline: "zkm-top-nav-icon--outline",
-          brand: "zkm-top-nav-icon--outline zkm-top-nav-icon--brand",
+          brand: "zkm-top-nav-icon--outline zkm-gradient-button",
         }[variant],
       ].join(" ")}
       onClick={onClick}
@@ -115,18 +117,27 @@ export function ScreenNavBar({
 }: ScreenNavBarProps) {
   const leadingButton = onLeading ? (
     <GlassCircleButton onClick={onLeading} ariaLabel={leadingIcon === "back" ? "Back" : "Close"}>
-      <Icon name={leadingIcon === "back" ? "arrow-left" : "x"} size={leadingIcon === "back" ? 12 : 14} color="var(--ink)" />
+      <Icon
+        name={leadingIcon === "back" ? "chevron-left" : "x"}
+        size={leadingIcon === "back" ? 16 : 14}
+        color="var(--ink)"
+      />
     </GlassCircleButton>
   ) : null
   const titleStack = (
-    <span className="zkm-screen-nav__titles" style={{ alignItems: titleAlignment === "leading" ? "flex-start" : "center" }}>
+    <span
+      className="zkm-screen-nav__titles"
+      style={{ alignItems: titleAlignment === "leading" ? "flex-start" : "center" }}
+    >
       <span className="zkm-top-nav__title">{title}</span>
       {subtitle && <span className="zkm-top-nav__handle">{subtitle}</span>}
     </span>
   )
   if (titleAlignment === "leading") {
     return (
-      <div className={["zkm-screen-nav zkm-screen-nav--leading", className].filter(Boolean).join(" ")}>
+      <div
+        className={["zkm-screen-nav zkm-screen-nav--leading", className].filter(Boolean).join(" ")}
+      >
         {leadingButton}
         {titleStack}
         <span className="zkm-row-spacer" />

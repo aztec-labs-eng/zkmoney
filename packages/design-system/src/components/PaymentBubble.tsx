@@ -53,7 +53,7 @@ export function PaymentBubble({
   return (
     <div className="zkm-payment-bubble" data-side={side}>
       <div
-        className="zkm-payment-bubble__body"
+        className={onOpen ? "zkm-hover zkm-payment-bubble__body" : "zkm-payment-bubble__body"}
         role={onOpen ? "button" : undefined}
         tabIndex={onOpen ? 0 : undefined}
         aria-label={onOpen ? openLabel : undefined}
@@ -74,8 +74,8 @@ export function PaymentBubble({
               type="button"
               className={
                 action.primary
-                  ? "zkm-btn-reset zkm-pressable zkm-payment-bubble__action zkm-on-brand"
-                  : "zkm-btn-reset zkm-pressable zkm-payment-bubble__action"
+                  ? "zkm-btn-reset zkm-pressable zkm-hover zkm-payment-bubble__action zkm-gradient-button"
+                  : "zkm-btn-reset zkm-pressable zkm-hover zkm-payment-bubble__action"
               }
               data-primary={action.primary || undefined}
               disabled={action.disabled || action.loading}
@@ -88,7 +88,10 @@ export function PaymentBubble({
           ))}
         </span>
       )}
-      <span className="zkm-payment-bubble__meta" data-tone={metaTone === "error" ? "error" : undefined}>
+      <span
+        className="zkm-payment-bubble__meta"
+        data-tone={metaTone === "error" ? "error" : undefined}
+      >
         {meta}
       </span>
     </div>

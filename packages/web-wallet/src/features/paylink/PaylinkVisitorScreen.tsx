@@ -20,7 +20,7 @@ import {
   withdrawalWait,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useAnalytics } from "../../lib/analytics"
 import { shortL1Addr, usdFigure } from "../../ui/format"
 import { BalanceSkeleton } from "../../ui/Skeletons"
@@ -348,13 +348,9 @@ export function PaylinkVisitorScreen({
             />
           )}
           {hasClaimReceipt(withdrawal) && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiptOpen(true)}
-            >
+            <TextLink onClick={() => setReceiptOpen(true)} inline>
               View receipt
-            </button>
+            </TextLink>
           )}
         </div>
       </InvitationChrome>
@@ -627,9 +623,9 @@ function VisitorChoices({
       )}
       <p className="ww-invite-modal-foot">
         Already have an account?{" "}
-        <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+        <TextLink onClick={onLogIn} inline>
           Log in
-        </button>
+        </TextLink>
       </p>
     </>
   )

@@ -78,3 +78,26 @@ export const ValidAddress: Story = {
     )
   },
 }
+
+/** Any other text box takes the same focus ring by carrying `zkm-field-focus`; click into it. */
+export const FocusOnAnyBox: Story = {
+  args: { value: "", onChange: () => {} },
+  render: () => (
+    <div style={{ display: "grid", gap: 16, width: 340 }}>
+      <Controlled label="TextField" placeholder="Note" />
+      <textarea
+        className="zkm-field-focus"
+        placeholder="Any textarea or box"
+        style={{
+          minHeight: 96,
+          padding: 16,
+          border: "none",
+          borderRadius: 12,
+          outline: "none",
+          background: "var(--surface-faint)",
+          color: "var(--text-primary)",
+        }}
+      />
+    </div>
+  ),
+}

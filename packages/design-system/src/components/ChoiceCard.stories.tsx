@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { useState } from "react"
-import { ChoiceCard, SheetLink } from "@obsidion/web-ds"
+import { ChoiceCard, TextLink } from "@obsidion/web-ds"
 
 const meta = {
   title: "Sheets & Modals/ChoiceCard",
@@ -60,7 +60,11 @@ export const WithHelp: Story = {
   args: {
     ...Checked.args,
     description: "Scan a QR code and save it on your phone.",
-    children: <SheetLink label="Which passkey managers work?" href="https://zk.money" />,
+    children: (
+      <TextLink size={13} href="https://zk.money">
+        Which passkey managers work?
+      </TextLink>
+    ),
   },
 }
 

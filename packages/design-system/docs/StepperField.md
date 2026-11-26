@@ -1,0 +1,15 @@
+---
+category: Forms
+---
+
+A labeled amount with minus and plus buttons, as the earnings calculator's "Start with" and "Add
+every month". It is a `TextField`: the same label, box, resting edge and focus ring as every other
+input. Inside the box the figure sits at 20px in the display face, typed into directly, with two
+40px round buttons after it. `decrementLabel` and `incrementLabel` name the buttons; `atMinimum`
+disables minus, as at zero.
+
+The field shows `value` as the caller formats it and hands back what was typed through `onChange`;
+the caller parses it, steps it on `onDecrement` and `onIncrement`, and may reformat it `onBlur`.
+
+Use it for a figure a person nudges up and down to explore, not for an amount they will move: that
+is `TransferAmountCard` or the flow's own amount input.

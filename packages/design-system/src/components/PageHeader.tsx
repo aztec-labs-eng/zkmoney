@@ -1,5 +1,7 @@
 import type { ReactNode } from "react"
+import { BackButton } from "./BackButton"
 import { Icon } from "./Icon"
+import { TextLink } from "./TextLink"
 
 export interface PageHeaderProps {
   title: string
@@ -9,24 +11,37 @@ export interface PageHeaderProps {
   hideBalance?: { hidden: boolean; onToggle: () => void; label: string }
   /** At the far end of the row. */
   trailing?: ReactNode
-  /** A back button before the title, for a page reached from another, as New request. */
-  back?: { label: string; onClick: () => void }
+  /**
+   * A back button before the title, for a page reached from another, as New request. `style:
+   * "link"` sets it as a text link naming the page it returns to, above the title, as the earnings
+   * calculator's "‹ Savings".
+   */
+  back?: { label: string; onClick: () => void; style?: "button" | "link" }
 }
 
 /** A shell page's title row, as "Portfolio USD 👁". */
 export function PageHeader({ title, currency, hideBalance, trailing, back }: PageHeaderProps) {
+  if (back?.style === "link")
+    return (
+      <div className="zkm-page-header-stack">
+        <TextLink
+          leadingIcon="chevron-left"
+          onClick={back.onClick}
+          className="zkm-page-header__back-link"
+        >
+          {back.label}
+        </TextLink>
+        <PageHeader
+          title={title}
+          currency={currency}
+          hideBalance={hideBalance}
+          trailing={trailing}
+        />
+      </div>
+    )
   return (
     <div className={back ? "zkm-page-header zkm-page-header--back" : "zkm-page-header"}>
-      {back && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-page-header__back"
-          aria-label={back.label}
-          onClick={back.onClick}
-        >
-          <Icon name="arrow-left" size={16} />
-        </button>
-      )}
+      {back && <BackButton label={back.label} onClick={back.onClick} />}
       <h1 className="zkm-page-header__heading">
         <span className="zkm-page-header__title">{title}</span>
         {currency && <span className="zkm-page-header__currency">{currency}</span>}
@@ -34,7 +49,7 @@ export function PageHeader({ title, currency, hideBalance, trailing, back }: Pag
       {hideBalance && (
         <button
           type="button"
-          className="zkm-btn-reset zkm-page-header__toggle"
+          className="zkm-btn-reset zkm-hover zkm-page-header__toggle"
           aria-label={hideBalance.label}
           aria-pressed={hideBalance.hidden}
           onClick={hideBalance.onToggle}

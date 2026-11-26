@@ -12,6 +12,8 @@ export interface InviteCardProps {
   layout?: "card" | "row"
   /** In the copy capsule in place of `copyLabel`, without its scheme. */
   link?: string
+  /** The link was just copied: the copy capsule's icon turns to a check. */
+  copied?: boolean
 }
 
 /** A referral offer: a contacts glyph, a title over a line of copy, then Copy link and Share capsules. */
@@ -24,6 +26,7 @@ export function InviteCard({
   onShare,
   layout = "card",
   link,
+  copied = false,
 }: InviteCardProps) {
   return (
     <section className={`zkm-invite-card zkm-invite-card--${layout}`}>
@@ -39,20 +42,24 @@ export function InviteCard({
       <div className="zkm-invite-card__actions">
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-invite-card__action"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-invite-card__action"
           aria-label={link ? copyLabel : undefined}
           onClick={onCopy}
         >
           {link ? <span className="zkm-invite-card__link">{link}</span> : copyLabel}
-          <Icon name="copy" size={16} className="zkm-invite-card__action-icon" />
+          <Icon
+            name={copied ? "check" : "copy"}
+            size={16}
+            className="zkm-invite-card__action-icon"
+          />
         </button>
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-invite-card__action zkm-invite-card__action--share"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-invite-card__action zkm-gradient-button"
           onClick={onShare}
         >
           {shareLabel}
-          <Icon name="share-box" size={14} />
+          <Icon name="share-box" size={16} />
         </button>
       </div>
     </section>

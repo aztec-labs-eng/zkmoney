@@ -36,6 +36,9 @@
   --surface-popover: #2b2b2b; /* dropdown lists */
   --glass-tint: rgba(16, 16, 20, 0.35); /* under the "dark" capsule's glass */
   --glass-secondary-tint: rgba(36, 36, 36, 0.75); /* the "secondary" capsule's charcoal glass */
+  /* The pinned top bar's glass once the page slides under it: a phone's, and a desktop's lighter one. */
+  --glass-header: rgba(29, 10, 58, 0.6);
+  --glass-header-desktop: rgba(29, 10, 58, 0.15);
   --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
   --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
@@ -45,6 +48,12 @@
     0.05
   ); /* a segmented control's track, an idle filter chip */
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
+  --surface-hover: rgba(
+    var(--ink-rgb),
+    0.04
+  ); /* what a pointer lays over a clickable surface: .zkm-hover */
+  --surface-empty: rgba(var(--ink-rgb), 0.02); /* an EmptyState box */
+  --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: #060606; /* a dropdown menu over the page */
   /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
@@ -97,6 +106,12 @@
   --accent-violet: #b99cff; /* the step in progress */
   --accent-green-rgb: 86, 231, 157;
   --accent-green: rgb(var(--accent-green-rgb)); /* success / credit */
+  --chart-brand: linear-gradient(
+    180deg,
+    #7380f2 0%,
+    #5762ea 100%
+  ); /* a StackedBarChart's "brand" segment */
+  --chart-brand-swatch: #5762ea; /* its legend swatch */
   --accent-pink-rgb: 254, 112, 139;
   --accent-pink: rgb(var(--accent-pink-rgb)); /* destructive / error */
   --accent-amber: #f5a524; /* tx-race: mined despite cancel */
@@ -114,6 +129,9 @@
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
+  /* A text field while it is typed in: a 1px ring in the indigo accent, around every input alike. */
+  --shadow-field-focus: 0 0 0 1px var(--accent-indigo);
+  --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
   /* ---- Gradients ---- */
@@ -164,6 +182,11 @@
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
+  --space-28: 28px; /* under a phone contact's Request and Send (Figma 2643:55394) */
+  --space-48: 48px; /* between the earnings calculator's inputs and its chart */
+  /* Between a page's sections, and from a section's title to its content (Figma 2601:53463). */
+  --section-gap: var(--space-24);
+  --section-title-gap: var(--space-12);
   --space-80: 80px;
 
   /* ---- Type scale: sizes the type helper classes and components read ---- */
@@ -175,15 +198,19 @@
   --font-size-16: 16px;
   --font-size-17: 17px;
   --font-size-18: 18px;
+  --font-size-20: 20px; /* a StepperField's figure */
   --font-size-22: 22px;
   --font-size-24: 24px;
   --font-size-26: 26px;
+  --font-size-32: 32px; /* a VaultCard's balance */
+  --font-size-40: 40px; /* the earnings calculator's projected total */
   --font-size-48: 48px;
 
   /* ---- Shell layout ---- */
   --shell-nav-width: clamp(240px, 25vw, 300px); /* the side navigation: 300px from 1200px wide */
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
+  --page-form-width: 480px; /* a SecondaryPage form column, as Send and New request */
   --popover-width: 340px; /* a panel under its trigger, such as the Activity filters */
   --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
   --calendar-day-height: 30px; /* a MonthCalendar day and weekday cell */
@@ -191,7 +218,7 @@
   /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
      media query, so stylesheets write the pixel value and name the token beside it. ---- */
   --breakpoint-phone: 640px; /* at or below: the phone layout */
-  --breakpoint-compact: 960px; /* at or below: the narrow side navigation */
+  --breakpoint-compact: 960px; /* at or below: the narrow side navigation, and rows too wide for it take their phone layout */
   --breakpoint-wide: 1180px; /* above: room for a side rail beside the content */
 
   /* ---- Type ---- */
@@ -268,6 +295,8 @@
   --badge-waiting: #f4ecd8;
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
+  --glass-header: rgba(var(--canvas-rgb), 0.65);
+  --glass-header-desktop: rgba(var(--canvas-rgb), 0.2);
   --brand-disabled-base: #ffffff;
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 
@@ -326,12 +355,10 @@
     .zkm-hero-card,
     .zkm-promo,
     .zkm-privacy-banner,
-    .zkm-primary-btn--gradient,
-    .zkm-top-nav-icon--brand,
+    .zkm-gradient-button,
     .zkm-amount-chip--selected,
     .zkm-coming-soon,
     .zkm-activity-row__glyph,
-    .zkm-activity-action--gradient,
     .zkm-search-row__dot,
     .zkm-next-steps__number,
     .zkm-alert-badge,
@@ -340,6 +367,7 @@
   ) {
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));
+  --surface-hover: rgba(var(--ink-rgb), 0.04);
   --text-primary: var(--on-brand-text-primary);
   --text-secondary: var(--on-brand-text-secondary);
   color: var(--text-primary);
@@ -479,6 +507,33 @@
   opacity: 0.7;
 }
 
+/* Hover: the one fill a pointer lays over anything clickable (a row, a tile, a capsule, a card, a
+   top-bar button). It is an image layer over the element's own background, so a tinted card keeps
+   its tint; an element painted with a gradient names it in --zkm-hover-base to keep it underneath.
+   Pointer devices only, so a tap never leaves a row lit. */
+.zkm-hover:where(:not(:disabled, [aria-disabled="true"])) {
+  cursor: pointer;
+}
+/* While its popup or menu is open, a control keeps the fill on every device, so the state and
+   aria-expanded match: the bell over its notifications, the account button over its menu. */
+.zkm-hover.zkm-hover[aria-expanded="true"] {
+  background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
+    var(--zkm-hover-base, none);
+}
+@media (hover: hover) {
+  .zkm-hover.zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
+      var(--zkm-hover-base, none);
+  }
+  /* Where the pointer target is a button inside a card, the card takes the fill: a feed row's
+     whole card, a quick action's tile rather than tile and caption together. */
+  .zkm-feed-row:has(> button.zkm-feed-row__main:hover),
+  .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover),
+  .zkm-quick-action:not(:disabled, .zkm-quick-action--disabled):hover .zkm-quick-action__tile {
+    background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+  }
+}
+
 /* A large tappable card: a glow underneath, lifting on hover and on keyboard focus of the card or a
    control inside it. --glow-color tints it (the brand purple by default); a card that draws its own
    edge or shadow sets it in --glow-base so the glow adds to it. zkm-glow--hover shows no glow at
@@ -523,8 +578,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.1);
   flex: none;
 }
@@ -541,8 +596,8 @@
   align-items: center;
   gap: 4px;
   border-radius: 9999px;
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   font-family: var(--font-body);
   font-weight: 500;
   white-space: nowrap;
@@ -611,14 +666,25 @@
   color: var(--ink);
   overflow: hidden;
 }
-.zkm-primary-btn--gradient {
+/* ---- The gradient button ----
+   Every brand-gradient button wears this one class over its own shape and size: PrimaryGradientButton,
+   a row's gradient action, PillButton's brand tone, PaymentBubble's primary, InviteCard's Share, the
+   brand top-bar icon, and the wallet's own few. The fill is the whole button: no border, no ring. The
+   class is doubled so it outranks a button's own base fill, whichever stylesheet that sits in. */
+.zkm-gradient-button.zkm-gradient-button {
+  --zkm-hover-base: var(--gradient-brand);
+  border: none;
   background: var(--gradient-brand);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--text-primary);
 }
 .zkm-primary-btn--disabled {
   cursor: default;
   color: rgba(var(--ink-rgb), 0.5);
 }
-.zkm-primary-btn--gradient.zkm-primary-btn--disabled {
+.zkm-gradient-button.zkm-gradient-button.zkm-primary-btn--disabled {
   /* opaque dimmed gradient: brand gradient at 30% composited over the theme's base */
   background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
     var(--brand-disabled-base);
@@ -775,8 +841,8 @@
 }
 .zkm-amount-chip--glass {
   background: var(--surface-card);
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.1);
 }
 .zkm-amount-chip--flat {
@@ -958,11 +1024,13 @@
   gap: var(--space-8);
   min-width: 0;
 }
-.zkm-holding-row__title,
-.zkm-holding-row__subtitle {
+.zkm-holding-row__title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.zkm-holding-row__subtitle {
+  overflow-wrap: anywhere;
 }
 .zkm-holding-row__title {
   color: var(--text-primary);
@@ -1116,9 +1184,6 @@
 .zkm-activity-action--neutral {
   background: rgba(var(--ink-rgb), 0.1);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-.zkm-activity-action--gradient {
-  background: var(--gradient-brand);
 }
 .zkm-activity-action--sm {
   flex: none;
@@ -1548,12 +1613,18 @@
   background: #1a1a1a;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.4);
 }
+/* A long message wraps inside the toast: the message takes the room, the icon and buttons keep theirs. */
+.zkm-toast > :not(.zkm-toast__message) {
+  flex-shrink: 0;
+}
 .zkm-toast__message {
+  flex: 1;
+  min-width: 0;
   font-family: var(--font-body);
   font-size: 13px;
   font-weight: 500;
   color: #fff;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .zkm-toast__action {
   font-family: var(--font-body);
@@ -1676,19 +1747,29 @@
   padding: 0 16px;
   border-radius: var(--radius-12);
   background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  --field-edge: var(--border-hairline);
+}
+.zkm-field--error .zkm-field__box {
+  --field-edge: var(--accent-pink);
+}
+.zkm-field--valid .zkm-field__box {
+  --field-edge: var(--accent-green);
+}
+/* The one input edge: TextField's box, SearchField and every other text box (which carries
+   zkm-field-focus) draw their resting edge as an inset shadow in --field-edge, never a border, and
+   focus only adds the ring, so a focused box keeps its size. The ring is the keyboard focus
+   indicator too, so the input inside draws no outline. */
+.zkm-field__box,
+.zkm-search-field,
+.zkm-field-focus {
+  box-shadow: inset 0 0 0 1px var(--field-edge, transparent);
   transition: box-shadow 0.15s ease;
 }
-.zkm-field__box:focus-within {
-  box-shadow: inset 0 0 0 1px var(--purple-400);
-}
-.zkm-field--error .zkm-field__box,
-.zkm-field--error .zkm-field__box:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent-pink);
-}
-.zkm-field--valid .zkm-field__box,
-.zkm-field--valid .zkm-field__box:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent-green);
+.zkm-field__box:focus-within,
+.zkm-search-field:focus-within,
+.zkm-field-focus:focus-within {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--field-edge, transparent), var(--shadow-field-focus);
 }
 .zkm-field__suffix {
   flex: none;

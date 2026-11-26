@@ -128,6 +128,8 @@ export default {
     empty: "No notifications yet",
     dismiss: "Dismiss",
     unread: "Unread",
+    pending: "In progress",
+    confirming: "Confirming",
     preparing: "Preparing",
     proving: "Proving",
     operation: "{summary} · {stage}",

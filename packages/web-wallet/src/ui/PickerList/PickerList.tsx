@@ -60,7 +60,7 @@ export function PickerList({
   return (
     <div className={inPane ? `${styles.list} ${styles.pane}` : styles.list}>
       {searchLabel && (
-        <label className={styles.search}>
+        <label className={`${styles.search} zkm-field-focus`}>
           <Icon name="search" size={18} />
           <input
             type="search"

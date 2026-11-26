@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon, TextLink } from "@obsidion/web-ds"
 import { InfoButton } from "../../ui/InfoButton/InfoButton"
 import type { FundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import { CAPACITY_CHECKING } from "@obsidion/wallet-features/limits/limitsCopy"
@@ -66,24 +66,18 @@ export function FundingCapacityPanel({
           {(view.offerRetry || useAvailable) && (
             <div className="ww-capacity__actions">
               {view.offerRetry && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
-                  onClick={onRetry}
-                  data-testid="funding-capacity-retry"
-                >
+                <TextLink onClick={onRetry} testId="funding-capacity-retry" inline>
                   {copy.checkAgain}
-                </button>
+                </TextLink>
               )}
               {useAvailable && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
+                <TextLink
                   onClick={() => onUseAvailable(view.availableAmount!)}
-                  data-testid="funding-capacity-use-available"
+                  testId="funding-capacity-use-available"
+                  inline
                 >
                   {copy.useAvailable}
-                </button>
+                </TextLink>
               )}
             </div>
           )}

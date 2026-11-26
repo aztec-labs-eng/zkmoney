@@ -20,7 +20,8 @@ export const ClaimAvailable: Story = {
         is yours to claim
       </>
     ),
-    subtitle: "Sign in with X to claim your zk.money tag and join the waitlist for private payments.",
+    subtitle:
+      "Sign in with X to claim your zk.money tag and join the waitlist for private payments.",
     footer: (
       <>
         <Icon name="lock" size={12} />

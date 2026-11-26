@@ -140,7 +140,7 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
             </Field>
             <Field label="What other feedback do you have?">
               <textarea
-                className="ww-feedback__textarea"
+                className="ww-feedback__textarea zkm-field-focus"
                 placeholder="A feature you want, something that felt slow or confusing, or anything that would make zk.money better."
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -176,7 +176,7 @@ export function BugReportModal({ onClose, ...usageData }: { onClose: () => void 
           <div className="ww-feedback__body">
             <Field label="Describe the bug">
               <textarea
-                className="ww-feedback__textarea"
+                className="ww-feedback__textarea zkm-field-focus"
                 placeholder={copy.bugPlaceholder}
                 value={text}
                 onChange={(e) => setText(e.target.value)}

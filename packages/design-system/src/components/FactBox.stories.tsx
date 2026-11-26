@@ -84,3 +84,17 @@ export const HoldingFacts: Story = {
     ],
   },
 }
+
+/** A fee with what it includes, over what the move costs in all. */
+export const FeeWithTotal: Story = {
+  args: {
+    facts: [
+      {
+        label: "L1 fee",
+        value: "$0.66",
+        note: "Includes a $0.10 protocol fee paid to 0x88ef9…64e61",
+      },
+    ],
+    summary: [{ label: "Wallet pays", value: "$1.66" }],
+  },
+}

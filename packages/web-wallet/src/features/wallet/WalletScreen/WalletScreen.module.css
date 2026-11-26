@@ -1,24 +1,14 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-24);
+  gap: var(--section-gap);
   width: 100%;
   max-width: var(--shell-content-width);
-}
-.section {
-  display: flex;
-  flex-direction: column;
 }
 .rows {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-}
-.empty {
-  padding: var(--space-16) 0;
-  font-size: var(--font-size-14);
-  color: var(--text-secondary);
-  text-align: center;
 }
 .cta {
   display: flex;
@@ -26,16 +16,6 @@
   align-items: center;
   gap: var(--space-16);
   padding: var(--space-16) 0;
-}
-.cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-12);
-}
-@media (max-width: 640px) {
-  .cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .status {
   display: inline-flex;

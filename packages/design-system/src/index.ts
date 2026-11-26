@@ -133,13 +133,11 @@ export {
   SheetActions,
   SheetShell,
   SheetCard,
-  SheetLink,
   type SheetAction,
   type SheetHero,
   type SheetActionsProps,
   type SheetShellProps,
   type SheetCardProps,
-  type SheetLinkProps,
 } from "./components/SheetShell"
 export {
   StepTracker,
@@ -216,6 +214,10 @@ export type { TopNavIconButtonProps } from "./components/NavBars"
 
 // ---- Shell content (New UI 3.0) ----
 export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
+export { BackButton, type BackButtonProps } from "./components/BackButton"
+export { SecondaryPage, type SecondaryPageProps } from "./components/SecondaryPage"
+export { TextLink, type TextLinkProps, type TextLinkSize } from "./components/TextLink"
+export { ActionPill } from "./components/ActionPill"
 export { BalanceHeroCard, type BalanceHeroCardProps } from "./components/BalanceHeroCard"
 export { InviteCard, type InviteCardProps } from "./components/InviteCard"
 export { QrShareCard, type QrShareCardProps } from "./components/QrShareCard"
@@ -225,9 +227,12 @@ export {
   type MenuListProps,
   type MenuListRowProps,
 } from "./components/MenuList"
+export { Section } from "./components/Section"
+export { EntryTiles } from "./components/EntryTiles"
 export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
 export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
 export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
+export { NotificationRow, type NotificationRowProps } from "./components/NotificationRow"
 export { PillButton, type PillButtonProps } from "./components/PillButton"
 export {
   PromoCarousel,
@@ -242,6 +247,7 @@ export {
   type FeatureCardRowProps,
 } from "./components/FeatureCard"
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
 export {
   SegmentedControl,
   type SegmentedControlOption,
@@ -255,6 +261,7 @@ export {
   type ActivityAmountTone,
   type ActivityTileTone,
 } from "./components/ActivityFeedRow"
+export { TileBadge, type TileBadgeProps, type TileBadgeState } from "./components/TileBadge"
 
 // ---- end shell content ----
 
@@ -296,3 +303,13 @@ export {
   type ActiveFilter,
   type ActiveFiltersProps,
 } from "./components/ActiveFilters"
+// ---- Savings ----
+export { VaultCard, type VaultCardProps } from "./components/VaultCard"
+export {
+  StackedBarChart,
+  chartTicks,
+  type StackedBar,
+  type StackedBarChartProps,
+  type StackedBarSeries,
+} from "./components/StackedBarChart"
+export { StepperField, type StepperFieldProps } from "./components/StepperField"

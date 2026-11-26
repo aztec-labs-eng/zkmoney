@@ -1,7 +1,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-24);
+  gap: var(--section-gap);
   width: 100%;
   max-width: var(--shell-content-width);
 }
@@ -10,16 +10,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-}
-/* Two cards side by side while each holds its line whole, else one column. */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
-  gap: var(--space-12);
-}
-.day {
-  display: flex;
-  flex-direction: column;
 }
 .list {
   display: flex;

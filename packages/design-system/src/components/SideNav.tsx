@@ -1,3 +1,4 @@
+import { CountBadge } from "./CountBadge"
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from "react"
 import { Icon } from "./Icon"
 import { ComingSoonPill } from "./Rows"
@@ -103,7 +104,7 @@ export function SideNavItem({
       {badge}
       {counted && (
         <span className="zkm-side-nav-item__count" aria-hidden>
-          {count}
+          <CountBadge count={count} />
         </span>
       )}
       {counted && countLabel && (
@@ -128,11 +129,11 @@ export interface SideNavExpandableProps {
   /** One of the sub-entries' pages is current. */
   childSelected?: boolean
   onSelect: () => void
-  /** False drops the chevron: the sub-entries always show, under a plain SideNavItem header. */
+  /** False drops the chevron: the sub-entries always show under a plain SideNavItem header. */
   collapsible?: boolean
   /** Accessible name of the chevron button; required while collapsible. */
   toggleLabel?: string
-  /** SideNavItems shown under the header while expanded; pass `sub` on each when not collapsible. */
+  /** SideNavItems with `sub`, shown under the header while expanded. */
   children: ReactNode
   /** With `onExpandedChange`, the open state from `useSideNavExpanded` held by the caller, so it
    * survives the entry remounting. Without it the entry holds its own. */
@@ -175,44 +176,46 @@ export function SideNavExpandable({
   const setExpanded = held ? onExpandedChange : setOwnExpanded
   // Collapsed over a current sub-entry, the header carries the selection so the page stays located.
   const showSelected = selected || (childSelected && !expanded)
-  if (!collapsible)
-    return (
-      <div className="zkm-side-nav-expandable zkm-side-nav-expandable--open">
-        <SideNavItem icon={icon} label={label} selected={selected} onClick={onSelect} />
-        <div className="zkm-side-nav-expandable__items">{children}</div>
-      </div>
-    )
+  const header = collapsible ? (
+    <div
+      className={[
+        "zkm-side-nav-expandable__header",
+        showSelected && "zkm-side-nav-expandable__header--selected",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-side-nav-expandable__select"
+        aria-current={selected ? "page" : undefined}
+        onClick={onSelect}
+      >
+        <Icon name={icon} size={16} />
+        <span className="zkm-side-nav-item__label">{label}</span>
+      </button>
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-side-nav-expandable__toggle"
+        aria-expanded={expanded}
+        aria-controls={itemsId}
+        aria-label={toggleLabel}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <Icon name={expanded ? "arrow-down-s-line" : "arrow-right-s-line"} size={12} />
+      </button>
+    </div>
+  ) : (
+    <SideNavItem icon={icon} label={label} selected={selected} onClick={onSelect} />
+  )
   return (
     <div className="zkm-side-nav-expandable">
+      {header}
       <div
-        className={[
-          "zkm-side-nav-expandable__header",
-          showSelected && "zkm-side-nav-expandable__header--selected",
-        ]
-          .filter(Boolean)
-          .join(" ")}
+        id={itemsId}
+        className="zkm-side-nav-expandable__items"
+        hidden={collapsible && !expanded}
       >
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-side-nav-expandable__select"
-          aria-current={selected ? "page" : undefined}
-          onClick={onSelect}
-        >
-          <Icon name={icon} size={20} />
-          <span className="zkm-side-nav-expandable__label">{label}</span>
-        </button>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-side-nav-expandable__toggle"
-          aria-expanded={expanded}
-          aria-controls={itemsId}
-          aria-label={toggleLabel}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <Icon name={expanded ? "arrow-up-s-line" : "arrow-down-s-line"} size={20} />
-        </button>
-      </div>
-      <div id={itemsId} className="zkm-side-nav-expandable__items" hidden={!expanded}>
         {children}
       </div>
     </div>

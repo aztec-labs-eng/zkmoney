@@ -1,3 +1,28 @@
+/* The sheet at the frame's width, with its amount and notes at the frame's sizes. */
+@media (min-width: 641px) {
+  :global(.ww-modal.ww-deposit-warning).sheet {
+    width: min(460px, calc(100vw - 32px));
+    gap: 20px;
+    padding: 24px;
+  }
+}
+.sheet :global(.ww-fund__amount) {
+  height: auto;
+  min-height: 76px;
+}
+.sheet :global(.ww-fund__amount input) {
+  font-size: var(--font-size-26);
+  font-weight: 600;
+  line-height: 32px;
+}
+.sheet :global(.ww-fund__amount small) {
+  font-size: 12px;
+}
+.sheet :global(.ww-withdraw__warning) {
+  font-size: 14px;
+  line-height: 20px;
+}
+
 /* A review side that names the vault under it. */
 .side {
   display: grid;

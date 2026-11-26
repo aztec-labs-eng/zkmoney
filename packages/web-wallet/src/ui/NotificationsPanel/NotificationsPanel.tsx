@@ -1,4 +1,4 @@
-import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
+import { CountBadge, EmptyState, NotificationRow, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import {
@@ -352,9 +352,11 @@ export function NotificationsPanel({
         <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
-            <span className={styles.notificationsNew}>
-              {fmt(copy.panel.new, { count: unreadCount })}
-            </span>
+            <CountBadge
+              count={unreadCount}
+              tone="gradient"
+              text={fmt(copy.panel.new, { count: unreadCount })}
+            />
           )}
           {entries.some((e) => !e.pending) && (
             <button
@@ -368,7 +370,7 @@ export function NotificationsPanel({
         </span>
       </div>
       <div className={styles.notificationsList}>
-        {rows.length === 0 && <p className={styles.notificationsEmpty}>{copy.panel.empty}</p>}
+        {rows.length === 0 && <EmptyState body={copy.panel.empty} />}
         {rows.map(({ key, op, entry }) =>
           op ? (
             <OperationRow key={key} operation={op} place={place} />
@@ -401,36 +403,18 @@ function EntryRow({
 }) {
   const { title, description } = notificationText(entry, acrossBridge(useSession().page.config))
   return (
-    <div className="ww-notifications__item">
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-notifications__row"
-        onClick={() => onOpen(entry)}
-      >
-        <div className="zkm-avatar__disc zkm-activity-row__glyph">
-          <Icon name={ICON[entry.icon] ?? "bell"} size={20} color="#fff" />
-        </div>
-        <span className={styles.notificationsBody}>
-          <span className="ww-notifications__title">{title}</span>
-          <span className="ww-notifications__desc">{description}</span>
-        </span>
-        <span className="ww-notifications__time">
-          {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs)}
-        </span>
-        {!entry.read && <span className="ww-notifications__dot" aria-label={copy.panel.unread} />}
-      </button>
-      {/* Live rows have no dismiss: they leave when the work settles. */}
-      {!entry.pending && (
-        <button
-          type="button"
-          aria-label={copy.panel.dismiss}
-          className="zkm-btn-reset ww-notifications__dismiss"
-          onClick={() => onDismiss(entry.id)}
-        >
-          <Icon name="x" size={14} strokeWidth={2.5} />
-        </button>
-      )}
-    </div>
+    <NotificationRow
+      icon={ICON[entry.icon] ?? "bell"}
+      title={title}
+      description={description}
+      time={rowTimestamp(entry.timestampMs)}
+      status={entry.pending ? "pending" : entry.read ? undefined : "unread"}
+      statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
+      onOpen={() => onOpen(entry)}
+      // Live rows have no dismiss: they leave when the work settles.
+      onDismiss={entry.pending ? undefined : () => onDismiss(entry.id)}
+      dismissLabel={copy.panel.dismiss}
+    />
   )
 }
 
@@ -444,25 +428,21 @@ function stageOf(operation: OperationRecord): string | undefined {
 function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
   const flow = flowCopy(operation.flow)
   const stage = stageOf(operation)
+  // Handed to the network: the tab may close, so the row says only that it waits to confirm.
+  const sent = operation.state === "sent"
   return (
-    <div className="ww-notifications__item" role="status">
-      <div className="ww-notifications__row">
-        <div className="zkm-avatar__disc zkm-activity-row__glyph">
-          <Icon name={ICON[flow.icon] ?? "bell"} size={20} color="#fff" />
-        </div>
-        <span className={styles.notificationsBody}>
-          <span className="ww-notifications__title">{flow.live}</span>
-          <span className="ww-notifications__desc">
-            {stage && stage !== flow.live
-              ? fmt(copy.panel.operation, { summary: operation.summary, stage })
-              : operation.summary}
-          </span>
-          <TabLine operationId={operation.operationId} place={place} />
-        </span>
-        <span className="ww-notifications__time">
-          <Spinner size={14} />
-        </span>
-      </div>
-    </div>
+    <NotificationRow
+      icon={ICON[flow.icon] ?? "bell"}
+      title={sent ? copy.panel.confirming : flow.live}
+      description={
+        stage && stage !== flow.live && operation.summary
+          ? fmt(copy.panel.operation, { summary: operation.summary, stage })
+          : operation.summary || stage
+      }
+      detail={sent ? undefined : <TabLine operationId={operation.operationId} place={place} />}
+      time={rowTimestamp(operation.startedAt)}
+      status="pending"
+      statusLabel={copy.panel.pending}
+    />
   )
 }

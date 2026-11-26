@@ -2,12 +2,15 @@ import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedSkeleton,
   CountBadge,
+  EmptyState,
+  EntryTiles,
   LiquidGlassPill,
   MenuList,
   MenuListRow,
   PageHeader,
   PrimaryGradientButton,
   ProgressSpinner,
+  Section,
   SectionHeader,
   Spinner,
 } from "@obsidion/web-ds"
@@ -188,7 +191,7 @@ function Wallet() {
         {hydrated && lock.state === "released" && (
           <OldVersionLeftoversNotice left={oldVersionLeft} />
         )}
-        <section className={styles.section}>
+        <Section>
           <SectionHeader
             title={copy.transactions}
             action={
@@ -211,13 +214,11 @@ function Wallet() {
                   source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
                 />
               ))}
-              {transactions.length === 0 && (
-                <span className={styles.empty}>{copy.noTransactions}</span>
-              )}
+              {transactions.length === 0 && <EmptyState body={copy.noTransactions} />}
             </div>
           )}
-        </section>
-        <div className={styles.cards}>
+        </Section>
+        <EntryTiles>
           <MenuList ariaLabel={copy.requests.title}>
             <MenuListRow
               icon="arrow-up-down-line"
@@ -240,7 +241,7 @@ function Wallet() {
               testId="wallet-paylinks"
             />
           </MenuList>
-        </div>
+        </EntryTiles>
       </div>
       <ClaimLinkPrompt />
     </>

@@ -13,10 +13,10 @@
     {
       "action": "screenshot",
       "file": "savings-cards.png",
-      "state": "Savings activity under the position"
+      "state": "Transactions under the position"
     },
     { "action": "scroll", "selector": ".ww-main", "top": 0 },
-    { "action": "click", "role": "button", "name": "Add funds", "exact": true },
+    { "action": "click", "role": "button", "name": "Add to Savings", "exact": true },
     { "action": "fill", "label": "Amount to move", "value": "1" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
     { "action": "screenshot", "file": "move-amount.png", "state": "Move in, amount priced" },

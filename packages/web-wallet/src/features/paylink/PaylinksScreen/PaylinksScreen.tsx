@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedRow,
   ActivityFeedSkeleton,
+  EmptyState,
   PageHeader,
   PillButton,
   type TransactionRowAction,
@@ -15,10 +16,11 @@ import {
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import entryCopy from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import { rowTimestamp } from "../../../ui/format"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { useCompactLayout } from "../../../ui/usePhoneLayout"
 import { rowView, type RowItem } from "../../../ui/screens/activityView"
 import { isOutstandingLink } from "../unclaimedLink"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { NEW_LINK_PATH, newLinkOpenedFrom } from "../NewLinkScreen/NewLinkScreen"
 import copy from "./PaylinksScreen.copy"
 import styles from "./PaylinksScreen.module.css"
 
@@ -36,7 +38,7 @@ export function PaylinksScreen() {
 function Paylinks() {
   const navigate = useNavigate()
   const host = useActivityHost()
-  const phone = usePhoneLayout()
+  const compact = useCompactLayout()
   const { feed } = host
   const links = feed.items.filter(isOutstandingLink) as RowItem[]
 
@@ -49,17 +51,19 @@ function Paylinks() {
             label={copy.newPaylink}
             trailingIcon="add-large-line"
             size="md"
-            onClick={() => navigate("/links/new")}
+            onClick={() => navigate(NEW_LINK_PATH, newLinkOpenedFrom(PAYLINKS_PATH))}
           />
         }
       />
       {!feed.hydrated && <ActivityFeedSkeleton rows={2} label={false} />}
-      {feed.hydrated && (
+      {feed.hydrated && links.length === 0 && (
+        <EmptyState icon="link" title={copy.emptyTitle} body={copy.emptyBody} />
+      )}
+      {feed.hydrated && links.length > 0 && (
         <div className={styles.list} aria-label={copy.label}>
           {links.map((item) => (
-            <PaylinkEntry key={item.id} item={item} host={host} phone={phone} />
+            <PaylinkEntry key={item.id} item={item} host={host} phone={compact} />
           ))}
-          {links.length === 0 && <span className={styles.empty}>{copy.empty}</span>}
         </div>
       )}
     </div>
@@ -77,6 +81,7 @@ export function PaylinkEntry({
     ActivityHost,
     "linkRecovery" | "copyLink" | "copiedLinkId" | "links" | "network" | "open"
   >
+  /** The phone layout, which the compact width takes too: the actions sit under the row. */
   phone: boolean
 }) {
   const row = rowView(item)

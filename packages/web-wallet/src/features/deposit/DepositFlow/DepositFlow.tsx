@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
-import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, RowChevron, TextLink } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { Crumb } from "../../../ui/flow/Crumb/Crumb"
 import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
@@ -443,13 +443,9 @@ export function DepositFlow({
                 <Icon name="information-line" size={12} color="var(--text-secondary)" />
                 <span>
                   {fmt(copy.method.l1Only, { network: chainName })}{" "}
-                  <button
-                    type="button"
-                    className={`zkm-btn-reset ${styles.noteLink}`}
-                    onClick={toL1}
-                  >
+                  <TextLink onClick={toL1} inline>
                     {chainName}
-                  </button>{" "}
+                  </TextLink>{" "}
                   {copy.method.l1OnlyAfter}
                 </span>
               </p>

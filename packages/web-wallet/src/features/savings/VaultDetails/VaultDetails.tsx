@@ -78,7 +78,12 @@ export function VaultDetails({
       )}
       <div className={styles.actions} data-testid="vault-details">
         {!row.exitOnly && (
-          <PrimaryGradientButton title={copy.add} testId="vault-details-add" onClick={onAdd} />
+          <PrimaryGradientButton
+            title={copy.add}
+            testId="vault-details-add"
+            onClick={onAdd}
+            style={{ height: 48 }}
+          />
         )}
         <PrimaryGradientButton
           title={vaultSwappable ? copy.move : copy.out}
@@ -86,6 +91,7 @@ export function VaultDetails({
           testId="vault-details-out"
           isDisabled={!row.held}
           onClick={onMoveOut}
+          style={{ height: 48 }}
         />
       </div>
     </Modal>

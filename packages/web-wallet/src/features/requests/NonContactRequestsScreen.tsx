@@ -3,16 +3,17 @@ import { useNavigate } from "react-router-dom"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
+  avatarColors,
   AvatarStack,
   CountBadge,
+  EmptyState,
   GradientInitialAvatar,
   Icon,
   InfoBox,
   MenuList,
   MenuListRow,
   PillButton,
-  TopNavIconButton,
-  avatarColors,
+  SecondaryPage,
 } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import copy from "./NonContactRequestsScreen.copy"
@@ -52,21 +53,24 @@ export function NonContactRequestsEntry({
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-pressable ww-noncontacts-entry", className]
+      className={["zkm-btn-reset zkm-pressable zkm-hover", styles.entry, className]
         .filter(Boolean)
         .join(" ")}
       onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
     >
-      <span className="ww-noncontacts-entry__avatars" aria-hidden>
+      <span className={styles.avatars} aria-hidden>
         {tags.slice(0, 3).map((tag) => (
           <GradientInitialAvatar key={tag} name={tag} colors={avatarColors(tag)} size={40} />
         ))}
       </span>
-      <span className="ww-noncontacts-entry__text">
-        <span className="ww-noncontacts-entry__title">{title}</span>
-        <span className="ww-noncontacts-entry__summary">{requestersSummary(requests)}</span>
+      <span className={styles.text}>
+        <span className={styles.title}>{title}</span>
+        <span className={styles.summary}>{requestersSummary(requests)}</span>
       </span>
-      <span className="ww-noncontacts-entry__count">{requests.length}</span>
+      <CountBadge
+        count={requests.length}
+        label={fmt(copy.requestCount, { count: requests.length })}
+      />
       <Icon name="arrow-right-s-line" size={14} color="var(--text-primary)" />
     </button>
   )
@@ -150,19 +154,22 @@ export function NonContactRequestsScreen() {
     )
 
   return (
-    <div className={styles.page} data-testid="non-contact-requests">
-      <div className={styles.head}>
-        <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
-        <h1 className={styles.title}>{copy.title}</h1>
-        {requests.length > 0 && (
+    <SecondaryPage
+      title={copy.title}
+      back={{ label: copy.back, onClick: back }}
+      width="wide"
+      testId="non-contact-requests"
+      trailing={
+        requests.length > 0 ? (
           <PillButton
             label={copy.declineAll}
             size="md"
             disabled={decliningAll}
             onClick={() => void declineAll()}
           />
-        )}
-      </div>
+        ) : undefined
+      }
+    >
       <InfoBox>{copy.explainer}</InfoBox>
       {unavailable ? (
         <RequestsUnavailableNotice />
@@ -198,7 +205,7 @@ export function NonContactRequestsScreen() {
           ))}
         </MenuList>
       ) : (
-        <p className={styles.empty}>{allowed ? copy.empty.allowed : copy.empty.off}</p>
+        <EmptyState body={allowed ? copy.empty.allowed : copy.empty.off} />
       )}
       <MenuList ariaLabel={copy.settingsLabel}>
         <MenuListRow
@@ -219,6 +226,6 @@ export function NonContactRequestsScreen() {
           onSend={() => pay(detail)}
         />
       )}
-    </div>
+    </SecondaryPage>
   )
 }

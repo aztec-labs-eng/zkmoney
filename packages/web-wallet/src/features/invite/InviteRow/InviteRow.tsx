@@ -1,5 +1,5 @@
 import { InviteCard } from "@obsidion/web-ds"
-import { useLinkSharing } from "../../../ui/hooks"
+import { useCopy, useLinkSharing } from "../../../ui/hooks"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
 import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
@@ -11,17 +11,20 @@ export function InviteRow() {
   const phone = usePhoneLayout()
   const { code } = useInvite(useSession())
   const url = code && `https://${inviteLink(code, location.hostname)}`
-  const { copied, copy: copyInvite, share } = useLinkSharing(url, copy.title)
-  if (!code) return null
+  // Each capsule says what it did, as on main: Share without a share sheet copies the link instead.
+  const { copied, copy: copyText } = useCopy()
+  const { copied: shared, share } = useLinkSharing(url, copy.title)
+  if (!code || !url) return null
   return (
     <InviteCard
       layout="row"
       title={copy.title}
       body={copy.body}
       link={phone ? undefined : inviteLink(code, location.hostname)}
+      copied={copied}
       copyLabel={copied ? copy.copied : phone ? copy.copyLink : copy.copy}
-      onCopy={() => void copyInvite()}
-      shareLabel={copy.share}
+      onCopy={() => void copyText(url)}
+      shareLabel={shared ? copy.shared : copy.share}
       onShare={() => void share()}
     />
   )

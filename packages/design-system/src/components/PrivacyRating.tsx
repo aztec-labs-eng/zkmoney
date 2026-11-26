@@ -85,7 +85,7 @@ export function PrivacyRating({
   return onClick ? (
     <button
       type="button"
-      className={`zkm-btn-reset zkm-pressable ${className}`}
+      className={`zkm-btn-reset zkm-pressable zkm-hover ${className}`}
       aria-label={ariaLabel ?? (hideLabel ? label : undefined)}
       onClick={onClick}
     >

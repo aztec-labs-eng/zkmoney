@@ -106,10 +106,6 @@
   line-height: 1.45;
   color: var(--text-secondary);
 }
-/* Two classes, so the link keeps its green over the design system's button reset, which inherits. */
-.ww-backup__recovery-note .ww-deposit__link {
-  color: var(--accent-green, #6c9);
-}
 .ww-backup__recovery-checked {
   display: inline-flex;
   align-items: center;

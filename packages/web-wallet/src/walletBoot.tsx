@@ -24,6 +24,7 @@ import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 import "../../design-system/src/styles/contacts.css"
+import "../../design-system/src/styles/savings.css"
 
 /** The config editor's draft over `input`, where it is on. */
 async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootConfigInput> {

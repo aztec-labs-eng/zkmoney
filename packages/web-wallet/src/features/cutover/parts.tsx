@@ -10,6 +10,7 @@ import {
   Icon,
   ProgressSpinner,
   TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { LogoutBlockedModal } from "../../ui/LogoutBlockedModal"
@@ -280,14 +281,9 @@ export function BalanceCard({
             {noteAction && (
               <>
                 {" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-cutover__note-link"
-                  data-testid={noteAction.testId}
-                  onClick={noteAction.onClick}
-                >
+                <TextLink testId={noteAction.testId} onClick={noteAction.onClick} inline>
                   {noteAction.label}
-                </button>
+                </TextLink>
               </>
             )}
           </span>

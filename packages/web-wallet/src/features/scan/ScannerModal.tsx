@@ -227,6 +227,7 @@ export function ScannerModal(props: ScannerModalProps) {
           <div className="ww-scan__paste-row">
             <input
               id={fieldId}
+              className="zkm-field-focus"
               type="text"
               value={text}
               onChange={(event) => setText(event.target.value)}
@@ -240,7 +241,7 @@ export function ScannerModal(props: ScannerModalProps) {
             />
             <button
               type="submit"
-              className="ww-scan__continue"
+              className="zkm-gradient-button ww-scan__continue"
               disabled={!text.trim() || busy || departing}
             >
               Continue

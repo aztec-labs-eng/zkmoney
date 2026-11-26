@@ -1,17 +1,10 @@
 /**
- * The shell's Log out refuses while a registration claim is in flight, its theme control writes the
- * page theme, and its tab bar switches tabs through the press guard, even while the upgrade check
- * runs. The view decides all three, so they are pinned here.
+ * The shell's Log out, in the phone account menu, refuses while a registration claim is in flight,
+ * and its tab bar switches tabs through the press guard, even while the upgrade check runs. The view
+ * decides both, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
-import {
-  seedDeviceKeys,
-  testPage,
-  testCore,
-  closeTestSession,
-  pageRoot,
-  openedTestSession,
-} from "../support/page"
+import { seedDeviceKeys, testPage, testCore, closeTestSession, pageRoot } from "../support/page"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -38,6 +31,7 @@ const state = vi.hoisted(() => ({
   /** The router's path from the last render, and a Back press. */
   path: "",
   back: null as (() => void) | null,
+  go: null as ((to: string) => void) | null,
 }))
 vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => {
   const real = await importOriginal<
@@ -168,10 +162,19 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
+/** The phone top bar's account button, which opens the account menu. */
+const openAccountMenu = () =>
+  act(() => {
+    const prefix = shellCopy.accountMenuButton.split("{")[0]
+    ;[...host.querySelectorAll<HTMLButtonElement>("button")]
+      .find((b) => b.getAttribute("aria-label")?.startsWith(prefix))!
+      .click()
+  })
 function Location() {
   const navigate = useNavigate()
   state.path = useLocation().pathname
   state.back = () => navigate(-1)
+  state.go = (to) => navigate(to)
   state.sheets = useMigrationDialogRequest()
   return null
 }
@@ -245,8 +248,8 @@ afterEach(() => {
 describe("logout gate", () => {
   const dialog = (label: string) => host.querySelector(`[role="dialog"][aria-label="${label}"]`)
   const openLogout = () => {
-    click("Open menu")
-    click("Log out")
+    openAccountMenu()
+    click(shellCopy.logOut)
   }
   /** A claim for the signed-in account under another tag, opened now: it holds logout. */
   const claimInFlight = () => act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS })))
@@ -282,12 +285,12 @@ describe("logout gate", () => {
   it("reads the claim at the click, not at the last render", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     render()
-    click("Open menu")
+    openAccountMenu()
     await claimInFlight()
     click("Log out")
     expect(dialog("Registration in progress")).not.toBeNull()
     click("OK")
-    click("Open menu")
+    openAccountMenu()
     claimEscalates()
     click("Log out")
     expect(dialog("Log out")).not.toBeNull()
@@ -314,18 +317,6 @@ describe("logout gate", () => {
     expect(dialog("Log out")).not.toBeNull()
     click("Confirm logout")
     expect(state.logout).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe("theme control", () => {
-  it("switches the page theme from the phone menu, naming the theme it switches to", () => {
-    render()
-    const theme = openedTestSession()!.page.theme.current
-    click(shellCopy.openMenu)
-    click(shellCopy.theme.light)
-    expect(theme.get()).toBe("light")
-    click(shellCopy.theme.dark)
-    expect(theme.get()).toBe("dark")
   })
 })
 
@@ -369,7 +360,6 @@ describe("tab bar", () => {
     state.realGuard = true
     render()
     const before = state.sheets
-    click(shellCopy.openMenu)
     click(shellCopy.receiveCode)
     expect(state.path).toBe("/")
     expect(state.sheets).toBe(before + 1)
@@ -386,5 +376,22 @@ describe("tab bar", () => {
     expect(state.path).toBe("/deposit")
     back()
     expect(state.path).toBe("/")
+  })
+})
+
+describe("page scroll", () => {
+  const go = (to: string) => act(() => state.go!(to))
+  const scroller = () => host.querySelector<HTMLElement>(".ww-main")!
+
+  it("opens a new page at its top, and keeps the place on a change within the page", () => {
+    state.phone = false
+    render()
+    go("/settings")
+    scroller().scrollTop = 400
+    go("/activity")
+    expect(scroller().scrollTop).toBe(0)
+    scroller().scrollTop = 400
+    go("/activity?filter=sent")
+    expect(scroller().scrollTop).toBe(400)
   })
 })

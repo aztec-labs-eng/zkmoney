@@ -68,7 +68,7 @@ export function FilterChips<T extends string>(props: FilterChipsProps<T>) {
           key={option.value}
           type="button"
           aria-pressed={pressed(option.value)}
-          className="zkm-btn-reset zkm-pressable zkm-filter-chip"
+          className="zkm-btn-reset zkm-pressable zkm-hover zkm-filter-chip"
           onClick={() => press(option.value)}
         >
           {option.label}

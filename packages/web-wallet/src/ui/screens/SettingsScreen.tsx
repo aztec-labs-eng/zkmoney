@@ -10,6 +10,7 @@ import {
   MenuListRow,
   PageHeader,
   PillButton,
+  Section as PageSection,
   SectionHeader,
   SegmentedControl,
   StatusBadge,
@@ -80,7 +81,7 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section className={styles.section}>
+    <PageSection>
       <SectionHeader
         title={title}
         tone="muted"
@@ -89,7 +90,7 @@ function Section({
       <MenuList ariaLabel={title} density="compact">
         {children}
       </MenuList>
-    </section>
+    </PageSection>
   )
 }
 

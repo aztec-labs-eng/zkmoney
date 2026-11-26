@@ -5,6 +5,7 @@ import {
   PageHeader,
   PromoCard,
   PromoCarousel,
+  Section,
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
@@ -41,6 +42,7 @@ import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
+import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 
 /** The whole account at a glance: its total, the ways to move funds, and each account. */
 export function PortfolioScreen() {
@@ -97,7 +99,7 @@ function Portfolio() {
             <MovedAccountLine />
           </BalanceHero>
           <InviteRow />
-          <section className={styles.section}>
+          <Section>
             <SectionHeader title={copy.accounts} />
             <MenuList ariaLabel={copy.accounts}>
               <MenuListRow
@@ -140,19 +142,15 @@ function Portfolio() {
                 comingSoon={copy.comingSoon}
               />
             </MenuList>
-          </section>
-          <section className={styles.section}>
+          </Section>
+          <Section>
             <SectionHeader title={copy.explore} />
-            <PromoCarousel
-              ariaLabel={copy.promos.label}
-              nextLabel={copy.promos.next}
-              previousLabel={copy.promos.previous}
-            >
+            <PromoCarousel ariaLabel={copy.promos.label}>
               <PromoCard
                 tone="gold"
                 title={copy.promos.paylink.title}
                 body={copy.promos.paylink.body}
-                onClick={() => guard("link", () => navigate("/links/new"))}
+                onClick={() => guard("link", () => navigate(NEW_LINK_PATH, newLinkOpenedFrom("/")))}
               />
               <PromoCard
                 tone="violet"
@@ -175,7 +173,7 @@ function Portfolio() {
                 />
               )}
             </PromoCarousel>
-          </section>
+          </Section>
         </div>
       )}
       <ClaimLinkPrompt />

@@ -31,14 +31,22 @@ export function GradientText({
   const isBrand = gradient === "brand"
   return (
     <span
-      className={["zkm-gradient-text", isBrand ? "zkm-gradient-text--brand" : "zkm-gradient-text--title", className]
+      className={[
+        "zkm-gradient-text",
+        isBrand ? "zkm-gradient-text--brand" : "zkm-gradient-text--title",
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
       style={{
         fontSize: size ?? (isBrand ? 12 : 20),
         fontWeight: weight ?? (isBrand ? 400 : 600),
         fontFamily:
-          family === "body" ? "var(--font-body)" : family === "display" ? "var(--font-display)" : undefined,
+          family === "body"
+            ? "var(--font-body)"
+            : family === "display"
+            ? "var(--font-display)"
+            : undefined,
         ...style,
       }}
     >

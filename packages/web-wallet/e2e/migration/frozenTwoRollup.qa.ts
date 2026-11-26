@@ -711,7 +711,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
         description: tinyLine,
       })
     await bell.click()
-    await page.locator(".ww-notifications__row", { hasText: tinyLine }).click()
+    await page.locator(".zkm-notification-row__open", { hasText: tinyLine }).click()
     const list = page.getByTestId("migration-residuals-modal")
     await expect(list).toContainText("can't be moved now")
     // Past the sheet's entry animation.

@@ -60,7 +60,7 @@ export function TagPickSheet(props: {
       </GradientText>
       <Field className={styles.name}>
         {props.fieldLabel && <span className="ww-invite-field__label">{props.fieldLabel}</span>}
-        <span className={`ww-invite-field__input ${styles.field}`}>
+        <span className={`ww-invite-field__input zkm-field-focus ${styles.field}`}>
           <span>{copy.at}</span>
           <input
             aria-label={props.input.label}

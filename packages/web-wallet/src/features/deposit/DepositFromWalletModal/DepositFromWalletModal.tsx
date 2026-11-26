@@ -68,6 +68,7 @@ import {
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
+import { TextLink } from "@obsidion/web-ds"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,
@@ -409,13 +410,9 @@ export function DepositFromWalletModal({
   const browserNote = stage === "awaiting-browser" && submitUrl && (
     <p className="ww-deposit__note">
       {copy.browserOpened} <code>{submitUrl}</code> —{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit__link"
-        onClick={() => copyText(submitUrl)}
-      >
+      <TextLink onClick={() => copyText(submitUrl)} inline>
         {copied ? copy.browserCopied : copy.browserCopyLink}
-      </button>{" "}
+      </TextLink>{" "}
       {copy.browserOpenedEnd}
     </p>
   )

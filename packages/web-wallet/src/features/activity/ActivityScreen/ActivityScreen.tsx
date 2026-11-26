@@ -17,11 +17,14 @@ import {
   ActiveFilters,
   ActivityFeedSkeleton,
   CountBadge,
+  EmptyState,
+  EntryTiles,
   MenuList,
   MenuListRow,
   PageHeader,
   PillButton,
   Popover,
+  Section,
   SectionHeader,
   SheetDragHandle,
 } from "@obsidion/web-ds"
@@ -29,6 +32,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -48,7 +52,6 @@ import {
   NO_FILTERS,
   removeFilter,
   selectActivity,
-  withPaylinks,
   type ActiveFilter,
   type ActivityFilters as Filters,
 } from "../activityView"
@@ -268,7 +271,7 @@ function Activity({ pages }: { pages: TransferPages }) {
           </div>
         </Modal>
       )}
-      <div className={styles.cards}>
+      <EntryTiles>
         <MenuList ariaLabel={copy.requests.title}>
           <MenuListRow
             icon="arrow-up-down-line"
@@ -298,13 +301,13 @@ function Activity({ pages }: { pages: TransferPages }) {
                 />
               ) : undefined
             }
-            onClick={() => setFilters(withPaylinks(filters))}
+            onClick={() => navigate(PAYLINKS_PATH)}
             testId="activity-paylinks"
             tight
             wrap
           />
         </MenuList>
-      </div>
+      </EntryTiles>
       {hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
       {chips.length > 0 && (
         <ActiveFilters
@@ -319,19 +322,17 @@ function Activity({ pages }: { pages: TransferPages }) {
       {!hydrated && <ActivityFeedSkeleton />}
       {hydrated &&
         days.map(({ day, rows }) => (
-          <section key={day} className={styles.day}>
+          <Section key={day}>
             <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
             <div className={styles.list}>{rows}</div>
-          </section>
+          </Section>
         ))}
       {/* Keyed by the page, so each page watches the end afresh. */}
       {!onSavings && hydrated && !page.complete && (
         <PageEnd key={page.records.length} onReach={pages.more} />
       )}
       {hydrated && list.items.length === 0 && (
-        <div className="ww-empty">
-          <span>{applied.length > 0 ? copy.noMatch : copy.empty}</span>
-        </div>
+        <EmptyState body={applied.length > 0 ? copy.noMatch : copy.empty} />
       )}
     </div>
   )

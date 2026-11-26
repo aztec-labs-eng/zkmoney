@@ -3,8 +3,6 @@
   border-radius: 9999px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--ink);
-  background: var(--gradient-brand);
 }
 .requestPickAsk[data-dimmed] {
   opacity: 0.4;

@@ -37,6 +37,7 @@ import type { PrimedReads } from "@obsidion/front-core"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { shortAddr, usdAtomic } from "../ui/format"
 import {
   activityDeposits,
   demoBridgeIns,
@@ -172,7 +173,8 @@ async function seedTransactions(session: Session, rows: Transaction[]): Promise<
       const { token, to = "", toTag } = row as TokenTransaction
       const operationId = row.operationId ?? `demo-${row.txHash}`
       const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
-      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
+      const summary = `${usdAtomic(row.amountAtomic)} to ${toTag ? `@${toTag}` : shortAddr(to)}`
+      await operations.begin({ operationId, flow: "send", summary }, row.timestamp)
       await operations.apply(operationId, {
         type: "transfer",
         transfer: { kind: "send", payload: { ...payload, to, toTag } },

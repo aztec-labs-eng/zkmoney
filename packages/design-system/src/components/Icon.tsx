@@ -74,6 +74,7 @@ export type IconName =
   | "question-circle"
   | "receive"
   | "scan"
+  | "qr-scan"
   | "search"
   | "send"
   | "share"
@@ -717,6 +718,12 @@ const ICONS: Record<IconName, IconDef> = {
     viewBox: "4.22192 4 15.55638 16",
     content: (
       <path d="M13.0001 16.1716L18.3641 10.8076L19.7783 12.2218L12.0001 20L4.22192 12.2218L5.63614 10.8076L11.0001 16.1716L11.0001 4L13.0001 4L13.0001 16.1716Z" />
+    ),
+  },
+  "qr-scan": {
+    stroke: true,
+    content: (
+      <path d="M3 8V6a3 3 0 0 1 3-3h2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM14 14h2v2h-2z" />
     ),
   },
   "scan": {

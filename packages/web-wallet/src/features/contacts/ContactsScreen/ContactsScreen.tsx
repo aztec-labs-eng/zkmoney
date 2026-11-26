@@ -3,20 +3,18 @@ import { useNavigate } from "react-router-dom"
 import type { ContactRow as DirectoryRow } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import {
+  EmptyState,
   FilterChips,
-  GradientText,
   MenuList,
   MenuListRow,
   PageHeader,
   PillButton,
   PrivacyRating,
+  Section,
   SectionHeader,
   StatusBadge,
-  TopNavIconButton,
   contactRowLabels,
 } from "@obsidion/web-ds"
-import { useShellActions } from "../../../ui/AppShell/AppShell"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPrivacy"
@@ -24,7 +22,6 @@ import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
 import { useSession } from "../../../session/session"
-import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import { contactRating, filterByKind, type ContactFilter } from "../contactKinds"
@@ -89,8 +86,6 @@ function ContactList({
 export function ContactsScreen() {
   const [adding, setAdding] = useState(false)
   const { contacts } = useContactDirectory()
-  const phone = usePhoneLayout()
-  const { openScanner, scannerAvailable } = useShellActions()
   const session = useSession()
   const [filter, setFilter] = useState<ContactFilter>("all")
   const rated = useWalletPrivacy(session, useSavedL1Wallets(ALL_WALLETS))
@@ -109,14 +104,6 @@ export function ContactsScreen() {
         title={copy.title}
         trailing={
           <span className={styles.actions}>
-            {phone && scannerAvailable && (
-              <TopNavIconButton
-                variant="outline"
-                icon="qr-code-line"
-                ariaLabel={copy.scan}
-                onClick={() => openScanner()}
-              />
-            )}
             <PillButton
               label={copy.add}
               trailingIcon="add-large-line"
@@ -141,7 +128,7 @@ export function ContactsScreen() {
                 { value: "wallets", label: copy.filters.wallets },
               ]}
             />
-            <section className={styles.section}>
+            <Section>
               <SectionHeader title={copy.sections[filter]} tone="muted" />
               {shown.length > 0 ? (
                 <ContactList
@@ -151,18 +138,12 @@ export function ContactsScreen() {
                   rated={rated}
                 />
               ) : (
-                <p className={styles.none}>{copy.none[filter]}</p>
+                <EmptyState body={copy.none[filter]} />
               )}
-            </section>
+            </Section>
           </>
         ) : (
-          <div className="ww-empty">
-            <img src={emptyArt} alt="" width={88} height={86} />
-            <GradientText size={18} weight={700}>
-              {copy.emptyTitle}
-            </GradientText>
-            <span>{copy.emptyBody}</span>
-          </div>
+          <EmptyState icon="contacts-book-line" title={copy.emptyTitle} body={copy.emptyBody} />
         )}
       </div>
       {adding && <AddContactSheet onClose={() => setAdding(false)} />}

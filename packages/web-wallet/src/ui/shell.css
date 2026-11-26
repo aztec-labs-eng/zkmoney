@@ -57,9 +57,7 @@
     .ww-invite__unlock,
     .ww-invite-modal-badge,
     .ww-share-modal__badge,
-    .ww-brand-claim-btn,
     .ww-noncontacts-entry__count,
-    .ww-noncontacts__action--primary,
     .ww-deposit__connect-icon,
     .ww-qr-card,
     .ww-paylink-info .zkm-step-row__bullet,
@@ -68,7 +66,6 @@
     .ww-activity__chip[data-active],
     .ww-send-option__icon,
     .ww-feedback__rate-btn[data-active],
-    .ww-scan__continue,
     .ww-cutover__avatar,
     .ww-cutover__badge,
     .ww-cutover__stamp,
@@ -85,7 +82,7 @@
 }
 
 :is(.ww-shell, .ww-invite) {
-  --ww-notifications-width: 344px;
+  --ww-notifications-width: 360px;
   /* Inherited: the UA tap highlight is a hard square on whichever node the browser picks. */
   -webkit-tap-highlight-color: transparent;
 }
@@ -225,34 +222,59 @@
   gap: 16px;
   flex: none;
 }
-/* Desktop: the top bar runs along the top of the content area, 24px above the page, from the
-   content's left edge so a banner in it centers between the rail and the controls, its last
-   control on the page's right edge at every width. */
+/* Desktop (Figma 565:1036): the top bar is pinned across the whole content area, its controls on
+   the right, and the page starts 40px under it. It reaches past the centered column to both edges of
+   .ww-main, and its glass fades in as the page slides under it, as on a phone. */
 @media (min-width: 641px) {
   .ww-shell-header {
-    margin: -40px 0 -16px calc(-1 * var(--shell-gutter));
-  }
-  .ww-shell-header .zkm-top-bar {
-    padding-right: 0;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin: calc(-1 * var(--ww-content-top)) calc(-1 * var(--ww-column-inset)) 0;
+    --ww-header-glass-color: var(--glass-header-desktop);
+    /* The bar's controls keep 40px from its edges until the page's gutter is narrower, then line up
+       with the page's edges, down to the same 24px as the side navigation's. */
+    --top-bar-inline: min(var(--space-40), var(--ww-column-inset));
   }
 }
-.ww-menu-dialog {
-  position: fixed;
+/* The strip a mouse's scrollbar keeps beside the desktop bar takes the bar's glass too, so the glass
+   reaches the window's edge. The strip sits outside .ww-main's content, which no child can paint
+   over, so .ww-main's own background tints it, under a track left clear so the strip reads as the
+   bar's own color. Nothing scrolls under the strip, so a tint without the blur matches the bar. */
+@media (min-width: 641px) and (hover: hover) and (pointer: fine) {
+  .ww-main {
+    background: linear-gradient(
+        color-mix(
+          in srgb,
+          var(--glass-header-desktop) calc(var(--ww-header-glass, 0) * 100%),
+          transparent
+        ),
+        color-mix(
+          in srgb,
+          var(--glass-header-desktop) calc(var(--ww-header-glass, 0) * 100%),
+          transparent
+        )
+      )
+      right top / var(--scrollbar-size) var(--ww-header-height, 0) no-repeat border-box;
+  }
+  .ww-main::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+/* The pinned header's glass, on a phone and a desktop alike, as opaque as SidebarLayout's
+   --ww-header-glass says. Its blur exists only while the page has slid under the bar (data-glass), so
+   no backdrop-filter layer sits composited at opacity 0 along the bar's edges, where it drew a line. */
+.ww-shell-header::before {
+  content: "";
+  position: absolute;
   inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
+  z-index: -1;
+  background: var(--ww-header-glass-color, var(--glass-header));
+  opacity: var(--ww-header-glass, 0);
 }
-.ww-menu-dialog::backdrop {
-  background: rgba(var(--canvas-rgb), 0.65);
-  backdrop-filter: blur(24px);
+.ww-shell-header[data-glass]::before {
   -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
 }
 
 /* Focused only as the landing spot when a layout switch removes the focused control. */
@@ -262,9 +284,18 @@
 .ww-main {
   flex: 1;
   min-width: 0;
-  /* The page's side gutter, read by the content and by the top bar that reaches across it. */
+  /* The page's side gutter, read by the content and by the top bar that reaches across it. The
+     scrollbar's kept room counts toward the width, so a 1280 window keeps 565:1036's 80px. */
   container-type: inline-size;
-  --shell-gutter: clamp(20px, calc((100cqi - var(--shell-content-width)) / 2), 80px);
+  --shell-gutter: clamp(
+    var(--space-24),
+    calc((100cqi + var(--scrollbar-size) - var(--shell-content-width)) / 2),
+    80px
+  );
+  /* From the page column's edge to .ww-main's: what the top bar reaches across to meet the window. */
+  --ww-column-inset: calc(
+    (100cqi - min(100cqi, var(--shell-content-width) + 160px)) / 2 + var(--shell-gutter)
+  );
   /* The bar's room is kept, so a page that grows past the window does not shift sideways. */
   scrollbar-gutter: stable;
   height: 100vh;
@@ -273,11 +304,13 @@
   box-sizing: border-box;
 }
 
-/* The page column keeps the frame's 820px, its gutters easing from 80px at 1280 down to 20px. */
+/* The page column keeps the frame's 820px, its gutters easing from 80px at 1280 down to the side
+   navigation's 24px. */
 .ww-content {
+  --ww-content-top: 40px;
   max-width: calc(var(--shell-content-width) + 160px);
   margin: 0 auto;
-  padding: 40px var(--shell-gutter) 80px;
+  padding: var(--ww-content-top) var(--shell-gutter) 80px;
   box-sizing: border-box;
   min-height: 100%;
   display: flex;
@@ -308,8 +341,9 @@
   font-size: 14px;
   font-weight: 500;
 }
+/* The pill search takes the same focus ring as every text field. */
 .ww-shell .ww-search:focus-within {
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.3), 0 0 8px 2px rgba(255, 255, 255, 0.15);
+  box-shadow: var(--shadow-field-focus), var(--shadow-raised);
 }
 .ww-shell .ww-search input {
   flex: 1;
@@ -590,22 +624,7 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
-/* The check and the retry sit together under the address: same job, one pushed harder. */
-.ww-send-to__link {
-  font: inherit;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.ww-send-to__link:hover,
-.ww-send-to__link:focus-visible {
-  color: var(--accent-green);
-  outline: none;
-}
-.ww-send-to__link:disabled {
-  color: var(--text-secondary);
-  text-decoration: none;
-}
+
 .ww-tag-pill {
   display: inline-flex;
   align-items: center;
@@ -1152,12 +1171,11 @@
   gap: 8px;
   padding: 12px;
   box-sizing: border-box;
-  border: 1px solid transparent;
   border-radius: 12px;
   background: rgba(var(--ink-rgb), 0.05);
 }
 .ww-verify-field__input[data-error] {
-  border-color: var(--accent-pink);
+  --field-edge: var(--accent-pink);
   background: rgba(var(--accent-pink-rgb), 0.05);
 }
 .ww-verify-field__input input {
@@ -1266,17 +1284,10 @@
 .ww-modal.ww-verify .ww-invite__error {
   margin: 12px 0 0;
 }
-.zkm-btn-reset.ww-verify__link {
-  width: auto;
+.ww-modal.ww-verify > .zkm-text-link {
   margin-top: 24px;
-  padding: 4px 0;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--text-secondary);
-  cursor: pointer;
 }
-.ww-modal.ww-verify--result > .ww-verify__link {
+.ww-modal.ww-verify--result > .zkm-text-link {
   margin-top: 0;
 }
 .zkm-btn-reset.ww-verify__pill {
@@ -1404,8 +1415,8 @@
   align-items: center;
   justify-content: center;
   background: rgba(var(--canvas-rgb), 0.65);
-  backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   /* The card settles on a spring (stiffness 380, damping 34); every fade decelerates on one curve. */
   --ease-spring: linear(
     0,
@@ -1449,8 +1460,8 @@
 }
 .ww-consent-dialog::backdrop {
   background: rgba(var(--canvas-rgb), 0.65);
-  backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 .ww-modal {
   width: min(440px, calc(100vw - 32px));
@@ -1507,8 +1518,8 @@ dialog.ww-modal-overlay[data-closing] {
 @keyframes ww-overlay-out {
   to {
     background-color: transparent;
-    backdrop-filter: blur(0);
     -webkit-backdrop-filter: blur(0);
+    backdrop-filter: blur(0);
   }
 }
 /* Each route's page fades in as it mounts. Opacity only: a transform would trap its fixed overlays.
@@ -1523,41 +1534,13 @@ dialog.ww-modal-overlay[data-closing] {
     transform: translateY(100%);
   }
 }
-/* The phone menu is a drawer: it slides in from the menu button's edge once shown, and back out. */
-@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
-  .ww-menu-dialog .ww-sidebar {
-    transform: translateX(100%);
-    transition: transform 0.25s cubic-bezier(0, 0, 0.2, 1);
-  }
-  .ww-menu-dialog[data-shown] .ww-sidebar {
-    transform: none;
-  }
-  .ww-menu-dialog[data-closing] .ww-sidebar {
-    transform: translateX(100%);
-    transition-duration: 0.2s;
-    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
-  }
-  .ww-menu-dialog::backdrop {
-    animation: ww-fade-in 0.25s ease-out;
-  }
-  .ww-menu-dialog[data-closing]::backdrop {
-    animation: ww-fade-out 0.2s ease-in forwards;
-  }
-}
-@keyframes ww-fade-out {
-  to {
-    opacity: 0;
-  }
-}
 
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
   .ww-content {
-    padding-block: 24px 48px;
+    --ww-content-top: 24px;
+    padding-block: var(--ww-content-top) 48px;
     gap: 24px;
-  }
-  .ww-shell-header {
-    margin: -24px 0 0 calc(-1 * var(--shell-gutter));
   }
   .ww-topbar {
     flex-wrap: wrap;
@@ -1575,45 +1558,34 @@ dialog.ww-modal-overlay[data-closing] {
     /* The glow is wider than the screen. clip, not hidden, so the header can stick. */
     overflow-x: clip;
   }
-  /* clip, not hidden: opening focuses a button on the off-screen panel, and a hidden overflow still
-     scrolls to reveal it, so the slide would start from the wrong side. */
-  .ww-menu-dialog {
-    overflow: clip;
-  }
-  /* The panel covers the screen, so a blur would only show while it slides, at a full repaint a frame. */
-  .ww-menu-dialog::backdrop {
-    background: rgba(var(--canvas-rgb), 0.5);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  /* The drawer pads past the safe areas and paints the menu's own opaque surface. */
-  .ww-menu-dialog .ww-sidebar {
-    position: static;
-    height: 100%;
-    padding: calc(24px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
-    background: var(--ww-surface-menu);
-    overscroll-behavior: contain;
-  }
   /* The page scrolls here, not the window, so Safari never collapses its toolbar mid-scroll: on a
      short page that runs out of room while the toolbar animates and jolts the pinned header. */
   .ww-main {
     flex: none;
     overscroll-behavior-y: none;
   }
+  /* Figma 2685:42709: the page's sides equal the top bar's 16px padding, and every page starts 32px
+     under the bar. The shell owns both, so no page sets its own. */
+  .ww-shell {
+    --ww-page-x: 16px;
+  }
   .ww-content {
     min-height: 100svh;
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
-    gap: 24px;
+    padding: calc(15px + var(--ww-safe-area-top)) calc(var(--ww-page-x) + var(--ww-safe-area-right))
+      calc(40px + var(--ww-safe-area-bottom)) calc(var(--ww-page-x) + var(--ww-safe-area-left));
+    gap: 32px;
   }
-  /* The docked bar's 75px plus 24px of air above it. */
+  /* Every page's last item stops 32px above the docked bar: the shell owns that padding, so no page
+     adds its own. The bar is 75px above the safe area. */
+  .ww-shell--tabbar {
+    --ww-tabbar-height: 75px;
+  }
   .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(99px + var(--ww-safe-area-bottom));
+    padding-bottom: calc(var(--ww-tabbar-height) + var(--ww-safe-area-bottom) + 32px);
   }
-  /* Scrolling an element into view stops 28px above the docked bar: its 75px plus that air. */
+  /* Scrolling an element into view stops the same 32px above the bar. */
   .ww-shell--tabbar .ww-main {
-    scroll-padding-bottom: calc(103px + var(--ww-safe-area-bottom));
+    scroll-padding-bottom: calc(var(--ww-tabbar-height) + var(--ww-safe-area-bottom) + 32px);
   }
   /* The tab bar is docked to the bottom edge; its background runs into the safe areas and its tabs
      sit inside them. */
@@ -1636,28 +1608,17 @@ dialog.ww-modal-overlay[data-closing] {
     position: sticky;
     top: 0;
     z-index: 10;
-    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px calc(-24px -
-          var(--ww-safe-area-left));
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
-      calc(24px + var(--ww-safe-area-left));
+    margin: calc(-15px - var(--ww-safe-area-top))
+      calc(-1 * var(--ww-page-x) - var(--ww-safe-area-right)) 0
+      calc(-1 * var(--ww-page-x) - var(--ww-safe-area-left));
+    /* Figma 2646:56983: 16px above and below the row; the top adds the safe area above it. */
+    padding: calc(16px + var(--ww-safe-area-top)) calc(var(--ww-page-x) + var(--ww-safe-area-right))
+      16px calc(var(--ww-page-x) + var(--ww-safe-area-left));
   }
-  .ww-shell-header::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: rgba(29, 10, 58, 0.6);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    opacity: var(--ww-header-glass, 0);
-  }
-  /* Light frosts the page in its own color, as the modal scrim does. */
-  :root[data-theme="light"] .ww-shell-header::before {
-    background: rgba(var(--canvas-rgb), 0.65);
-  }
+  /* Figma 2646:56982: account, search, code and bell, 16px apart. */
   .ww-topbar {
     position: relative;
-    gap: 20px;
+    gap: 16px;
   }
   .ww-topbar .ww-brand {
     margin-right: auto;
@@ -1672,30 +1633,18 @@ dialog.ww-modal-overlay[data-closing] {
     width: auto;
     max-width: none;
   }
-  .ww-topbar .ww-notifications__toast .zkm-toast__message {
-    flex: 1;
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .ww-topbar .ww-notifications__toast > svg,
-  .ww-topbar .ww-notifications__toast > button {
-    flex-shrink: 0;
-  }
-  /* The results panel spans the whole row, not the pill; the topbar is the positioned ancestor. */
-  .ww-shell .ww-topbar .ww-search {
+  /* The results panel spans the whole row, not the field; the topbar is the positioned ancestor. */
+  .ww-shell .ww-topbar .ww-search-field {
     position: static;
     flex: 1 1 auto;
     min-width: 0;
-    max-width: none;
-    /* Narrower than the 402 frame, the pill's padding gives way so the placeholder keeps its room. */
-    padding-inline: clamp(12px, calc(100vw - 378px), 24px);
   }
-  .ww-shell .ww-topbar .ww-search input {
+  .ww-shell .ww-topbar .ww-search-field .ww-search__results {
+    right: 0;
+    width: auto;
+  }
+  .ww-shell .ww-topbar .zkm-search-field__input {
     min-width: 3ch;
-  }
-  .ww-shell--home .ww-content {
-    gap: 39px;
   }
   /* A plain dim: a blur would repaint the screen on every frame of the sheet's slide. The sheet scrolls
      within itself, so the overlay is clipped: a dialog scrolls to reveal what it focuses, which would
@@ -1703,8 +1652,8 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-modal-overlay {
     align-items: flex-end;
     overflow: clip;
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
   /* The sheet pops up from the bottom edge. */
   .ww-modal {
@@ -1957,13 +1906,6 @@ dialog.ww-modal-overlay[data-closing] {
   margin: 28px 0 0;
   color: var(--text-secondary);
   font-size: 13px;
-}
-.ww-invite__link {
-  color: var(--text-primary);
-  font-size: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 .ww-invite-cancel {
@@ -2526,8 +2468,7 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-deposit-actions > * {
   width: 100%;
 }
-.ww-deposit-actions .ww-invite-pill,
-.ww-deposit-actions__link {
+.ww-deposit-actions .ww-invite-pill {
   width: fit-content;
 }
 
@@ -2535,14 +2476,11 @@ dialog.ww-modal-overlay[data-closing] {
   width: 100%;
   margin-bottom: 8px;
   padding: 8px 10px;
+  border: none;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(var(--ink-rgb), 0.15));
+  --field-edge: var(--border-subtle, rgba(var(--ink-rgb), 0.15));
   background: transparent;
   color: var(--text-primary);
-  font-size: 13px;
-}
-.ww-deposit-actions__link {
-  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -2655,11 +2593,6 @@ dialog.ww-modal-overlay[data-closing] {
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), var(--shadow-raised);
 }
-/* A narrow form on its own page (Send, New request) sits in the middle of the content column; list
-   pages keep the left edge their page title shares. */
-.ww-panel.ww-panel--form {
-  align-self: center;
-}
 /* A page that is one panel ends at the viewport, so only the panel's list scrolls. The panel's
    max-height guesses the header's height; this sizes it from the content box instead. Phones
    scroll the page under a sticky header, so this stays desktop only. */
@@ -2707,14 +2640,6 @@ dialog.ww-modal-overlay[data-closing] {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-/* Send and Receive are sibling tabs whose contact lists differ — Receive shows only @tag contacts.
-   The empty state holds a one-row group's height (12px padding, a 48px row, 12px padding) so what
-   follows it does not move when you switch. */
-.ww-contacts__empty {
-  display: flex;
-  align-items: center;
-  min-height: 72px;
 }
 /* Create-sheet modal content: icon badge over a centered title, then the step's fields. */
 .ww-create-modal__body {
@@ -2869,8 +2794,6 @@ dialog.ww-modal-overlay[data-closing] {
   width: 100%;
   padding: 16px;
   border-radius: 9999px;
-  background: var(--gradient-brand);
-  color: #fff;
   font-size: 18px;
   font-weight: 600;
 }
@@ -2917,58 +2840,7 @@ dialog.ww-modal-overlay[data-closing] {
   color: var(--text-secondary);
 }
 
-/* Requests from non-contacts: the Contacts entry and the inbox page. */
-.ww-shell .ww-noncontacts-entry {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgba(var(--ink-rgb), 0.05);
-  text-align: left;
-}
-.ww-noncontacts-entry__avatars {
-  display: flex;
-  flex: none;
-}
-.ww-noncontacts-entry__avatars > * {
-  flex: none;
-  box-shadow: 0 0 0 2px rgba(var(--ink-rgb), 0.1);
-}
-.ww-noncontacts-entry__avatars > * + * {
-  margin-left: -12px;
-}
-.ww-noncontacts-entry__text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  line-height: 1.3;
-}
-.ww-noncontacts-entry__title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-noncontacts-entry__summary {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.ww-noncontacts-entry__count {
-  flex: none;
-  padding: 2px 10px;
-  border-radius: 9999px;
-  background: var(--gradient-brand);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.ww-noncontacts-entry > svg {
-  flex: none;
-}
+/* Requests from non-contacts: the inbox page. */
 .ww-noncontacts__head {
   display: flex;
   align-items: center;
@@ -3114,18 +2986,6 @@ dialog.ww-modal-overlay[data-closing] {
   display: flex;
   gap: 12px;
 }
-.ww-shell .ww-noncontacts__action {
-  padding: 8px 24px;
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.08);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.ww-shell .ww-noncontacts__action--primary {
-  background: var(--gradient-brand);
-}
 
 /* Contact chat panel: header / scrolling bubbles / action footer. */
 .ww-chat__head {
@@ -3185,10 +3045,11 @@ dialog.ww-modal-overlay[data-closing] {
   display: none;
 }
 
-/* Deposit: stealth-address card over the shared panel. */
-.ww-deposit {
-  gap: 16px;
-  padding: 40px;
+/* Deposit to activate, a SecondaryPage form: the fields read down the page, with no card. */
+.ww-deposit .ww-deposit__stealth {
+  flex: none;
+  overflow: visible;
+  padding: 0;
 }
 .ww-deposit__stealth {
   flex: 1;
@@ -3216,11 +3077,14 @@ dialog.ww-modal-overlay[data-closing] {
   box-sizing: border-box;
   width: 100%;
   background: rgba(var(--ink-rgb), 0.05);
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-deposit__facts {
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+}
 .ww-deposit__input {
+  --field-edge: rgba(var(--ink-rgb), 0.1);
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -3384,10 +3248,7 @@ dialog.ww-modal-overlay[data-closing] {
   text-align: center;
   color: var(--text-secondary);
 }
-.ww-deposit__link {
-  color: var(--accent-green, #6c9);
-  font-size: inherit;
-}
+
 .ww-deposit__or {
   display: flex;
   align-items: center;
@@ -4295,10 +4156,12 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-method-banners {
     display: flex;
     width: auto;
-    margin: -2px calc(-24px - var(--ww-safe-area-right)) 0 calc(-24px - var(--ww-safe-area-left));
-    padding: 2px calc(24px + var(--ww-safe-area-right)) 0 calc(24px + var(--ww-safe-area-left));
+    margin: -2px calc(-1 * var(--ww-page-x) - var(--ww-safe-area-right)) 0
+      calc(-1 * var(--ww-page-x) - var(--ww-safe-area-left));
+    padding: 2px calc(var(--ww-page-x) + var(--ww-safe-area-right)) 0
+      calc(var(--ww-page-x) + var(--ww-safe-area-left));
     overflow-x: auto;
-    scroll-padding-left: calc(24px + var(--ww-safe-area-left));
+    scroll-padding-left: calc(var(--ww-page-x) + var(--ww-safe-area-left));
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
   }
@@ -5356,9 +5219,6 @@ details[open] .ww-withdraw__warning-chevron {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.ww-phone-steps__docs:hover {
-  color: var(--text-primary);
-}
 /* The sign-up card's tips: a dotted label, over the card's green darkened to an opaque surface. */
 .ww-phone-steps__tiprow .ww-tiprow__label {
   text-decoration: underline dotted;
@@ -5923,7 +5783,8 @@ details[open] .ww-withdraw__warning-chevron {
   }
 }
 /* Hangs from the bell's right edge (frame 2621:44017), 8px below it, and opens leftward. The bell
-   sets the room and shift that keep it inside the top bar, clear of the side rail. */
+   sets the room and shift that keep it inside the top bar, clear of the side rail. Figma
+   2685:43538 draws it 360px wide on the dark surface, a 1px solid border and 16px corners. */
 :is(.ww-shell, .ww-invite) .ww-notifications {
   position: absolute;
   top: calc(100% + var(--space-8));
@@ -5933,33 +5794,12 @@ details[open] .ww-withdraw__warning-chevron {
   max-height: 420px;
   display: flex;
   flex-direction: column;
-  border-radius: 20px;
-  background: var(--surface-sheet);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), 0 16px 40px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-16);
+  background: var(--surface-dark);
+  box-shadow: var(--shadow-menu);
   overflow: hidden;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__row:hover {
-  background: var(--surface-card);
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__desc,
-:is(.ww-shell, .ww-invite) .ww-notifications__time {
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 /* Colored like the bell ring: gold while the tab must stay open, green after. */
 .ww-tabline {
@@ -5983,31 +5823,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-tabline--safe {
   color: var(--accent-green);
 }
-/* A failure reason has to be readable in the panel: wrap to three lines rather than clip to one. */
-:is(.ww-shell, .ww-invite) .ww-notifications__desc {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__time {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__time {
-  flex: none;
-  display: flex;
-  align-items: center;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--accent-green, #4ade80);
-}
 :is(.ww-shell, .ww-invite) .ww-notifications__toast {
   position: absolute;
   top: calc(100% + var(--space-8));
@@ -6020,52 +5835,11 @@ details[open] .ww-withdraw__warning-chevron {
   animation: ww-fade-in 160ms ease-out;
 }
 /* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
-:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast .zkm-toast__message {
-  flex: 1;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > svg,
-:is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > button {
-  flex-shrink: 0;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__item .ww-notifications__row {
-  flex: 1;
-  min-width: 0;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__dismiss {
-  flex: none;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  color: var(--text-secondary);
-  opacity: 0;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__item:hover .ww-notifications__dismiss,
-:is(.ww-shell, .ww-invite) .ww-notifications__item:focus-within .ww-notifications__dismiss {
-  opacity: 1;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__dismiss:hover {
-  background: rgba(var(--ink-rgb), 0.12);
-  color: var(--text-primary);
-}
 :is(.ww-shell, .ww-invite) .ww-notifications__clear {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__clear:hover {
-  color: var(--text-primary);
 }
 
 /* Preview config profile. */
@@ -6394,11 +6168,8 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-endpoints__input::placeholder {
   color: var(--text-secondary);
 }
-.ww-endpoints__input:focus-visible {
-  outline: 2px solid var(--purple-400);
-}
 .ww-endpoints__input[aria-invalid="true"] {
-  outline: 1px solid var(--accent-pink);
+  --field-edge: var(--accent-pink);
 }
 .ww-endpoints__input--secret:not(:placeholder-shown) {
   -webkit-text-security: disc;
@@ -6663,11 +6434,6 @@ details[open] .ww-withdraw__warning-chevron {
     border-radius: 0;
     gap: 24px;
   }
-  /* WalletGate and UnlockGate render fragments, keeping Contacts a direct content child. */
-  .ww-content:has(> .ww-contacts) {
-    padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
-  }
   .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
@@ -6738,9 +6504,6 @@ details[open] .ww-withdraw__warning-chevron {
     overflow: visible;
     padding: 0;
     gap: 8px;
-  }
-  .ww-contacts .ww-empty {
-    padding: 24px 0;
   }
   .ww-contacts .zkm-contact-row__text {
     min-width: 0;
@@ -7227,226 +6990,12 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--accent-pink);
 }
 
-/* The calculator sheet. */
-.ww-calc {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-}
-.ww-calc__fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 10px;
-}
-.ww-calc__field {
-  display: grid;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-calc__box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 9px 13px;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-}
-.ww-calc__box input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: none;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  outline: none;
-}
-.ww-calc__box small {
-  flex: none;
-  font-size: 12px;
-}
-.ww-calc__horizon {
-  display: flex;
-  padding: 3px;
-  border-radius: var(--radius-full);
-  background: var(--surface-card);
-}
-.ww-shell .ww-calc__horizon button {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px;
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  text-align: center;
-  color: var(--text-secondary);
-}
-.ww-shell .ww-calc__horizon button[aria-pressed="true"] {
-  background: rgba(var(--ink-rgb), 0.12);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-.ww-calc__result {
-  display: grid;
-  gap: 2px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-calc__result b {
-  font-size: 28px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-calc__legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-}
-.ww-calc__legend i,
-.ww-calc i[data-kind] {
-  display: inline-block;
-  border-radius: var(--radius-4);
-  background: var(--surface-strong);
-}
-.ww-calc__legend i {
-  width: 10px;
-  height: 10px;
-}
-.ww-calc i[data-kind="earned"] {
-  background: var(--accent-green);
-}
-.ww-calc__bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  height: 190px;
-}
-.ww-calc__bar {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 48px;
-  font-size: 12px;
-  text-align: center;
-}
-.ww-calc__bar > span,
-.ww-calc__bar > small {
-  flex: none;
-  padding: 2px 0;
-  color: var(--text-secondary);
-}
-.ww-calc__bar > i {
-  display: block;
-  min-height: 2px;
-  border-radius: 0;
-}
-.ww-calc__bar > i[data-kind="earned"] {
-  border-radius: var(--radius-4) var(--radius-4) 0 0;
-}
-.ww-calc__table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-calc__table th {
-  font-weight: 500;
-  text-align: right;
-}
-.ww-calc__table th:first-child,
-.ww-calc__table td:first-child {
-  text-align: left;
-}
-.ww-calc__table td {
-  padding: 8px 0;
-  border-top: 1px solid var(--border-hairline);
-  text-align: right;
-  color: var(--text-primary);
-}
-.ww-calc__table em {
-  font-style: normal;
-  color: var(--accent-green);
-}
-
-/* The calculator sheet. Phones keep the wallet's sheet shape; only the content alignment
-   is its own. On desktop the body scrolls inside the padding so the scrollbar clears the rounded edge. */
-.ww-modal.ww-savings-sheet {
-  align-items: stretch;
-  text-align: left;
-}
-.ww-savings-sheet__body {
-  display: contents;
-}
-@media (min-width: 641px) {
-  .ww-modal.ww-savings-sheet {
-    width: min(640px, calc(100vw - 32px));
-    max-height: calc(100dvh - 48px);
-    overflow: hidden;
-    padding: 32px 0 32px 32px;
-  }
-  .ww-savings-sheet__body {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    min-height: 0;
-    padding-right: 20px;
-    margin-right: 12px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-}
-
-@media (max-width: 640px) {
-  .ww-calc__fields {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* The calculator's rate field hands the live APY back: a small underlined text button in the box. */
-.ww-shell .zkm-btn-reset.ww-calc__reset {
-  flex: none;
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.ww-shell .zkm-btn-reset.ww-calc__reset:hover,
-.ww-shell .zkm-btn-reset.ww-calc__reset:focus-visible {
-  color: var(--accent-green);
-  outline: none;
-}
-
-/* New request: no panel around it, one column the header and button share, on the left edge the
-   page titles keep. */
-.ww-panel.ww-panel--form.ww-receive {
-  align-self: flex-start;
-}
-.ww-panel.ww-receive {
-  width: 480px;
-  max-width: 100%;
-  max-height: none;
-  background: transparent;
-  box-shadow: none;
-}
-.ww-receive > .zkm-page-header {
-  padding-bottom: var(--space-24);
-}
-/* One column: the code, then requesting from a contact. */
-.ww-panel__scroll.ww-receive__body {
+/* New request, a SecondaryPage form: one column, the code, then requesting from a contact. */
+.ww-receive__body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-20);
-  padding: 0;
-  overflow: visible;
 }
 .ww-receive__card {
   align-self: center;
@@ -7594,6 +7143,9 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.ww-receive__rows > .zkm-text-link {
+  align-self: center;
 }
 .ww-receive__who {
   margin-bottom: calc(var(--space-12) * -1);
@@ -7799,12 +7351,6 @@ details[open] .ww-withdraw__warning-chevron {
   cursor: default;
 }
 @media (max-width: 640px) {
-  .ww-panel.ww-receive {
-    width: 100%;
-  }
-  .ww-receive > .zkm-page-header {
-    padding-bottom: var(--space-32);
-  }
   .ww-receive__paid {
     padding-top: var(--space-8);
     background: transparent;
@@ -7931,10 +7477,7 @@ details[open] .ww-withdraw__warning-chevron {
   left: 0;
   width: auto;
 }
-.ww-invite__content--pay .ww-invite__link {
-  color: var(--blue-400);
-  text-decoration: none;
-}
+
 @media (min-width: 641px) {
   .ww-invite__content--pay {
     width: min(560px, 100%);

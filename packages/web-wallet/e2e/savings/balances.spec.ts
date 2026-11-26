@@ -144,7 +144,7 @@ async function move(
   const claimedBefore = await claimed()
   await navigateTo(page, "Savings")
   await page
-    .getByRole("button", { name: direction === "in" ? "Add funds" : "Move to Wallet" })
+    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Wallet" })
     .first()
     .click()
   const sheet = page.getByRole("dialog", { name: "Move funds" })

@@ -20,7 +20,7 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {}
 
-export const Copied: Story = { args: { copyLabel: "Copied!" } }
+export const Copied: Story = { args: { copyLabel: "Copied!", copied: true } }
 
 export const Phone: Story = {
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
@@ -30,4 +30,14 @@ export const Phone: Story = {
 export const Row: Story = {
   args: { layout: "row", link: "invite.zk.money/b6fbr2d", copyLabel: "Copy invite link" },
   decorators: [(Story) => <div style={{ width: 820, maxWidth: "100%" }}>{Story()}</div>],
+}
+
+/** The row just after a copy: the icon turns to a check beside the link. */
+export const RowCopied: Story = {
+  args: {
+    layout: "row",
+    link: "invite.zk.money/b6fbr2d",
+    copyLabel: "Invite link copied",
+    copied: true,
+  },
 }

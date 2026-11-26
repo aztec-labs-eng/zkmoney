@@ -2,10 +2,11 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import {
-  PageHeader,
   PrimaryGradientButton,
+  SecondaryPage,
   QrShareCard,
   SegmentedControl,
+  TextLink,
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import {
@@ -22,6 +23,7 @@ import { amountError } from "../../ui/format"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { BrandTile } from "../../ui/brand/BrandTile/BrandTile"
 import { StyledQr } from "../../ui/StyledQr"
+import { useShellActions } from "../../ui/AppShell/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
@@ -62,6 +64,8 @@ export function ReceiveScreen() {
   const navigate = useNavigate()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
+  // The scanner runs only where the shell allows it: a phone with an entered, named account.
+  const { openScanner, scannerAvailable } = useShellActions()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed(session)
   const contacts = useContactDirectory()
@@ -282,6 +286,11 @@ export function ReceiveScreen() {
               void (phone ? share() : copy())
             }}
           />
+          {scannerAvailable && (
+            <TextLink trailingIcon="qr-scan" onClick={() => openScanner()}>
+              {screenCopy.scan}
+            </TextLink>
+          )}
           {shortLink.status === "failed" && (
             <span className="ww-receive__error">
               Your link didn't publish. Share again for a new one.
@@ -293,9 +302,13 @@ export function ReceiveScreen() {
   )
 
   return (
-    <div className="ww-panel ww-panel--form ww-receive">
-      <PageHeader title={screenCopy.title} back={{ label: screenCopy.back, onClick: back }} />
-      <div className="ww-panel__scroll ww-receive__body">{content}</div>
+    <SecondaryPage
+      title={screenCopy.title}
+      back={{ label: screenCopy.back, onClick: back }}
+      width="form"
+      className="ww-receive"
+    >
+      <div className="ww-receive__body">{content}</div>
 
       {full &&
         !payment &&
@@ -332,6 +345,6 @@ export function ReceiveScreen() {
           </div>,
           document.body,
         )}
-    </div>
+    </SecondaryPage>
   )
 }

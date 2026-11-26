@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
-import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
+import { ContactRow, Icon, NumberedStepRow, RowChevron, SecondaryPage } from "@obsidion/web-ds"
+import { useBack } from "../../../ui/hooks"
 import { isEtherfiContact, UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -184,6 +185,7 @@ export function WithdrawMethodScreen({
   )
   const location = useLocation()
   const navigate = useNavigate()
+  const back = useBack("/")
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
   const [flow, setFlow] = useState<WithdrawFlowEntry | undefined>(start?.entry ?? requested)
   const segment = useMatch("/withdraw/:entry")?.params.entry
@@ -248,8 +250,12 @@ export function WithdrawMethodScreen({
   )
 
   return (
-    <div className="ww-move-landing ww-move-landing--withdraw">
-      <h1>{copy.title}</h1>
+    <SecondaryPage
+      title={copy.title}
+      back={{ label: copy.back, onClick: back }}
+      width="wide"
+      className="ww-move-landing ww-move-landing--withdraw"
+    >
       {available !== undefined && etherfi !== undefined && (
         <>
           {(available || routes.length > 0) && (
@@ -405,6 +411,6 @@ export function WithdrawMethodScreen({
         </>
       )}
       {ratedOpen && <PrivacyRatedModal onClose={() => setRatedOpen(false)} />}
-    </div>
+    </SecondaryPage>
   )
 }
