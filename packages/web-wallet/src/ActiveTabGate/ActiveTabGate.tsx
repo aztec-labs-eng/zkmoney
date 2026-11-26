@@ -34,7 +34,7 @@ import {
   reloadPage,
 } from "../platform/storage/walletStorage"
 import { createWallet, pxeBoot } from "../platform/wallet"
-import { BootErrorScreen } from "../ui/BootErrorScreen"
+import { BootErrorScreen } from "../ui/shell/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
@@ -45,7 +45,7 @@ import {
   reportBootFailure,
   verifiedIdentity,
   type PxeBootTarget,
-} from "../ui/PxeBoot"
+} from "../ui/shell/PxeBoot"
 import copy from "./ActiveTabGate.copy"
 
 interface OpenedWallet {

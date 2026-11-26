@@ -1,7 +1,7 @@
 import { RegistryContract } from "@aztec-labs/ethereum/contracts"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
-import type { OxidePortalContract } from "@oxide/l1-contracts"
+import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { MockRollupAbi, MockRollupBytecode } from "@oxide/l1-contracts/artifacts.js"
 import { createWalletClient, http, parseAbi, toHex, type Hex } from "viem"
 import { foundry } from "viem/chains"

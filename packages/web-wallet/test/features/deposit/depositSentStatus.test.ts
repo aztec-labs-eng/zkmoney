@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { SIPADepositPhase } from "@obsidion/core/types"
-import { sentDepositStage } from "../../../src/features/deposit/DepositSentStatus/DepositSentStatus"
+import { sentDepositStage } from "../../../src/ui/deposit/DepositSentStatus/DepositSentStatus"
 
 const view = (phase: SIPADepositPhase) => ({
   phase,

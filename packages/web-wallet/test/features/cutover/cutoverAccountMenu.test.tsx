@@ -17,7 +17,7 @@ vi.stubGlobal(
   },
 )
 
-const { CutoverPage } = await import("../../../src/features/cutover/parts")
+const { CutoverPage } = await import("../../../src/ui/cutover/parts")
 
 const run = vi.fn(async () => {})
 let blocked = false

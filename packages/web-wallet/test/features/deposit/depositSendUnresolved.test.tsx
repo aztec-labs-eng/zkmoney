@@ -49,7 +49,7 @@ const approvals = vi.hoisted(() => ({
   submission: "submission-1",
   pending: Promise.resolve(),
 }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void
@@ -104,7 +104,7 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
   ),
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { backToMethod, closeFlow, openDepositSheet, depositAddressSheet, pickL1Coin } = await import(
   "../../support/depositFlow"
 )
@@ -118,7 +118,7 @@ function Navigator() {
 const { setIdentity } = await import("../../support/identity")
 const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
 const noClaim = () => async () => {}
-import { shortL1Addr } from "../../../src/ui/format"
+import { shortL1Addr } from "../../../src/ui/parts/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"

@@ -3,9 +3,9 @@ import { createRoot } from "react-dom/client"
 import "../../../design-system/fonts/fonts.css"
 import "../../../design-system/src/styles/styles.css"
 import "../../../design-system/src/styles/cards-modals.css"
-import "../../src/ui/shell.css"
-import { ScannerModal } from "../../src/features/scan/ScannerModal"
-import { createDialogLayers, DialogLayersContext } from "../../src/ui/dialogLayers"
+import "../../src/ui/shell/shell.css"
+import { ScannerModal } from "../../src/ui/scan/ScannerModal"
+import { createDialogLayers, DialogLayersContext } from "../../src/ui/parts/dialogLayers"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 const events: Array<{ type: string; text?: string }> = []

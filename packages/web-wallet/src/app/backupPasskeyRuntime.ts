@@ -19,7 +19,7 @@ import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { upgradeRunUnfinished } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
-import { linkFragmentOf } from "../ui/screens/activityView"
+import { linkFragmentOf } from "../ui/parts/activityView"
 
 /** Whether the user closed the passkey prompt or let it time out. */
 export function passkeyDeclined(error: unknown): boolean {

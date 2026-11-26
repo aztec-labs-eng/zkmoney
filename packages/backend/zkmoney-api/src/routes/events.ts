@@ -211,6 +211,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: its QR code
+  // shown, and a control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
   // The all-user daily count: at most one per browser per UTC day, from a wallet holding an account.
   "wallet_opened",
 ])
@@ -603,7 +607,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // backup_place_chosen: how many places the picker offered.
   options: INT,
-  // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
+  // campaign_phone_help_* and onboarding_phone_handoff_*: the laptop's OS family, in
+  // passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
   // admission_checked ("unreachable" is the wire name for a failed verify transport), how a
   // backup passkey add or sign-in ended, an unreadable backup rotation's latest funding, and how
@@ -1315,6 +1320,13 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       in_app: FORWARDED_PROPS.in_app,
       screen: enumOf("enter", "onboarding"),
       control: enumOf("open_link", "copy_link", "update_link"),
+    },
+    // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing
+    // of its QR code, and every control tapped. Displays and taps, never people, and never the link.
+    onboarding_phone_handoff_shown: { os: FORWARDED_PROPS.os },
+    onboarding_phone_handoff_exit: {
+      os: FORWARDED_PROPS.os,
+      control: enumOf("copy_link", "back"),
     },
     // At most one per browser per UTC day, once a wallet's account opens, whatever the consent
     // answer: the all-user count of daily wallets. It carries no props.

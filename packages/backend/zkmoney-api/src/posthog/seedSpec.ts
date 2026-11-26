@@ -164,6 +164,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing of
+  // its QR code, and each control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
   // The v5 to v6 upgrade funnel (consented).
   "migration_prompted",
   "migration_started",
@@ -2972,6 +2976,22 @@ group by day order by day`,
         description:
           "Taps on the card's controls: Open in browser, Copy link, or the Play Store link (update_link). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left.",
         query: trends([ev("onboarding_in_app_exit", { label: "Card taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off shown",
+        description:
+          "The QR code and link that Your phone opens on the sign-up sheet where this computer can't reach a phone, by os. Every showing counts, so Back and Continue again count twice: displays, not people. A paylink's sign-up hands over the paylink itself; any other, the home page with the visit's invite.",
+        query: trends([ev("onboarding_phone_handoff_shown", { label: "Codes shown" })], {
+          breakdown: ["os"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off taps",
+        description:
+          "Taps on the hand-off's Copy link (copy_link) and Back (back). Every tap counts. Scanning the code sends nothing, so taps over codes shown is not a share of people who moved to the phone.",
+        query: trends([ev("onboarding_phone_handoff_exit", { label: "Taps" })], {
           breakdown: ["control"],
         }),
       },

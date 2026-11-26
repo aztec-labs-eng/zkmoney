@@ -8,8 +8,8 @@ import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
-} from "@oxide/oxide-client/broadcaster_calls.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/app-client/broadcaster_calls.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { setupTest } from "../utils/helper.js"
 import {
   KIND_BY_ADDRESS,

@@ -25,7 +25,8 @@ if (!existsSync(hermesc) || (process.platform === "linux" && process.arch !== "x
 
 // src/flows/ holds the flows and Tasks. They import front-core and the SDK and run where the engine
 // runs, the web wallet and the mobile app's hidden web view, not Hermes. S9's native PXE removes the
-// hidden web view: delete this skip then, and the check bundles the whole package again.
+// hidden web view: delete this skip then, and the check bundles the whole package again. The
+// package README describes this split.
 const SKIPPED_UNTIL_S9 = `flows${path.sep}`
 // A file outside src/flows/ that still runs front-core at run time cannot load in Hermes before S9
 // either. It says so on a line of its own, naming the issue that removes the skip:

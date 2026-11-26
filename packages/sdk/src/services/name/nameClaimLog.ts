@@ -14,7 +14,8 @@
  */
 
 import { getAbiItem, type Address, type Hex, type PublicClient } from "viem"
-import { NameRegistryAbi, readNameOf } from "@oxide/l1-contracts"
+import { NameRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { readNameOf } from "@obsidion/l1-contracts/name_registry.js"
 
 const NAME_CLAIMED_EVENT = getAbiItem({ abi: NameRegistryAbi, name: "NameClaimed" })
 

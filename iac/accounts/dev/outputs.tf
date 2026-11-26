@@ -25,3 +25,8 @@ output "feature_config_publish_role_arn" {
   description = "Set as the AWS_ROLE_ARN secret in the cdn-dev GitHub environment."
   value       = module.feature_config_publish.role_arn
 }
+
+output "oxide_periphery_deploy_role_arns" {
+  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-dev, oxide-periphery-devnext)."
+  value       = { for environment, role in module.oxide_periphery_deploy : environment => role.role_arn }
+}

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A withdrawal's hero states what left the balance: a backup add's fee once known, else the burn. */
 import { describe, expect, it } from "vitest"
-import { withdrawalHeroAmount } from "../../../src/ui/screens/WithdrawalDetailModal"
+import { withdrawalHeroAmount } from "../../../src/ui/withdraw/WithdrawalDetailModal"
 
 const E16 = 10n ** 16n
 const FEE = { amount: 70n * E16, hold: 60n * E16, returned: false }
