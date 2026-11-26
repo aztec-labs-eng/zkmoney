@@ -38,7 +38,11 @@ function openPage() {
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
     boot: () =>
-      bootWallet(config, { query, now, sign: nativeSign(window), payment }, { prove, storeKey }),
+      bootWallet(
+        config,
+        { query, now, pace, visible, rpId: __PASSKEY_RP_ID__, sign: nativeSign(window), payment },
+        { prove, storeKey },
+      ),
     query,
     lifecycle,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
