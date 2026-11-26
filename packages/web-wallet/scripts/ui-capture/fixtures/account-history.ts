@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/front-core"
-import { isDemoMode } from "../../../src/dev/demoFlag"
+import { captureDemo } from "./control"
 import * as actual from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 export * from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 
@@ -19,7 +19,9 @@ const STATUSES = {
 
 /** `?previousFixture=<state>`: Settings and the bell read the earlier address's move in that state. */
 export const selectAccountHistory: typeof actual.selectAccountHistory = (...args) => {
-  const name = isDemoMode() ? new URLSearchParams(location.search).get("previousFixture") : null
+  const name = captureDemo.active()
+    ? new URLSearchParams(location.search).get("previousFixture")
+    : null
   if (name === null) return actual.selectAccountHistory(...args)
   if (!Object.hasOwn(STATUSES, name))
     throw new WalletError("invariant", `Unknown previous fixture: ${name}`)
