@@ -197,6 +197,7 @@ export function Shell({
         key={account?.tag}
         engine={engine}
         contacts={account?.contacts?.all ?? NONE}
+        recent={account?.contacts?.complete ? account.contacts.recent : undefined}
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
         onOpen={onOpen}

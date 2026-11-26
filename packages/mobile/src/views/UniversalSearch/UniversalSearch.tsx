@@ -42,6 +42,8 @@ const ICONS: Record<SearchAction, IconName> = {
 interface Props {
   engine: EngineClient
   contacts: readonly EngineContact[]
+  /** The tags the account last paid or was paid by, newest first; absent until they are read. */
+  recent?: readonly string[]
   activity: readonly ActivityItem[]
   /** The account's own tag, which the search never offers. */
   ownTag?: string
@@ -65,6 +67,7 @@ interface Props {
 export function UniversalSearch({
   engine,
   contacts,
+  recent,
   activity,
   ownTag,
   onOpen,
@@ -83,14 +86,20 @@ export function UniversalSearch({
   const shown = query.trim()
     ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
     : []
-  const found = searchResults(query, { people: contacts, activity: shown }, now)
+  const people = recent
+    ? [
+        ...recent.flatMap((tag) => contacts.filter((c) => c.tag === tag)),
+        ...contacts.filter((c) => !recent.includes(c.tag)),
+      ]
+    : contacts
+  const found = searchResults(query, { people, activity: shown }, now)
   const { intent } = found
   const link = linkLike(query) ? query.trim() : undefined
   const tagLike = intent?.tag !== undefined || query.trim().startsWith("@")
   const matched = found.people.length + found.activity.length + found.actions.length > 0
-  // The registry is asked for one word only: a typed tag, or a word nothing here matched.
+  // The registry is asked for a typed send's tag or one word, with or without its @.
   const oneWord = !link && !/\s/.test(query.trim())
-  const lookupQuery = intent?.tag ?? (oneWord && (tagLike || !matched) ? query : "")
+  const lookupQuery = intent?.tag ?? (oneWord ? query : "")
   const lookup = useTagLookup(engine, contacts, lookupQuery, ownTag)
   const open = focused || query !== ""
   const frame = useSafeAreaFrame()
@@ -121,7 +130,9 @@ export function UniversalSearch({
   const registered = lookup.kind === "add-offer" ? [{ tag: lookup.tag }] : []
   const named: Payee[] =
     intent?.tag === undefined
-      ? []
+      ? recent
+        ? found.people
+        : []
       : exact
       ? [exact]
       : query.includes(`@${intent.tag}`)
@@ -139,12 +150,15 @@ export function UniversalSearch({
     if (scanned.kind === "send") onSend(scanned.tag)
     else if (scanned.kind === "contact") onOpen(scanned.contact)
   }
+  // Enter pays only the tag typed, never a suggestion or a look-alike; every request row is alike.
+  const target = intent?.kind === "send" ? offers.find((o) => o.tag === intent.tag) : offers[0]
   const submit = () => {
-    if (offers[0]) take(offers[0])
+    if (target) take(target)
     else if (next?.kind === "send" || next?.kind === "contact") go(next)
   }
-  // The registry's row shows for a tag, or when nothing here matched; a word it lacks is no result.
-  const lookupShown = offers.length === 0 && (tagLike || !matched)
+  // The registry's row shows for a tag it found, a typed tag, or when nothing here matched; a word
+  // it lacks is no result.
+  const lookupShown = offers.length === 0 && (tagLike || !matched || lookup.kind === "add-offer")
   const missing = lookup.kind === "none" || (lookup.kind === "not-found" && !tagLike)
 
   const results = open && (
@@ -154,9 +168,10 @@ export function UniversalSearch({
       automaticallyAdjustKeyboardInsets
       contentContainerStyle={styles.results}
     >
-      {offers.map((offer) => (
+      {offers.map((offer, index) => (
         <IntentRow
           key={offer.tag}
+          announce={index === 0}
           icon={offer.icon}
           title={offer.title}
           subtitle={givenName({ tag: offer.tag, name: offer.name ?? "" })}
@@ -200,7 +215,9 @@ export function UniversalSearch({
           }}
         />
       ))}
-      {found.actions.length > 0 && <GroupLabel>{copy.sections.actions}</GroupLabel>}
+      {found.actions.length > 0 && query.trim() !== "" && (
+        <GroupLabel>{copy.sections.actions}</GroupLabel>
+      )}
       {found.actions.map((action) => (
         <ListRow
           key={action}
@@ -284,11 +301,13 @@ function IntentRow({
   icon,
   title,
   subtitle,
+  announce = true,
   onPress,
 }: {
   icon: IconName
   title: string
   subtitle?: string
+  announce?: boolean
   onPress(): void
 }) {
   return (
@@ -297,7 +316,7 @@ function IntentRow({
       leading={<Disc icon={icon} tone="control" size={size.avatar} />}
       title={title}
       subtitle={subtitle}
-      announce
+      announce={announce}
       onPress={onPress}
     />
   )

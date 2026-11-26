@@ -97,9 +97,18 @@ describe("searchResults", () => {
       tag: "ada",
       amount: "1250.50",
     })
-    for (const query of ["send 0 to @ada", "send 10.555 to @ada", "send 1,25 to @ada", "send 10"])
+    for (const query of ["send 0 to @ada", "send 10.555 to @ada", "send 1,25 to @ada"])
       expect(find(query).intent).toBeUndefined()
     expect(find("send ada bob").intent).toBeUndefined()
+  })
+
+  it("suggests the first people given for a send that names nobody yet", () => {
+    const many = ["ada", "bob", "cleo", "dan"].map((tag) => ({ tag, name: tag }))
+    for (const query of ["send 10", "send 10 to", "send 10 to @"]) {
+      const found = searchResults(query, { people: many, activity }, NOW)
+      expect(found.intent).toEqual({ kind: "send", amount: "10" })
+      expect(found.people.map(({ tag }) => tag)).toEqual(["ada", "bob", "cleo"])
+    }
   })
 
   it("reads a typed request, with or without a tag", () => {

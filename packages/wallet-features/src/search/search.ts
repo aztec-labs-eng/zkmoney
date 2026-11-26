@@ -21,7 +21,7 @@ export type SearchAction = keyof typeof copy.actions
 
 /**
  * A send or request typed into the search, as "send 10 to @ada" or "request 10": the dollars typed,
- * and the tag without its @. A send always names one.
+ * and the tag without its @, once typed.
  */
 export interface Intent {
   kind: keyof typeof copy.intents
@@ -37,6 +37,7 @@ export interface SearchResults<P, A> {
 }
 
 const PEOPLE_SHOWN = 5
+const PEOPLE_SUGGESTED = 3
 const ACTIVITY_SHOWN = 20
 const DAY_MS = 24 * 60 * 60 * 1000
 const AMOUNT = /^\$?(\d[\d,]*(?:\.\d+)?)$/
@@ -47,7 +48,10 @@ const SEND_AMOUNT = /^\$?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?$/
 export const linkLike = (text: string) =>
   /^[a-z][a-z\d+.-]*:\/\/|^\S*zk\.money\S*$|^0x(?:[\da-f]{40}|[\da-f]{64})$/i.test(text.trim())
 
-/** What a typed query finds: a send or request it spells out, people, activity and pages. */
+/**
+ * What a typed query finds: a send or request it spells out, people, activity and pages. People
+ * keep the order given, so a caller passes the most recent first.
+ */
 export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   query: string,
   { people, activity }: { people: readonly P[]; activity: readonly A[] },
@@ -59,7 +63,12 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   if (linkLike(q)) return { people: [], activity: [], actions: [] }
   const intent = intentOf(q)
   if (intent) {
-    const named = intent.tag === undefined ? [] : matchPeople(people, intent.tag)
+    const named =
+      intent.tag !== undefined
+        ? matchPeople(people, intent.tag)
+        : intent.kind === "send"
+        ? people.slice(0, PEOPLE_SUGGESTED)
+        : []
     return { intent, people: named, activity: [], actions: [] }
   }
   return {
@@ -75,10 +84,11 @@ function intentOf(q: string): Intent | undefined {
   const kind = kinds.find((k) => (copy.intents[k].verbs as readonly string[]).includes(verb))
   if (!kind) return undefined
   const joins: readonly string[] = copy.intents[kind].joins
-  const words = rest.filter((word) => !joins.includes(word))
+  // A lone @ is a tag still being typed.
+  const words = rest.filter((word) => word !== "@" && !joins.includes(word))
   const typed = SEND_AMOUNT.exec(words.find((word) => AMOUNT.test(word)) ?? "")
   const tag = words.find((word) => !AMOUNT.test(word))?.replace(/^@/, "")
-  if (!typed || words.length !== (tag ? 2 : 1) || (kind === "send" && !tag)) return undefined
+  if (!typed || words.length !== (tag ? 2 : 1)) return undefined
   const amount = typed[1]!.replace(/,/g, "") + (typed[2] ?? "")
   if (!/[1-9]/.test(amount)) return undefined
   return tag ? { kind, amount, tag } : { kind, amount }
