@@ -13,11 +13,10 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
   decimalPlaces,
-  formatDateLabel,
-  formatTimeLabel,
   isDecimalAmount,
   isSafeAmountNumber,
 } from "@obsidion/front-core"
+import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
 export function shortAddr(value: string): string {

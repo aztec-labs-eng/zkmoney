@@ -14,7 +14,6 @@ import {
   isNativeEth,
   isZeroAddress,
   neverCreditsL2,
-  truncateMiddle,
   upgradeRunStatus,
   validateAddress,
   type ContactRow,
@@ -29,6 +28,7 @@ import {
   type TransactionStatus,
   type UpgradeRun,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { fmt } from "../../lib/fmt"
 import copy from "../activity/ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "../format"
