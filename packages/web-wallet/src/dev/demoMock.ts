@@ -4,10 +4,14 @@
  */
 import type { Address } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
-import { type BridgeInProvider, type Session, acrossBridge } from "@obsidion/front-core"
+import {
+  type BridgeInProvider,
+  type Session,
+  acrossBridge,
+  type PageLoaders,
+} from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import type { PageScreens } from "../app/sessionDeps"
-import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 
 export interface DemoMock {

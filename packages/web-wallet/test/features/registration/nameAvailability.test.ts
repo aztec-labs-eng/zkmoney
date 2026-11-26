@@ -1,9 +1,8 @@
 // @vitest-environment node
 /** The tag probe over the real account-service client, with `fetch` standing in for the service. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore, type PageChain } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
 import {
   drawTag,
   nameCheck,

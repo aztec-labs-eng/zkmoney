@@ -14,6 +14,8 @@ import {
   type OpenSourceChain,
   type ReadonlyStore,
   type SipaDeposits,
+  historicTokenContext,
+  type TeeSigners,
 } from "@obsidion/front-core/headless"
 import {
   createLocalMetadataMigrationSource,
@@ -27,7 +29,6 @@ import {
 } from "@obsidion/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows, type LinkSession } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"

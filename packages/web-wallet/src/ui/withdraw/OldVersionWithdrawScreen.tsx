@@ -12,11 +12,10 @@ import {
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
+import { savingsValue, refundedMoves, type L1ExitStage, type PageFacts } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../parts/format"

@@ -24,58 +24,45 @@ import {
   type DonationTotal,
   readEthUsd,
 } from "@obsidion/sdk"
+import type { RegistryTagResolution } from "../../core/services/RegistryTagResolver"
+import type { BridgeOutTracking } from "../../core/services/bridge/bridgeOutProvider"
+import type {
+  BridgeInProvider,
+  BridgeInQuote,
+  BridgeInQuoteRequest,
+} from "../../core/services/crossChain/types"
+import type { ScreeningVerdict } from "../../core/services/screening/PredicateScreeningService"
+import { DEPLOYMENT_TABLE_TTL_MS } from "../../oxide/chainFacts"
 import {
   createChainReads,
-  etherfiDeps,
-  l1PublicClient,
-  l1Transport,
-  type BridgeOutTracking,
   type ChainReads,
   type ChainReadsConfig,
-  type DepositTokensConfig,
-  type PageChainConfig,
-  type Service,
-  type TrackerRails,
-  DEFAULT_PORTAL_CAPACITY_POLICY,
-  DEPLOYMENT_TABLE_TTL_MS,
-  fleetSignerConnector,
-  keyedService,
-  fixed,
-  type BridgeInProvider,
-  type BridgeInQuote,
-  type BridgeInQuoteRequest,
   type L1AddressActivity,
-  type RequestInlinePacket,
-  type ScreeningVerdict,
+} from "../../oxide/chainReads"
+import {
+  DEFAULT_PORTAL_CAPACITY_POLICY,
   type PortalCapacityKey,
-  type PageChainCore,
-  type QueryEntry,
-  type QueryFactory,
-  type RegistryTagResolution,
-  type TagResolver,
-  type DepositTokens,
-  depositQuotes,
-  loadDepositTokens,
-  recordedRowToken,
-  type ArrivalGrid,
-  activeCapacityKey,
-  loadArrivalGrid,
-  withdrawalExecutor,
-  etherfiVerdicts,
-  type EtherfiAddressVerdict,
-  simulateSwapForTuple,
-  type ExecutorTerms,
-  type SwapArgs,
-  type SwapQuote,
-  swapQuotes,
-  type FasterWithdrawalQuote,
-  trackerRails,
-  withdrawalReads,
+} from "../../oxide/portalCapacityStore"
+import { fleetSignerConnector } from "../../tee/teeSignerSource"
+import { loadArrivalGrid, type ArrivalGrid } from "../deposits/arrivalGrid"
+import {
   bridgeInQueries,
   bridgeInSource,
   type BridgeChain,
   type BridgeProfile,
   type OriginTokenFacts,
+} from "../deposits/bridgeChains"
+import { activeCapacityKey } from "../deposits/depositCapacity"
+import { depositQuotes } from "../deposits/depositQuotes"
+import {
+  loadDepositTokens,
+  recordedRowToken,
+  type DepositTokens,
+  type DepositTokensConfig,
+} from "../deposits/depositTokens"
+import type { QueryEntry, QueryFactory } from "../runtime/query"
+import { fixed, keyedService, type Service } from "../runtime/service"
+import {
   acrossBridgeOut,
   bridgeOutQueries,
   type BridgeOutAsk,
@@ -85,13 +72,29 @@ import {
   type BridgeOutPriced,
   type BridgeOutProfile,
   type WebBridgeOut,
-  acrossBridge,
-  bridgeChainFor,
-  l1ChainFor,
-  type AcrossChainProfile,
-} from "@obsidion/front-core/headless"
-import type { AccountlessResolveResult } from "./requests/accountlessRequest"
-import { resolveTagViaRegistry } from "./contacts/registryResolution"
+} from "../withdrawals/bridgeOutQuote"
+import { etherfiVerdicts, type EtherfiAddressVerdict } from "../withdrawals/etherfiCheck"
+import { etherfiDeps } from "../withdrawals/etherfiClients"
+import { trackerRails, withdrawalReads } from "../withdrawals/executorReads"
+import type { FasterWithdrawalQuote } from "../withdrawals/fasterWithdrawalQuote"
+import {
+  simulateSwapForTuple,
+  type ExecutorTerms,
+  type SwapArgs,
+  type SwapQuote,
+} from "../withdrawals/routeQuote"
+import { swapQuotes } from "../withdrawals/swapQuotes"
+import { withdrawalExecutor } from "../withdrawals/withdrawalFee"
+import type { TrackerRails } from "../withdrawals/withdrawalTracker"
+import {
+  l1PublicClient,
+  l1Transport,
+  type PageChainConfig,
+  type PageChainCore,
+  type TagResolver,
+} from "./pageChain"
+import { acrossBridge, bridgeChainFor, l1ChainFor, type AcrossChainProfile } from "./walletChains"
+import { resolveTagTypeAhead } from "../contacts/registryResolution"
 
 /** The profile's Across bridge, as the page's reads read it: its chains, and the exit a burn pays. */
 export interface AcrossProfile extends BridgeProfile, BridgeOutProfile {
@@ -190,7 +193,7 @@ export function fleetUrl(
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-const paylinkSource = () => import("./paylink/paylinkSource")
+const paylinkSource = () => import("../paylinks/paylinkSource")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
 export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
@@ -272,7 +275,7 @@ export function createPageChain<E>(
   const { bridgeChainClient } = chainReads
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
   const tagResolutions = query<[string], RegistryTagResolution>("tagResolution", {
-    load: (tag) => resolveTagViaRegistry({ chain: reads }, tag),
+    load: (tag) => resolveTagTypeAhead({ chain: reads }, tag),
     stale: 0,
   })
 
@@ -379,8 +382,6 @@ export interface PageLoaders {
   slotGrid: () => Promise<ArrivalGrid>
   /** ETH's price in USD, at the feed's decimals. */
   ethUsd: () => Promise<bigint>
-  /** A pay page's request, resolved to its payee's address. */
-  accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
   donationTotal: (recipient: Address) => Promise<DonationTotal>
   /** A tag's Registry resolution. */

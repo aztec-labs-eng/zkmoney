@@ -3,18 +3,15 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
-import {
-  DEPLOYMENT_TABLE_TTL_MS,
-  memoryStore,
-  queries,
-  type DepositTokens,
-  type QueryEntry,
-} from "@obsidion/front-core/headless"
+import type { DepositTokens } from "../../../src/engine/deposits/depositTokens"
+import { queries, type QueryEntry } from "../../../src/engine/runtime/query"
+import { memoryStore } from "../../../src/engine/store/store"
+import { DEPLOYMENT_TABLE_TTL_MS } from "../../../src/oxide/chainFacts"
 import {
   DEPOSIT_TOKENS_RETRY_MS,
   depositTokenReads,
   type PageFacts,
-} from "../../src/flows/pageChain"
+} from "../../../src/engine/page/pageReads"
 
 const ROW_DAI = "0x00000000000000000000000000000000000000da" as Address
 const ROW_USDC = "0x00000000000000000000000000000000000000c6" as Address

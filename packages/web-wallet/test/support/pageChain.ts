@@ -1,6 +1,5 @@
 import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
-import { openPageChain, type PrimedReads } from "@obsidion/front-core"
-import { createPageChain } from "@obsidion/wallet-features/flows/pageChain"
+import { openPageChain, type PrimedReads, createPageChain } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../src/config/env"
 import { l1PublicClient } from "../../src/config/oxideTuple"
 import { testChain } from "./query"

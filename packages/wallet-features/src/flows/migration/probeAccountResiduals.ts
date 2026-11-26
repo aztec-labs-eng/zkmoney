@@ -23,6 +23,7 @@ import {
   PendingPaylinkMigrationStore,
   setupSipaDiscovery,
   type SourceChainKeys,
+  isReadableSource,
 } from "@obsidion/front-core/headless"
 import {
   detectHistoricDeployments,
@@ -32,7 +33,6 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { isReadableSource } from "./historicTokenContext"
 import {
   markRefundedSourceLinks,
   sourceFrozenEscrows,

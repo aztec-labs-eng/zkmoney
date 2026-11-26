@@ -25,6 +25,7 @@ import {
   type RequestInlinePacket,
   serviceStatus,
   loadDepositTokens,
+  resolveTagForCommit,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -44,7 +45,6 @@ import { useBack, useLinkSharing } from "../parts/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../shell/PxeBoot"
 import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
-import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"

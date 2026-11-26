@@ -5,13 +5,14 @@
  * resolution and commit never persists a stale record.
  */
 
-import { TagValidationError, type PageChainCore } from "@obsidion/front-core/headless"
+import { TagValidationError } from "../../core/services/RegistryTagResolver"
+import type { PageChainCore } from "../page/pageChain"
 
 /** What a resolution reads: the page's chain. */
 type RegistryPage = { chain: Pick<PageChainCore, "resolveTag"> }
 
 /** Type-ahead resolution over the cached manifest tuple. */
-export const resolveTagViaRegistry = (page: RegistryPage, tag: string) =>
+export const resolveTagTypeAhead = (page: RegistryPage, tag: string) =>
   page.chain.resolveTag(tag, { fresh: false, signIn: false })
 
 /** Commit-time resolution: fresh manifest fetch. */

@@ -6,26 +6,24 @@ import { Network } from "@obsidion/core/constants"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  ASSET_TUPLE_TIMEOUT_MS,
-  createPageWallet,
-  l1PublicClient,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  openPageChain,
-  queries,
   RESOLVER_OPERATOR_REUSE_MS,
+  l1PublicClient,
+  openPageChain,
   type PageChainConfig,
-  type PrimedReads,
-  type QueryEntry,
-} from "@obsidion/front-core/headless"
+} from "../../../src/engine/page/pageChain"
+import { queries, type QueryEntry } from "../../../src/engine/runtime/query"
+import { createPageWallet } from "../../../src/engine/runtime/wallet"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../../src/engine/store/store"
+import { ASSET_TUPLE_TIMEOUT_MS, type PrimedReads } from "../../../src/oxide/chainFacts"
 import {
   createPageChain,
   depositTokenReads,
   slotGrids,
   type PageChain,
   type PageReadsConfig,
-} from "../../src/flows/pageChain"
+} from "../../../src/engine/page/pageReads"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as const
 const PORTAL = address("a1")

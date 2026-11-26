@@ -10,9 +10,9 @@ import {
   type Page,
   type Requests,
   type Session,
+  verifyTag,
 } from "@obsidion/front-core/headless"
 import { tokenDecimalsForNetwork } from "@obsidion/sdk"
-import { verifyTag } from "./registryResolution"
 import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
 
 export async function resolveXmtpAddress(

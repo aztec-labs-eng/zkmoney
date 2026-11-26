@@ -21,7 +21,7 @@ vi.mock("../../src/platform/sourceGeneration", () => ({
 }))
 
 const { sourceChain } = await import("../../src/platform/sourceChain")
-const { isReadableSource } = await import("@obsidion/wallet-features/flows/migration/historicTokenContext")
+const { isReadableSource } = await import("@obsidion/front-core")
 
 const tuple = (portal: string, rollupVersion: string) =>
   ({ portal, rollupVersion } as OxideEnvTuple)
@@ -33,7 +33,10 @@ const l1Client = () => ({
   readContract: ({ functionName }: { functionName: string }) =>
     functionName === "$frozen" ? h.isFrozen() : undefined,
 })
-const page = { config, chain: { nodeGenerations: { isOther: h.otherGeneration }, l1Client } } as never
+const page = {
+  config,
+  chain: { nodeGenerations: { isOther: h.otherGeneration }, l1Client },
+} as never
 const current = tuple("0x" + "01".repeat(20), "7")
 const retired = tuple("0x" + "AB".repeat(20), "6")
 

@@ -31,6 +31,10 @@ import {
   depositCapacityRegistry,
   l1Balances,
   networkReadiness,
+  createPageReads,
+  depositTokenReads,
+  slotGrids,
+  verifyTag,
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
@@ -54,11 +58,6 @@ import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"
-import {
-  createPageReads,
-  depositTokenReads,
-  slotGrids,
-} from "@obsidion/wallet-features/flows/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
 import {
@@ -79,7 +78,6 @@ import {
   signPastUserMessage,
 } from "../../src/platform/pastUser/pastUserProver"
 import { createClaims } from "@obsidion/front-core"
-import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"

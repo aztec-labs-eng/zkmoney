@@ -17,6 +17,7 @@ import {
   paylinkWindowRevert,
   withdrawalLimitProblem,
   type BridgeOutChain,
+  paylinkTuple,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
@@ -57,7 +58,6 @@ import {
   useSwapSimulation,
   WithdrawalEstimate,
 } from "../withdraw/withdrawQuote"
-import { paylinkTuple } from "@obsidion/wallet-features/flows/paylink/paylinkSource"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"

@@ -24,13 +24,13 @@ import {
   type WalletKey,
   type WalletPlatform,
   WalletError,
+  resolveSignInTag,
 } from "@obsidion/front-core/headless"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
 import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import type { AskRules } from "../../registration/registrationAsk"
-import { resolveSignInTag } from "../contacts/registryResolution"
 import { type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "./findPasskeyByTag"

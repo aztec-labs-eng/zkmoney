@@ -8,6 +8,7 @@ import {
   type WalletAction,
   hasConnectStash,
   stashInboundConnect,
+  type PageFacts,
 } from "@obsidion/front-core"
 import { ScreeningProvider, useStartAssets, useStore } from "@obsidion/front-core/react"
 import {
@@ -105,7 +106,6 @@ import { SettingsScreen } from "./ui/settings/SettingsScreen"
 import { LeaveGuardMount } from "./ui/operations/LeaveGuardMount"
 import { KeepOpenNotice } from "./ui/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
-import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {

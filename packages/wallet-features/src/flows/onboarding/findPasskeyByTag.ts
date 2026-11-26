@@ -10,9 +10,9 @@ import {
   type Page,
   type PageChainCore,
   type PasskeyCredentialsByTag,
+  resolveSignInTagForCommit,
 } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
-import { resolveSignInTagForCommit } from "../contacts/registryResolution"
 import type { EnterResult } from "./oxideOnboarding"
 
 /** What a tag read reads of the page: its tag resolution and the account's installed keys. */

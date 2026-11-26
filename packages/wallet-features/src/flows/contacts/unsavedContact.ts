@@ -10,8 +10,9 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Session,
+  resolveTagForCommit,
+  resolveTagTypeAhead,
 } from "@obsidion/front-core/headless"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 /**
  * A registered tag opened from search but not saved. The contact page and its Send and Request
@@ -51,7 +52,7 @@ export async function lookUpUnsavedContact(
   const tag = normalizeTag(idOrTag)
   if (!tag || (self && normalizeTag(self) === tag)) return null
   try {
-    const resolution = await resolveTagViaRegistry(session.page, tag)
+    const resolution = await resolveTagTypeAhead(session.page, tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
     const { transfers, reads } = session

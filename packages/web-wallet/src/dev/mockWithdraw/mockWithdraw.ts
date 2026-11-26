@@ -22,10 +22,10 @@ import {
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
+  type PageLoaders,
 } from "@obsidion/front-core"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import { delay } from "../delay"
 import { ETHERFI_PROVIDER, type L1AddressActivity } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"

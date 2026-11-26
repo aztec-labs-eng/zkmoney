@@ -40,18 +40,16 @@ import {
   withdrawalRecipients,
   type WithdrawalRecord,
   type BridgeOutReads,
-} from "@obsidion/front-core/headless"
-import type { OperationHandle } from "../../operations/operations"
-import {
   assertPaylinkSwapSource,
   paylinkTuple,
   readPaylinkSource,
   type PaylinkSourcePage,
-} from "./paylinkSource"
+  historicTeeSigner,
+} from "@obsidion/front-core/headless"
+import type { OperationHandle } from "../../operations/operations"
 import { linkIdentity } from "./linkIdentity"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runLinkBurn } from "./linkBurn"
-import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {

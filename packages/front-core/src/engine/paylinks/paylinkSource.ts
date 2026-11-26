@@ -1,8 +1,8 @@
 import { decodePaylinkInline, readPaylinkEscrowNote } from "@obsidion/sdk"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { ChainFacts } from "@obsidion/front-core/headless"
-import { findHistoricTuple } from "../migration/historicTokenContext"
+import type { ChainFacts } from "../../oxide/chainFacts"
+import { findHistoricTuple } from "../page/historicTokenContext"
 
 /** What a link's source reads of its page: the pinned tuple, and the config the old ones are found by. */
 export interface PaylinkSourcePage {

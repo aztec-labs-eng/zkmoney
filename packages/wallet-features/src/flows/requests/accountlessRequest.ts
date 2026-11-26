@@ -56,6 +56,13 @@ export interface AccountlessResolveResult {
   deployment: LinkDeployment
 }
 
+declare module "@obsidion/front-core/headless" {
+  interface PageLoaders {
+    /** A pay page's request, resolved to its payee's address. */
+    accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  }
+}
+
 /**
  * Why the tag pin could not be checked, so the link's address is still the payee: the tag lookup
  * failed, the tag is gone, or it is on a retired rollup.

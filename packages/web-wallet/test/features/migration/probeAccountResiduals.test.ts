@@ -83,7 +83,7 @@ vi.mock("../../../../wallet-features/src/flows/migration/upgradeLock", () => ({
 vi.mock("../../../../wallet-features/src/flows/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
+vi.mock("../../../../front-core/src/engine/page/historicTokenContext", () => ({
   isReadableSource: h.isReadableSource,
 }))
 vi.mock("../../../../wallet-features/src/flows/migration/sourceFrozenEscrows", () => ({

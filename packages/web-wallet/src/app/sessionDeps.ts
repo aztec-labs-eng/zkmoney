@@ -40,6 +40,15 @@ import {
   networkReadiness,
   type NetworkReady,
   l1ChainFor,
+  verifyTag,
+  createPageChain,
+  createPageReads,
+  depositTokenReads,
+  fleetUrl,
+  slotGrids,
+  type PageChain,
+  type PageLoaders,
+  type PageReads,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -69,7 +78,6 @@ import { registrationCustody } from "@obsidion/wallet-features/flows/registratio
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
 import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
 import { createClaims, type Claims } from "@obsidion/front-core"
-import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
@@ -124,16 +132,6 @@ import {
 } from "@obsidion/front-core"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet } from "../session/l1Wallet"
-import {
-  createPageChain,
-  createPageReads,
-  depositTokenReads,
-  fleetUrl,
-  slotGrids,
-  type PageChain,
-  type PageLoaders,
-  type PageReads,
-} from "@obsidion/wallet-features/flows/pageChain"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"

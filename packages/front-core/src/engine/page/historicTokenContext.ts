@@ -4,12 +4,9 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  l1PublicClient,
-  portalContract,
-  type NodeGenerations,
-  type PageChainConfig,
-} from "@obsidion/front-core/headless"
+import { portalContract } from "../../oxide/oxideToken"
+import type { NodeGenerations } from "./nodeGenerations"
+import { l1PublicClient, type PageChainConfig } from "./pageChain"
 import {
   detectHistoricDeployments,
   TokenService,

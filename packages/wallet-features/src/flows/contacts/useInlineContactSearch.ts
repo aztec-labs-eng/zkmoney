@@ -4,10 +4,11 @@ import {
   normalizeTag,
   probeNameAvailability,
   type ContactRow,
+  resolveTagForCommit,
+  resolveTagTypeAhead,
 } from "@obsidion/front-core/headless"
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
 import type { ContactSession } from "./contactPay"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import {
   freshResolutionConfirms,
   inlinePanelState,
@@ -48,7 +49,7 @@ export function useInlineContactSearch(
 
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const resolveTag = useCallback(
-    (tag: string) => resolveTagViaRegistry(session.page, tag),
+    (tag: string) => resolveTagTypeAhead(session.page, tag),
     [session.page],
   )
   const book = useMemo(

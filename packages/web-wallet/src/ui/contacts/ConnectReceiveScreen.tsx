@@ -7,6 +7,7 @@ import {
   type Contact,
   stashInboundConnect,
   takeConnectStash,
+  verifyTag,
 } from "@obsidion/front-core"
 import {
   GradientInitialAvatar,
@@ -27,7 +28,6 @@ import {
   type ConnectPreview,
 } from "@obsidion/wallet-features/flows/contacts/connectReceive"
 import { tabStash } from "../../platform/storage/tabStash"
-import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 
 type ViewState =
   | { kind: "loading" }

@@ -121,6 +121,11 @@ import {
   type Transaction,
   bridgeFills,
   listedBridgeSymbol,
+  resolveTagForCommit,
+  type PageChain,
+  type PageLoaders,
+  type PageReads,
+  type PageReadsConfig,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -146,7 +151,6 @@ import {
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
-import { resolveTagForCommit } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
@@ -188,7 +192,6 @@ import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
-import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import type { PaylinkPage, PendingDepositsDevice } from "./paylink/sponsoredPaylink"
 import type { CatchUpAuth, CatchUpDeps } from "./identity/movedAccountCatchUp"
 import type { UpgradeLockPage } from "./migration/upgradeLock"

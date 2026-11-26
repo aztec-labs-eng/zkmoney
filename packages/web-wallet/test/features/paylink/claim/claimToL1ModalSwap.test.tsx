@@ -18,7 +18,7 @@ const { SOURCE } = vi.hoisted(() => ({
     token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
   },
 }))
-vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkSource", () => ({
+vi.mock("../../../../../front-core/src/engine/paylinks/paylinkSource", () => ({
   paylinkTuple: async () => SOURCE,
 }))
 vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))

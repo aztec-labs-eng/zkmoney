@@ -28,6 +28,7 @@ import {
   type Session,
   type TicketDevice,
   type TicketSignupStash,
+  resolveTagForCommit,
 } from "@obsidion/front-core/headless"
 import { refundedEntry } from "../../registration/admission"
 import { assertEarnedQuote } from "../../registration/earnedQuote"
@@ -39,7 +40,6 @@ import {
 import { receivedClaimTerms } from "../registration/receivedClaims"
 import { linkIdentity } from "../paylink/linkIdentity"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
-import { resolveTagForCommit } from "../contacts/registryResolution"
 import { redeemGoldenTicketForLink, type PreparedTicket } from "./goldenTicket"
 
 export type ClaimStatus = "reserved" | "claimed"

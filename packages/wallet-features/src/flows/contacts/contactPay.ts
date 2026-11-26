@@ -22,12 +22,13 @@ import {
   type SponsorParts,
   RAIL_REGISTERED,
   noteSubscribed,
+  resolveTagForCommit,
+  resolveTagTypeAhead,
 } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -64,7 +65,7 @@ export async function recipientUpgraded(
   tag: string,
 ): Promise<boolean> {
   try {
-    return (await resolveTagViaRegistry(session.page, tag)).status !== "staleRollup"
+    return (await resolveTagTypeAhead(session.page, tag)).status !== "staleRollup"
   } catch {
     return true
   }

@@ -147,9 +147,9 @@ async function loadBinder() {
   })
   const { testPageChain } = await import("../../support/pageChain")
   const page = { config, chain: testPageChain(config) }
-  const binder = await import("@obsidion/wallet-features/flows/contacts/registryResolution")
+  const binder = await import("@obsidion/front-core")
   return {
-    resolveTagViaRegistry: (tag: string) => binder.resolveTagViaRegistry(page, tag),
+    resolveTagViaRegistry: (tag: string) => binder.resolveTagTypeAhead(page, tag),
     resolveTagForCommit: (tag: string) => binder.resolveTagForCommit(page, tag),
     resolveSignInTag: (tag: string) => binder.resolveSignInTag(page, tag),
     resolveSignInTagForCommit: (tag: string) => binder.resolveSignInTagForCommit(page, tag),
@@ -161,7 +161,7 @@ async function loadBinder() {
 // evaluates a fresh graph (loadBinder).
 beforeAll(async () => {
   await import("../../../src/config/env")
-  await import("@obsidion/wallet-features/flows/contacts/registryResolution")
+  await import("@obsidion/front-core")
 })
 
 beforeEach(() => {

@@ -1,5 +1,4 @@
 import { WalletError } from "@obsidion/core/errors"
-import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
@@ -85,6 +84,10 @@ import {
   type Write,
   type PageChainCore,
   type BridgeOutReads,
+  assertPaylinkSwapSource,
+  readPaylinkSource,
+  findHistoricTuple,
+  historicTokenContext,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -120,7 +123,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"

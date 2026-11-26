@@ -50,7 +50,7 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
 }))
 const claimSponsorRail = vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } }))
 
-vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
+vi.mock("../../../../../front-core/src/engine/page/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(async () => null),
   historicTeeSigner: vi.fn(async () => ({ _id: "enclave" })),
 }))

@@ -77,7 +77,7 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
       functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
 }))
-vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
+vi.mock("../../../../../front-core/src/engine/page/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(),
   historicSponsorTargets: vi.fn(),
   historicTokenContext: vi.fn(),

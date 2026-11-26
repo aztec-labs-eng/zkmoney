@@ -16,7 +16,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   FrozenMetadataMigrationSource: class {},
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
-vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
+vi.mock("../../../../front-core/src/engine/page/historicTokenContext", () => ({
   historicTokenContext: vi.fn(),
 }))
 vi.mock("../../../../wallet-features/src/flows/migration/sourceSipaSources", () => ({

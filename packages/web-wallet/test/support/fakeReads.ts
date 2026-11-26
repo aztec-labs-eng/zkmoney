@@ -1,5 +1,4 @@
-import { service, type QueryEntry } from "@obsidion/front-core"
-import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
+import { service, type QueryEntry, type PageChain } from "@obsidion/front-core"
 import { testQuery } from "./query"
 
 type Field = {
