@@ -62,6 +62,19 @@ describe("signupTransition", () => {
       },
     ],
     [
+      "an account dropped for another passkey, the sheet staying up",
+      [
+        { type: "keys", keys: KEYS, address: "0xa", created: "0xa", recovered: false },
+        {
+          type: "passkeyReady",
+          passkey: { securityKey: false, deviceBound: false },
+          offered: true,
+        },
+        { type: "accountDropped", step: "create" },
+      ],
+      { step: "create", keys: undefined, rootPasskey: undefined },
+    ],
+    [
       "a tag chosen after a refusal",
       [
         { type: "checking", handle: "bob" },

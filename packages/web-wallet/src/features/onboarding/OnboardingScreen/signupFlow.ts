@@ -158,6 +158,7 @@ import {
   type InviteNote,
   type SignupEvent,
   type SignupState,
+  type Step,
 } from "./signupTransition"
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
@@ -658,13 +659,13 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
    * the next passkey is made for the new tag. The managers are asked to delete the passkeys this
    * page made for it; one from an earlier page load is left alone.
    */
-  const dropAccount = async () => {
+  const dropAccount = async (step?: Step) => {
     if (made) {
       const ids = [made.credentialId, madeBackup?.backup.credentialId]
       made = undefined
       madeBackup = undefined
       abandonOp()
-      dispatch({ type: "accountDropped" })
+      dispatch({ type: "accountDropped", ...(step && { step }) })
       for (const id of ids) if (id) io.discardPasskey(config.rpId, id)
       return
     }
@@ -677,7 +678,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
         ? accountBackupFor(passkeyMap, config.rpId, address)?.credentialId
         : undefined
     abandonOp()
-    dispatch({ type: "accountDropped" })
+    dispatch({ type: "accountDropped", ...(step && { step }) })
     await signOut(session.page)
     session = session.page.switchTo(activeNamespace(session.device))
     if (!madeHere) return
@@ -1913,7 +1914,8 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     /** The passkey-ready card's back: the held passkey is given up and another is made. */
     backFromReady: onTap(() => {
       if (!made) return
-      void dropAccount().then(createChosenAccount)
+      // Straight to the creation sheet, so the frame stays up and the step slides back.
+      void dropAccount("create").then(createChosenAccount)
     }),
     pickBackup: () => dispatch({ type: "backupPick" }),
     backFromBackup: () => dispatch({ type: "to", step: "ready" }),

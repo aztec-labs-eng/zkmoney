@@ -126,7 +126,8 @@ export type SignupEvent =
   | { type: "backupRefused" }
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
-  | { type: "accountDropped" }
+  /** `step` is where the screen goes next, so a sheet that stays up never closes between. */
+  | { type: "accountDropped"; step?: Step }
 
 const OP_ENDED = { modalBusy: false, busyPhase: "passkey" } as const
 
@@ -258,7 +259,7 @@ export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
       return {
         ...s,
         ...OP_ENDED,
-        step: "invite",
+        step: e.step ?? "invite",
         keys: undefined,
         address: undefined,
         created: undefined,
