@@ -782,8 +782,8 @@ The engine sits in front-core's `engine/<x>/`. The features sit in `wallet-featu
 wallet and the mobile app share: `src/<x>/` holds one feature each, and `src/session/` composes each
 **Session**'s **Tasks** and parts above every feature. Presentation code that several features
 share, such as `fmt` and the formatting of amounts, sits at the root of `src/`, below every feature.
-`wallet-features` holds `.ts` files only, with no JSX, and only its hook files, named `use*.ts`,
-import React.
+`wallet-features` holds `.ts` files only, with no JSX, DOM or browser globals, and only its hook
+files, named `use*.ts`, import React.
 
 Features are ranked, and a feature imports only features ranked below it, so there are no cycles.
 The web's `session/` imports no feature, and `platform/` imports only `platform/`. A component that
