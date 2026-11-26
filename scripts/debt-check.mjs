@@ -260,12 +260,12 @@ for (const [i, { file, line, text }] of added.entries()) {
 // Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
 // feature and nothing from app/, platform/ imports only platform/, no import joins two features
 // into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Every source
-// file sits in one of the Layout block's top-level folders, and under features/ in a domain's
-// folder. Engine code (stores, selectors, transitions, tasks) stays out of ui/ and component folders,
-// and a component on a lint list has its folder, copy file and CSS module. wallet-features holds
-// features that moved out of web-wallet, one folder each (`src/<x>/` for `features/<x>/`, and
-// `src/flows/<x>/` for its flows and Tasks): they join the same ranked graph, and nothing in
-// wallet-features imports web-wallet.
+// file sits in one of the Layout block's top-level folders, and under ui/ in a feature's folder,
+// ui/parts/ or ui/shell/. Engine code (stores, selectors, transitions, tasks) stays out of ui/ and
+// component folders, and a component on a lint list has its folder, copy file and CSS module.
+// wallet-features holds features that moved out of web-wallet, one folder each (`src/<x>/` for
+// `ui/<x>/`, and `src/flows/<x>/` for its flows and Tasks): they join the same ranked graph, and
+// nothing in wallet-features imports web-wallet.
 const SRC = "packages/web-wallet/src"
 const FEATURES = "packages/wallet-features/src"
 const FEATURES_PACKAGE = "@obsidion/wallet-features/"
@@ -281,6 +281,8 @@ const isSource = (f, dir) => f.startsWith(`${dir}/`) && /\.tsx?$/.test(f) && !f.
 const srcFiles = [...headFiles].filter((f) => isSource(f, SRC))
 const contents = readTree("HEAD", (f) => srcFiles.includes(f))
 const featureContents = readTree("HEAD", (f) => isSource(f, FEATURES))
+// The ui/ folders that hold no feature: the presentational parts and the page-level views.
+const UI_SHARED = new Set(["parts", "shell"])
 const areaOf = (file) => {
   if (file.startsWith(`${FEATURES}/`)) {
     const parts = path.posix.relative(FEATURES, file).split("/")
@@ -288,7 +290,7 @@ const areaOf = (file) => {
     return parts.length === 1 ? "wallet-features" : `features/${parts[0]}`
   }
   const parts = path.posix.relative(SRC, file).split("/")
-  if (parts[0] === "features" && parts.length > 2) return `features/${parts[1]}`
+  if (parts[0] === "ui" && parts.length > 2 && !UI_SHARED.has(parts[1])) return `features/${parts[1]}`
   return parts.length === 1 ? "(root)" : parts[0]
 }
 const featureOf = (area) => (area.startsWith("features/") ? area.slice(9) : undefined)
@@ -306,7 +308,7 @@ const folders = layoutFolders(preamble)
 for (const file of srcFiles) {
   const where = path.posix.relative(SRC, file)
   const [top, ...rest] = where.split("/")
-  if (!folders.has(top) || rest.length < (top === "features" ? 2 : 1)) layout.add(`outside ${where}`)
+  if (!folders.has(top) || rest.length < (top === "ui" ? 2 : 1)) layout.add(`outside ${where}`)
 }
 const featureEdges = new Map()
 const unranked = new Set()
@@ -447,7 +449,7 @@ const LAYOUT_WHY = {
   upward: why("Move the code wallet-features needs out of web-wallet, into wallet-features or below it", STRUCTURE),
   outside: why(
     `Move the file into one of the preamble's Layout folders: ${[...folders]
-      .map((name) => (name === "features" ? "features/<x>/" : `${name}/`))
+      .map((name) => (name === "ui" ? "ui/<x>/, ui/parts/, ui/shell/" : `${name}/`))
       .join(", ")}`,
     STRUCTURE,
   ),
