@@ -29,7 +29,7 @@ import {
   type UpgradeRun,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/deposit/depositPhase"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
 import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
 import { fmt } from "../../lib/fmt"

@@ -18,7 +18,7 @@ import {
 } from "@obsidion/front-core"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/deposit/depositPhase"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { useStore } from "@obsidion/front-core/react"
 import {
   railStage,

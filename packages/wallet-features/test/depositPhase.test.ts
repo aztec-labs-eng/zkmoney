@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { LIVE_DEPOSIT_PHASES } from "@obsidion/front-core/headless"
-import { DEPOSIT_PHASE_COPY } from "../../src/deposit/depositPhase"
+import { DEPOSIT_PHASE_COPY } from "../src/depositPhase"
 
 describe("the live phases", () => {
   it("are the phases whose copy has a live line", () => {

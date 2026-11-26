@@ -1,5 +1,5 @@
 import type { UpgradeStep } from "@obsidion/front-core/headless"
-import { DEPOSIT_PHASE_COPY } from "../deposit/depositPhase"
+import { DEPOSIT_PHASE_COPY } from "../depositPhase"
 import copy from "./upgradeStep.copy"
 
 /** Where an upgrade batch, leg or run stands, in words: a batch's own step, else its deposit's status. */

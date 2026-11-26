@@ -22,7 +22,7 @@ import {
 import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/deposit/depositPhase"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import type { AcrossBridge } from "@obsidion/config-client"
