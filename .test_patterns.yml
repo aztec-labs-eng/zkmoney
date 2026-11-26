@@ -60,6 +60,20 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2151: the two-rollup-frozen settlement case fails now and then with no related change, after ZKM-2006 closed,
+  # by running past its 120s limit. Retry only that timeout. Remove this entry once the deflake fixes its cause.
+  - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-frozen'
+    error_regex: "Test timed out in 120000ms"
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
+  # ZKM-2230: front-core's two-rollup metadata settlement e2e ran 120.4s against its 120s limit once on the new-ui
+  # stack (log 62f3f912153dfd9b) and passed on rerun. Retry only that timeout. Remove this entry once ZKM-2230 lands.
+  - regex: 'front-core test/e2e/metadataSettlement\.e2e\.ts -t two-rollup-deposits'
+    error_regex: 'Test timed out in 120000ms'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
   # ZKM-2305: the web wallet's auth service tests failed on one CI run (CI3 792791482d9b319d) for a PR that does not
   # touch platform/auth, and they pass locally. That log can't be read without credentials, so this entry has no
   # error_regex and retries any failure of this one command. Add one once a failure's log is read; remove this entry
