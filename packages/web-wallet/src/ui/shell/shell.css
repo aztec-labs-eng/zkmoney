@@ -1,4 +1,4 @@
-@import "./flow-layout.css";
+@import "../parts/flow/flow-layout.css";
 
 /* Phone convention: viewport width <=640px. Use ordinary @media (max-width: 640px) queries.
    The 960px onboarding and 1180px wider-layout cutovers retain their existing roles.
@@ -146,7 +146,7 @@
   top: 9.53%;
   width: 185.46%;
   height: 176.58%;
-  background: url("../assets/home/glow.webp") 0 0 / 100% 100% no-repeat;
+  background: url("../../assets/home/glow.webp") 0 0 / 100% 100% no-repeat;
 }
 /* The light theme's background: a pale wash in place of the raster glow. */
 :root[data-theme="light"] .ww-shell__glow {
