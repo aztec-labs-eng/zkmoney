@@ -1,12 +1,6 @@
-// Payments over an account, a token and an Operations store that exist only in this file.
+// Payments over an account and a token that exist only in this file.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import {
-  createOperations,
-  decodeRequestInline,
-  memoryBackend,
-  openDatabase,
-  type RegistryTagResolution,
-} from "@obsidion/front-core/headless"
+import { decodeRequestInline, type RegistryTagResolution } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 
@@ -28,15 +22,12 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
 })
 
 function payments(over: Partial<PaymentsDeps> = {}) {
-  const operations = createOperations({ db: openDatabase(memoryBackend()), now: () => NOW })
   const deps: PaymentsDeps = {
     account: { getAddress: () => SENDER },
     token: {
       fetchTokenInformation: () =>
         Promise.resolve({ address: TOKEN.toString(), name: "Dai", symbol: "DAI", decimals: 6 }),
     },
-    // These cases run no flow, so the Session holds only its operations.
-    session: { operations } as unknown as PaymentsDeps["session"],
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
     tag: "ada",
@@ -45,7 +36,7 @@ function payments(over: Partial<PaymentsDeps> = {}) {
     now: () => NOW,
     ...over,
   }
-  return { made: openPayments(deps), operations, deps }
+  return { made: openPayments(deps), deps }
 }
 
 describe("finding a name", () => {

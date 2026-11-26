@@ -14,6 +14,7 @@ import {
   valueOf,
   within,
   type Backoff,
+  type OperationRecord,
   type QueryFactory,
   type ReadonlyStore,
   type RuntimeDeps,
@@ -80,6 +81,8 @@ export interface OpenedAccount extends Payments {
   balance(): Promise<AccountBalance>
   activity: AccountActivity
   contacts: AccountContacts
+  /** The account's Operations still running, this page's or an earlier page's. */
+  running: ReadonlyStore<readonly OperationRecord[]>
   /** The Session's Stores and payments that the app reaches by name. */
   bridged: BridgedSession
   /** Stops the account's Session: its Tasks write no more. */
@@ -365,16 +368,15 @@ export function createEngine(deps: EngineDeps): Engine {
   const payment =
     <K extends BusyWork>(held: OpenedAccount, kind: K) =>
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
-      if (paying || held.running.get().some((r) => !r.background))
-        throw new WalletError("operation.running")
-      paying = true
+      if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
       const { flow, run } = held.bridged.payments[kind]
-      const typed = (params as { tag?: string }).tag
-      const tag = typed === undefined ? null : normalizeTag(typed)
-      const { amount } = params
+      const { amount, tag: typed } = params as { amount: string; tag?: unknown }
+      const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({ kind: "begin", work: kind, flow, amount, ...(tag && { tag }) })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.runtime.now()
       const handed = new AbortController()
+      // Nothing above may throw once this is set: only the `finally` below clears it.
+      paying = true
       try {
         const made = held.bridged
           .prepare()
@@ -383,8 +385,7 @@ export function createEngine(deps: EngineDeps): Engine {
           held.bridged.stores.operations,
           ({ records }) =>
             records.some(
-              (r) =>
-                r.flow === flow && !r.background && r.startedAt >= startedAt && r.state !== "local",
+              (r) => r.flow === flow && r.startedAt >= startedAt && r.state !== "local",
             ) || undefined,
           handed.signal,
         )
@@ -399,20 +400,15 @@ export function createEngine(deps: EngineDeps): Engine {
         paying = false
       }
     }
-  /** What the app reaches of the signed-in account, built once per account. */
-  let served: { held: OpenedAccount; bridged: Bridged } | undefined
   const bridge = storeBridge(
-    () => {
+    (): Bridged | undefined => {
       const held = opened.get()
-      if (!held) return undefined
-      if (served?.held !== held) {
-        const bridged: Bridged = {
+      return (
+        held && {
           stores: { ...held.bridged.stores, paymentRun: deps.payment.run },
           actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
         }
-        served = { held, bridged }
-      }
-      return served.bridged
+      )
     },
     (values) => deps.postStores?.(values),
   )

@@ -69,9 +69,9 @@ export type EnginePayment = {
  * The page's run's Operation: the newest of the run's flow that began with it. The page runs one
  * payment at a time, so no other of that flow can begin in between.
  */
-export const runOperation = (run: PaymentRun, operations: readonly OperationView[]) =>
+const operationOfRun = (run: PaymentRun, operations: readonly OperationView[]) =>
   operations
-    .filter((r) => r.flow === run.flow && !r.background && r.startedAt >= run.startedAt)
+    .filter((r) => r.flow === run.flow && r.startedAt >= run.startedAt)
     .sort((a, b) => b.startedAt - a.startedAt)[0]
 
 /**
@@ -135,7 +135,7 @@ export function followPayment(
   let stops: (() => void)[] = []
   const update = () => {
     const r = run.get()
-    const operation = r && runOperation(r, operations.get()?.records ?? [])
+    const operation = r && operationOfRun(r, operations.get()?.records ?? [])
     if (operation && operation.state !== "local" && seen?.operationId !== operation.operationId)
       seen = { operationId: operation.operationId, at: now() }
     const next = paymentOf(r, operation, seen?.at ?? now(), now())

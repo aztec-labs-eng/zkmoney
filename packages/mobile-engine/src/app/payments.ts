@@ -7,11 +7,8 @@ import {
   normalizeTag,
   randomCodeRequestId,
   RequestLinkMintError,
-  type OperationRecord,
-  type ReadonlyStore,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
-import type { SendSession } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   encodeLinkFragment,
   encodePaylinkInline,
@@ -29,11 +26,9 @@ export interface PaymentsDeps {
   account: Pick<ObsidionAccount, "getAddress">
   /** Main's token. */
   token: Pick<TokenService, "fetchTokenInformation">
-  /** The account's Session, whose Operations say what runs. */
-  session: Pick<SendSession, "operations">
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
-  /** The account's name, which a payment carries and a request link asks for. */
+  /** The account's name, which a request link asks for. */
   tag: string
   /** What a link names its rollup by. */
   networkId: string
@@ -45,8 +40,6 @@ export interface PaymentsDeps {
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   createRequestLink(request: Payment): Promise<{ url: string }>
-  /** The account's Operations still running, this page's or an earlier page's. */
-  running: ReadonlyStore<readonly OperationRecord[]>
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
@@ -90,7 +83,5 @@ export function openPayments(deps: PaymentsDeps): Payments {
         throw e
       }
     },
-
-    running: deps.session.operations.running,
   }
 }

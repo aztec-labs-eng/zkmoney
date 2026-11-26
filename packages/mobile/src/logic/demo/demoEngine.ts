@@ -117,7 +117,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
         ? all.map((c) => (c.tag === tag ? saved(c) : c))
         : [...all, { tag, name: copy.names[tag] ?? tag, address }],
     )
-  /** The demo's payment, which a real page derives from its run and its Operation. */
+  /** The demo's payment, which the app derives from the page's run and its Operation. */
   let payment: EnginePayment | undefined
   const paymentListeners = new Set<() => void>()
   const step = (next: EnginePayment | undefined) => {
@@ -246,7 +246,6 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       set({ ...state, prefs: { hideBalances: false, ...state.prefs, ...changes } })
       return null
     },
-    // ponytail: the demo serves no Store: its screens read `payment`.
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
   }
@@ -276,7 +275,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
     passkeyDomain: undefined,
-    // ponytail: the demo's screens read EngineState alone; it serves no Store yet.
+    // ponytail: the demo serves no Store: its screens read EngineState and `payment`.
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),

@@ -25,7 +25,7 @@ import {
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { createPaymentStage } from "../src/app/paymentStage"
-import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { openPayments } from "../src/app/payments"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type { BridgedSession } from "../src/app/bridged"
@@ -542,10 +542,6 @@ describe("engine sign-in with a passkey that carries no tag", () => {
         fetchTokenInformation: () =>
           Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
       },
-      // A request link runs no flow.
-      session: {
-        operations: { running: memoryStore<readonly OperationRecord[]>([]).readonly },
-      } as PaymentsDeps["session"],
       resolveTag: () => Promise.resolve({ status: "notFound" }),
       tag,
       networkId: ROLLUP,
@@ -706,6 +702,14 @@ describe("engine payments", () => {
     expect(page.stored[1]).toEqual({ o: { records: [], loaded: true, failed: false } })
   })
 
+  it("takes the next payment after a request whose params it could not read", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", "null")).toMatchObject({ ok: false })
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
   it("names a send's payee in its registered form, however the request typed it", async () => {
     const page = (open = running(holding(account())))
     await page.settled()
@@ -766,7 +770,6 @@ describe("engine payments", () => {
     const op = (flow: string, state: OperationView["state"], startedAt: number): OperationView => ({
       operationId: `${flow}-${startedAt}`,
       flow,
-      summary: "",
       state,
       startedAt,
     })

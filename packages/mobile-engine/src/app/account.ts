@@ -255,7 +255,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const payments = openPayments({
       account,
       token: main,
-      session,
       resolveTag,
       tag,
       networkId: wallet.networkId,
@@ -292,6 +291,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     return {
       ...payments,
+      running: session.operations.running,
       activity,
       contacts,
       bridged: bridgedSession(session, {

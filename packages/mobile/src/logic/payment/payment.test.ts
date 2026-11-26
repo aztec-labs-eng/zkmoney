@@ -341,7 +341,6 @@ const RUN: PaymentRun = {
 const op = (state: OperationView["state"], more: Partial<OperationView> = {}): OperationView => ({
   operationId: "send-1",
   flow: "send",
-  summary: "$25.00 to @leo",
   state,
   startedAt: NOW - 8_000,
   ...(state !== "local" && { txHash: HASH }),
@@ -442,11 +441,10 @@ test("the payment Store joins the run with its own Operation alone, and moves on
     const seen: (EnginePayment | undefined)[] = []
     const stop = payment.subscribe(() => seen.push(payment.get()))
     run.set(RUN)
-    // Another flow's Operation, a background one and one from before the run are not this payment's.
+    // Another flow's Operation and one from before the run are not this payment's.
     operations.set({
       records: [
         op("sent", { flow: "paylink-create" }),
-        op("sent", { background: true }),
         op("sent", { startedAt: RUN.startedAt - 1 }),
       ],
       loaded: true,
@@ -456,7 +454,6 @@ test("the payment Store joins the run with its own Operation alone, and moves on
     operations.set({ records: [op("sent")], loaded: true, failed: false })
     assert.deepEqual(payment.get(), { ...SEND, step: "sent", since: NOW, txHash: HASH })
     mock.timers.tick(INCLUDED_WAIT_MS)
-    assert.equal(payment.get()?.step === "settled" && payment.get(), payment.get())
     assert.deepEqual(
       seen.map((p) => p && [p.step, "inBlock" in p && p.inBlock]),
       [

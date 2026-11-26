@@ -1,6 +1,6 @@
 // The signed-in Session's Stores and payments, as the app reaches them by name.
 import { WalletError } from "@obsidion/core/errors"
-import { normalizeTag } from "@obsidion/front-core/headless"
+import { derived, normalizeTag, type OperationRecord } from "@obsidion/front-core/headless"
 import {
   sendToContact,
   type SendSession,
@@ -10,7 +10,7 @@ import {
   voucherAvailable,
   type CreateLinkSession,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import type { BridgedActions, BusyWork } from "../protocol"
+import type { BridgedActions, BusyWork, OperationView } from "../protocol"
 import type { Bridged } from "./storeBridge"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
@@ -43,13 +43,32 @@ export interface BridgedDeps extends Pick<BridgedSession, "prepare"> {
   networkId: string
 }
 
+/** An Operation without its flow's payload, which the app does not read. */
+const operationView = (r: OperationRecord): OperationView => ({
+  operationId: r.operationId,
+  flow: r.flow,
+  state: r.state,
+  startedAt: r.startedAt,
+  ...(r.txHash && { txHash: r.txHash }),
+  ...(r.failure && { failure: { code: r.failure.code } }),
+  ...(r.endedAt !== undefined && { endedAt: r.endedAt }),
+})
+
 export function bridgedSession(
   session: SendSession & CreateLinkSession,
   deps: BridgedDeps,
 ): BridgedSession {
   return {
     prepare: deps.prepare,
-    stores: { operations: session.operations.view },
+    // ponytail: every listed Operation the Session keeps crosses on each change; bridge only recent
+    // ones if a long history makes the message slow.
+    stores: {
+      operations: derived([session.operations.view], ({ records, loaded, failed }) => ({
+        records: records.filter((r) => !r.background).map(operationView),
+        loaded,
+        failed,
+      })),
+    },
     payments: {
       send: {
         flow: "send",

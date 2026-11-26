@@ -7,7 +7,6 @@ import type { OperationView, PaymentRun } from "../src/protocol"
 const op = (operationId: string, state: OperationView["state"]): OperationView => ({
   operationId,
   flow: "send",
-  summary: "$1 to @ana",
   state,
   startedAt: 1,
 })

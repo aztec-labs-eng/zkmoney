@@ -2,18 +2,14 @@
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 
 /**
- * A user transaction's Operation, as the app reads it: front-core's `OperationRecord`, with the
- * fields a screen draws. The page checks that its records fit this type.
+ * A user transaction's Operation, as the app reads it: front-core's `OperationRecord` without its
+ * flow's payload.
  */
 export interface OperationView {
   operationId: string
   flow: string
-  summary: string
   state: "local" | "sent" | "settled" | "failed"
-  background?: boolean
   startedAt: number
-  /** When the wallet began proving it. */
-  provingStartedAt?: number
   txHash?: string
   failure?: { code: string }
   endedAt?: number
