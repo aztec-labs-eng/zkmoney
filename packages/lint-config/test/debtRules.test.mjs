@@ -98,6 +98,25 @@ test("a top-level class instance or static instance is module state", async () =
     assert.equal(await moduleState(code), 1, code)
 })
 
+test("a top-level const that starts empty is module state", async () => {
+  for (const code of [
+    "export const seen: string[] = []\n",
+    "export const memo: { id?: string } = {}\n",
+    "export const flows = [] as string[]\n",
+  ])
+    assert.equal(await moduleState(code), 1, code)
+})
+
+test("a read-only empty const, a filled table or an empty value made per call is not module state", async () => {
+  for (const code of [
+    "export const NONE: readonly string[] = []\n",
+    "export const NO_SOURCES: Readonly<{ a?: number }> = {}\n",
+    "export const TABLE = [1, 2]\n",
+    "export const make = () => { const rows: number[] = []; return rows }\n",
+  ])
+    assert.equal(await moduleState(code), 0, code)
+})
+
 test("a value builtin or an instance made per call is not module state", async () => {
   for (const code of [
     "export const encoder = new TextEncoder()\n",

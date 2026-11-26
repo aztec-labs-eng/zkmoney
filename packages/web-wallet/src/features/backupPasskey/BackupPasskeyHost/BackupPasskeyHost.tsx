@@ -55,7 +55,6 @@ import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backup
 import { useBackupEntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
-import { isDemoMode } from "../../../dev/demoFlag"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
@@ -122,8 +121,8 @@ function EntryReads({
   const allowance = useSponsoredAllowance(session)
   const account = useStore(session.identity, (s) => s.value?.address)
   const chain = useBackupEntryFacts(session, verified, {
-    holdings: useOldVersionHoldings(session, isDemoMode()),
-    upgrade: useUpgradeLock(session, account, isDemoMode()).state,
+    holdings: useOldVersionHoldings(session, session.page.demo.active()),
+    upgrade: useUpgradeLock(session, account, session.page.demo.active()).state,
   })
   const registering = useSponsoredRailPending(session)
   const railFailed = useSponsoredRailReadFailed(session)

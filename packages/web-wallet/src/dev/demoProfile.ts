@@ -6,6 +6,7 @@
  * from `DEMO_OXIDE_TUPLE` (whose portal this pointer names) before anything could dial the manifest.
  */
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
+import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import type { ResolveBootConfigInput } from "../config/env"
 import { DEMO_ACROSS_EXIT, DEMO_OXIDE_TUPLE } from "./demoFixtures"
 
@@ -90,11 +91,13 @@ export function demoFeatures(): Record<string, unknown> {
  */
 export function demoBootInput(
   base: Record<string, string | undefined> = import.meta.env,
-): Pick<ResolveBootConfigInput, "env" | "fetchImpl" | "demoStorage"> {
+): Pick<ResolveBootConfigInput, "env" | "fetchImpl" | "demoStorage" | "swapChainId"> {
+  const swapChainId = Number(MAINNET_CHAIN_ID)
   if (base.MODE === "ui-capture")
-    return { env: base, demoStorage: true, fetchImpl: captureFetch(base) }
+    return { env: base, demoStorage: true, swapChainId, fetchImpl: captureFetch(base) }
   return {
     demoStorage: true,
+    swapChainId,
     env: {
       ...base,
       VITE_NETWORK: "sandbox",

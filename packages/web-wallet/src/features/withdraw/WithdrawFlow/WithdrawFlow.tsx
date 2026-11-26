@@ -226,7 +226,7 @@ export function WithdrawFlow({
 }: {
   entry: WithdrawFlowEntry
   /** The bridge chains, in profile order. */
-  routes: BridgeOutChain[]
+  routes: readonly BridgeOutChain[]
   l1ChainId: number
   onClose: () => void
   /** Where it opens, in place of its first step. */
@@ -235,8 +235,8 @@ export function WithdrawFlow({
   const analytics = useAnalytics()
   const session = useSession()
   const { page } = session
-  const { config } = page
-  const { l1AddressUrl } = l1Links(config)
+  const { config, demo } = page
+  const { l1AddressUrl } = l1Links({ config, demo })
   const statuses = [
     useStore(session.wallet, serviceStatus),
     useStore(session.account ?? NO_SERVICE, serviceStatus),

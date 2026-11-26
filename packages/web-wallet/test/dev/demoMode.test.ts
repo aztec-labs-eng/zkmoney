@@ -14,6 +14,7 @@ import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { Page } from "../../src/app/sessionDeps"
+import type { DemoMode } from "../../src/dev/demoFlag"
 import { DEMO_ROLLUP } from "../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -70,6 +71,8 @@ let config: WebWalletConfig
 let seeded: Page
 /** Every page this test seeded, whose sessions close after it. */
 const pages: Page[] = []
+/** The test page's demo switch, as the wallet's entry builds it: it reads the address on first use. */
+let demo: DemoMode
 /** The seeded page's open session. */
 const seededSession = () => seeded.current.open.get()!
 async function bootConfig() {
@@ -83,7 +86,7 @@ async function bootConfig() {
 async function seed(scenario: string): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  const page = await seedDemo(scenario as never, boot)
+  const page = await seedDemo(scenario as never, boot, demo)
   if (page) pages.push((seeded = page))
   return page !== null
 }
@@ -99,6 +102,7 @@ beforeEach(async () => {
   sessionStorage.clear()
   window.history.replaceState({}, "", "/")
   vi.spyOn(console, "info").mockImplementation(() => {})
+  demo = (await import("../../src/dev/demoFlag")).createDemoMode()
 })
 
 /** The open session's withdrawals, once its migration is saved. */
@@ -122,55 +126,53 @@ afterEach(async () => {
 })
 
 describe("demo flag", () => {
-  const flag = () => import("../../src/dev/demoFlag")
+  /** A page load's demo switch. */
+  const reload = async () => (await import("../../src/dev/demoFlag")).createDemoMode()
 
   it("activates on ?demo=<scenario>", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
-    const { demoScenario, isDemoMode } = await flag()
-    expect(demoScenario()).toBe("activity")
-    expect(isDemoMode()).toBe(true)
+    expect(demo.scenario()).toBe("activity")
+    expect(demo.active()).toBe(true)
   })
 
   it("picks the flagship scenario for a bare ?demo", async () => {
     window.history.replaceState({}, "", "/?demo")
-    expect((await flag()).demoScenario()).toBe("recovery")
+    expect(demo.scenario()).toBe("recovery")
   })
 
   it("boots the real app on an unknown scenario", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     window.history.replaceState({}, "", "/?demo=nope")
-    expect((await flag()).isDemoMode()).toBe(false)
+    expect(demo.active()).toBe(false)
     expect(warn).toHaveBeenCalled()
   })
 
   it("stays on after in-app navigation drops the query string", async () => {
     window.history.replaceState({}, "", "/?demo=recovery")
-    const { demoScenario } = await flag()
-    expect(demoScenario()).toBe("recovery")
+    expect(demo.scenario()).toBe("recovery")
     window.history.replaceState({}, "", "/activity")
-    expect(demoScenario()).toBe("recovery")
+    expect(demo.scenario()).toBe("recovery")
   })
 
   it("survives a reload of a route that carries no query string", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
-    expect((await flag()).demoScenario()).toBe("activity")
-    vi.resetModules()
+    expect(demo.scenario()).toBe("activity")
     window.history.replaceState({}, "", "/activity")
-    expect((await flag()).demoScenario()).toBe("activity")
+    expect((await reload()).scenario()).toBe("activity")
   })
 
   it("clears on ?demo=off", async () => {
     window.history.replaceState({}, "", "/?demo=recovery")
-    expect((await flag()).demoScenario()).toBe("recovery")
-    vi.resetModules()
+    expect(demo.scenario()).toBe("recovery")
     window.history.replaceState({}, "", "/?demo=off")
-    expect((await flag()).demoScenario()).toBe(null)
+    expect((await reload()).scenario()).toBe(null)
   })
 })
 
 describe("explorer links", () => {
   const l1TxUrl = async () =>
-    (await import("../../src/ui/detailRows")).l1Links((await bootConfig()).config).l1TxUrl
+    (await import("../../src/ui/detailRows")).l1Links({ config: (await bootConfig()).config, demo })
+      .l1TxUrl
 
   it("links L1 hashes in demo mode, where the chain carries no explorer", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
@@ -308,8 +310,7 @@ describe("existing wallet guard", () => {
   it("refuses to seed over an identity already in the demo partition and boots the real app", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     window.history.replaceState({}, "", "/?demo=recovery")
-    const { isDemoMode, demoScenario } = await import("../../src/dev/demoFlag")
-    expect(demoScenario()).toBe("recovery")
+    expect(demo.scenario()).toBe("recovery")
 
     await openWalletStore(DEMO_ROLLUP, { persistent: false })
     const alice = await saveAlice()
@@ -320,7 +321,7 @@ describe("existing wallet guard", () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining("refusing to seed"))
     expect((await alice())?.handle).toBe("alice")
     expect(localStorage.getItem("obsidion.marker")).toBe("untouched")
-    expect(isDemoMode()).toBe(false)
+    expect(demo.active()).toBe(false)
     expect(sessionStorage.getItem("webwallet.demo")).toBe(null)
   })
 
@@ -346,7 +347,6 @@ describe("existing wallet guard", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     window.history.replaceState({}, "", "/?demo=recovery")
     await bootConfig()
-    const { isDemoMode } = await import("../../src/dev/demoFlag")
     const { WebPasskeyIdentityMap } = await import("../../src/platform/auth/WebPasskeyIdentityMap")
     const { openDatabase } = await import("@obsidion/front-core")
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
@@ -364,7 +364,7 @@ describe("existing wallet guard", () => {
 
     expect(error).toHaveBeenCalledWith(expect.stringContaining("refusing to seed"))
     expect(localStorage.getItem("obsidion.marker")).toBe("untouched")
-    expect(isDemoMode()).toBe(false)
+    expect(demo.active()).toBe(false)
   })
 
   it("reseeds over its own identity from a prior visit", async () => {

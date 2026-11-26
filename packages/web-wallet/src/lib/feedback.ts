@@ -1,4 +1,4 @@
-import { isDemoMode } from "../dev/demoFlag"
+import type { DemoMode } from "../dev/demoFlag"
 import { analyticsUrl, appVersion, type Analytics } from "./analytics"
 
 export type FeedbackPayload = {
@@ -16,8 +16,9 @@ export type FeedbackPayload = {
 export async function sendFeedback(
   payload: FeedbackPayload,
   analytics: Pick<Analytics, "reportId">,
+  demo: Pick<DemoMode, "active">,
 ): Promise<boolean> {
-  if (isDemoMode()) return true
+  if (demo.active()) return true
   if (!analyticsUrl) return false
   try {
     const res = await fetch(`${analyticsUrl}/feedback`, {

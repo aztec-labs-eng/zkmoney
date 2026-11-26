@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import type { PaylinkLifecycleEvent } from "@obsidion/front-core"
 import { createContext, useContext } from "react"
-import { isDemoMode } from "../dev/demoFlag"
+import type { DemoMode } from "../dev/demoFlag"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { removeOlderAnalyticsIds } from "../platform/storage/storageMigrations/analyticsIds"
 import { tabStash } from "../platform/storage/tabStash"
@@ -279,9 +279,12 @@ export type SignupEvent = { event: "passkey_ceremony" | OnboardingEvent; props?:
  * footing the campaign's pings have always used: no session id, no viewport, no cookie, and no
  * consent answer consulted. The build version rides along and the API keeps it off the export.
  */
-export function fireSignupEvent({ event, props }: SignupEvent): void {
+export function fireSignupEvent(
+  demo: Pick<DemoMode, "active">,
+  { event, props }: SignupEvent,
+): void {
   try {
-    if (!analyticsUrl || isDemoMode()) return
+    if (!analyticsUrl || demo.active()) return
     postWithoutCookies("/events", {
       event,
       platform: SIGNUP_PLATFORM,
@@ -368,9 +371,9 @@ export interface Analytics {
   readonly passkeys: WalletPasskeys
 }
 
-export function createAnalytics(landing: Landing): Analytics {
+export function createAnalytics(landing: Landing, demo: Pick<DemoMode, "active">): Analytics {
   let consentGranted: () => boolean = () => false
-  const enabled = () => !!analyticsUrl && !isDemoMode() && consentGranted()
+  const enabled = () => !!analyticsUrl && !demo.active() && consentGranted()
   const baseIdMemory: { id?: string } = {}
   /**
    * Base metrics identifier (ULT-740). Strictly local: it never leaves the device and no backend,
@@ -416,7 +419,7 @@ export function createAnalytics(landing: Landing): Analytics {
     }
   }
   const fireOnboardingEvent = (event: OnboardingEvent, props?: AnalyticsProps): void =>
-    fireSignupEvent({
+    fireSignupEvent(demo, {
       event,
       props: ATTRIBUTED_EVENTS.has(event) ? { ...props, ...landing.attribution() } : props,
     })
@@ -428,7 +431,7 @@ export function createAnalytics(landing: Landing): Analytics {
         typeof props?.flow === "string" &&
         SIGNUP_FLOWS.has(props.flow)
       ) {
-        return fireSignupEvent({ event, props })
+        return fireSignupEvent(demo, { event, props })
       }
       if (!enabled()) return
       postJson("/events", {

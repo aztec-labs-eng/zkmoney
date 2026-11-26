@@ -3,6 +3,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../support/demo"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { paylinkPh } from "@obsidion/front-core"
@@ -27,7 +28,7 @@ const PAYLOAD = {
 async function pageAnalytics() {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  return createAnalytics(captureLanding())
+  return createAnalytics(captureLanding(), testDemo())
 }
 
 describe("firePaylinkEvent", () => {

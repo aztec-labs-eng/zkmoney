@@ -63,7 +63,6 @@ import { formatUnits, type Address } from "viem"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { useAnalytics } from "../../../lib/analytics"
-import { isDemoMode } from "../../../dev/demoFlag"
 import {
   migrationSource,
   reportMigrationError,
@@ -397,7 +396,7 @@ export function MigrationDetectionMount() {
       ? bootChoice.choose
       : upgradeMovedFunds(session.page, account)
   const mainBalance = useStore(balances.view)
-  const oldHoldings = useOldVersionHoldings(session, isDemoMode())
+  const oldHoldings = useOldVersionHoldings(session, session.page.demo.active())
   // Old versions not read yet hold the boot sync open.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -1463,7 +1462,11 @@ export function MigrationDetectionMount() {
     return () => clearTimeout(timer)
   }, [session.page, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
-  const lock = useUpgradeLock(session, obsidionAccount?.getAddress().toString(), isDemoMode())
+  const lock = useUpgradeLock(
+    session,
+    obsidionAccount?.getAddress().toString(),
+    session.page.demo.active(),
+  )
   const recordState = useRecordState(session)
   const cleared = !upgradeVerdict({
     upgrade: state,

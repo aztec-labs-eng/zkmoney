@@ -5,6 +5,7 @@
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
 import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { testDemo } from "../support/demo"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
 import type { BackupAddContext } from "../../src/lib/backupPasskeyTelemetry"
@@ -37,7 +38,7 @@ afterEach(() => {
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  const analytics = createAnalytics(captureLanding())
+  const analytics = createAnalytics(captureLanding(), testDemo())
   analytics.bindConsent(() => consent)
   return {
     analytics,

@@ -4,7 +4,6 @@ import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../../support/identity"
-import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
 import { closeTestSession, pageRoot } from "../../../support/page"
 
 const useSponsoredRailPending = vi.fn()
@@ -48,8 +47,6 @@ describe("gates on the wallet's flows", () => {
     await checkUpgradeLock(lockPage, "0xdef")
     await openTestSession().registrations.ready
     window.history.replaceState({}, "", "/")
-    sessionStorage.removeItem("webwallet.demo")
-    resetDemoFlagForTests()
     await setIdentity(null)
     useSponsoredRailPending.mockReset()
     useSponsoredRailPending.mockReturnValue(false)
@@ -62,8 +59,6 @@ describe("gates on the wallet's flows", () => {
     act(() => root.unmount())
     host.remove()
     window.history.replaceState({}, "", "/")
-    sessionStorage.removeItem("webwallet.demo")
-    resetDemoFlagForTests()
   })
 
   describe("the upgrade", () => {

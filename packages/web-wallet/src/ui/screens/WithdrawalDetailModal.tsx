@@ -156,8 +156,8 @@ export function WithdrawalDetailModal({
   onOpenPasskeys?: () => void
   onClose: () => void
 }) {
-  const { config } = useSession().page
-  const { l1TxUrl, l1AddressUrl } = l1Links(config)
+  const { config, demo } = useSession().page
+  const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
   // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
   const registration = intent === "registration"
   const backup = intent === "backup"

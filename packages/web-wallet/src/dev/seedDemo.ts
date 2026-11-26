@@ -35,12 +35,7 @@ import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
 import type { PrimedReads } from "@obsidion/front-core"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
-import {
-  disableDemoMode,
-  DEMO_DEFAULT_SCENARIO,
-  DEMO_SCENARIOS,
-  type DemoScenario,
-} from "./demoFlag"
+import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   activityDeposits,
@@ -67,7 +62,12 @@ import {
 import { demoContactResolution, longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { fakeL1Wallet } from "./fakeL1Wallet"
-import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
+import {
+  createL1RpcHandler,
+  installL1RpcStub,
+  registerDemoSipaPrediction,
+  type SipaPredictions,
+} from "./fakeL1Rpc"
 import { mockOnboarding as onboardingMock } from "./mockOnboarding"
 import { demoDepositAddress } from "./demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
@@ -129,13 +129,17 @@ async function seedBalance(session: Session, networkType: string, balance: bigin
   await balanceStore.write(scope, DEMO_L2_TOKEN, balance, undefined, undefined, WALLET_TOKEN_SYMBOL)
 }
 
-async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {
+async function seedDeposits(
+  session: Session,
+  records: SipaDeposit[],
+  predictions: SipaPredictions,
+): Promise<void> {
   const store = session.sipaDeposits
   for (const record of records) {
     await store.adopt({ ...record, networkId: DEMO_NETWORK_ID })
     // Teach the fake Registry this fixture's CREATE2 answer — the self-sweep refuses to deploy
     // unless `predictSIPA` reproduces the record's own address.
-    registerDemoSipaPrediction(record.recipientHash, record.sipaAddress)
+    registerDemoSipaPrediction(predictions, record.recipientHash, record.sipaAddress)
   }
 }
 
@@ -245,6 +249,7 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
+  demo: DemoMode,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
   pace?: Pace,
   analytics?: Analytics,
@@ -258,12 +263,13 @@ export async function seedDemo(
     demoDepositAddress,
     primed,
     pace,
+    demo,
     analytics,
     ...(mock && { screens }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
     loaders: {
       bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask),
-      resolveTag: (tag, { fresh }) => demoContactResolution(tag, fresh),
+      resolveTag: (tag, { fresh }) => demoContactResolution(demo, tag, fresh),
       ...mock?.loaders,
     },
     l1Wallet: (deps) =>
@@ -282,7 +288,7 @@ export async function seedDemo(
         "Demo mode replaces the origin's wallet state — use a browser profile without a wallet. " +
         "Booting the real app.",
     )
-    disableDemoMode()
+    demo.disable()
     return null
   }
 
@@ -303,13 +309,14 @@ export async function seedDemo(
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
     return page
   }
-  installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
+  const predictions: SipaPredictions = new Map()
+  installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId, predictions))
 
   const session = await seedIdentity(page, config.rpId)
   await seedBalance(session, config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
   if (scenario === "recovery") {
-    await seedDeposits(session, recoveryDeposits(now))
+    await seedDeposits(session, recoveryDeposits(now), predictions)
     await seedTransactions(session, demoTransactions(now).slice(0, 2))
   }
   if (["activity", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) {
@@ -321,7 +328,7 @@ export async function seedDemo(
     )
     await seedTransactions(session, demoTransactions(now))
     await seedWithdrawals(session, demoWithdrawals(now))
-    await seedDeposits(session, activityDeposits(now))
+    await seedDeposits(session, activityDeposits(now), predictions)
     await seedBridgeIns(session, now)
     const claims = demoClaimFragments()
     console.info(

@@ -35,7 +35,6 @@ import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useRecei
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"
-import { isDemoMode } from "../../dev/demoFlag"
 import { useDomEffect } from "../../ui/useDomEffect"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
@@ -61,7 +60,7 @@ export function ReceiveScreen() {
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
     session,
     !awaitingActivation,
-    { contacts, demo: import.meta.env.DEV && isDemoMode() ? demoCode : undefined },
+    { contacts, demo: import.meta.env.DEV && session.page.demo.active() ? demoCode : undefined },
   )
   const shortLink = useShortRequestLink(session, code)
   const publishing = shortLink.status === "publishing"

@@ -9,6 +9,7 @@ import { join } from "node:path"
 import ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { paylinkAmountBucket } from "@obsidion/front-core"
+import { testDemo } from "../support/demo"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
@@ -30,7 +31,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
 const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const analytics = createAnalytics(captureLanding())
+const analytics = createAnalytics(captureLanding(), testDemo())
 
 const SRC = join(__dirname, "../../src/")
 

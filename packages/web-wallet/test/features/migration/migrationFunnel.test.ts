@@ -1,6 +1,7 @@
 import type { MetadataMigrationRecord } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, expect, it, vi } from "vitest"
+import { testDemo } from "../../support/demo"
 import { FORWARDED_PROPS } from "../../../../backend/zkmoney-api/src/routes/events"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
@@ -11,7 +12,7 @@ const { platformStorage } = await import("../../../src/platform/storage/platform
 const f = await import("@obsidion/wallet-features/flows/migration/useMigrationFunnel")
 
 const A = "0xabc"
-const analytics = createAnalytics(captureLanding())
+const analytics = createAnalytics(captureLanding(), testDemo())
 const P = {
   telemetry: { event: analytics.fireEvent, firstInTab: analytics.firstInTab },
   storage: platformStorage,

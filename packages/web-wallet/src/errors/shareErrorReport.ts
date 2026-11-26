@@ -1,7 +1,7 @@
 import { writeClipboard } from "../ui/hooks"
 import type { Network } from "@obsidion/core/constants"
 import { bestEffort, scrubErrorText, WalletError } from "@obsidion/core/errors"
-import { isDemoMode } from "../dev/demoFlag"
+import type { DemoMode } from "../dev/demoFlag"
 import { analyticsUrl, appVersion, type Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
@@ -44,8 +44,9 @@ function reportedMessage(error: Error): string {
 export async function sendErrorReport(
   payload: ErrorModalPayload,
   analytics: Pick<Analytics, "reportId">,
+  demo: Pick<DemoMode, "active">,
 ): Promise<boolean> {
-  if (isDemoMode()) return true
+  if (demo.active()) return true
   if (!analyticsUrl) return false
   const { error } = payload
   const stack = error?.stack

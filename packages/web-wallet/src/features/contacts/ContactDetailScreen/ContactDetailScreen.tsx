@@ -90,7 +90,6 @@ import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import { isDemoMode } from "../../../dev/demoFlag"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
@@ -111,7 +110,7 @@ function ContactDetail() {
   const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
@@ -368,7 +367,7 @@ function ContactDetail() {
   const { remind, stateOf: remindStateOf } = useRemind(
     session,
     tokenAddress,
-    import.meta.env.DEV && isDemoMode(),
+    import.meta.env.DEV && session.page.demo.active(),
   )
 
   // Every bubble opens its own sheet.

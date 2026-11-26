@@ -14,8 +14,9 @@ import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
-const { storage } = browserHost(currentSession(), testAnalytics())
+const { storage } = browserHost(currentSession(), testAnalytics(), testDemo())
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 

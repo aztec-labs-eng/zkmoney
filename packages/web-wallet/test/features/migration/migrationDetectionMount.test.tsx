@@ -10,6 +10,7 @@ import { operationRecord, startTabBoundOperation, testOperations } from "../../s
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 import { pageRoot, testCore } from "../../support/page"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
@@ -143,6 +144,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
       prover: core.createProver({ now: () => Date.now() }),
       now: () => Date.now(),
       config: h.config,
+      demo: (await import("../../support/demo")).testDemo(),
       liveProfilePortal: h.live,
       // Read at each render, so a test sets whether the network has proven a checkpoint.
       networkReady: {
@@ -296,10 +298,6 @@ vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPend
   useSponsoredRailPending: () => h.railPending,
   useSponsoredRailReadFailed: () => h.railReadFailed,
 }))
-vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/dev/demoFlag")>()),
-  isDemoMode: () => h.demo,
-}))
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
 vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (importOriginal) => ({
   ...(await importOriginal<
@@ -319,6 +317,8 @@ const { useSession: mockedSession } = await import("../../../src/session/session
 testCore().current.open.set(mockedSession())
 const fireEvent = vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(h.event)
 afterAll(() => fireEvent.mockRestore())
+const demoActive = vi.spyOn(testDemo(), "active").mockImplementation(() => h.demo)
+afterAll(() => demoActive.mockRestore())
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")

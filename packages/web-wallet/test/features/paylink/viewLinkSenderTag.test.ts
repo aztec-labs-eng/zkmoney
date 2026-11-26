@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
 const CREATOR = "0x" + "0a".repeat(32)
 const OTHER = "0x" + "0b".repeat(32)
@@ -40,7 +41,7 @@ const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
   config,
-  platform: browserHost(currentSession(), testAnalytics()),
+  platform: browserHost(currentSession(), testAnalytics(), testDemo()),
   chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never

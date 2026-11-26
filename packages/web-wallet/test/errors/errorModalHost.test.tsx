@@ -69,8 +69,10 @@ describe("the device a report says it came from", () => {
   async function load() {
     vi.resetModules()
     const { AnalyticsContext, createAnalytics } = await import("../../src/lib/analytics")
+    const { createDemoMode, DemoModeContext } = await import("../../src/dev/demoFlag")
     const { captureLanding } = await import("../../src/lib/trafficSource")
-    const analytics = createAnalytics(captureLanding())
+    const demo = createDemoMode()
+    const analytics = createAnalytics(captureLanding(), demo)
     vi.spyOn(analytics, "reportId").mockReturnValue("test-report-id")
     const { tracker: passkeyTelemetry, bindEnvironment } = analytics.passkeys
     bindEnvironment(() => earlier)
@@ -79,9 +81,11 @@ describe("the device a report says it came from", () => {
     root = (await import("../support/uiRoot")).uiRoot(container)
     act(() =>
       root.render(
-        <AnalyticsContext.Provider value={analytics}>
-          <Host network={Network.SANDBOX} />
-        </AnalyticsContext.Provider>,
+        <DemoModeContext.Provider value={demo}>
+          <AnalyticsContext.Provider value={analytics}>
+            <Host network={Network.SANDBOX} />
+          </AnalyticsContext.Provider>
+        </DemoModeContext.Provider>,
       ),
     )
     raise = (title) =>

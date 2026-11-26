@@ -15,7 +15,7 @@ import {
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
-import { isDemoMode } from "./dev/demoFlag"
+import { useDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { useAnalytics, type Analytics } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
@@ -129,10 +129,11 @@ function createAppServices(
 
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
 function useBootReady(): boolean {
+  const demoMode = useDemoMode()
   const session = useSession()
   const { bootStatus } = usePxeBoot(session.page)
   const contractService = useStore(session.contractService, serviceStatus)
-  return bootStatus === "ready" && (contractService === "ready" || isDemoMode())
+  return bootStatus === "ready" && (contractService === "ready" || demoMode.active())
 }
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
@@ -210,6 +211,7 @@ function DraftHome({ tag }: { tag: string }) {
 }
 
 function WalletGate() {
+  const demoMode = useDemoMode()
   const location = useLocation()
   const session = useSession()
   const claimPending = useNameClaimPending(session)
@@ -227,9 +229,9 @@ function WalletGate() {
     <UnlockGate>
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
-      {!isDemoMode() && <XmtpMount />}
+      {!demoMode.active() && <XmtpMount />}
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
-      {!isDemoMode() && <BackupRotationMount />}
+      {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
       {/* Last so the upgrade dialog stacks above route-level sheets. */}
       <MigrationDetectionMount />
@@ -253,7 +255,7 @@ function ClaimPendingGate() {
  * checking on every cold load, so that reads as loading.
  */
 export function ActionGate({ action }: { action: WalletAction }) {
-  const verdict = useActionVerdict(useSession(), action, isDemoMode())
+  const verdict = useActionVerdict(useSession(), action, useDemoMode().active())
   const { pace } = useSession().page
   switch (verdict) {
     case "open":
@@ -291,7 +293,7 @@ function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
 export function ContactRoute() {
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from
-  const verdict = useActionVerdict(useSession(), "send", isDemoMode())
+  const verdict = useActionVerdict(useSession(), "send", useDemoMode().active())
   const pay = useOutlet()
   if (pay && verdict === "upgrade")
     return <UpgradeFirst action="send" to={location.pathname.replace(/\/send\/?$/, "")} />

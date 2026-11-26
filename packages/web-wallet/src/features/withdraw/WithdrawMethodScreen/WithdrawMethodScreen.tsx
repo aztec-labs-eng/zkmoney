@@ -126,7 +126,7 @@ function useReportPickerOpened() {
   }, [atPicker, analytics])
 }
 
-const NO_ROUTES: BridgeOutChain[] = []
+const NO_ROUTES: readonly BridgeOutChain[] = []
 
 /** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
 const POP_GAP = 17

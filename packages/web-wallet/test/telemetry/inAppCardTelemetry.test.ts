@@ -29,12 +29,13 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-/** The telemetry on a fresh page load, with the page's own analytics. */
+/** The telemetry on a fresh page load, with the page's own analytics and demo switch. */
 const load = async () => {
   const { createAnalytics } = await import("../../src/lib/analytics")
+  const { createDemoMode } = await import("../../src/dev/demoFlag")
   const { captureLanding } = await import("../../src/lib/trafficSource")
   const telemetry = await import("../../src/telemetry/inAppCardTelemetry")
-  return { ...telemetry, analytics: createAnalytics(captureLanding()) }
+  return { ...telemetry, analytics: createAnalytics(captureLanding(), createDemoMode()) }
 }
 const as = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
 const sent = () =>

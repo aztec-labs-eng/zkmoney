@@ -4,6 +4,7 @@
  */
 import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { testDemo } from "../support/demo"
 import { testPage, pageOver } from "../support/page"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
@@ -37,7 +38,7 @@ afterEach(() => {
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  const analytics = createAnalytics(captureLanding())
+  const analytics = createAnalytics(captureLanding(), testDemo())
   analytics.bindConsent(() => consent)
   return { analytics, passkeyTelemetry: analytics.passkeys.tracker }
 }

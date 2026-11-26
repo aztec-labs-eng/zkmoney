@@ -5,7 +5,7 @@ import { resolveBootConfig, type ResolveBootConfigInput } from "./config/env"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import type { Pace } from "@obsidion/core/cadence"
 import { queries, type QueryEntry } from "@obsidion/front-core"
-import { demoScenario } from "./dev/demoFlag"
+import { createDemoMode, DemoModeContext, type DemoMode } from "./dev/demoFlag"
 import { markInAppBrowser } from "./platform/inAppHost"
 import { warmBoot } from "./bootWarmup"
 import { openPage, type PageBoot } from "./app/sessionDeps"
@@ -34,7 +34,7 @@ async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootC
 /** The real app's page, over the real profile. */
 async function realBoot(
   pace: Pace,
-  root: Pick<PreBootRoot, "freshOrigin" | "analytics">,
+  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo">,
   profileFetch?: typeof fetch,
 ): Promise<PageBoot> {
   const config = await resolveBootConfig(
@@ -77,6 +77,7 @@ const DemoBoot = import.meta.env.DEV
 /** What the page holds before its Page exists. The wallet's entry builds it once. */
 interface PreBootRoot {
   freshOrigin: FreshOrigin
+  demo: DemoMode
   analytics: Analytics
   bootScreen: BootScreen
   dialogs: DialogLayers
@@ -89,38 +90,42 @@ type WalletBootProps = { profileFetch?: typeof fetch }
  * starts what the boot will wait on, and returns the root that boots the page.
  */
 export function startWalletBoot(landing: Landing): (props: WalletBootProps) => ReactNode {
+  const demo = createDemoMode()
   const root: PreBootRoot = {
     freshOrigin: createFreshOrigin(),
-    analytics: createAnalytics(landing),
+    demo,
+    analytics: createAnalytics(landing, demo),
     bootScreen: createBootScreen(),
     dialogs: createDialogLayers(),
   }
   // A demo page boots no PXE, so it skips the proving downloads.
-  if (!(import.meta.env.DEV && demoScenario())) void warmBoot(location.pathname, root.freshOrigin)
+  if (!(import.meta.env.DEV && demo.scenario())) void warmBoot(location.pathname, root.freshOrigin)
   markInAppBrowser()
   return ({ profileFetch }) => <WalletBoot root={root} profileFetch={profileFetch} />
 }
 
 function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoot }) {
-  const scenario = DemoBoot && demoScenario()
+  const scenario = DemoBoot && root.demo.scenario()
   return (
     <BootScreenContext.Provider value={root.bootScreen}>
-      <AnalyticsContext.Provider value={root.analytics}>
-        <DialogLayersContext.Provider value={root.dialogs}>
-          {DemoBoot && scenario ? (
-            <Suspense fallback={null}>
-              <DemoBoot
-                scenario={scenario}
-                read={bootRead}
-                preview={previewInput}
-                real={(pace) => realBoot(pace, root)}
-              />
-            </Suspense>
-          ) : (
-            <RealBoot root={root} profileFetch={profileFetch} />
-          )}
-        </DialogLayersContext.Provider>
-      </AnalyticsContext.Provider>
+      <DemoModeContext.Provider value={root.demo}>
+        <AnalyticsContext.Provider value={root.analytics}>
+          <DialogLayersContext.Provider value={root.dialogs}>
+            {DemoBoot && scenario ? (
+              <Suspense fallback={null}>
+                <DemoBoot
+                  scenario={scenario}
+                  read={bootRead}
+                  preview={previewInput}
+                  real={(pace) => realBoot(pace, root)}
+                />
+              </Suspense>
+            ) : (
+              <RealBoot root={root} profileFetch={profileFetch} />
+            )}
+          </DialogLayersContext.Provider>
+        </AnalyticsContext.Provider>
+      </DemoModeContext.Provider>
     </BootScreenContext.Provider>
   )
 }

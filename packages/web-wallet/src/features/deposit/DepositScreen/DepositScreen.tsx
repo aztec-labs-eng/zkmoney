@@ -67,7 +67,7 @@ import sentStatusCopy from "@obsidion/wallet-features/deposit/DepositSentStatus/
 import { Modal } from "../../../ui/Modal"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { useDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
 import { sentDepositRecord } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
@@ -244,6 +244,7 @@ function DepositScreenBody({
   intent: SipaIntentName
   start?: DepositStart
 }) {
+  const demoMode = useDemoMode()
   const analytics = useAnalytics()
   const navigate = useNavigate()
   const session = useSession()
@@ -677,7 +678,7 @@ function DepositScreenBody({
     addresses,
     target,
     demo,
-    watching: !!qrToken && !(import.meta.env.DEV && isDemoMode()),
+    watching: !!qrToken && !(import.meta.env.DEV && demoMode.active()),
     decimals: { coin: token.decimals, settlement: settlement.decimals },
     leave: () => (onClose ? onClose() : navigate("/", { replace: true })),
   }
