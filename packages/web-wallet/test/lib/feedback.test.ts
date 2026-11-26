@@ -1,4 +1,5 @@
 /** A bug report's id names its network, and only that network's published list marks it fixed. */
+import { Network } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fixedBugReports, sendBugReport } from "../../src/lib/feedback"
 
@@ -11,45 +12,60 @@ const analytics = { reportId: () => "report-1" }
 const demo = { active: () => false }
 
 describe("sendBugReport", () => {
-  it("sends a report under a new id that names this build's network, and returns it once accepted", async () => {
-    const bodies: { bug_report_id?: string }[] = []
+  type Body = { bug_report_id?: string; text?: string }
+
+  it("sends a report under a new id that names its network, and returns it once accepted", async () => {
+    const bodies: Body[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init: { body: string }) => {
-        bodies.push(JSON.parse(init.body) as { bug_report_id?: string })
-        return new Response(null, { status: bodies.length === 1 ? 204 : 502 })
+        bodies.push(JSON.parse(init.body) as Body)
+        return new Response(null, { status: bodies.length === 2 ? 502 : 204 })
       }),
     )
-    const id = await sendBugReport("Balance not updating", analytics, demo)
-    expect(id).toMatch(/^bug-staging-[0-9a-f]{24}$/)
-    expect(bodies[0]!.bug_report_id).toBe(id)
-    expect(await sendBugReport("Balance not updating", analytics, demo)).toBeUndefined()
-    expect(bodies[1]!.bug_report_id).not.toBe(id)
+    const report = await sendBugReport("Balance not updating", analytics, demo, Network.TESTNET)
+    expect(report?.id).toMatch(/^bug-staging-[0-9a-f]{24}$/)
+    expect(bodies[0]!.bug_report_id).toBe(report?.id)
+    expect(
+      await sendBugReport("Balance not updating", analytics, demo, Network.TESTNET),
+    ).toBeUndefined()
+    expect(bodies[1]!.bug_report_id).not.toBe(report?.id)
+    const mainnet = await sendBugReport("Balance not updating", analytics, demo, Network.MAINNET)
+    expect(mainnet?.id).toMatch(/^bug-mainnet-[0-9a-f]{24}$/)
+  })
+
+  it("returns the text the email carried, so the device keeps what the team received", async () => {
+    const bodies: Body[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body) as Body)
+        return new Response(null, { status: 204 })
+      }),
+    )
+    const report = await sendBugReport(`  ${"x".repeat(5_000)}\n`, analytics, demo, Network.TESTNET)
+    expect(report?.text).toBe(bodies[0]!.text)
+    expect(report?.text).toHaveLength(4_096)
   })
 })
 
 describe("fixedBugReports", () => {
-  const listed = "bug-staging-0123456789abcdef01234567"
-  const open = "bug-staging-89abcdef0123456789abcdef"
-
-  it("reads the list CI publishes for this network and returns the listed ids with when", async () => {
+  it("reads the list CI publishes for its network", async () => {
+    const published = { "bug-staging-0123456789abcdef01234567": "2026-11-20T10:00:00.000Z" }
     const urls: string[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
         urls.push(url)
-        return Response.json({
-          [listed]: "2026-11-20T10:00:00.000Z",
-          "bug-staging-ffffffffffffffffffffffff": "2026-11-21T10:00:00.000Z",
-        })
+        return Response.json(published)
       }),
     )
-    expect(await fixedBugReports(demo)([listed, open], signal)).toEqual([
-      { id: listed, fixedAt: Date.parse("2026-11-20T10:00:00.000Z") },
-    ])
-    // The branch and file the workflow writes (.github/scripts/publish-fixed-bug-reports.mjs).
+    expect(await fixedBugReports(demo, Network.TESTNET)(signal)).toEqual(published)
+    await fixedBugReports(demo, Network.MAINNET)(signal)
+    // The branch and files the workflow writes (.github/scripts/publish-fixed-bug-reports.mjs).
     expect(urls).toEqual([
       "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports/staging.json",
+      "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports/mainnet.json",
     ])
   })
 
@@ -59,8 +75,10 @@ describe("fixedBugReports", () => {
       "fetch",
       vi.fn(async () => new Response("Not Found", { status })),
     )
-    expect(await fixedBugReports(demo)([listed], signal)).toEqual([])
+    expect(await fixedBugReports(demo, Network.TESTNET)(signal)).toEqual({})
     status = 503
-    await expect(fixedBugReports(demo)([listed], signal)).rejects.toMatchObject({ code: "unknown" })
+    await expect(fixedBugReports(demo, Network.TESTNET)(signal)).rejects.toMatchObject({
+      code: "unknown",
+    })
   })
 })

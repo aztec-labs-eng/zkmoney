@@ -31,25 +31,49 @@ describe("bug reports", () => {
 describe("bugReportChecks", () => {
   fakeClock()
 
-  it("asks about the open reports, saves each fix, and stops once none is open", async () => {
+  const FIXED_AT = "2026-11-20T10:00:00.000Z"
+
+  it("reads the list while a report is open, saves each listed fix, and stops once none is open", async () => {
     const reports = createBugReports({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     await reports.sent("bug-staging-a", "a")
     vi.advanceTimersByTime(1)
     await reports.sent("bug-staging-b", "b")
-    const asked: string[][] = []
-    const fixes = [["bug-staging-a"], ["bug-staging-b"]]
-    const check: FixedBugReports = async (ids) => {
-      asked.push([...ids])
-      return (fixes.shift() ?? []).map((id) => ({ id, fixedAt: 7 }))
-    }
+    const published = [
+      { "bug-staging-a": FIXED_AT, "bug-staging-other": FIXED_AT },
+      { "bug-staging-a": FIXED_AT, "bug-staging-b": FIXED_AT },
+    ]
+    let reads = 0
+    const check: FixedBugReports = async () => published[reads++] ?? {}
     const runtime = sessions(startRuntime)
     runtime.tasks.push(bugReportChecks({ reports, check }))
     runtime.start()
     await flush()
+    expect((await loadRecords(reports.list)).map((r) => r.fixedAt)).toEqual([
+      undefined,
+      Date.parse(FIXED_AT),
+    ])
     await vi.advanceTimersByTimeAsync(BUG_REPORT_CHECK_MS)
     await vi.advanceTimersByTimeAsync(3 * BUG_REPORT_CHECK_MS)
     runtime.end()
-    expect(asked).toEqual([["bug-staging-b", "bug-staging-a"], ["bug-staging-b"]])
-    expect((await loadRecords(reports.list)).map((r) => r.fixedAt)).toEqual([7, 7])
+    expect(reads).toBe(2)
+    expect((await loadRecords(reports.list)).map((r) => r.fixedAt)).toEqual([
+      Date.parse(FIXED_AT),
+      Date.parse(FIXED_AT),
+    ])
+  })
+
+  it("saves no further fix once its run is aborted", async () => {
+    const reports = createBugReports({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+    await reports.sent("bug-staging-a", "a")
+    await reports.sent("bug-staging-b", "b")
+    const runtime = sessions(startRuntime)
+    const check: FixedBugReports = async () => {
+      runtime.end()
+      return { "bug-staging-a": FIXED_AT, "bug-staging-b": FIXED_AT }
+    }
+    runtime.tasks.push(bugReportChecks({ reports, check }))
+    runtime.start()
+    await flush()
+    expect((await loadRecords(reports.list)).map((r) => r.fixedAt)).toEqual([undefined, undefined])
   })
 })

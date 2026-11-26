@@ -10,22 +10,25 @@ export type FeedbackPayload = {
   text: string
 }
 
+/** The text the API mails: trimmed, and cut at 4,096 characters. */
+const mailedText = (text: string) => text.trim().slice(0, 4_096)
+
 /**
- * The network every bug report id this build mints names, and the only one whose fixed ids it reads,
- * so a staging report is never matched against mainnet's list, nor the reverse.
+ * The network a bug report id names, and the only one whose fixed ids the wallet reads, so a staging
+ * report is never matched against mainnet's list, nor the reverse.
  */
-const bugReportNetwork =
-  (import.meta.env.VITE_NETWORK as string | undefined) === Network.MAINNET ? "mainnet" : "staging"
+const bugReportNetwork = (network: Network) => (network === Network.MAINNET ? "mainnet" : "staging")
 
-/** Where CI publishes this network's fixed ids (.github/scripts/publish-fixed-bug-reports.mjs). */
-const FIXED_BUG_REPORTS_URL = `https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports/${bugReportNetwork}.json`
+/** Where CI publishes each network's fixed ids (.github/scripts/publish-fixed-bug-reports.mjs). */
+const FIXED_BUG_REPORTS_URL =
+  "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney-public/fixed-bug-reports"
 
-/** A random id that names this build's network; only the report's email and this device hold it. */
-function mintBugReportId(): string {
+/** A random id that names `network`; only the report's email and this device hold it. */
+function mintBugReportId(network: Network): string {
   const hex = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("")
-  return `bug-${bugReportNetwork}-${hex}`
+  return `bug-${bugReportNetwork(network)}-${hex}`
 }
 
 /**
@@ -49,7 +52,7 @@ export async function sendFeedback(
       body: JSON.stringify({
         kind: payload.kind,
         rating: payload.rating,
-        text: payload.text.trim().slice(0, 4_096) || undefined,
+        text: mailedText(payload.text) || undefined,
         // Report-scoped id, NOT the analytics id: free text may carry raw tags/addresses, and
         // sharing the analytics id would let one submission de-anonymize the whole event stream.
         session_id: analytics.reportId(),
@@ -64,28 +67,30 @@ export async function sendFeedback(
   }
 }
 
-/** The id the report was sent under, which the wallet looks for later; undefined when not sent. */
+/**
+ * The report as the API mailed it: the id the wallet looks for later, and the text the email carried.
+ * Undefined when not sent.
+ */
 export async function sendBugReport(
   text: string,
   analytics: Pick<Analytics, "reportId">,
   demo: Pick<DemoMode, "active">,
-): Promise<string | undefined> {
-  const id = mintBugReportId()
-  return (await sendFeedback({ kind: "bug", text }, analytics, demo, id)) ? id : undefined
+  network: Network,
+): Promise<{ id: string; text: string } | undefined> {
+  const report = { id: mintBugReportId(network), text: mailedText(text) }
+  const sent = await sendFeedback({ kind: "bug", text: report.text }, analytics, demo, report.id)
+  return sent ? report : undefined
 }
 
-/** The ids among `ids` that this network's published list says are fixed, with when; none on a demo page. */
+/** `network`'s published list of fixed reports; empty on a demo page and before CI first publishes. */
 export const fixedBugReports =
-  (demo: Pick<DemoMode, "active">): FixedBugReports =>
-  async (ids, signal) => {
-    if (demo.active() || ids.length === 0) return []
-    const res = await fetch(FIXED_BUG_REPORTS_URL, { signal })
-    // Nothing is published before CI's first run.
-    if (res.status === 404) return []
-    if (!res.ok) throw new WalletError("unknown", `fixed bug reports: ${res.status}`)
-    const fixed = (await res.json()) as Partial<Record<string, string>>
-    return ids.flatMap((id) => {
-      const at = fixed[id]
-      return at ? [{ id, fixedAt: Date.parse(at) }] : []
+  (demo: Pick<DemoMode, "active">, network: Network): FixedBugReports =>
+  async (signal) => {
+    if (demo.active()) return {}
+    const res = await fetch(`${FIXED_BUG_REPORTS_URL}/${bugReportNetwork(network)}.json`, {
+      signal,
     })
+    if (res.status === 404) return {}
+    if (!res.ok) throw new WalletError("unknown", `fixed bug reports: ${res.status}`)
+    return (await res.json()) as Readonly<Record<string, string>>
   }

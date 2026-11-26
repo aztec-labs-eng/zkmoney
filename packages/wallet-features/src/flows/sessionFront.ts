@@ -464,8 +464,8 @@ export interface FrontPorts {
    * group needs it.
    */
   markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
-  /** Which of the device's bug reports are fixed; none is checked when missing. */
-  fixedBugReports?: FixedBugReports
+  /** Reads the published list of fixed bug reports on the page's network. */
+  fixedBugReports: FixedBugReports
 }
 
 /**
@@ -570,9 +570,7 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
-      ...(front.fixedBugReports
-        ? [bugReportChecks({ reports: session.bugReports, check: front.fixedBugReports })]
-        : []),
+      bugReportChecks({ reports: session.bugReports, check: front.fixedBugReports }),
     ]),
     ...tagged(
       "contacts",

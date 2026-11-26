@@ -10,6 +10,8 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 
+import { bestEffort } from "@obsidion/core/errors"
+import type { Network } from "@obsidion/core/constants"
 import { sendBugReport, sendFeedback } from "../../lib/feedback"
 import { useDemoMode } from "../../dev/demoFlag"
 import { useAnalytics } from "../../lib/analytics"
@@ -167,29 +169,34 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
   )
 }
 
-/** `onSent` keeps the report the API accepted, by the id it gave it. */
+/** `onSent` keeps the report the API accepted, by the id it gave it; the id names `network`. */
 export function BugReportModal({
   onClose,
   onSent,
+  network,
   ...usageData
 }: {
   onClose: () => void
   onSent: (id: string, text: string) => Promise<void>
+  network: Network
 } & UsageData) {
   const [text, setText] = useState("")
+  const [sent, setSent] = useState<string>()
   const analytics = useAnalytics()
   const demo = useDemoMode()
   const { status, submit } = useSubmit(async () => {
-    const id = await sendBugReport(text, analytics, demo)
-    if (id === undefined) return false
-    await onSent(id, text.trim())
+    const report = await sendBugReport(text, analytics, demo, network)
+    if (report === undefined) return false
+    // The email is out: a failed save must neither hold the sheet nor send the report again.
+    await bestEffort("unknown", onSent(report.id, report.text))
+    setSent(report.text)
     return true
   })
 
-  if (status === "sent") {
+  if (sent !== undefined) {
     return (
       <Sheet title={sentCopy.title} lead={<BugReportSentMark />} onClose={onClose}>
-        <BugReportSent text={text.trim()} onClose={onClose} />
+        <BugReportSent text={sent} onClose={onClose} />
       </Sheet>
     )
   }

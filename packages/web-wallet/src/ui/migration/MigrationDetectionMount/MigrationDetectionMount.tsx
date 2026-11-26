@@ -2074,6 +2074,7 @@ export function MigrationDetectionMount({
           void saveSetting(session.database, "analyticsConsent", granted)
         }
         onSent={session.bugReports.sent}
+        network={session.page.config.network}
         onClose={() => setSupportOpen(false)}
       />
     )

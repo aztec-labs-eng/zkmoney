@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
-import type { Session } from "@obsidion/front-core"
+import { WalletError, type Session } from "@obsidion/front-core"
 import { SettingsScreen } from "../../src/ui/settings/SettingsScreen"
 import usageDataCopy from "../../src/ui/parts/usageData.copy"
 import { openTestSession } from "../support/session"
@@ -126,5 +126,15 @@ describe.each(FORMS)("the $form form's usage data switch", ({ banner }) => {
     await submit("crashed")
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toBe(bodies[0])
+  })
+})
+
+describe("the bug report form", () => {
+  it("shows the report sent, and sends it once, when the device fails to keep it", async () => {
+    vi.spyOn(session.bugReports, "sent").mockRejectedValue(new WalletError("unknown"))
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    open(FORMS[0].banner)
+    await submit("crashed")
+    expect(bodies).toHaveLength(1)
   })
 })

@@ -35,7 +35,8 @@ import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/no
 import { useNonContactInbox } from "../requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../shell/ResetScreen"
 import { BUG_REPORTS_PATH } from "./settingsPaths"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import { fixedBugReports } from "@obsidion/wallet-features/settings/bugReports"
 import {
   ConfigProfileModal,
   FeaturesModal,
@@ -49,7 +50,7 @@ import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/
 import { AccountHistorySheet } from "../backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import usageDataCopy from "../parts/usageData.copy"
-import copy from "./SettingsScreen.copy"
+import copy from "@obsidion/wallet-features/settings/SettingsScreen/SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 /** The chosen-name claim under this build's asks. */
@@ -95,8 +96,8 @@ export function SettingsScreen() {
   const consent = useStore(device, (s) => s.analyticsConsent)
   const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
-  const reports = useStore(bugReports.list).records
-  const fixedReports = reports.filter((report) => report.fixedAt !== undefined).length
+  const sentReports = useStore(bugReports.list, (set) => set.records.length)
+  const fixedReports = useStore(bugReports.list, fixedBugReports)
   const [modal, setModal] = useState<
     | "feedback"
     | "bug"
@@ -150,7 +151,7 @@ export function SettingsScreen() {
             <Icon name="chevron-right" size={16} color="#fff" />
           </button>
 
-          {reports.length > 0 && (
+          {sentReports > 0 && (
             <button
               type="button"
               className="zkm-btn-reset ww-settings__banner"
@@ -159,7 +160,7 @@ export function SettingsScreen() {
               <IconCircle name="history-clock" glyphSize={24} />
               <span className="ww-settings__banner-text">
                 <span>{copy.bugReports}</span>
-                <span>{fmt(copy.bugReportsSent, { count: reports.length })}</span>
+                <span>{fmt(copy.bugReportsSent, { count: sentReports })}</span>
               </span>
               {fixedReports > 0 && (
                 <StatusBadge
@@ -395,6 +396,7 @@ export function SettingsScreen() {
           analyticsConsent={consent}
           onAnalyticsConsent={setConsent}
           onSent={bugReports.sent}
+          network={config.network}
           onClose={() => setModal(undefined)}
         />
       )}

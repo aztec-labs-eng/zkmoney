@@ -8,6 +8,7 @@ import type { Database } from "../store/database"
 import { persistentStore, type RecordSet } from "../store/persistentStore"
 import { derived, type ReadonlyStore } from "../store/store"
 import { task, type Task } from "../runtime/runtime"
+import { bugReportTransition, type BugReportEvent } from "./bugReportTransition"
 
 export interface BugReport {
   /** The id this wallet minted for it, which names the network it was sent on. */
@@ -16,25 +17,6 @@ export interface BugReport {
   sentAt: number
   /** When the team fixed it, as the published list says. */
   fixedAt?: number
-}
-
-export type BugReportEvent =
-  | { type: "sent"; id: string; text: string; at: number }
-  | { type: "fixed"; at: number }
-
-/** A report is saved once, when the API accepts it, and marked fixed once. */
-export function bugReportTransition(
-  current: BugReport | undefined,
-  event: BugReportEvent,
-): BugReport | undefined {
-  switch (event.type) {
-    case "sent":
-      return current ? undefined : { id: event.id, text: event.text, sentAt: event.at }
-    case "fixed":
-      return current && current.fixedAt === undefined
-        ? { ...current, fixedAt: event.at }
-        : undefined
-  }
 }
 
 export interface BugReports {
@@ -63,17 +45,17 @@ export function createBugReports({ db, now }: { db: Database; now: () => number 
   }
 }
 
-/** The fixed reports among `ids`, with when; ids the published list does not hold are left out. */
-export type FixedBugReports = (
-  ids: readonly string[],
-  signal: AbortSignal,
-) => Promise<readonly { id: string; fixedAt: number }[]>
+/**
+ * Reads the list CI publishes of the fixed reports on this wallet's network: each id, with when it
+ * was published (ISO 8601). Empty before CI first publishes.
+ */
+export type FixedBugReports = (signal: AbortSignal) => Promise<Readonly<Record<string, string>>>
 
 export const BUG_REPORT_CHECK_MS = 10 * 60_000
 
 /**
- * Asks, while the page shows and some report is still open, which open reports the team fixed, and
- * saves each one's fix.
+ * Reads the published list while the page shows and some report is still open, and saves the fix of
+ * each open report it holds.
  */
 export function bugReportChecks({
   reports,
@@ -90,8 +72,15 @@ export function bugReportChecks({
     when: derived([open], (ids) => ids.length > 0),
     every: BUG_REPORT_CHECK_MS,
     run: async ({ signal }) => {
-      const fixed = await bestEffort("unknown", check(open.get(), signal))
-      for (const { id, fixedAt } of fixed ?? []) await reports.fixed(id, fixedAt)
+      const published = await bestEffort("unknown", check(signal))
+      const fixes = open.get().flatMap((id) => {
+        const at = published?.[id]
+        return at === undefined ? [] : [{ id, at: Date.parse(at) }]
+      })
+      for (const { id, at } of fixes) {
+        if (signal.aborted) return
+        await reports.fixed(id, at)
+      }
     },
   })
 }
