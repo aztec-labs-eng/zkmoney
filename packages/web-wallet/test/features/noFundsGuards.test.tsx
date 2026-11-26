@@ -39,7 +39,7 @@ vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({
   recipientUpgraded: async () => true,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
-vi.mock("../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../src/ui/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../wallet-features/src/flows/useActionGate")>()),
   useActionVerdict: () => "open",
@@ -51,7 +51,7 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
 }))
 vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
-vi.mock("../../src/features/allowance/SponsoredActionNotice", () => ({
+vi.mock("../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,
   SponsoredActionNotice: () => null,
 }))
@@ -103,10 +103,8 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen/NewLinkScreen")
-const { ContactPayScreen } = await import(
-  "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
-)
+const { NewLinkScreen } = await import("../../src/ui/paylink/NewLinkScreen/NewLinkScreen")
+const { ContactPayScreen } = await import("../../src/ui/contacts/ContactPayScreen/ContactPayScreen")
 
 /** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
 function typeInto(input: HTMLInputElement, value: string) {

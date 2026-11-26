@@ -8,8 +8,8 @@ import {
   type WordsContext,
 } from "../../../src/ui/activity/ActivityFeedEntry/entryWords"
 import { fmt } from "../../../src/lib/fmt"
-import { activityStatus } from "../../../src/features/activity/activityView"
-import { shortAddr, shortL1Addr } from "../../../src/ui/format"
+import { activityStatus } from "../../../src/ui/activity/activityView"
+import { shortAddr, shortL1Addr } from "../../../src/ui/parts/format"
 import copy from "../../../src/ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
 import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"

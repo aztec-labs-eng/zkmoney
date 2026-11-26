@@ -1,4 +1,4 @@
-import { writeClipboard } from "../ui/hooks"
+import { writeClipboard } from "../ui/parts/hooks"
 import type { Network } from "@obsidion/core/constants"
 import { bestEffort, scrubErrorText, WalletError } from "@obsidion/core/errors"
 import type { DemoMode } from "../dev/demoFlag"

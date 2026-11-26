@@ -15,7 +15,7 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
-import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
+import { usdAtomic, usdAtomicFloor } from "../../../src/ui/parts/format"
 import { defaultConfig, pageRoot } from "../../support/page"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../src/lib/fmt"
@@ -56,7 +56,7 @@ vi.mock("../../../../wallet-features/src/limits/withdrawalLimit", () => ({
     cap !== undefined && shares > cap ? cap : shares,
   withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
 }))
-vi.mock("../../../src/features/limits/publicLimit", () => ({
+vi.mock("../../../src/ui/limits/publicLimit", () => ({
   usdFigureGrouped: (display: string) => `$${Number(display).toFixed(2)}`,
   LimitNotice: ({
     problem,
@@ -73,10 +73,10 @@ vi.mock("../../../src/features/limits/publicLimit", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/ui/Modal", () => ({
+vi.mock("../../../src/ui/parts/Modal", () => ({
   Modal: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
 }))
-vi.mock("../../../src/ui/hooks", () => ({
+vi.mock("../../../src/ui/parts/hooks", () => ({
   useProvingOutcome: () => ({
     start: vi.fn(),
     updateStage: vi.fn(),
@@ -85,7 +85,7 @@ vi.mock("../../../src/ui/hooks", () => ({
   }),
 }))
 const handOff = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/features/operations/OperationHandOff", () => ({
+vi.mock("../../../src/ui/operations/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
     handOff(props)
     return (
@@ -96,7 +96,7 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
+vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
@@ -107,7 +107,7 @@ import {
   sharesFor,
   sheetQuote,
   vaultSwapSheetQuote,
-} from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
+} from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]

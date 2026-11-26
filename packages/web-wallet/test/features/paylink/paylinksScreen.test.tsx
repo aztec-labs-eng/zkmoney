@@ -3,9 +3,9 @@ import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import { Network } from "@obsidion/sdk"
-import { PaylinkEntry } from "../../../src/features/paylink/PaylinksScreen/PaylinksScreen"
-import type { RowItem } from "../../../src/ui/screens/activityView"
-import rowCopy from "../../../src/ui/activity/ActivityRow.copy"
+import { PaylinkEntry } from "../../../src/ui/paylink/PaylinksScreen/PaylinksScreen"
+import type { RowItem } from "../../../src/ui/parts/activityView"
+import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean

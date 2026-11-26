@@ -5,7 +5,7 @@ import {
   contactKindOf,
   contactRating,
   filterByKind,
-} from "../../../src/features/contacts/contactKinds"
+} from "../../../src/ui/contacts/contactKinds"
 import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 
 const friend: ContactRow = {

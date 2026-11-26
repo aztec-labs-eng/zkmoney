@@ -8,17 +8,13 @@ import type { FeedItem, MoveItem } from "@obsidion/front-core"
 import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
-import { rowTimestamp } from "../../format"
+import { rowTimestamp } from "../../parts/format"
 import { useRequestRow, useRowBehavior, type Of } from "../ActivityRow/ActivityRow"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import rowCopy from "../ActivityRow.copy"
-import {
-  activityStatus,
-  activityType,
-  type ActivityType,
-} from "../../../features/activity/activityView"
-import { CoinIcon } from "../../CoinIcon/CoinIcon"
-import { useCompactLayout } from "../../usePhoneLayout"
+import rowCopy from "../../parts/ActivityRow.copy"
+import { activityStatus, activityType, type ActivityType } from "../activityView"
+import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
+import { useCompactLayout } from "../../parts/usePhoneLayout"
 import {
   entryLine,
   entryWords,

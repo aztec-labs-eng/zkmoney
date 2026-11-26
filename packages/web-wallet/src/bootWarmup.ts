@@ -4,7 +4,7 @@ import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { warmSyncBackend } from "./platform/barretenberg"
 import { ACTIVE_TAB_LOCK } from "./platform/storage/activeTabLifecycle"
 import type { FreshOrigin } from "./platform/storage/freshOrigin"
-import { isPayPath } from "./ui/PxeBoot"
+import { isPayPath } from "./ui/shell/PxeBoot"
 
 /** Another tab runs the wallet, so this one boots no PXE unless the visitor takes it over. */
 async function walletRunsElsewhere(): Promise<boolean> {

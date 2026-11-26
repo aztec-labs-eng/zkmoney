@@ -1,3 +1,13 @@
+cycle features/activity -> features/backupPasskey  # AZT-371
+cycle features/activity -> features/contacts  # AZT-371
+cycle features/activity -> features/deposit  # AZT-371
+cycle features/activity -> features/migration  # AZT-371
+cycle features/activity -> features/onboarding  # AZT-371
+cycle features/activity -> features/operations  # AZT-371
+cycle features/activity -> features/paylink  # AZT-371
+cycle features/activity -> features/requests  # AZT-371
+cycle features/activity -> features/savings  # AZT-371
+cycle features/activity -> features/withdraw  # AZT-371
 cycle features/backupPasskey -> features/broadcasts  # ZKM-1881
 cycle features/backupPasskey -> features/deposit  # ZKM-1881
 cycle features/backupPasskey -> features/migration  # ZKM-1881
@@ -25,6 +35,7 @@ cycle features/onboarding -> features/paylink  # ZKM-1881
 cycle features/onboarding -> features/savings  # ZKM-1881
 cycle features/onboarding -> features/withdraw  # ZKM-1881
 cycle features/operations -> features/contacts  # ZKM-1881
+cycle features/paylink -> features/activity  # AZT-371
 cycle features/paylink -> features/backupPasskey  # ZKM-1881
 cycle features/paylink -> features/broadcasts  # ZKM-1881
 cycle features/paylink -> features/contacts  # ZKM-1881
@@ -37,6 +48,7 @@ cycle features/requests -> features/deposit  # ZKM-1881
 cycle features/requests -> features/migration  # ZKM-1881
 cycle features/requests -> features/onboarding  # ZKM-1881
 cycle features/requests -> features/operations  # ZKM-1881
+cycle features/savings -> features/activity  # AZT-371
 cycle features/savings -> features/migration  # ZKM-1881
 cycle features/savings -> features/operations  # ZKM-1881
 cycle features/savings -> features/withdraw  # ZKM-1881
@@ -44,22 +56,23 @@ cycle features/withdraw -> features/deposit  # ZKM-1881
 cycle features/withdraw -> features/migration  # ZKM-1881
 cycle features/withdraw -> features/operations  # ZKM-1881
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
-dev features/receive/ReceiveScreen.tsx -> dev/demoReceiveCode.ts  # ZKM-1881
-dev features/withdraw/WithdrawalExitModal.tsx -> dev/demoFinalization.ts  # ZKM-1881
-dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
-dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
+dev ui/receive/ReceiveScreen.tsx -> dev/demoReceiveCode.ts  # ZKM-1881
+dev ui/withdraw/WithdrawalExitModal.tsx -> dev/demoFinalization.ts  # ZKM-1881
+dev ui/shell/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
+dev ui/settings/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/DemoBoot.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/configDraft.ts  # ZKM-1881
 dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
-engine features/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
-engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
-engine ui/PxeBoot.tsx  # ZKM-1881
+logic ui/activity/activityView.ts  # AZT-371
+logic ui/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
+logic ui/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
+logic ui/portfolio/accountTotals.ts  # AZT-371
+logic ui/requests/receivedRequestCount.ts  # AZT-371
+logic ui/shell/PxeBoot.tsx  # ZKM-1881
 folder App.tsx no-folder  # ZKM-1668
-folder BootGate.tsx no-copy  # ZKM-1668
 folder BootGate.tsx no-folder  # ZKM-1668
 folder app/devRoutes.tsx no-folder  # ZKM-1668
 folder boot.tsx no-folder  # ZKM-1668
-folder desktopSettings/DesktopSettingsScreen.tsx no-copy  # ZKM-1668
 folder desktopSettings/DesktopSettingsScreen.tsx no-css  # ZKM-1668
 folder desktopSettings/DesktopSettingsScreen.tsx no-folder  # ZKM-1668
 folder desktopSettings/index.tsx no-folder  # ZKM-1668
@@ -68,269 +81,225 @@ folder dev/ConfigProfileModal.tsx no-folder  # ZKM-1668
 folder dev/DemoBoot.tsx no-folder  # ZKM-1668
 folder dev/PreviewDraftRecovery.tsx no-folder  # ZKM-1668
 folder errors/ErrorModalHost.tsx no-folder  # ZKM-1668
-folder features/allowance/SponsoredActionNotice.tsx no-css  # ZKM-1668
-folder features/allowance/SponsoredActionNotice.tsx no-folder  # ZKM-1668
-folder features/backupPasskey/BackupPasskeyPanel.tsx no-copy  # ZKM-1668
-folder features/backupPasskey/BackupPasskeyPanel.tsx no-css  # ZKM-1668
-folder features/backupPasskey/BackupPasskeyPanel.tsx no-folder  # ZKM-1668
-folder features/backupPasskey/BackupRotationMount.tsx no-folder  # ZKM-1668
-folder features/backupPasskey/BalanceMovingScreen.tsx no-folder  # ZKM-1668
-folder features/backupPasskey/LinkWaitsScreen.tsx no-copy  # ZKM-1668
-folder features/backupPasskey/LinkWaitsScreen.tsx no-folder  # ZKM-1668
-folder features/backupPasskey/RotationApprovalLine.tsx no-folder  # ZKM-1668
-folder features/contacts/ConnectPendingNotice.tsx no-folder  # ZKM-1668
-folder features/contacts/ConnectReceiveScreen.tsx no-copy  # ZKM-1668
-folder features/contacts/ConnectReceiveScreen.tsx no-css  # ZKM-1668
-folder features/contacts/ConnectReceiveScreen.tsx no-folder  # ZKM-1668
-folder features/contacts/PayAmountForm.tsx no-copy  # ZKM-1668
-folder features/contacts/PayAmountForm.tsx no-folder  # ZKM-1668
-folder features/contacts/PayConfirmForm.tsx no-copy  # ZKM-1668
-folder features/contacts/PayConfirmForm.tsx no-css  # ZKM-1668
-folder features/contacts/PayConfirmForm.tsx no-folder  # ZKM-1668
-folder features/contacts/PayWorking.tsx no-css  # ZKM-1668
-folder features/contacts/PayWorking.tsx no-folder  # ZKM-1668
-folder features/contacts/TagSearchBar.tsx no-copy  # ZKM-1668
-folder features/contacts/TagSearchBar.tsx no-css  # ZKM-1668
-folder features/contacts/TagSearchBar.tsx no-folder  # ZKM-1668
-folder features/cutover/ProgressScreen.tsx no-folder  # ZKM-1668
-folder features/cutover/TransactionsSheet.tsx no-css  # ZKM-1668
-folder features/cutover/TransactionsSheet.tsx no-folder  # ZKM-1668
-folder features/cutover/parts.tsx no-copy  # ZKM-1668
-folder features/cutover/parts.tsx no-css  # ZKM-1668
-folder features/cutover/parts.tsx no-folder  # ZKM-1668
-folder features/cutover/sheets.tsx no-css  # ZKM-1668
-folder features/cutover/sheets.tsx no-folder  # ZKM-1668
-folder features/cutover/withdrawSheets.tsx no-copy  # ZKM-1668
-folder features/cutover/withdrawSheets.tsx no-css  # ZKM-1668
-folder features/cutover/withdrawSheets.tsx no-folder  # ZKM-1668
-folder features/deposit/AddressCapacity.tsx no-folder  # ZKM-1668
-folder features/deposit/AddressLimits.tsx no-folder  # ZKM-1668
-folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css  # ZKM-1881
-folder features/deposit/DepositQrSheet.tsx no-folder  # ZKM-1668
-folder features/deposit/FundingCapacityPanel.tsx no-css  # ZKM-1668
-folder features/deposit/FundingCapacityPanel.tsx no-folder  # ZKM-1668
-folder features/deposit/OneTimeAddressWarning.tsx no-copy  # ZKM-1668
-folder features/deposit/OneTimeAddressWarning.tsx no-css  # ZKM-1668
-folder features/deposit/OneTimeAddressWarning.tsx no-folder  # ZKM-1668
-folder features/deposit/RainbowKitModalLayer.tsx no-folder  # ZKM-1668
-folder features/deposit/WaitingBlock/WaitingBlock.tsx no-css  # ZKM-1668
-folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
-folder features/identity/InAppBrowserNotice.tsx no-folder  # ZKM-1668
-folder features/identity/IosFloorNotice.tsx no-folder  # ZKM-1668
-folder features/identity/KeyCards.tsx no-css  # ZKM-1668
-folder features/identity/KeyCards.tsx no-folder  # ZKM-1668
-folder features/identity/PasskeyRefusal.tsx no-copy  # ZKM-1668
-folder features/identity/PasskeyRefusal.tsx no-css  # ZKM-1668
-folder features/identity/PasskeyRefusal.tsx no-folder  # ZKM-1668
-folder features/identity/PhoneSteps.tsx no-css  # ZKM-1668
-folder features/identity/PhoneSteps.tsx no-folder  # ZKM-1668
-folder features/identity/SignUpChoiceSelect.tsx no-css  # ZKM-1668
-folder features/identity/SignUpChoiceSelect.tsx no-folder  # ZKM-1668
-folder features/invite/InviteFriendRow.tsx no-copy  # ZKM-1668
-folder features/invite/InviteFriendRow.tsx no-css  # ZKM-1668
-folder features/invite/InviteFriendRow.tsx no-folder  # ZKM-1668
-folder features/limits/AboutLimitsContent.tsx no-css  # ZKM-1668
-folder features/limits/AboutLimitsContent.tsx no-folder  # ZKM-1668
-folder features/limits/AboutLimitsSheet.tsx no-copy  # ZKM-1668
-folder features/limits/AboutLimitsSheet.tsx no-folder  # ZKM-1668
-folder features/limits/publicLimit.tsx no-css  # ZKM-1668
-folder features/limits/publicLimit.tsx no-folder  # ZKM-1668
-folder features/migration/OldVersionLeftoversNotice.tsx no-folder  # ZKM-1668
-folder features/migration/UpgradeIntro.tsx no-css  # ZKM-1668
-folder features/migration/UpgradeIntro.tsx no-folder  # ZKM-1668
-folder features/migration/upgradeFlow.tsx no-css  # ZKM-1668
-folder features/migration/upgradeFlow.tsx no-folder  # ZKM-1668
-folder features/onboarding/ActivationHome/ActivationHome.tsx no-css  # ZKM-1881
-folder features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.tsx no-css  # ZKM-1881
-folder features/onboarding/InvitationChrome.tsx no-copy  # ZKM-1668
-folder features/onboarding/InvitationChrome.tsx no-css  # ZKM-1668
-folder features/onboarding/InvitationChrome.tsx no-folder  # ZKM-1668
-folder features/onboarding/OnboardingCard.tsx no-copy  # ZKM-1668
-folder features/onboarding/OnboardingCard.tsx no-css  # ZKM-1668
-folder features/onboarding/OnboardingCard.tsx no-folder  # ZKM-1668
-folder features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx no-css  # ZKM-1881
-folder features/onboarding/steps/ClaimReviewStep.tsx no-css  # ZKM-1668
-folder features/onboarding/steps/ClaimReviewStep.tsx no-folder  # ZKM-1668
-folder features/onboarding/steps/ClaimTagModal.tsx no-copy  # ZKM-1668
-folder features/onboarding/steps/ClaimTagModal.tsx no-css  # ZKM-1668
-folder features/onboarding/steps/ClaimTagModal.tsx no-folder  # ZKM-1668
-folder features/onboarding/steps/DepositAddress/DepositAddress.tsx no-css  # ZKM-1881
-folder features/onboarding/steps/GoldenTicketHead.tsx no-copy  # ZKM-1668
-folder features/onboarding/steps/GoldenTicketHead.tsx no-css  # ZKM-1668
-folder features/onboarding/steps/GoldenTicketHead.tsx no-folder  # ZKM-1668
-folder features/onboarding/steps/LandingFeatureCards.tsx no-copy  # ZKM-1668
-folder features/onboarding/steps/LandingFeatureCards.tsx no-css  # ZKM-1668
-folder features/onboarding/steps/LandingFeatureCards.tsx no-folder  # ZKM-1668
-folder features/onboarding/steps/SignupStepper.tsx no-copy  # ZKM-1668
-folder features/onboarding/steps/SignupStepper.tsx no-css  # ZKM-1668
-folder features/onboarding/steps/SignupStepper.tsx no-folder  # ZKM-1668
-folder features/onboarding/steps/WelcomeStep.tsx no-folder  # ZKM-1668
-folder features/operations/LeaveGuardMount.tsx no-folder  # ZKM-1668
-folder features/operations/OperationHandOff.tsx no-folder  # ZKM-1668
-folder features/operations/TabLine.tsx no-css  # ZKM-1668
-folder features/operations/TabLine.tsx no-folder  # ZKM-1668
-folder features/paylink/ClaimLinkModal.tsx no-css  # ZKM-1668
-folder features/paylink/ClaimLinkModal.tsx no-folder  # ZKM-1668
-folder features/paylink/ClaimProgressModal.tsx no-copy  # ZKM-1668
-folder features/paylink/ClaimProgressModal.tsx no-css  # ZKM-1668
-folder features/paylink/ClaimProgressModal.tsx no-folder  # ZKM-1668
-folder features/paylink/ClaimToL1Modal.tsx no-css  # ZKM-1668
-folder features/paylink/ClaimToL1Modal.tsx no-folder  # ZKM-1668
-folder features/paylink/LinkRecoverModal.tsx no-copy  # ZKM-1668
-folder features/paylink/LinkRecoverModal.tsx no-folder  # ZKM-1668
-folder features/paylink/LinkViewScreen.tsx no-copy  # ZKM-1668
-folder features/paylink/LinkViewScreen.tsx no-folder  # ZKM-1668
-folder features/paylink/PaylinkInfoModal.tsx no-copy  # ZKM-1668
-folder features/paylink/PaylinkInfoModal.tsx no-css  # ZKM-1668
-folder features/paylink/PaylinkInfoModal.tsx no-folder  # ZKM-1668
-folder features/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
-folder features/paylink/PaylinkVisitorScreen.tsx no-copy  # ZKM-1668
-folder features/paylink/PaylinkVisitorScreen.tsx no-css  # ZKM-1668
-folder features/paylink/PaylinkVisitorScreen.tsx no-folder  # ZKM-1668
-folder features/paylink/googleAuth.tsx no-folder  # ZKM-1668
-folder features/receive/PrintedCard.tsx no-copy  # ZKM-1668
-folder features/receive/PrintedCard.tsx no-css  # ZKM-1668
-folder features/receive/PrintedCard.tsx no-folder  # ZKM-1668
-folder features/receive/ReceiveCodeFace.tsx no-copy  # ZKM-1668
-folder features/receive/ReceiveCodeFace.tsx no-css  # ZKM-1668
-folder features/receive/ReceiveCodeFace.tsx no-folder  # ZKM-1668
-folder features/receive/ReceiveScreen.tsx no-copy  # ZKM-1668
-folder features/receive/ReceiveScreen.tsx no-css  # ZKM-1668
-folder features/receive/ReceiveScreen.tsx no-folder  # ZKM-1668
-folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-css  # ZKM-1881
-folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
-folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
-folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css  # ZKM-1881
-folder features/requests/CancelRequestLinkModal.tsx no-folder  # ZKM-1668
-folder features/requests/ExternalWalletPayModal.tsx no-css  # ZKM-1668
-folder features/requests/ExternalWalletPayModal.tsx no-folder  # ZKM-1668
-folder features/requests/IncomingRequestDetailModal.tsx no-css  # ZKM-1668
-folder features/requests/IncomingRequestDetailModal.tsx no-folder  # ZKM-1668
-folder features/requests/NonContactRequestsScreen.tsx no-css  # ZKM-1668
-folder features/requests/NonContactRequestsScreen.tsx no-folder  # ZKM-1668
-folder features/requests/RequestLandingScreen.tsx no-css  # ZKM-1668
-folder features/requests/RequestLandingScreen.tsx no-folder  # ZKM-1668
-folder features/requests/SharePaylinkModal.tsx no-css  # ZKM-1668
-folder features/requests/SharePaylinkModal.tsx no-folder  # ZKM-1668
-folder features/savings/EarningsCalculator.tsx no-copy  # ZKM-1668
-folder features/savings/EarningsCalculator.tsx no-css  # ZKM-1668
-folder features/savings/EarningsCalculator.tsx no-folder  # ZKM-1668
-folder features/savings/SavingsArt.tsx no-css  # ZKM-1668
-folder features/savings/SavingsArt.tsx no-folder  # ZKM-1668
-folder features/scan/ScanNavigation.tsx no-folder  # ZKM-1668
-folder features/scan/ScannerModal.tsx no-copy  # ZKM-1668
-folder features/scan/ScannerModal.tsx no-css  # ZKM-1668
-folder features/scan/ScannerModal.tsx no-folder  # ZKM-1668
-folder features/withdraw/ExitWalletRow.tsx no-folder  # ZKM-1668
-folder features/withdraw/ManualExitSheet.tsx no-copy  # ZKM-1668
-folder features/withdraw/ManualExitSheet.tsx no-folder  # ZKM-1668
-folder features/withdraw/OldVersionRefundExitModal.tsx no-copy  # ZKM-1668
-folder features/withdraw/OldVersionRefundExitModal.tsx no-folder  # ZKM-1668
-folder features/withdraw/OldVersionWithdrawScreen.tsx no-css  # ZKM-1668
-folder features/withdraw/OldVersionWithdrawScreen.tsx no-folder  # ZKM-1668
-folder features/withdraw/SwapExitModal.tsx no-folder  # ZKM-1668
-folder features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.tsx no-css  # ZKM-1668
-folder features/withdraw/WithdrawalAssetPicker.tsx no-folder  # ZKM-1668
-folder features/withdraw/WithdrawalExitModal.tsx no-copy  # ZKM-1668
-folder features/withdraw/WithdrawalExitModal.tsx no-folder  # ZKM-1668
-folder features/withdraw/WithdrawalSpeedPicker.tsx no-css  # ZKM-1668
-folder features/withdraw/WithdrawalSpeedPicker.tsx no-folder  # ZKM-1668
-folder features/withdraw/speedChoice.tsx no-folder  # ZKM-1668
-folder features/withdraw/withdrawQuote.tsx no-copy  # ZKM-1668
-folder features/withdraw/withdrawQuote.tsx no-css  # ZKM-1668
-folder features/withdraw/withdrawQuote.tsx no-folder  # ZKM-1668
-folder features/withdraw/withdrawScreens.tsx no-css  # ZKM-1668
-folder features/withdraw/withdrawScreens.tsx no-folder  # ZKM-1668
-folder main.tsx no-copy  # ZKM-1668
+folder ui/allowance/SponsoredActionNotice.tsx no-css  # ZKM-1668
+folder ui/allowance/SponsoredActionNotice.tsx no-folder  # ZKM-1668
+folder ui/backupPasskey/BackupPasskeyPanel.tsx no-css  # ZKM-1668
+folder ui/backupPasskey/BackupPasskeyPanel.tsx no-folder  # ZKM-1668
+folder ui/backupPasskey/BackupRotationMount.tsx no-folder  # ZKM-1668
+folder ui/backupPasskey/BalanceMovingScreen.tsx no-folder  # ZKM-1668
+folder ui/backupPasskey/LinkWaitsScreen.tsx no-folder  # ZKM-1668
+folder ui/backupPasskey/RotationApprovalLine.tsx no-folder  # ZKM-1668
+folder ui/contacts/ConnectPendingNotice.tsx no-folder  # ZKM-1668
+folder ui/contacts/ConnectReceiveScreen.tsx no-css  # ZKM-1668
+folder ui/contacts/ConnectReceiveScreen.tsx no-folder  # ZKM-1668
+folder ui/contacts/PayAmountForm.tsx no-folder  # ZKM-1668
+folder ui/contacts/PayConfirmForm.tsx no-css  # ZKM-1668
+folder ui/contacts/PayConfirmForm.tsx no-folder  # ZKM-1668
+folder ui/contacts/PayWorking.tsx no-css  # ZKM-1668
+folder ui/contacts/PayWorking.tsx no-folder  # ZKM-1668
+folder ui/contacts/TagSearchBar.tsx no-css  # ZKM-1668
+folder ui/contacts/TagSearchBar.tsx no-folder  # ZKM-1668
+folder ui/cutover/ProgressScreen.tsx no-folder  # ZKM-1668
+folder ui/cutover/TransactionsSheet.tsx no-css  # ZKM-1668
+folder ui/cutover/TransactionsSheet.tsx no-folder  # ZKM-1668
+folder ui/cutover/parts.tsx no-css  # ZKM-1668
+folder ui/cutover/parts.tsx no-folder  # ZKM-1668
+folder ui/cutover/sheets.tsx no-css  # ZKM-1668
+folder ui/cutover/sheets.tsx no-folder  # ZKM-1668
+folder ui/cutover/withdrawSheets.tsx no-css  # ZKM-1668
+folder ui/cutover/withdrawSheets.tsx no-folder  # ZKM-1668
+folder ui/deposit/AddressCapacity.tsx no-folder  # ZKM-1668
+folder ui/deposit/AddressLimits.tsx no-folder  # ZKM-1668
+folder ui/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css  # ZKM-1881
+folder ui/deposit/DepositQrSheet.tsx no-folder  # ZKM-1668
+folder ui/deposit/FundingCapacityPanel.tsx no-css  # ZKM-1668
+folder ui/deposit/FundingCapacityPanel.tsx no-folder  # ZKM-1668
+folder ui/deposit/OneTimeAddressWarning.tsx no-css  # ZKM-1668
+folder ui/deposit/OneTimeAddressWarning.tsx no-folder  # ZKM-1668
+folder ui/deposit/RainbowKitModalLayer.tsx no-folder  # ZKM-1668
+folder ui/deposit/WaitingBlock/WaitingBlock.tsx no-css  # ZKM-1668
+folder ui/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
+folder ui/identity/InAppBrowserNotice.tsx no-folder  # ZKM-1668
+folder ui/identity/IosFloorNotice.tsx no-folder  # ZKM-1668
+folder ui/identity/KeyCards.tsx no-css  # ZKM-1668
+folder ui/identity/KeyCards.tsx no-folder  # ZKM-1668
+folder ui/identity/PasskeyRefusal.tsx no-css  # ZKM-1668
+folder ui/identity/PasskeyRefusal.tsx no-folder  # ZKM-1668
+folder ui/identity/PhoneSteps.tsx no-css  # ZKM-1668
+folder ui/identity/PhoneSteps.tsx no-folder  # ZKM-1668
+folder ui/identity/SignUpChoiceSelect.tsx no-css  # ZKM-1668
+folder ui/identity/SignUpChoiceSelect.tsx no-folder  # ZKM-1668
+folder ui/invite/InviteFriendRow.tsx no-css  # ZKM-1668
+folder ui/invite/InviteFriendRow.tsx no-folder  # ZKM-1668
+folder ui/limits/AboutLimitsContent.tsx no-css  # ZKM-1668
+folder ui/limits/AboutLimitsContent.tsx no-folder  # ZKM-1668
+folder ui/limits/AboutLimitsSheet.tsx no-folder  # ZKM-1668
+folder ui/limits/publicLimit.tsx no-css  # ZKM-1668
+folder ui/limits/publicLimit.tsx no-folder  # ZKM-1668
+folder ui/migration/OldVersionLeftoversNotice.tsx no-folder  # ZKM-1668
+folder ui/migration/UpgradeIntro.tsx no-css  # ZKM-1668
+folder ui/migration/UpgradeIntro.tsx no-folder  # ZKM-1668
+folder ui/migration/upgradeFlow.tsx no-css  # ZKM-1668
+folder ui/migration/upgradeFlow.tsx no-folder  # ZKM-1668
+folder ui/onboarding/ActivationHome/ActivationHome.tsx no-css  # ZKM-1881
+folder ui/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.tsx no-css  # ZKM-1881
+folder ui/onboarding/InvitationChrome.tsx no-css  # ZKM-1668
+folder ui/onboarding/InvitationChrome.tsx no-folder  # ZKM-1668
+folder ui/onboarding/OnboardingCard.tsx no-css  # ZKM-1668
+folder ui/onboarding/OnboardingCard.tsx no-folder  # ZKM-1668
+folder ui/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx no-css  # ZKM-1881
+folder ui/onboarding/steps/ClaimReviewStep.tsx no-css  # ZKM-1668
+folder ui/onboarding/steps/ClaimReviewStep.tsx no-folder  # ZKM-1668
+folder ui/onboarding/steps/ClaimTagModal.tsx no-css  # ZKM-1668
+folder ui/onboarding/steps/ClaimTagModal.tsx no-folder  # ZKM-1668
+folder ui/onboarding/steps/DepositAddress/DepositAddress.tsx no-css  # ZKM-1881
+folder ui/onboarding/steps/GoldenTicketHead.tsx no-css  # ZKM-1668
+folder ui/onboarding/steps/GoldenTicketHead.tsx no-folder  # ZKM-1668
+folder ui/onboarding/steps/LandingFeatureCards.tsx no-css  # ZKM-1668
+folder ui/onboarding/steps/LandingFeatureCards.tsx no-folder  # ZKM-1668
+folder ui/onboarding/steps/SignupStepper.tsx no-css  # ZKM-1668
+folder ui/onboarding/steps/SignupStepper.tsx no-folder  # ZKM-1668
+folder ui/onboarding/steps/WelcomeStep.tsx no-folder  # ZKM-1668
+folder ui/operations/LeaveGuardMount.tsx no-folder  # ZKM-1668
+folder ui/operations/OperationHandOff.tsx no-folder  # ZKM-1668
+folder ui/operations/TabLine.tsx no-css  # ZKM-1668
+folder ui/operations/TabLine.tsx no-folder  # ZKM-1668
+folder ui/paylink/ClaimLinkModal.tsx no-css  # ZKM-1668
+folder ui/paylink/ClaimLinkModal.tsx no-folder  # ZKM-1668
+folder ui/paylink/ClaimProgressModal.tsx no-css  # ZKM-1668
+folder ui/paylink/ClaimProgressModal.tsx no-folder  # ZKM-1668
+folder ui/paylink/ClaimToL1Modal.tsx no-css  # ZKM-1668
+folder ui/paylink/ClaimToL1Modal.tsx no-folder  # ZKM-1668
+folder ui/paylink/LinkRecoverModal.tsx no-folder  # ZKM-1668
+folder ui/paylink/LinkViewScreen.tsx no-folder  # ZKM-1668
+folder ui/paylink/PaylinkInfoModal.tsx no-css  # ZKM-1668
+folder ui/paylink/PaylinkInfoModal.tsx no-folder  # ZKM-1668
+folder ui/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
+folder ui/paylink/PaylinkVisitorScreen.tsx no-css  # ZKM-1668
+folder ui/paylink/PaylinkVisitorScreen.tsx no-folder  # ZKM-1668
+folder ui/paylink/googleAuth.tsx no-folder  # ZKM-1668
+folder ui/receive/PrintedCard.tsx no-css  # ZKM-1668
+folder ui/receive/PrintedCard.tsx no-folder  # ZKM-1668
+folder ui/receive/ReceiveCodeFace.tsx no-css  # ZKM-1668
+folder ui/receive/ReceiveCodeFace.tsx no-folder  # ZKM-1668
+folder ui/receive/ReceiveScreen.tsx no-css  # ZKM-1668
+folder ui/receive/ReceiveScreen.tsx no-folder  # ZKM-1668
+folder ui/registration/PastUserAddressInput/PastUserAddressInput.tsx no-css  # ZKM-1881
+folder ui/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
+folder ui/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
+folder ui/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css  # ZKM-1881
+folder ui/requests/CancelRequestLinkModal.tsx no-folder  # ZKM-1668
+folder ui/requests/ExternalWalletPayModal.tsx no-css  # ZKM-1668
+folder ui/requests/ExternalWalletPayModal.tsx no-folder  # ZKM-1668
+folder ui/requests/IncomingRequestDetailModal.tsx no-css  # ZKM-1668
+folder ui/requests/IncomingRequestDetailModal.tsx no-folder  # ZKM-1668
+folder ui/requests/NonContactRequestsScreen.tsx no-folder  # ZKM-1668
+folder ui/requests/RequestLandingScreen.tsx no-css  # ZKM-1668
+folder ui/requests/RequestLandingScreen.tsx no-folder  # ZKM-1668
+folder ui/requests/SharePaylinkModal.tsx no-css  # ZKM-1668
+folder ui/requests/SharePaylinkModal.tsx no-folder  # ZKM-1668
+folder ui/savings/EarningsCalculator.tsx no-folder  # ZKM-1668
+folder ui/scan/ScanNavigation.tsx no-folder  # ZKM-1668
+folder ui/scan/ScannerModal.tsx no-css  # ZKM-1668
+folder ui/scan/ScannerModal.tsx no-folder  # ZKM-1668
+folder ui/withdraw/ExitWalletRow.tsx no-folder  # ZKM-1668
+folder ui/withdraw/ManualExitSheet.tsx no-folder  # ZKM-1668
+folder ui/withdraw/OldVersionRefundExitModal.tsx no-folder  # ZKM-1668
+folder ui/withdraw/OldVersionWithdrawScreen.tsx no-css  # ZKM-1668
+folder ui/withdraw/OldVersionWithdrawScreen.tsx no-folder  # ZKM-1668
+folder ui/withdraw/SwapExitModal.tsx no-folder  # ZKM-1668
+folder ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.tsx no-css  # ZKM-1668
+folder ui/withdraw/WithdrawalAssetPicker.tsx no-folder  # ZKM-1668
+folder ui/withdraw/WithdrawalExitModal.tsx no-folder  # ZKM-1668
+folder ui/withdraw/WithdrawalSpeedPicker.tsx no-css  # ZKM-1668
+folder ui/withdraw/WithdrawalSpeedPicker.tsx no-folder  # ZKM-1668
+folder ui/withdraw/speedChoice.tsx no-folder  # ZKM-1668
+folder ui/withdraw/withdrawQuote.tsx no-css  # ZKM-1668
+folder ui/withdraw/withdrawQuote.tsx no-folder  # ZKM-1668
+folder ui/withdraw/withdrawScreens.tsx no-css  # ZKM-1668
+folder ui/withdraw/withdrawScreens.tsx no-folder  # ZKM-1668
 folder main.tsx no-folder  # ZKM-1668
 folder platform/xmtp/MessagingBanner.tsx no-folder  # ZKM-1668
 folder platform/xmtp/XmtpMount.tsx no-folder  # ZKM-1668
-folder profiling/ProfilePanel.tsx no-copy  # ZKM-1668
 folder profiling/ProfilePanel.tsx no-css  # ZKM-1668
 folder profiling/ProfilePanel.tsx no-folder  # ZKM-1668
-folder ui/BootErrorScreen.tsx no-copy  # ZKM-1668
-folder ui/BootErrorScreen.tsx no-folder  # ZKM-1668
-folder ui/BrandLockup.tsx no-copy  # ZKM-1668
-folder ui/BrandLockup.tsx no-css  # ZKM-1668
-folder ui/BrandLockup.tsx no-folder  # ZKM-1668
-folder ui/ConfigNotice.tsx no-copy  # ZKM-1668
-folder ui/ConfigNotice.tsx no-css  # ZKM-1668
-folder ui/ConfigNotice.tsx no-folder  # ZKM-1668
-folder ui/ContractAddressesModal.tsx no-css  # ZKM-1668
-folder ui/ContractAddressesModal.tsx no-folder  # ZKM-1668
-folder ui/DepositArt.tsx no-copy  # ZKM-1668
-folder ui/DepositArt.tsx no-css  # ZKM-1668
-folder ui/DepositArt.tsx no-folder  # ZKM-1668
-folder ui/EndpointsModal.tsx no-folder  # ZKM-1668
-folder ui/FeedbackModals.tsx no-css  # ZKM-1668
-folder ui/FeedbackModals.tsx no-folder  # ZKM-1668
-folder ui/GradientQrCard.tsx no-css  # ZKM-1668
-folder ui/GradientQrCard.tsx no-folder  # ZKM-1668
-folder ui/L1AddressLabel.tsx no-css  # ZKM-1668
-folder ui/L1AddressLabel.tsx no-folder  # ZKM-1668
-folder ui/L1AddressText.tsx no-css  # ZKM-1668
-folder ui/L1AddressText.tsx no-folder  # ZKM-1668
-folder ui/LocalPasskeyHint.tsx no-css  # ZKM-1668
-folder ui/LocalPasskeyHint.tsx no-folder  # ZKM-1668
-folder ui/LogoutBlockedModal.tsx no-css  # ZKM-1668
-folder ui/LogoutBlockedModal.tsx no-folder  # ZKM-1668
-folder ui/LogoutModal.tsx no-copy  # ZKM-1668
-folder ui/LogoutModal.tsx no-folder  # ZKM-1668
-folder ui/MobileMenu.tsx no-copy  # ZKM-1668
-folder ui/MobileMenu.tsx no-css  # ZKM-1668
-folder ui/MobileMenu.tsx no-folder  # ZKM-1668
-folder ui/Modal.tsx no-css  # ZKM-1668
-folder ui/Modal.tsx no-folder  # ZKM-1668
-folder ui/OnboardingLayout.tsx no-css  # ZKM-1668
-folder ui/OnboardingLayout.tsx no-folder  # ZKM-1668
-folder ui/PasskeysModal.tsx no-css  # ZKM-1668
-folder ui/PasskeysModal.tsx no-folder  # ZKM-1668
-folder ui/PayModalChrome.tsx no-css  # ZKM-1668
-folder ui/PayModalChrome.tsx no-folder  # ZKM-1668
-folder ui/PhoneIcon.tsx no-folder  # ZKM-1668
-folder ui/PreBootLayer.tsx no-folder  # ZKM-1668
-folder ui/PxeBoot.tsx no-folder  # ZKM-1668
-folder ui/ResetScreen.tsx no-copy  # ZKM-1668
-folder ui/ResetScreen.tsx no-css  # ZKM-1668
-folder ui/ResetScreen.tsx no-folder  # ZKM-1668
-folder ui/Skeletons.tsx no-css  # ZKM-1668
-folder ui/Skeletons.tsx no-folder  # ZKM-1668
-folder ui/StableCopy.tsx no-folder  # ZKM-1668
-folder ui/StyledQr.tsx no-css  # ZKM-1668
-folder ui/StyledQr.tsx no-folder  # ZKM-1668
-folder ui/TipRow.tsx no-css  # ZKM-1668
-folder ui/TipRow.tsx no-folder  # ZKM-1668
-folder ui/UnsupportedBrowser.tsx no-folder  # ZKM-1668
-folder ui/Warning.tsx no-copy  # ZKM-1668
-folder ui/Warning.tsx no-css  # ZKM-1668
-folder ui/Warning.tsx no-folder  # ZKM-1668
-folder ui/brand/BrandTile/BrandTile.tsx no-css  # ZKM-1668
-folder ui/detailRows.tsx no-copy  # ZKM-1668
-folder ui/detailRows.tsx no-css  # ZKM-1668
-folder ui/detailRows.tsx no-folder  # ZKM-1668
-folder ui/endpointsEditor.tsx no-copy  # ZKM-1668
-folder ui/endpointsEditor.tsx no-css  # ZKM-1668
-folder ui/endpointsEditor.tsx no-folder  # ZKM-1668
-folder ui/screening.tsx no-folder  # ZKM-1668
-folder ui/screens/ActionWaitScreen.tsx no-folder  # ZKM-1668
-folder ui/screens/DepositFact.tsx no-folder  # ZKM-1668
-folder ui/screens/DepositHashFact.tsx no-folder  # ZKM-1668
-folder ui/screens/DepositStatusValue.tsx no-css  # ZKM-1668
-folder ui/screens/DepositStatusValue.tsx no-folder  # ZKM-1668
-folder ui/screens/FreshWithdrawalDetailModal.tsx no-copy  # ZKM-1668
-folder ui/screens/FreshWithdrawalDetailModal.tsx no-folder  # ZKM-1668
-folder ui/screens/NameRequiredScreen.tsx no-copy  # ZKM-1668
-folder ui/screens/NameRequiredScreen.tsx no-folder  # ZKM-1668
-folder ui/screens/NotFoundScreen.tsx no-copy  # ZKM-1668
-folder ui/screens/NotFoundScreen.tsx no-folder  # ZKM-1668
-folder ui/screens/SettingsScreen.tsx no-folder  # ZKM-1668
-folder ui/screens/TxDetailModal/TxDetailModal.tsx no-css  # ZKM-1668
-folder ui/screens/UpgradeBatchDetailModal.tsx no-copy  # ZKM-1668
-folder ui/screens/UpgradeBatchDetailModal.tsx no-folder  # ZKM-1668
-folder ui/screens/UpgradeRunDetailModal.tsx no-copy  # ZKM-1668
-folder ui/screens/UpgradeRunDetailModal.tsx no-folder  # ZKM-1668
-folder ui/screens/WithdrawalDetailModal.tsx no-css  # ZKM-1668
-folder ui/screens/WithdrawalDetailModal.tsx no-folder  # ZKM-1668
+folder ui/shell/BootErrorScreen.tsx no-copy  # ZKM-1668
+folder ui/shell/BootErrorScreen.tsx no-folder  # ZKM-1668
+folder ui/parts/BrandLockup.tsx no-copy  # ZKM-1668
+folder ui/parts/BrandLockup.tsx no-css  # ZKM-1668
+folder ui/parts/BrandLockup.tsx no-folder  # ZKM-1668
+folder ui/shell/ConfigNotice.tsx no-copy  # ZKM-1668
+folder ui/shell/ConfigNotice.tsx no-css  # ZKM-1668
+folder ui/shell/ConfigNotice.tsx no-folder  # ZKM-1668
+folder ui/settings/ContractAddressesModal.tsx no-css  # ZKM-1668
+folder ui/settings/ContractAddressesModal.tsx no-folder  # ZKM-1668
+folder ui/parts/DepositArt.tsx no-copy  # ZKM-1668
+folder ui/parts/DepositArt.tsx no-css  # ZKM-1668
+folder ui/parts/DepositArt.tsx no-folder  # ZKM-1668
+folder ui/parts/EndpointsModal.tsx no-folder  # ZKM-1668
+folder ui/parts/FeedbackModals.tsx no-css  # ZKM-1668
+folder ui/parts/FeedbackModals.tsx no-folder  # ZKM-1668
+folder ui/parts/GradientQrCard.tsx no-css  # ZKM-1668
+folder ui/parts/GradientQrCard.tsx no-folder  # ZKM-1668
+folder ui/parts/L1AddressLabel.tsx no-css  # ZKM-1668
+folder ui/parts/L1AddressLabel.tsx no-folder  # ZKM-1668
+folder ui/parts/L1AddressText.tsx no-css  # ZKM-1668
+folder ui/parts/L1AddressText.tsx no-folder  # ZKM-1668
+folder ui/identity/LocalPasskeyHint.tsx no-css  # ZKM-1668
+folder ui/identity/LocalPasskeyHint.tsx no-folder  # ZKM-1668
+folder ui/parts/LogoutBlockedModal.tsx no-css  # ZKM-1668
+folder ui/parts/LogoutBlockedModal.tsx no-folder  # ZKM-1668
+folder ui/parts/LogoutModal.tsx no-copy  # ZKM-1668
+folder ui/parts/LogoutModal.tsx no-folder  # ZKM-1668
+folder ui/parts/Modal.tsx no-css  # ZKM-1668
+folder ui/parts/Modal.tsx no-folder  # ZKM-1668
+folder ui/parts/OnboardingLayout.tsx no-css  # ZKM-1668
+folder ui/parts/OnboardingLayout.tsx no-folder  # ZKM-1668
+folder ui/backupPasskey/PasskeysModal.tsx no-css  # ZKM-1668
+folder ui/backupPasskey/PasskeysModal.tsx no-folder  # ZKM-1668
+folder ui/parts/PayModalChrome.tsx no-css  # ZKM-1668
+folder ui/parts/PayModalChrome.tsx no-folder  # ZKM-1668
+folder ui/parts/PhoneIcon.tsx no-folder  # ZKM-1668
+folder ui/shell/PreBootLayer.tsx no-folder  # ZKM-1668
+folder ui/shell/PxeBoot.tsx no-folder  # ZKM-1668
+folder ui/shell/ResetScreen.tsx no-copy  # ZKM-1668
+folder ui/shell/ResetScreen.tsx no-css  # ZKM-1668
+folder ui/shell/ResetScreen.tsx no-folder  # ZKM-1668
+folder ui/parts/Skeletons.tsx no-css  # ZKM-1668
+folder ui/parts/Skeletons.tsx no-folder  # ZKM-1668
+folder ui/parts/StableCopy.tsx no-folder  # ZKM-1668
+folder ui/parts/StyledQr.tsx no-css  # ZKM-1668
+folder ui/parts/StyledQr.tsx no-folder  # ZKM-1668
+folder ui/parts/TipRow.tsx no-css  # ZKM-1668
+folder ui/parts/TipRow.tsx no-folder  # ZKM-1668
+folder ui/shell/UnsupportedBrowser.tsx no-folder  # ZKM-1668
+folder ui/parts/Warning.tsx no-copy  # ZKM-1668
+folder ui/parts/Warning.tsx no-css  # ZKM-1668
+folder ui/parts/Warning.tsx no-folder  # ZKM-1668
+folder ui/parts/brand/BrandTile/BrandTile.tsx no-css  # ZKM-1668
+folder ui/parts/detailRows.tsx no-copy  # ZKM-1668
+folder ui/parts/detailRows.tsx no-css  # ZKM-1668
+folder ui/parts/detailRows.tsx no-folder  # ZKM-1668
+folder ui/parts/endpointsEditor.tsx no-copy  # ZKM-1668
+folder ui/parts/endpointsEditor.tsx no-css  # ZKM-1668
+folder ui/parts/endpointsEditor.tsx no-folder  # ZKM-1668
+folder ui/parts/screening.tsx no-folder  # ZKM-1668
+folder ui/parts/ActionWaitScreen.tsx no-folder  # ZKM-1668
+folder ui/parts/DepositFact.tsx no-folder  # ZKM-1668
+folder ui/parts/DepositHashFact.tsx no-folder  # ZKM-1668
+folder ui/parts/DepositStatusValue.tsx no-css  # ZKM-1668
+folder ui/parts/DepositStatusValue.tsx no-folder  # ZKM-1668
+folder ui/withdraw/FreshWithdrawalDetailModal.tsx no-folder  # ZKM-1668
+folder ui/shell/NameRequiredScreen.tsx no-copy  # ZKM-1668
+folder ui/shell/NameRequiredScreen.tsx no-folder  # ZKM-1668
+folder ui/shell/NotFoundScreen.tsx no-copy  # ZKM-1668
+folder ui/shell/NotFoundScreen.tsx no-folder  # ZKM-1668
+folder ui/settings/SettingsScreen.tsx no-folder  # ZKM-1668
+folder ui/activity/TxDetailModal/TxDetailModal.tsx no-css  # ZKM-1668
+folder ui/migration/UpgradeBatchDetailModal.tsx no-folder  # ZKM-1668
+folder ui/migration/UpgradeRunDetailModal.tsx no-folder  # ZKM-1668
+folder ui/withdraw/WithdrawalDetailModal.tsx no-css  # ZKM-1668
+folder ui/withdraw/WithdrawalDetailModal.tsx no-folder  # ZKM-1668
 folder walletBoot.tsx no-folder  # ZKM-1668
 outside ActiveTabGate/ActiveTabGate.copy.ts  # ZKM-1668
 outside ActiveTabGate/ActiveTabGate.tsx  # ZKM-1668
@@ -378,31 +347,38 @@ platform platform/sourceRollupWallet.ts -> config/env.ts  # ZKM-1881
 platform platform/wallet.ts -> config/env.ts  # ZKM-1881
 platform platform/wallet.ts -> lib/analytics.ts  # ZKM-1881
 platform platform/wallet.ts -> lib/provingDevice.ts  # ZKM-1881
-platform platform/wallet.ts -> ui/PxeBoot.tsx  # ZKM-1881
+platform platform/wallet.ts -> ui/shell/PxeBoot.tsx  # ZKM-1881
 platform platform/xmtp/XmtpMount.tsx -> session/session.ts  # ZKM-1881
 platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts  # ZKM-1881
-rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx  # ZKM-1881
-rank features/contacts/ContactsScreen/ContactsScreen.tsx -> packages/wallet-features/src/requests/nonContactView.ts  # ZKM-1881
-rank features/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
-rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
-rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/withdraw/ManualExitSheet.tsx  # ZKM-1881
-rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
+rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> ui/requests/NonContactRequestsScreen.tsx  # ZKM-1881
+rank ui/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> ui/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
+rank ui/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
+rank ui/deposit/recovery/FrozenDepositRefundModal.tsx -> ui/withdraw/ManualExitSheet.tsx  # ZKM-1881
+rank ui/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/migration/createWebMetadataMigration.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/migration/sourceSipaSources.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/withdraw/frozenExitRun.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packages/wallet-features/src/flows/migration/sourceHistoryReplay.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packages/wallet-features/src/flows/migration/sourceSipaSources.ts  # ZKM-1881
-rank features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
-rank features/operations/OperationHandOff.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
-rank features/paylink/ClaimLinkModal.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
-rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
-rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> packages/wallet-features/src/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
-rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendScreen/SendScreen.tsx  # ZKM-1881
-rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
-rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx  # ZKM-1881
-rank features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank features/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
-rank features/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank ui/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
+rank ui/operations/OperationHandOff.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
+rank ui/paylink/ClaimLinkModal.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
+rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> ui/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
+rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> packages/wallet-features/src/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
+rank ui/paylink/PaylinkOnboardingScreen.tsx -> ui/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
+rank ui/paylink/PaylinkVisitorScreen.tsx -> ui/onboarding/InvitationChrome.tsx  # ZKM-1881
+rank ui/paylink/PaylinksScreen/PaylinksScreen.tsx -> ui/activity/ActivityDetailHost/ActivityDetailHost.tsx  # AZT-371
+rank ui/paylink/PaylinksScreen/PaylinksScreen.tsx -> ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy.ts  # AZT-371
+rank ui/portfolio/PortfolioScreen/PortfolioScreen.tsx -> ui/activity/ActivityDetailHost/ActivityDetailHost.tsx  # AZT-371
+rank ui/savings/EarningsCalculatorScreen/EarningsCalculatorScreen.tsx -> ui/activity/ActivityDetailHost/ActivityDetailHost.tsx  # AZT-371
+rank ui/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank ui/savings/vaultFaces.ts -> ui/activity/ActivityFeedEntry/ActivityFeedEntry.tsx  # AZT-371
+rank ui/savingsAccount/SavingsScreen/SavingsScreen.tsx -> ui/activity/ActivityDetailHost/ActivityDetailHost.tsx  # AZT-371
+rank ui/savingsAccount/SavingsScreen/SavingsScreen.tsx -> ui/activity/ActivityFeedEntry/ActivityFeedEntry.tsx  # AZT-371
+rank ui/wallet/WalletScreen/WalletScreen.tsx -> ui/activity/ActivityDetailHost/ActivityDetailHost.tsx  # AZT-371
+rank ui/wallet/WalletScreen/WalletScreen.tsx -> ui/activity/ActivityFeedEntry/ActivityFeedEntry.tsx  # AZT-371
+rank ui/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
+rank ui/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/withdraw/oldVersionSelfRefund.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/withdraw/zkMoneyExit.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881

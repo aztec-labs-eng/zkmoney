@@ -1,6 +1,6 @@
-import * as actual from "../../../src/features/portfolio/accountTotals"
+import * as actual from "../../../src/ui/portfolio/accountTotals"
 import { createDemoMode } from "../../../src/dev/demoFlag"
-export * from "../../../src/features/portfolio/accountTotals"
+export * from "../../../src/ui/portfolio/accountTotals"
 
 /** `?totalsFixture=loading`: no figure read yet. `syncing`: the figures known, deposits still syncing. */
 const totalsFixture = () =>

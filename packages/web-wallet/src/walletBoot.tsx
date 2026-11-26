@@ -17,7 +17,7 @@ import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOri
 import { AnalyticsContext, createAnalytics, type Analytics } from "./lib/analytics"
 import type { Landing } from "./lib/trafficSource"
 import { BootScreenContext, createBootScreen, type BootScreen } from "./app/bootScreen"
-import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/dialogLayers"
+import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/parts/dialogLayers"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.

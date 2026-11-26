@@ -18,8 +18,8 @@ vi.stubGlobal(
   },
 )
 
-const { BalanceCard } = await import("../../../src/features/cutover/parts")
-const { TransactionsSheet } = await import("../../../src/features/cutover/TransactionsSheet")
+const { BalanceCard } = await import("../../../src/ui/cutover/parts")
+const { TransactionsSheet } = await import("../../../src/ui/cutover/TransactionsSheet")
 
 let root: Root | undefined
 afterEach(() => {

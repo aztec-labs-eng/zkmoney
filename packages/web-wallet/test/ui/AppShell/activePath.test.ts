@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The nav entry lit for a route: the flows Payments lists light it, a contact lights Contacts. */
 import { describe, expect, it } from "vitest"
-import { activePath } from "../../../src/ui/AppShell/activePath"
+import { activePath } from "../../../src/ui/shell/AppShell/activePath"
 
 describe("activePath", () => {
   it.each([

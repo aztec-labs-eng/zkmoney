@@ -4,7 +4,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
-import { shortL1Addr } from "../../../src/ui/format"
+import { shortL1Addr } from "../../../src/ui/parts/format"
 import type { LinkDeployment } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
@@ -70,16 +70,14 @@ const l1 = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
     walletSend.props = props
     return <div data-testid="wallet-send" />
   },
 }))
 
-const { ExternalWalletPayModal } = await import(
-  "../../../src/features/requests/ExternalWalletPayModal"
-)
+const { ExternalWalletPayModal } = await import("../../../src/ui/requests/ExternalWalletPayModal")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { openTestSession } = await import("../../support/session")
 beforeEach(

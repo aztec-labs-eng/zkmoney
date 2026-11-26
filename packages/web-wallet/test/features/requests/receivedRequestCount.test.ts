@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
-import { selectReceivedRequestCount } from "../../../src/features/requests/receivedRequestCount"
+import { selectReceivedRequestCount } from "../../../src/ui/requests/receivedRequestCount"
 
 const NOW = Date.UTC(2026, 10, 20, 12)
 const contact = (tag: string, autoAdded = false): ContactRow => ({

@@ -7,8 +7,8 @@ import { captureLanding, type Landing } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { importOrReload } from "./platform/moduleDownload"
 import { deviceStash } from "./platform/storage/rollupStorage"
-import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
-import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
+import { RESET_PATH, ResetScreen } from "./ui/shell/ResetScreen"
+import { UnsupportedBrowser } from "./ui/shell/UnsupportedBrowser"
 import { FREEZES, isFrozen, reloadAtFreeze, showFreezePage } from "./upgradeFreeze"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail. Loading it starts

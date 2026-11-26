@@ -41,12 +41,15 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
-vi.mock("../../../../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, useL1Links: () => ({}) }))
+vi.mock("../../../../src/ui/parts/detailRows", () => ({
+  HashRow: () => null,
+  useL1Links: () => ({}),
+}))
 vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
@@ -83,9 +86,9 @@ vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => (
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
   "@obsidion/wallet-features/cutover/cutoverCopy"
 )
-const { shortL1Addr } = await import("../../../../src/ui/format")
+const { shortL1Addr } = await import("../../../../src/ui/parts/format")
 const { OldVersionWithdrawScreen } = await import(
-  "../../../../src/features/withdraw/OldVersionWithdrawScreen"
+  "../../../../src/ui/withdraw/OldVersionWithdrawScreen"
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`

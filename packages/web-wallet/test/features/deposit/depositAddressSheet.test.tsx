@@ -38,7 +38,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
+vi.mock("../../../src/ui/parts/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
@@ -58,7 +58,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")

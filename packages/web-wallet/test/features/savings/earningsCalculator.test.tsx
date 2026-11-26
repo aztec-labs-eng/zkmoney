@@ -7,7 +7,7 @@ import {
   calculatorStart,
   calculatorSteps,
   groupSteps,
-} from "../../../src/features/savings/EarningsCalculator"
+} from "../../../src/ui/savings/EarningsCalculator"
 
 /** A yearly rate of `tenths` tenths of a percent, at `RATE_SCALE`. */
 const tenths = (n: bigint) => (n * RATE_SCALE) / 1000n

@@ -13,7 +13,7 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
-import { STAGE_LABEL } from "../../../src/features/withdraw/ManualExitSheet"
+import { STAGE_LABEL } from "../../../src/ui/withdraw/ManualExitSheet"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -95,8 +95,8 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { WithdrawalExitModal } = await import("../../../src/features/withdraw/WithdrawalExitModal")
-const { ManualExitSheet } = await import("../../../src/features/withdraw/ManualExitSheet")
+const { WithdrawalExitModal } = await import("../../../src/ui/withdraw/WithdrawalExitModal")
+const { ManualExitSheet } = await import("../../../src/ui/withdraw/ManualExitSheet")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean

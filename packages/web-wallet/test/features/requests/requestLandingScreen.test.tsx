@@ -67,7 +67,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readPortalChainIdentity: portal,
 }))
 // The sheet pulls wagmi/RainbowKit; the landing is what these cover.
-vi.mock("../../../src/features/requests/ExternalWalletPayModal", () => ({
+vi.mock("../../../src/ui/requests/ExternalWalletPayModal", () => ({
   ExternalWalletPayModal: ({
     onPaid,
     result,
@@ -96,7 +96,7 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ),
 }))
 
-const { RequestLandingScreen } = await import("../../../src/features/requests/RequestLandingScreen")
+const { RequestLandingScreen } = await import("../../../src/ui/requests/RequestLandingScreen")
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
 const { openTestSession } = await import("../../support/session")

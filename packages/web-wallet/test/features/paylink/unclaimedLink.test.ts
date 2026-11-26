@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { FeedItem } from "@obsidion/front-core"
-import { isOutstandingLink } from "../../../src/features/paylink/unclaimedLink"
+import { isOutstandingLink } from "../../../src/ui/paylink/unclaimedLink"
 
 const link = (id: string, paylinkStatus: string, funding = "settled") =>
   ({

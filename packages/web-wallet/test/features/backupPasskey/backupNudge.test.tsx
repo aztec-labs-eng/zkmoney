@@ -13,7 +13,7 @@ import {
   BackupNudge,
   BackupNudgeBadge,
   SettingsBackupNudge,
-} from "../../../src/features/backupPasskey/BackupNudge/BackupNudge"
+} from "../../../src/ui/backupPasskey/BackupNudge/BackupNudge"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { createBackupNudges, memoryBackend, openDatabase } from "@obsidion/front-core"
 import { balancesOf } from "../../support/balances"

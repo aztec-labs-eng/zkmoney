@@ -10,7 +10,7 @@ import {
   selectActivity,
   withPaylinks,
   type ActivityFilters,
-} from "../../../src/features/activity/activityView"
+} from "../../../src/ui/activity/activityView"
 
 const at = (month: number, day: number, hour = 12, minute = 0, ms = 0) =>
   new Date(2026, month - 1, day, hour, minute, 0, ms).getTime()

@@ -47,7 +47,7 @@ vi.mock("../../../../../front-core/src/engine/deposits/l1DepositTokenBalance", (
     symbol: "DAI",
   }),
 }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ cleared: true, verdict: null, rescreen: vi.fn() }),
   ScreeningNotice: () => null,
 }))
@@ -55,7 +55,9 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showReportableError: h.report,
   showErrorModal: vi.fn(),
 }))
-vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
+vi.mock("../../../../src/ui/parts/hooks", () => ({
+  useCopy: () => ({ copied: false, copy: vi.fn() }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   TextLink: ({
     children,
@@ -118,7 +120,7 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
     () => ({ failed: h.failed, retry: h.retry }),
   )
 })
-import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
+import { DepositPayBlock } from "../../../../src/ui/onboarding/steps/DepositAddress/DepositAddress"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"

@@ -31,20 +31,20 @@ import {
   usdAtomicFloor,
   usdBalance,
   usdFigure,
-} from "../../format"
+} from "../../parts/format"
 import { BRIDGE_IN_LABEL, phaseLabel } from "../ActivityRow/ActivityRow"
 import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import rowCopy from "../ActivityRow.copy"
+import rowCopy from "../../parts/ActivityRow.copy"
 import {
   depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   rowView,
   upgradeRowStatusLabel,
-} from "../../screens/activityView"
-import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../screens/backupFee"
-import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
-import type { ActivityStatus } from "../../../features/activity/activityView"
+} from "../../parts/activityView"
+import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
+import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
+import type { ActivityStatus } from "../activityView"
 import copy from "./ActivityFeedEntry.copy"
 
 /** A vault as the Activity page names and draws it: its name, and its coin when its symbol is known. */

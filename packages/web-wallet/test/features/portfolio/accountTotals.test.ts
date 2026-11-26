@@ -2,7 +2,7 @@
 /** The whole account's figures: Main, Savings and their total, as Portfolio, Wallet and Savings show them. */
 import { describe, expect, it } from "vitest"
 import type { BalanceView } from "@obsidion/front-core"
-import { selectAccountTotals } from "../../../src/features/portfolio/accountTotals"
+import { selectAccountTotals } from "../../../src/ui/portfolio/accountTotals"
 
 const view = (main: bigint | null, known = true): BalanceView => ({
   main: main === null ? null : { atomic: main },
