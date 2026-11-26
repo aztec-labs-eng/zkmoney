@@ -98,6 +98,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
   bridged: bridged(),
   close: () => {},
@@ -579,6 +580,7 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    { method: "readScan", params: '{"text":"bob"}', value: { kind: "searchTag", tag: "bob" } },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
     const page = (open = running(holding(account())))
     await page.settled()

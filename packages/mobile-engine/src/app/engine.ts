@@ -34,6 +34,7 @@ import type {
   EngineState,
   PasskeyAssertion,
   ProtocolVersion,
+  ScanReading,
   SignInStep,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
@@ -59,6 +60,8 @@ export interface OpenedAccount extends Payments {
   refresh(): Promise<void>
   activity: AccountActivity
   contacts: AccountContacts
+  /** Reads a scanned or pasted text against the account and its contacts. */
+  readScan(text: string): Promise<ScanReading>
   /** The account's Operations still running, this page's or an earlier page's. */
   running: ReadonlyStore<readonly OperationRecord[]>
   /** The Session's Stores and payments that the app reaches by name. */
@@ -403,8 +406,7 @@ export function createEngine(deps: EngineDeps): Engine {
       bestEffortSync(() => deps.prefs.write(next), undefined)
       return null
     },
-    // A stand-in until the shared scan reader lands: the page reads no code yet (MOB-78).
-    readScan: async () => ({ kind: "error", reason: "unsupported" }),
+    readScan: async ({ text }) => signedIn().readScan(text),
   }
   return {
     state,

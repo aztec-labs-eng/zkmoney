@@ -25,6 +25,7 @@ import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import type { FoundAccount, OpenedAccount } from "./engine"
+import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
@@ -197,6 +198,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       }),
       address: recipient.toString(),
       tag,
+      readScan: async (text) =>
+        readScan(text, {
+          ownTag: tag,
+          ownL2Address: recipient.toString(),
+          contacts: await book.all(),
+        }),
       balance: session.accountSync.balance,
       refresh: session.accountSync.refresh,
       close: session.close,
