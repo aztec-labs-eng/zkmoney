@@ -1,7 +1,7 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { AccessibilityInfo, Alert, AppState, Share, View } from "react-native"
+import { AccessibilityInfo, AppState, Share, View } from "react-native"
 import {
   AmountField,
   Button,
@@ -115,7 +115,6 @@ export function PaySheet({
   const [outcome, setOutcome] = useState<PayOutcome>()
   /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
   const [shown, setShown] = useState<string>()
-  const [kept, setKept] = useState(false)
   // A send's reply can come after the sheet closed, which is no time to set its state. A payment
   // still waiting for the last one never goes.
   const mounted = useRef(false)
@@ -187,7 +186,6 @@ export function PaySheet({
     setShown(undefined)
     setAskedAt(undefined)
     setReplied(false)
-    setKept(false)
   }
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
@@ -222,15 +220,13 @@ export function PaySheet({
       )
     }
     return (
-      <Sheet onClose={kept ? onClose : undefined}>
+      <Sheet onClose={onClose}>
         <Ready
           amount={figure}
           url={link}
           demo={demo}
           pending={confirmation === "pending"}
           paused={paused}
-          kept={kept}
-          onKept={() => setKept(true)}
           onClose={onClose}
         />
       </Sheet>
@@ -510,9 +506,8 @@ function Unsent({ onRetry, onClose }: { onRetry(): void; onClose(): void }) {
 }
 
 /**
- * A paylink, to share before leaving: the app shows it nowhere else. It shows once the passkey has
- * answered and reads Pending, as the web wallet's link sheet does, until its transaction is in a
- * block.
+ * A paylink, to share or copy, which Activity also lists. It shows once the passkey has answered
+ * and reads Pending, as the web wallet's link sheet does, until its transaction is in a block.
  */
 function Ready({
   amount,
@@ -520,8 +515,6 @@ function Ready({
   demo,
   pending,
   paused,
-  kept,
-  onKept,
   onClose,
 }: {
   amount: string
@@ -532,8 +525,6 @@ function Ready({
   pending: boolean
   /** The phone ended the app's background time while the paylink still proved or sent. */
   paused: boolean
-  kept: boolean
-  onKept(): void
   onClose(): void
 }) {
   const styles = useStyles()
@@ -547,27 +538,17 @@ function Ready({
   }, [lead, line])
   const onShare = async () => {
     try {
-      const { action } = await Share.share({
+      await Share.share({
         message: fill(demo ? copy.demo.ready.shareText : copy.ready.shareText, { amount }),
         url,
       })
-      if (action === Share.sharedAction) onKept()
     } catch {
-      // The sheet could not open: Copy paylink still keeps it.
+      // The share sheet could not open: Copy paylink still works.
     }
   }
   const onCopy = async () => {
     await Clipboard.setStringAsync(url)
-    onKept()
     setCopied(true)
-  }
-  const onLeave = () => {
-    if (kept) return onClose()
-    const { title, body, stay, leave } = copy.ready.leave
-    Alert.alert(title, body, [
-      { text: stay, style: "cancel" },
-      { text: leave, style: "destructive", onPress: onClose },
-    ])
   }
   return (
     <>
@@ -575,7 +556,7 @@ function Ready({
         title={copy.ready.title}
         subtitle={lead}
         mark={pending && <StatusBadge label={activityCopy.status.pending} tone="pending" />}
-        onClose={onLeave}
+        onClose={onClose}
       />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
