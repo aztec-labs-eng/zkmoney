@@ -27,6 +27,7 @@ terraform fmt -check -diff -recursive iac/
 for root in \
   iac/zkmoney-app iac/apex iac/static-sites \
   iac/playground/app iac/playground/shared \
-  iac/accounts/dev iac/accounts/staging; do
+  iac/accounts/dev iac/accounts/staging \
+  iac/oxide-periphery; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
