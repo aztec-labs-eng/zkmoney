@@ -388,6 +388,8 @@ export interface MovePreauth {
   funding: string
   batches: PreauthorizedBatch[]
   sends: PreauthorizedSend[]
+  /** Every move the pay planned rides a signature: no further prompt was closed. */
+  complete?: true
 }
 
 export interface BackupRotationRecord {
@@ -397,6 +399,8 @@ export interface BackupRotationRecord {
   attemptId: string
   phase: BackupRotationPhase
   attention?: BackupRotationAttention
+  /** When the record entered its attention state, kept while the same one goes on. */
+  heldAt?: number
   /** The phase the attention state interrupted; the record returns to it. */
   suspended?: BackupRotationPhase
   backup: BackupRotationPasskey
@@ -644,7 +648,8 @@ const isPreauth = (v: unknown): v is MovePreauth =>
       isObj(b) && arrayOf(b.intents, isField) && b.intents.length > 0 && isHex(b.witness),
   ) &&
   arrayOf(v.sends, isPreauthSend) &&
-  v.sends.every((s) => s.batch >= 0 && s.batch < (v.batches as unknown[]).length)
+  v.sends.every((s) => s.batch >= 0 && s.batch < (v.batches as unknown[]).length) &&
+  optional(v.complete, (c) => c === true)
 
 const isRun = (v: unknown): v is MoveRun =>
   isObj(v) &&
@@ -695,6 +700,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     )
   )
     return false
+  if (!optional(v.heldAt, isNum)) return false
   if (!optional(v.unswept, (u) => u === true)) return false
   if (!optional(v.dismissed, (d) => d === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false

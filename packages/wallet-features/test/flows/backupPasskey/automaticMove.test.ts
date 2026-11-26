@@ -29,7 +29,8 @@ const PASSKEY: BackupScreenPasskey = {
 /** The funding the pay sent, `outcome` as the driver last read it. */
 const sent = (outcome: "pending" | "swept" = "pending") => ({ fundings: [funding({ outcome })] })
 
-const PREAUTH: MovePreauth = {
+/** The sends the pay's first signature covers, its further prompt closed: later moves ask. */
+const PARTIAL: MovePreauth = {
   funding: "attempt-1",
   batches: [{ intents: [word(1), word(2), word(3)], witness: "0x01" }],
   sends: [
@@ -37,6 +38,8 @@ const PREAUTH: MovePreauth = {
     { token: "tok", amount: "1", nonce: word(5), batch: 0 },
   ],
 }
+/** The same sends as the whole plan the pay approved. */
+const PREAUTH: MovePreauth = { ...PARTIAL, complete: true }
 const chunk = (over: Partial<MoveChunkRecord>): MoveChunkRecord => ({
   token: "tok",
   amount: "1",
@@ -68,8 +71,27 @@ describe("a move the pay's approval authorized", () => {
   it("says so while the add waits on the network, and asks for nothing", () => {
     const waiting = screenOf(signedRecord("funded", { preauth: PREAUTH, ...sent() }))
     expect(waiting).toMatchObject({ id: "adding", progress: { step: 3, automatic: true } })
+    expect(progress(waiting)).not.toHaveProperty("partlyApproved")
     // An earlier build's record, or a pay whose moves could not be planned, keeps the prompted move.
-    expect(progress(screenOf(signedRecord("funded", sent())))).not.toHaveProperty("automatic")
+    const prompted = progress(screenOf(signedRecord("funded", sent())))
+    expect(prompted).not.toHaveProperty("automatic")
+    expect(prompted).not.toHaveProperty("partlyApproved")
+  })
+
+  it("leaves the move to ask where the pay's approval covers only part of the plan", () => {
+    const waiting = screenOf(signedRecord("funded", { preauth: PARTIAL, ...sent() }))
+    expect(progress(waiting)).not.toHaveProperty("automatic")
+    expect(progress(waiting)).toMatchObject({ step: 3, partlyApproved: true })
+    const moving = screenOf(
+      signedRecord("moved", {
+        preauth: PARTIAL,
+        ...sent("swept"),
+        ...run([chunk({ amount: "2", preauth: 0 }), chunk({ preauth: 1 }), chunk({})]),
+      }),
+    )
+    expect(progress(moving)).not.toHaveProperty("automatic")
+    expect(progress(moving)).toMatchObject({ step: 4, partlyApproved: true })
+    expect(promptsLeft(progress(moving))).toBe(1)
   })
 
   it("offers Close while every send left rides the approval", () => {

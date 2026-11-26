@@ -842,24 +842,26 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           if (!witness) break
           batches.push({ intents, witness })
         }
+        const sends = moves.flatMap(({ send, nonce }, i) =>
+          signatureOf(i) < batches.length
+            ? [
+                {
+                  ...("link" in send
+                    ? { link: send.link }
+                    : { token: send.token, amount: send.amount.toString() }),
+                  nonce: nonce.toString(),
+                  batch: signatureOf(i),
+                },
+              ]
+            : [],
+        )
         preauth = {
           batches: batches.map((b) => ({
             intents: b.intents.map((i) => i.toString()),
             witness: b.witness.toString(),
           })),
-          sends: moves.flatMap(({ send, nonce }, i) =>
-            signatureOf(i) < batches.length
-              ? [
-                  {
-                    ...("link" in send
-                      ? { link: send.link }
-                      : { token: send.token, amount: send.amount.toString() }),
-                    nonce: nonce.toString(),
-                    batch: signatureOf(i),
-                  },
-                ]
-              : [],
-          ),
+          sends,
+          ...(sends.length > 0 && sends.length === moves.length && { complete: true as const }),
         }
       }
       const { result } = await runOperation(

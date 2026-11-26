@@ -323,6 +323,18 @@ describe("the tracker screens", () => {
     expect(details()).toHaveLength(plain + 1)
   })
 
+  it("adds no such line where the pay's approval covers only part of the move", () => {
+    render({ id: "adding", ...at(3, "funded") })
+    const plain = details().length
+    render({
+      id: "adding",
+      ...at(3, "funded"),
+      progress: { step: 3, stage: "funded", partlyApproved: true },
+    })
+    expect(details()).toHaveLength(plain)
+    expect(container.textContent).not.toContain(trackerCopy.automatic)
+  })
+
   it("moves the funds with nothing to approve once the backup is confirmed", () => {
     const rows = [
       { kind: "links", count: 1, state: "done" },

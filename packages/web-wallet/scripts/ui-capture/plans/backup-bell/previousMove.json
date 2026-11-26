@@ -13,6 +13,10 @@
       "exact": false
     },
     {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Moving your funds')"
+    },
+    {
       "action": "screenshot",
       "file": "bell-previous-moving.png",
       "state": "Bell while the earlier address's funds move"
@@ -30,6 +34,10 @@
       "role": "button",
       "name": "Notifications",
       "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Finish moving your funds')"
     },
     {
       "action": "screenshot",
@@ -60,6 +68,10 @@
       "role": "button",
       "name": "Notifications",
       "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Funds moved')"
     },
     {
       "action": "screenshot",
