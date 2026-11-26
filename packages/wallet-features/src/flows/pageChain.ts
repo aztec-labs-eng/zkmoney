@@ -54,8 +54,7 @@ import {
   type RegistryTagResolution,
   type TagResolver,
   type DepositTokens,
-  type DepositDisplayFacts,
-  loadDepositDisplayFacts,
+  depositQuotes,
   loadDepositTokens,
   recordedRowToken,
   type ArrivalGrid,
@@ -446,10 +445,7 @@ export function createPageReads(
       loaders,
     }),
     /** The quote of the row `token` settles on for `intent`: its fee and cap, read again on every read. */
-    depositQuote: query<[Address, SipaIntentName], DepositDisplayFacts>("depositQuote", {
-      load: (token, intent) => loadDepositDisplayFacts(facts, { settlesIn: token }, intent),
-      stale: 0,
-    }),
+    depositQuote: depositQuotes(query, facts),
     ...bridgeOutQueries(query, facts, {
       bridgeOut: dev.bridgeOut,
       quote: loaders.bridgeOutQuote,
