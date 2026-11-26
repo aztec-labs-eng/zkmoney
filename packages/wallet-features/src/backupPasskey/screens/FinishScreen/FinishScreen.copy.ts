@@ -32,10 +32,10 @@ export default {
   },
   // B10: the move runs on the approval given with the pay.
   automatic: {
-    title: "Moving your funds",
-    lead: "Your backup is confirmed. We're moving your funds now, and there's nothing else to approve. You can close this tab.",
-    link: "1 payment link",
-    links: "{count} payment links",
+    title: "Moving your money",
+    lead: "Your backup is confirmed. We're moving your money now, and there's nothing else to approve. You can close this tab.",
+    link: "1 paylink",
+    links: "{count} paylinks",
     main: "Main Account",
     savings: "Savings",
     other: "Other balance",
@@ -43,7 +43,7 @@ export default {
     // Joins the balances before the last one.
     list: "{a}, {b}",
     // The balances, then the paylinks.
-    fundsAndLinks: "{funds} · {links}",
+    moneyAndLinks: "{money} · {links}",
   },
   // Step 4 as the move's rows. Proposed copy, pending review.
   rows: {

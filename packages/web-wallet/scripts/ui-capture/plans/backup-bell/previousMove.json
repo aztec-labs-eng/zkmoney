@@ -14,7 +14,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-notifications__title:text-is('Moving your funds')"
+      "selector": ".ww-notifications__title:text-is('Moving your money')"
     },
     {
       "action": "screenshot",
@@ -37,17 +37,17 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-notifications__title:text-is('Finish moving your funds')"
+      "selector": ".ww-notifications__title:text-is('Finish moving your money')"
     },
     {
       "action": "screenshot",
       "file": "bell-previous-left.png",
-      "state": "Bell with funds left at the earlier address: Finish moving your funds"
+      "state": "Bell with funds left at the earlier address: Finish moving your money"
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Finish moving your funds",
+      "name": "Finish moving your money",
       "exact": false
     },
     {
@@ -71,7 +71,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-notifications__title:text-is('Funds moved')"
+      "selector": ".ww-notifications__title:text-is('Money moved')"
     },
     {
       "action": "screenshot",

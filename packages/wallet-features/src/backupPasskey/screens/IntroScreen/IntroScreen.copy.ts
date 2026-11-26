@@ -17,7 +17,7 @@ export default {
   steps: {
     save: "Save your backup passkey",
     approve: "Approve it with your current passkey",
-    move: "Move funds to new account",
+    move: "Move your money to your new account",
     done: "Done",
     doneIn: "Done in about {minutes} min",
   },
