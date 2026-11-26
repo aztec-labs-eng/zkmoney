@@ -1,5 +1,5 @@
 import { protectionLevel } from "@obsidion/passkey-web"
-import { Icon, KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
+import { KeyStatusRow, ProtectionCard, SheetShell, TextLink } from "@obsidion/web-ds"
 import protectionCopy from "../../../identity/AccountProtection/AccountProtection.copy"
 import { protectionSentence } from "../../../identity/AccountProtection/AccountProtection"
 import { OnboardingCard } from "../../OnboardingCard"
@@ -19,6 +19,7 @@ export function PasskeyReadyStep({
   continueLabel,
   onAdd,
   onContinue,
+  onBack,
   onClose,
 }: {
   passkey: SignupPasskey
@@ -29,6 +30,8 @@ export function PasskeyReadyStep({
   continueLabel: string
   onAdd: () => void
   onContinue: () => void
+  /** Gives the passkey up for another. */
+  onBack?: () => void
   onClose?: () => void
 }) {
   const level = protectionLevel({ passkeys: 1, deviceBound: passkey.deviceBound })
@@ -36,7 +39,11 @@ export function PasskeyReadyStep({
   const row = signupPasskeyRow(passkey)
   const next = { label: continueLabel, onClick: onContinue, loading: busy }
   return (
-    <OnboardingCard onClose={onClose}>
+    <OnboardingCard
+      className="ww-modal--create"
+      onBack={busy ? undefined : onBack}
+      onClose={onClose}
+    >
       <SheetShell
         hero="ready"
         title={copy.ready.title}
@@ -77,18 +84,22 @@ export function PasskeyReadyStep({
             </ProtectionCard>
           </div>
           {offered && !leadsWithBackup && (
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-type-body-semi ${styles.add}`}
-              onClick={onAdd}
-              disabled={busy}
-              data-testid="signup-ready-add"
-            >
-              <Icon name="plus" size={16} />
-              {copy.ready.addBackup}
-            </button>
+            <div className={styles.add}>
+              <TextLink
+                leadingIcon="plus"
+                onClick={onAdd}
+                disabled={busy}
+                testId="signup-ready-add"
+              >
+                {copy.ready.addBackup}
+              </TextLink>
+              <p className={`zkm-type-caption ${styles.note}`}>{copy.ready.addNote}</p>
+            </div>
           )}
         </div>
+        {leadsWithBackup && (
+          <p className={`zkm-type-caption ${styles.note}`}>{copy.ready.addNote}</p>
+        )}
       </SheetShell>
     </OnboardingCard>
   )

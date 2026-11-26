@@ -22,7 +22,7 @@ export function AccountReadyStep({
   onClose?: () => void
 }) {
   return (
-    <OnboardingCard onClose={onClose}>
+    <OnboardingCard className="ww-modal--create" onClose={onClose}>
       <SheetShell
         hero="protected"
         title={copy.accountReady.title}

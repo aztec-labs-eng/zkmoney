@@ -2,7 +2,12 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
-import { depositOwed, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import {
+  depositOwed,
+  NO_SERVICE,
+  serviceStatus,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { BackButton, GradientHeroCard, GradientSpinner, Icon } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -17,6 +22,10 @@ import {
   activationStepsLeft,
   type ActivationStep,
 } from "@obsidion/wallet-features/onboarding/activationSteps"
+import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
+import { selectAccountPasskeys } from "../signupBackup"
+import signupCopy from "../steps/SignupBackup/SignupBackup.copy"
+import { signupPasskeyRow } from "../steps/SignupBackup/signupPasskeyRow"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
@@ -30,6 +39,7 @@ import {
 import { askedTotal, askRules } from "../../registration/askRules"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
+import { quoteExpired, reservedUntil } from "@obsidion/front-core"
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
@@ -39,6 +49,12 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
+import { useDepositTokensRead } from "../../sipa/useDepositTokens"
+import { showReportableError } from "../../../errors/errorModal"
+import { ModalSteps } from "../../../ui/Modal"
+import flowStyles from "../../../ui/flow/flow.module.css"
+import { collectOnboardingKeys } from "../../../session/account"
+import { renewRegistrationQuote } from "../renewQuote"
 import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
@@ -68,6 +84,8 @@ function ActivationSteps(props: {
   detail: Record<ActivationStep["id"], string>
   /** Shown beside a row. */
   beside?: Partial<Record<ActivationStep["id"], ReactNode>>
+  /** Under the passkey step once it is done. */
+  passkeys?: ReactNode
   current: ReactNode
   children?: ReactNode
   onBack?: () => void
@@ -100,15 +118,27 @@ function ActivationSteps(props: {
           ) : (
             <WithPastUser key={step.id} banner={props.beside?.[step.id]}>
               <div className="ww-activation__step" data-step-done={step.done}>
-                <Icon
-                  name="check-circle"
-                  size={24}
-                  color={step.done ? "var(--accent-green)" : "var(--text-secondary)"}
-                />
-                <span>
-                  <b>{TITLES[step.id]}</b>
-                  <span>{props.detail[step.id]}</span>
-                </span>
+                {step.id === "passkey" && props.passkeys ? (
+                  props.passkeys
+                ) : (
+                  <>
+                    {step.done && (
+                      <Icon name="check-circle" size={24} color="var(--accent-green)" />
+                    )}
+                    <span>
+                      {!step.done && (
+                        <span className="ww-activation__eyebrow">
+                          {fmt(copy.stepOf, {
+                            step: activationStepNumber(step.id),
+                            count: ACTIVATION_STEP_COUNT,
+                          })}
+                        </span>
+                      )}
+                      <b>{TITLES[step.id]}</b>
+                      <span>{props.detail[step.id]}</span>
+                    </span>
+                  </>
+                )}
               </div>
             </WithPastUser>
           ),
@@ -205,6 +235,78 @@ function PasskeyHero(props: { onCreate: () => void }) {
   )
 }
 
+/** A passkey's row text: where it lives, then how far it reaches. */
+function PasskeyText(props: { passkey: SignupPasskey }) {
+  const row = signupPasskeyRow(props.passkey)
+  return (
+    <span>
+      <b>{row.name}</b>
+      <span>{row.detail}</span>
+    </span>
+  )
+}
+
+/** The account's passkeys under the done passkey step: the sign-up one, then its backup or a gap. */
+function AccountPasskeys(props: {
+  root: SignupPasskey
+  backup?: SignupPasskey
+  /** Absent where no backup can be added from here. */
+  onAddBackup?: () => void
+}) {
+  return (
+    <div className="ww-activation__keys" data-testid="activation-passkeys">
+      <div className="ww-activation__key">
+        <Icon name="check-circle-fill" size={24} color="var(--accent-green)" />
+        <PasskeyText passkey={props.root} />
+      </div>
+      <div className="ww-activation__key" data-missing={!props.backup || undefined}>
+        {props.backup ? (
+          <Icon name="check-circle-fill" size={24} color="var(--accent-green)" />
+        ) : (
+          <Icon name="passkey" size={24} color="var(--text-secondary)" />
+        )}
+        {props.backup ? (
+          <PasskeyText passkey={props.backup} />
+        ) : (
+          <span>
+            <b>{signupCopy.accountReady.backup}</b>
+            <span>{copy.backupMissing}</span>
+          </span>
+        )}
+        {!props.backup && props.onAddBackup && (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-activation__chip"
+            data-testid="activation-add-backup"
+            onClick={props.onAddBackup}
+          >
+            <Icon name="plus" size={12} />
+            {copy.addBackup}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The deposit step's button. It activates the account, and names the deposit while a claim holds
+ * the tag.
+ */
+function ActivateButton(props: { amount?: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-activation__cta"
+      data-testid="activation-deposit"
+      onClick={props.onClick}
+    >
+      {props.amount ? fmt(copy.deposit, { amount: props.amount }) : copy.activate}
+      <Icon name="arrow-right" size={14} />
+    </button>
+  )
+}
+
 /** The past-user offer beside a step: Verify until the old wallet checks out, then a welcome back. */
 function PastUserBanner(props: { verified: boolean }) {
   const { pastUser } = useSession()
@@ -259,11 +361,21 @@ export function ActivationDraft(props: {
   onKeep: () => void
   onChooseOwn: () => void
   onCreate: () => void
+  /** The deposit step's button, once the passkey exists: the claim, then the deposit. */
+  onActivate: () => void
+  /** Absent where the registration installs no backup. */
+  onAddBackup?: () => void
+  /** The passkey this signup made, and its backup, before the account is saved. */
+  madePasskey?: SignupPasskey
+  madeBackup?: SignupPasskey
   onReroll: () => Promise<void>
   /** Drops the drawn tag and returns to the landing. */
   onBack: () => void
 }) {
-  const { pastUser } = useSession()
+  const { pastUser, device, page } = useSession()
+  const saved = selectAccountPasskeys(useStore(device), page.config.rpId)
+  const root = saved.root ?? props.madePasskey
+  const backup = saved.backup ?? props.madeBackup
   const verifying = useStore(pastUser.state, (s) => s.open)
   // Verified and not yet spent: the own tag is free.
   const verified = useStore(pastUser.state, (s) => s.verified)
@@ -276,8 +388,12 @@ export function ActivationDraft(props: {
   // A past user's free pick spent their proof: a re-roll would lose it for good.
   const pastUserPick = props.chosen !== undefined && verified?.tag === props.chosen
   const tag = props.chosen ?? props.drawn
-  const steps = activationSteps({ account: false, deposited: false })
-  // Every choice stays open until the passkey exists: a cancelled ceremony leaves them all here.
+  const steps = activationSteps({ account: root !== undefined, deposited: false })
+  const deposit = depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT)
+  const pick = () => {
+    if (!props.chosen) props.onKeep()
+  }
+  // Every choice stays open until the claim: a cancelled ceremony leaves them all here.
   return (
     <ActivationSteps
       testId="activation-draft"
@@ -292,10 +408,10 @@ export function ActivationDraft(props: {
         />
       }
       steps={steps}
-      detail={{
-        passkey: PASSKEY_PITCH,
-        deposit: depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT),
-      }}
+      detail={{ passkey: PASSKEY_PITCH, deposit }}
+      passkeys={
+        root && <AccountPasskeys root={root} backup={backup} onAddBackup={props.onAddBackup} />
+      }
       current={
         <>
           {props.notice?.kind === "error" && (
@@ -304,12 +420,28 @@ export function ActivationDraft(props: {
             </p>
           )}
           <WithPastUser banner={<PastUserBanner verified={verified !== undefined} />}>
-            <PasskeyHero
-              onCreate={() => {
-                if (!props.chosen) props.onKeep()
-                props.onCreate()
-              }}
-            />
+            {root ? (
+              <StepHero
+                step="deposit"
+                title={TITLES.deposit}
+                body={deposit}
+                cta={
+                  <ActivateButton
+                    onClick={() => {
+                      pick()
+                      props.onActivate()
+                    }}
+                  />
+                }
+              />
+            ) : (
+              <PasskeyHero
+                onCreate={() => {
+                  pick()
+                  props.onCreate()
+                }}
+              />
+            )}
           </WithPastUser>
         </>
       }
@@ -338,7 +470,20 @@ export function ActivationHome() {
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [own, setOwn] = useState(false)
-  const [depositing, setDepositing] = useState(false)
+  const nowMs = useStore(session.page.wallClock)
+  const asked = useStore(session.page.depositSheet)
+  const askDeposit = session.page.depositSheet.set
+  // The page's overlay holds its loader while the re-sign runs.
+  const [renewing, setRenewing] = useState(false)
+  const depositTokens = useDepositTokensRead("registration")
+  const { root, backup } = selectAccountPasskeys(useStore(session.device), session.page.config.rpId)
+  /** Re-signs the lapsed quote with the account's own keys. */
+  const renew = async (lapsed: PendingRegistrationRecord) => {
+    if (!session.account) throw new WalletError("wallet.notReady")
+    const [wallet, account] = await Promise.all([session.wallet.ready(), session.account.ready()])
+    const keys = await collectOnboardingKeys(session, account)
+    return renewRegistrationQuote(session, lapsed, { keys, wallet })
+  }
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
   if (!open || open.stage === undefined || open.stage === "failed") return null
   const { record } = open
@@ -377,6 +522,7 @@ export function ActivationHome() {
         passkey: PASSKEY_PITCH,
         deposit: depositPitch(total),
       }}
+      passkeys={root && <AccountPasskeys root={root} backup={backup} />}
       beside={{
         passkey: pastUser ? (
           <PastUserBanner verified />
@@ -403,30 +549,41 @@ export function ActivationHome() {
                 </>
               }
               cta={
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-activation__cta"
-                  data-testid="activation-deposit"
+                <ActivateButton
+                  amount={
+                    !reservedUntil(terms, nowMs)
+                      ? undefined
+                      : ask?.total !== undefined && ask.remaining !== undefined
+                      ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
+                      : total
+                  }
                   onClick={() => {
                     if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
-                    setDepositing(true)
+                    askDeposit(true)
+                    if (!quoteExpired(terms, nowMs)) return
+                    setRenewing(true)
+                    void renew(record)
+                      .then(
+                        ({ taken }) => taken && askDeposit(false),
+                        (e: unknown) => {
+                          askDeposit(false)
+                          showReportableError(e, "registration:deposit")
+                        },
+                      )
+                      .finally(() => setRenewing(false))
                   }}
-                >
-                  {fmt(copy.deposit, {
-                    amount:
-                      ask?.total !== undefined && ask.remaining !== undefined
-                        ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
-                        : total,
-                  })}
-                  <Icon name="arrow-right" size={14} />
-                </button>
+                />
               }
             />
           )}
         />
       }
     >
-      {depositing && <DepositScreen claimName={claimName} onClose={() => setDepositing(false)} />}
+      {asked && !renewing && (depositTokens.tokens || depositTokens.failed) && (
+        <ModalSteps hosted label={TITLES.deposit} className={flowStyles.card} dir="fwd">
+          <DepositScreen claimName={claimName} onClose={() => askDeposit(false)} />
+        </ModalSteps>
+      )}
       {verifying && (
         <VerifyPastUserModal
           tag={paidPending ? record.tag : undefined}

@@ -2,11 +2,14 @@
  * Dev `/dev/mock/<area>/<name>`: a production screen opened where a demo page's mock starts it, on
  * the Page's fake reads and seeded records. `/dev/mock/<area>` links every mock. The demo seed reads
  * the same URL at boot, so a move to another mock builds a new page for it.
+ *
+ * `/dev/mock/onboarding` only links the sign-up mocks, which open on /claim under `?mock=`.
  */
 import { createContext, useContext, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { useLinkClickHandler, useParams } from "react-router-dom"
+import { Link, useLinkClickHandler, useParams } from "react-router-dom"
+import { demoScenario } from "../dev/demoFlag"
 import { showReportableError } from "../errors/errorModal"
 import { useSession } from "../session/session"
 import { useOpened } from "../ui/useScreenFlow"
@@ -15,6 +18,7 @@ import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../features/registration/askRules"
+import { onboardingMockLinks, type OnboardingMockName } from "../dev/mockOnboarding"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay"
@@ -217,6 +221,31 @@ const PAY_MOCKS = {
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
 } satisfies Record<string, MockListing>
 
+const PASSKEY = "Passkey"
+const BACKUP = "Backup passkey"
+const CLAIM = "Claim and deposit"
+
+const ONBOARDING_MOCKS = {
+  "terms": { group: PASSKEY, about: "The card the passkey starts from" },
+  "create": { group: PASSKEY, about: "The same card with the passkey step open" },
+  "creating": { group: PASSKEY, about: "The passkey being made" },
+  "passkey": { group: PASSKEY, about: "Laptop sheet: where the passkey lives" },
+  "refused": { group: PASSKEY, about: "A passkey this computer refused" },
+  "ready": { group: BACKUP, about: "Your passkey is ready, synced" },
+  "ready-poor": { group: BACKUP, about: "Your passkey is ready, on a single device" },
+  "backup": { group: BACKUP, about: "Backup picker" },
+  "backup-adding": { group: BACKUP, about: "Backup picker while the backup is made" },
+  "backup-refused": { group: BACKUP, about: "A backup in the sign-up passkey's own manager" },
+  "account-ready": { group: BACKUP, about: "Your account is ready, with both passkeys" },
+  "draft": { group: BACKUP, about: "Home's drawn tag with the passkey made and Add backup" },
+  "claim": { group: CLAIM, about: "The claim" },
+  "claiming": { group: CLAIM, about: "The claim running" },
+  "deposit": { group: CLAIM, about: "Campaign deposit panel, awaiting the deposit" },
+  "deposit-free": { group: CLAIM, about: "The same for an earned tag" },
+  "deposit-expired": { group: CLAIM, about: "Past the reservation deadline with no deposit" },
+  "funded": { group: CLAIM, about: "The deposit arrived" },
+} satisfies Record<OnboardingMockName, MockListing>
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
@@ -264,22 +293,76 @@ export function DevMock({
 
 /** A link to every mock of `area`. */
 function MockList({ area }: { area: MockArea }) {
-  const groups = Object.entries(LISTS[area]).reduce<Record<string, [string, MockListing][]>>(
+  return (
+    <MockGroups
+      title={copy.title[area]}
+      hint={copy.hint[area]}
+      list={LISTS[area]}
+      links={(name) => <MockLink to={`/dev/mock/${area}/${name}`}>{name}</MockLink>}
+    />
+  )
+}
+
+/**
+ * `/dev/mock/onboarding`: a link to every sign-up mock. In the onboarding demo a link moves in-app
+ * and the sign-up screen mounts on the mock its URL names. `draft` is seeded at boot, and a page
+ * outside that demo has no seed, so those load afresh.
+ */
+export function OnboardingMockList() {
+  const links = onboardingMockLinks()
+  const seeded = demoScenario() === "onboarding"
+  const style = { color: "var(--accent-gold)", marginRight: 10 }
+  return (
+    <div style={{ padding: 24 }}>
+      <MockGroups
+        title={copy.title.onboarding}
+        hint={copy.onboardingHint}
+        list={ONBOARDING_MOCKS}
+        links={(name) =>
+          links[name as OnboardingMockName].map(({ label, href }) =>
+            seeded && name !== "draft" ? (
+              <Link key={href} to={href} style={style}>
+                {label}
+              </Link>
+            ) : (
+              <a key={href} href={href} style={style}>
+                {label}
+              </a>
+            ),
+          )
+        }
+      />
+    </div>
+  )
+}
+
+/** A list's mocks under their groups, each with its links. */
+function MockGroups({
+  title,
+  hint,
+  list,
+  links,
+}: {
+  title: string
+  hint: string
+  list: Record<string, MockListing>
+  links: (name: string) => ReactNode
+}) {
+  const groups = Object.entries(list).reduce<Record<string, [string, MockListing][]>>(
     (acc, entry) => ({ ...acc, [entry[1].group]: [...(acc[entry[1].group] ?? []), entry] }),
     {},
   )
   return (
     <div className="ww-move-landing" style={{ gap: 16 }}>
-      <h1>{copy.title[area]}</h1>
-      {copy.hint[area] && <p style={{ color: "var(--text-secondary)" }}>{copy.hint[area]}</p>}
+      <h1>{title}</h1>
+      {hint && <p style={{ color: "var(--text-secondary)" }}>{hint}</p>}
       {Object.entries(groups).map(([group, entries]) => (
         <section key={group}>
           <h2 style={{ fontSize: 16, margin: "8px 0" }}>{group}</h2>
           <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
             {entries.map(([name, def]) => (
               <li key={name}>
-                <MockLink to={`/dev/mock/${area}/${name}`}>{name}</MockLink>{" "}
-                <span style={{ color: "var(--text-secondary)" }}>· {def.about}</span>
+                {links(name)} <span style={{ color: "var(--text-secondary)" }}>· {def.about}</span>
               </li>
             ))}
           </ul>

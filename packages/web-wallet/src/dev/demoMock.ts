@@ -58,7 +58,7 @@ export function playJourney(
 ) {
   for (const { at, run } of steps)
     session.page.pace.after(at, () => {
-      if (!session.leaving.get()) void bestEffort("unknown", run())
+      if (session.leaving.get() === "no") void bestEffort("unknown", run())
     })
 }
 

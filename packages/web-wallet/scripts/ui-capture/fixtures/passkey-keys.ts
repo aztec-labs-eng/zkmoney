@@ -1,5 +1,5 @@
 import * as actual from "@obsidion/front-core/headless"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import {
   BACKUP_OWNER,
   backupFixture,
@@ -28,25 +28,22 @@ export const resolveOxideIdentity: typeof actual.resolveOxideIdentity = async (.
   }
 }
 
-export const createOxideL1Reader: typeof actual.createOxideL1Reader = (client) => {
-  const reader = actual.createOxideL1Reader(client)
-  const fixture = backupFixture()
-  if (!fixture) return reader
-  return {
-    ...reader,
-    readAuthKeysCounted: async () => {
-      if (fixture.keys === "loading") return new Promise<never>(() => {})
-      if (typeof fixture.keys !== "object")
-        throw new actual.WalletError("unknown", "capture key read failed")
-      const session = await sessionPubkeyHex()
-      const entries = fixture.keys.map((key) => {
-        const pubkey = keyPubkey(key, session)
-        return {
-          key: { qx: `0x${pubkey.slice(0, 64)}` as Hex, qy: `0x${pubkey.slice(64)}` as Hex },
-          metadata: metadataOf(key),
-        }
-      })
-      return { entries, authKeyCount: entries.length }
-    },
+/** The page's L1 key read under the open fixture; `read` without one. */
+export const fixtureAuthKeys =
+  (read: actual.Page["readAuthKeys"]): actual.Page["readAuthKeys"] =>
+  async (account: Address) => {
+    const fixture = backupFixture()
+    if (!fixture) return read(account)
+    if (fixture.keys === "loading") return new Promise<never>(() => {})
+    if (typeof fixture.keys !== "object")
+      throw new actual.WalletError("unknown", "capture key read failed")
+    const session = await sessionPubkeyHex()
+    const entries = fixture.keys.map((key) => {
+      const pubkey = keyPubkey(key, session)
+      return {
+        key: { qx: `0x${pubkey.slice(0, 64)}` as Hex, qy: `0x${pubkey.slice(64)}` as Hex },
+        metadata: metadataOf(key),
+      }
+    })
+    return { entries, authKeyCount: entries.length }
   }
-}

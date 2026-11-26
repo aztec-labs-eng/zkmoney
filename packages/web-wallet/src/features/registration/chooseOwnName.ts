@@ -59,6 +59,14 @@ export async function chooseOwnName(
   const keys = await collectOnboardingKeys(session, account)
   await claim(tag, keys, open.record)
   await saveIdentity(session.page, { ...identity, handle: tag, pending: true })
+  await labelSessionPasskey(session, tag)
+}
+
+/** Asks the session passkey's manager to show `tag`, and remembers it as the passkey's tag. */
+export async function labelSessionPasskey(
+  session: Pick<Session, "device" | "page" | "database">,
+  tag: string,
+): Promise<void> {
   console.info("[passkey] renaming the passkey to", tag)
   const { credentialId, passkeyMap } = session.device.get()
   if (!credentialId) {

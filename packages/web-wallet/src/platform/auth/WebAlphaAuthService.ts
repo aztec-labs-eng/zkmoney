@@ -1272,6 +1272,15 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     )
   }
 
+  /** What this page's creation of the passkey learned of where it lives, before any record. */
+  createdFacts(credentialId: string): { securityKey: boolean; backupEligible?: boolean } {
+    const backupEligible = this.backupFlags.get(credentialId)
+    return {
+      securityKey: this.createdSecurityKeys.has(credentialId),
+      ...(backupEligible !== undefined ? { backupEligible } : {}),
+    }
+  }
+
   /** `meta` with what this page's creation of the passkey knew. */
   private withCreation(meta: StoredRecoveryMetadata): StoredRecoveryMetadata {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)

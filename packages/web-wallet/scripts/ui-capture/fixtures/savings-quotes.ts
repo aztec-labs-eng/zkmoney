@@ -6,6 +6,7 @@ import {
   savingsVaultSwapTargets,
 } from "./savings-seed"
 export * from "@obsidion/front-core"
+export { rotationView } from "./backup-rotations"
 
 type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
 

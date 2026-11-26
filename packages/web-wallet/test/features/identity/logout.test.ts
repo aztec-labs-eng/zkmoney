@@ -10,6 +10,8 @@ import { setIdentity, savedIdentity } from "../../support/identity"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testPage, committed } from "../../support/page"
+import { createSignupStash } from "@obsidion/front-core"
+import { tabStash } from "../../../src/platform/storage/tabStash"
 
 const page = testPage(undefined, { profileRollupVersion: "r", features: {} } as never)
 const deviceDb = page.database
@@ -39,7 +41,7 @@ describe("logout", () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", credentialId: "cred-a", msk: CACHE })
     await setIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
-    stopPxe.mockImplementationOnce(async () => void expect(page.leaving.get()).toBe(true))
+    stopPxe.mockImplementationOnce(async () => void expect(page.leaving.get()).toBe("leaving"))
     await logout(page, stopPxe)
     expect(await savedIdentity("aaa")).toBeNull()
     expect(committed().storageId).toBeNull()
@@ -49,6 +51,22 @@ describe("logout", () => {
     expect(stopPxe).toHaveBeenCalledOnce()
     expect(assign).toHaveBeenCalledWith("/claim")
     expect(stopPxe.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0])
+  })
+
+  it("ends the tab's signup, so the next one starts from a new draw", async () => {
+    await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
+    page.signup.stashDrawnGrant("drawn", "grant")
+    page.signup.setDrawnOffer("drawn")
+    page.signup.setChosenTag({ tag: "drawn", route: "random" })
+    page.signup.setTagDraft("typed")
+    await logout(page, stopPxe)
+    expect(page.signup.state.get()).toEqual({
+      grant: undefined,
+      drawnOffer: undefined,
+      chosenTag: undefined,
+      tagDraft: "",
+    })
+    expect(createSignupStash(tabStash).state.get()).toEqual(page.signup.state.get())
   })
 
   it("keeps a session for every read until the page leaves", async () => {
@@ -92,7 +110,7 @@ describe("logout", () => {
       throw new Error("blocked")
     }
     await logout(page, stopPxe)
-    expect(page.leaving.get()).toBe(false)
+    expect(page.leaving.get()).toBe("no")
     expect(reports).toEqual([
       expect.objectContaining({
         context: "identity:logout",
@@ -103,15 +121,37 @@ describe("logout", () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
-  it("holds the signed-out page on a PXE shutdown failure, and its retry finishes the exit", async () => {
+  it("tries a failed PXE shutdown again by itself, showing nothing", async () => {
+    await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
+    stopPxe.mockRejectedValueOnce(new Error("PXE did not stop"))
+    stopPxe.mockImplementationOnce(async () => void expect(page.leaving.get()).toBe("leaving"))
+
+    const left = logout(page, stopPxe)
+    await vi.waitFor(() => expect(stopPxe).toHaveBeenCalledOnce())
+    page.pace.wake()
+    await left
+
+    expect(stopPxe).toHaveBeenCalledTimes(2)
+    expect(reports).toEqual([])
+    expect(assign).toHaveBeenCalledWith("/claim")
+  })
+
+  it("holds the signed-out page once the PXE shutdown keeps failing, and its retry finishes the exit", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
     const failure = new Error("PXE did not stop")
+    stopPxe.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure)
     stopPxe.mockRejectedValueOnce(failure)
 
-    await logout(page, stopPxe)
+    const left = logout(page, stopPxe)
+    for (const tries of [1, 2]) {
+      await vi.waitFor(() => expect(stopPxe).toHaveBeenCalledTimes(tries))
+      await Promise.resolve()
+      page.pace.wake()
+    }
+    await left
 
     expect(committed().storageId).toBeNull()
-    expect(page.leaving.get()).toBe(true)
+    expect(page.leaving.get()).toBe("stuck")
     expect(reports).toEqual([
       expect.objectContaining({ context: "identity:logout", detail: failure.stack }),
     ])
@@ -119,7 +159,7 @@ describe("logout", () => {
 
     reports[0]!.retry!.run()
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/claim"))
-    expect(stopPxe).toHaveBeenCalledTimes(2)
-    expect(page.leaving.get()).toBe(true)
+    expect(stopPxe).toHaveBeenCalledTimes(4)
+    expect(page.leaving.get()).toBe("leaving")
   })
 })

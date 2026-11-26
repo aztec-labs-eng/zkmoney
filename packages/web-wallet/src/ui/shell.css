@@ -1003,6 +1003,36 @@
 .ww-activation__step[data-step-done="false"] {
   opacity: 0.7;
 }
+.ww-activation__step .ww-activation__eyebrow {
+  color: var(--text-secondary);
+}
+.ww-activation__keys {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.ww-activation__key {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ww-activation__key > svg {
+  flex: none;
+}
+.ww-activation__key > span:first-of-type {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-activation__key[data-missing] > span:first-of-type b {
+  color: var(--text-secondary);
+}
 
 /* Past-user verification sheet and its results. */
 .ww-modal.ww-verify {
@@ -2133,6 +2163,10 @@ dialog.ww-modal-overlay[data-closing] {
   top: 20px;
   left: 20px;
   z-index: 1;
+}
+/* The back button's corner is its card's, whatever the card's variant. */
+.ww-modal:has(> .ww-modal__back) {
+  position: relative;
 }
 .ww-modal--narrow {
   width: min(320px, calc(100vw - 32px));

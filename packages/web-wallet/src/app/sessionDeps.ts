@@ -95,7 +95,12 @@ import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
-import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
+import {
+  browserPlatform,
+  browserProvers,
+  type BrowserPasskey,
+  type BrowserPlatform,
+} from "../platform/browserPlatform"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
 import {
@@ -135,6 +140,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   chain: PageChain
   liveProfilePortal: WebBootConfig["liveProfilePortal"]
   auth: WebAlphaAuthService
+  /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
+  depositSheet: Store<boolean>
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
   sessionLock: SessionLock
@@ -186,7 +193,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
-  onboardingMock?: () => OnboardingMock | null
+  onboardingMock?: () => OnboardingMock<BrowserPasskey> | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** A demo page's screens, each opening where its start says on its first showing. */
@@ -281,6 +288,7 @@ export function openPage(
     liveProfilePortal,
     ...core,
     auth,
+    depositSheet: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
     claims: createClaims(),

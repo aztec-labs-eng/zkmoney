@@ -1,38 +1,24 @@
-import { useId } from "react"
 import {
   BACKUP_ADD_SHEET_COPY,
   windowsHelloBackupWarning,
   type BackupAddOption,
 } from "@obsidion/passkey-web"
-import { ChoiceCard, SheetShell, TextLink } from "@obsidion/web-ds"
-import { PASSKEYS_DOCS_URL } from "../../../../lib/links"
+import { SheetShell } from "@obsidion/web-ds"
+import { BackupPlaceChoices } from "../../../identity/BackupPlaceChoices"
 import { KeyWarningLine, StepsNote } from "../../../identity/PhoneSteps"
 import { reportPlaceChosen } from "../../backupFunnel"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/PlaceScreen/PlaceScreen.copy"
-import styles from "./PlaceScreen.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY
 
-/** In an option's card, if it has any: the managers on the help page, and what a key keeps. */
-function optionHelp({ managersLink, keyWarning }: BackupAddOption) {
-  if (!managersLink && !keyWarning) return null
-  return (
-    <>
-      {managersLink && (
-        <TextLink size={13} href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`}>
-          {managersLink.label}
-        </TextLink>
-      )}
-      {keyWarning && <KeyWarningLine warning={keyWarning} testId="backup-add-key-warning" link />}
-    </>
-  )
-}
+/** In a key option's card: a key keeps the only copy. */
+const keyHelp = ({ keyWarning }: BackupAddOption) =>
+  keyWarning && <KeyWarningLine warning={keyWarning} testId="backup-add-key-warning" link />
 
 /** A3: where the backup lives, another device first, and the button that creates it there. */
 export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
   const { place, device, busy } = screen
-  const group = useId()
   const option = place.options.find((o) => o.id === place.selected)
   // Windows Hello on Windows 10 gives no key, so this computer can't hold the backup there.
   const windows10 = option?.id === "computer" && device && windowsHelloBackupWarning(device)
@@ -57,23 +43,13 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
         testId: "backup-add",
       }}
     >
-      <div role="radiogroup" aria-label={picker.pickerLabel} className={styles.choices}>
-        {place.options.map((o) => (
-          <ChoiceCard
-            key={o.id}
-            name={group}
-            value={o.id}
-            checked={o.id === place.selected}
-            onChange={() => actions.pick(o.id)}
-            label={o.label}
-            description={o.description}
-            {...(o.badge && { badge: picker[o.badge] })}
-            disabled={busy}
-          >
-            {optionHelp(o)}
-          </ChoiceCard>
-        ))}
-      </div>
+      <BackupPlaceChoices
+        options={place.options}
+        selected={place.selected}
+        onPick={actions.pick}
+        disabled={busy}
+        help={keyHelp}
+      />
       {advice.length > 0 && (
         <div className="ww-phone-steps__advice" data-testid="backup-add-advice">
           {advice.map((text) => (

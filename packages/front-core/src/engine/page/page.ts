@@ -864,6 +864,9 @@ export interface PageConfig extends PageIdentityConfig {
 }
 
 /** The engine's page: every session it opens shares it. */
+/** A page exit: `leaving` from its sign-out to the reload, `stuck` when its shutdown failed. */
+export type Leaving = "no" | "leaving" | "stuck"
+
 export interface Page extends PageWallet {
   /** The host the page was built on: the capabilities that differ between fronts. */
   platform: WalletPlatform
@@ -879,8 +882,8 @@ export interface Page extends PageWallet {
   seconds: ReadonlyStore<number>
   /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
   wallClock: ReadonlyStore<number>
-  /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
-  leaving: Store<boolean>
+  /** Set by a page exit that writes its sign-out first: the shell shows no route until it goes. */
+  leaving: Store<Leaving>
   /** When this page became the active one: the interrupted-operations sweep ends what started before. */
   activeSince: Store<number>
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
@@ -947,7 +950,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
-    leaving: memoryStore(false),
+    leaving: memoryStore<Leaving>("no"),
     // The host sets it once the page is the active one; until then the page's start stands.
     activeSince: memoryStore(platform.startedAt),
     prover: createProver({ now }),

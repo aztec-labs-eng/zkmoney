@@ -16,6 +16,9 @@ export default {
   chooseOwnFree: "Choose your own for free",
   chooseOwnPaid: "Choose your own · {price}",
   addPasskey: "Add passkey",
+  // Proposed copy, pending review: the backup row before a backup exists, and its button.
+  backupMissing: "Not added",
+  addBackup: "Add backup",
   pastUser: {
     verifiedTitle: "Verified as past zk.money user",
     title: "Used zk.money before?",
@@ -28,6 +31,7 @@ export default {
   pastUserVerified: " Verified {address}.",
   depositProgress:
     "{seen} of {total} received. Deposit at least {remaining} more to activate your account.",
+  activate: "Activate account",
   deposit: "Deposit {amount}",
   claimFree: "Claim for free",
   makeDeposit: "Deposit {price}",

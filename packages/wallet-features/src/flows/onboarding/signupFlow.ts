@@ -16,7 +16,6 @@ import {
   collectOnboardingKeys,
   commitRegistrationProverTip,
   completeTicketSignupAccount,
-  createAccount,
   currentRegistration as latestOpenRegistration,
   drawTag,
   type EmailClaimOwner,
@@ -27,6 +26,8 @@ import {
   loadRegistrationTerms,
   loadTicketSignupAccount,
   loadTicketSignupAttempt,
+  makePasskey,
+  type MadePasskey,
   memoryStore,
   type Navigate,
   normalizeTag,
@@ -44,6 +45,7 @@ import {
   type RegistrationRoute,
   restartTicketSignupAccount,
   routeGrantIsCurrent,
+  saveMadeAccount,
   saveTicketSignupAccount,
   selectPendingExit,
   type Session,
@@ -64,12 +66,7 @@ import {
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
-import {
-  AUTH_TYPE,
-  DEFAULT_CONTRACTS,
-  type ObsidionAccount,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import { afterGate, type SpeedDecision } from "../../paylink/registrationSpeed"
 import {
   expectsEarned,
@@ -137,7 +134,8 @@ export const signupIo = (platform: Pick<WalletPlatform, "passkey" | "telemetry" 
   landing: (page: string) => platform.telemetry.landing(page),
   report: (error: unknown, context: string, options?: Parameters<PlatformErrors["report"]>[2]) =>
     platform.errors.report(error, context, options),
-  createAccount,
+  makePasskey,
+  saveMadeAccount,
   claimTag,
   getClaimStatus,
   drawTag,
@@ -208,6 +206,14 @@ export interface SignupFront {
   inAppHold(): boolean
   /** The status a creation reports through, scoped to the passkey attempt `own`. */
   attemptStatus(own: unknown): (status: string) => void
+  /** Asks the passkey managers to delete a passkey this page made. */
+  discardPasskey(credentialId: string): void
+  /** The session a signup carries on in once its saved account is signed out. */
+  signedOut(session: SignupSession): SignupSession
+  /** Asks the session passkey's manager to show `tag`, and remembers it as the passkey's tag. */
+  labelPasskey(session: SignupSession, tag: string): Promise<void>
+  /** Opens or closes Home's deposit sheet. */
+  askDeposit(open: boolean): void
   /** The backup passkey a signup may add before its claim; absent where the build offers none. */
   backup?: SignupBackup
 }
@@ -231,13 +237,50 @@ export interface SignupBackup {
   }): Promise<{ session: SignupSession; account: ObsidionAccount; passkey: SignupPasskey }>
   /** The error refuses a backup in the sign-up passkey's own manager. */
   sameManager(error: unknown): boolean
+  /** What this page's creation learned of a held passkey, which no record names yet. */
+  madePasskeyOf(session: SignupSession, made: MadePasskey): SignupPasskey
+  /** Creates a backup passkey for a held passkey's master key; nothing is saved. */
+  make(input: {
+    session: SignupSession
+    secretKey: MadePasskey["secretKey"]
+    /** The sign-up passkey's manager, which the backup may not share. */
+    signUpAaguid?: string
+    tag: string
+    choice?: BackupAddChoice
+    attempt: number
+    signal?: AbortSignal
+  }): Promise<HeldBackup>
+  /** Moves the saved one-key account to the two-key address a held backup completes. */
+  save(input: {
+    session: SignupSession
+    wallet: ObsidionWallet
+    keys: OnboardingKeys
+    tag: string
+    made: HeldBackup
+  }): Promise<{ session: SignupSession; account: ObsidionAccount }>
+}
+
+/** A backup passkey `SignupBackup.make` created, which only its `save` reads further. */
+export interface HeldBackup {
+  backup: { credentialId: string }
+  passkey: SignupPasskey
 }
 
 /** A dev build's `?mock=` preview, which fakes every backend step (`dev/mockOnboarding.ts`). */
-export interface OnboardingMock {
-  step: "create" | "claim" | "pending" | "ready" | "backup" | "accountReady"
-  /** The backup previews' passkeys and the picker's state. */
-  backup?: Pick<SignupState, "rootPasskey" | "backupPasskey" | "backupOffered" | "backupRefused">
+export interface OnboardingMock<P extends CreateTypes = CreateTypes> {
+  step: "invite" | "terms" | "create" | "claim" | "pending" | "ready" | "backup" | "accountReady"
+  /** The passkeys, the backup picker's state and the refusal card the preview opens on. */
+  state?: Pick<
+    SignupState<P>,
+    | "rootPasskey"
+    | "backupPasskey"
+    | "backupOffered"
+    | "backupRefused"
+    | "backupBusy"
+    | "modalRefusal"
+  >
+  /** The laptop sheet over the passkey step: what the browser said, or this browser's own answer. */
+  sheet?: { reach?: P["reach"]; creation?: P["creation"]; reopened?: P["reopen"] }
   busy: boolean
   handle: string
   /** Set only for the deposit-panel previews: a synthetic record, never the chain's. */
@@ -251,13 +294,13 @@ export interface OnboardingMock {
   tokenSymbol: string
 }
 
-export interface SignupDeps {
+export interface SignupDeps<P extends CreateTypes = CreateTypes> {
   /** The session the screen opened under. */
   session: SignupSession
   front: SignupFront
   io?: Partial<SignupIo>
   /** The page's preview, in a dev build that asked for one. */
-  mock?: OnboardingMock | null
+  mock?: OnboardingMock<P> | null
 }
 
 /** The screen's latest render: what the flow reads when it acts, not when it opened. */
@@ -341,7 +384,7 @@ function previewOf(
 }
 
 export function openSignupFlow<P extends CreateTypes>(
-  deps: SignupDeps,
+  deps: SignupDeps<P>,
   latest: () => SignupInputs<P>,
 ) {
   const { platform } = deps.session.page
@@ -425,7 +468,7 @@ export function openSignupFlow<P extends CreateTypes>(
     pickingName: false,
     inviteBusy: startedBeforeBoot,
     modalBusy: mock?.busy ?? false,
-    ...mock?.backup,
+    ...mock?.state,
     busyPhase: "passkey",
     busy: 0,
     retrying: false,
@@ -517,6 +560,8 @@ export function openSignupFlow<P extends CreateTypes>(
       replace: true,
       ...(latest().next ? { state: { next: latest().next } } : {}),
     })
+  /** The claim was asked for to fund the account: Home opens on its deposit. */
+  let fundNext = false
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
   const intoWallet = () =>
     go(peekClaimStash(platform.storage.tabStash) ? "/" : latest().next ?? "/")
@@ -695,6 +740,36 @@ export function openSignupFlow<P extends CreateTypes>(
     }
   }
 
+  /**
+   * A passkey is made for its tag: the account made for the tag just replaced is signed out, and
+   * the next passkey is made for the new tag. The managers are asked to delete the passkeys this
+   * page made for it; one from an earlier page load is left alone.
+   */
+  const dropAccount = async () => {
+    if (made) {
+      const ids = [made.credentialId, madeBackup?.backup.credentialId]
+      made = undefined
+      madeBackup = undefined
+      abandonOp()
+      dispatch({ type: "accountDropped" })
+      for (const id of ids) if (id) front.discardPasskey(id)
+      return
+    }
+    const { credentialId, passkeyMap } = session.device.get()
+    if (mock || !credentialId) return
+    const { address, created } = s()
+    const backup =
+      s().backupPasskey && address
+        ? platform.identityMap.accountBackupFor(passkeyMap, config.rpId, address)?.credentialId
+        : undefined
+    abandonOp()
+    dispatch({ type: "accountDropped" })
+    await signOut(session.page)
+    session = front.signedOut(session)
+    if (created === undefined) return
+    for (const id of [credentialId, backup]) if (id) front.discardPasskey(id)
+  }
+
   /** Swaps the shown tag for another draw, dropping any kept or picked one. */
   const rerollDrawnTag = async () => {
     draw = restart(draw)
@@ -707,6 +782,7 @@ export function openSignupFlow<P extends CreateTypes>(
       signup.setDrawnOffer(tag)
       signup.setChosenTag(undefined)
       dispatch({ type: "settled", route: s().route, handle: s().handle })
+      await dropAccount()
     } catch (err) {
       io.fire("action_failed", { action: "draw_tag", code: platform.telemetry.failureCode(err) })
     }
@@ -749,6 +825,7 @@ export function openSignupFlow<P extends CreateTypes>(
     }
     choose({ tag: name, route: free ? "past_user" : "paid" }, name)
     io.fireOnboarding("name_route_chosen", { route: free ? "past_user" : "pay" })
+    await dropAccount()
   }
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
@@ -779,22 +856,105 @@ export function openSignupFlow<P extends CreateTypes>(
     return false
   }
 
+  /** A claim landed: a kept tag is confirmed, and the tab's stashed choice has served. */
+  const settleClaim = async (route: RegistrationRoute | undefined) => {
+    // Kept at signup: the tag is settled, so its address may be broadcast.
+    const claimed = route === "random" || route === "past_user" ? record() : null
+    if (claimed) await session.confirmTag(claimed)
+    // The account is entered: Home stops hosting the signup and opens on it.
+    if (
+      platform.session.enteredIdentity(
+        session.identity.get(),
+        session.device.get().passkeyMap,
+        config.rpId,
+      )
+    )
+      signup.setDrawnOffer(undefined)
+    signup.setTagDraft("")
+    signup.setChosenTag(undefined)
+  }
+
+  /**
+   * The passkey a signup made and holds in memory. Its account is saved when the claim needs it, so
+   * a tag changed before then signs no account out and the page serves one account.
+   */
+  let made: MadePasskey | undefined
+  /** The backup made for the held passkey, or one whose save failed: the claim saves it first. */
+  let madeBackup: HeldBackup | undefined
+  /** Moves the saved account to the two-key set of a backup still held. */
+  const withBackup = async (keys: OnboardingKeys): Promise<OnboardingKeys> => {
+    const held = madeBackup
+    if (!held || !front.backup) return keys
+    const wallet = valueOf(session.wallet)
+    if (!wallet) throw new WalletError("wallet.notReady")
+    const saved = await front.backup.save({ session, wallet, keys, tag: s().handle, made: held })
+    if (madeBackup === held) madeBackup = undefined
+    session = saved.session
+    const next = await collectOnboardingKeys(session, saved.account)
+    const address = next.account.getAddress().toString()
+    dispatch({ type: "keys", keys: next, address, created: address, recovered: s().recovered })
+    return next
+  }
+  const defersAccount = front.backup !== undefined && !fromPaylink
+  /** Saves the held passkey's account, and hands it to the session. */
+  const saveMade = async (held: MadePasskey): Promise<OnboardingKeys> => {
+    const wallet = valueOf(session.wallet)
+    if (!wallet) throw new WalletError("wallet.notReady")
+    const built = await io.saveMadeAccount(
+      { wallet, authService: session.auth, accounts: () => front.signIn(session).accounts() },
+      held,
+      () => {},
+      { prod: config.network !== Network.SANDBOX },
+    )
+    if (made === held) made = undefined
+    session = front.signIn(session).handOff(session, built)
+    const keys = await collectOnboardingKeys(session, built)
+    const address = built.getAddress().toString()
+    // In hand before the backup is saved: a retry after its failure claims with these.
+    dispatch({ type: "keys", keys, address, created: address, recovered: s().recovered })
+    return withBackup(keys)
+  }
+
+  /** Home's backup button asked for the keys: the passkey card opens on its backup picker. */
+  let backupNext = false
+  /** The passkey card for the session's passkey, on the picker when a backup was asked for. */
+  const showPasskey = async (ran: typeof op) => {
+    const pick = backupNext
+    backupNext = false
+    const { backup } = front
+    if (!backup) return
+    const offered = await bestEffort("unknown", backup.offered(session))
+    if (ran !== op) return
+    const passkey = made ? backup.madePasskeyOf(session, made) : backup.passkeyOf(session)
+    dispatch({ type: "passkeyReady", passkey, offered: offered === true })
+    if (pick && offered === true) dispatch({ type: "backupPick" })
+  }
+
   /**
    * Acquires the account keys, then claims the tag on the same spinner. Keys a cancelled ceremony
    * still made are kept, so the next click claims with no second prompt.
    */
-  const acquireAndClaim = async (acquire: (signal: AbortSignal) => Promise<OnboardingKeys>) => {
+  const acquireAndClaim = async (
+    acquire: (signal: AbortSignal) => Promise<OnboardingKeys | undefined>,
+  ) => {
     if (s().keys) return claimTagStep()
     op = restart(op)
     const ran = op
     const { signal } = ran
     const before = session
     lastAttempt = undefined
+    const held = made
     // A pick the screen's own sheet took carries its warning in; every other run starts clean.
-    dispatch({ type: "creating", keepWarning: unheld !== undefined })
+    dispatch(held ? { type: "claiming" } : { type: "creating", keepWarning: unheld !== undefined })
     try {
       const elapsed = platform.telemetry.lapTimer()
-      const keys = await acquire(signal)
+      const keys = held ? await saveMade(held) : await acquire(signal)
+      // The passkey is made and held: its card shows, and its account waits for the claim.
+      if (!keys) {
+        if (ran !== op) return
+        fastRefusals = 0
+        return showPasskey(ran)
+      }
       const address = keys.account.getAddress().toString()
       dispatch({ type: "keys", keys, address, recovered: s().recovered })
       if (ran !== op) return
@@ -804,39 +964,17 @@ export function openSignupFlow<P extends CreateTypes>(
       // Sent before a ticket resume or session reload can leave the page: the request outlives it.
       io.fireOnboarding("onboarding_account_created", {
         duration_ms: elapsed(),
-        mode: lastAttempt === CREATE_PASSKEY ? "create" : "enter",
+        mode: held || lastAttempt === CREATE_PASSKEY ? "create" : "enter",
         route: claimRoute,
       })
       if ((await resumeTicketWithKeys(keys, before)) || ran !== op || signal.aborted) return
       if (platform.session.reloadIfSessionSwitched(before, address)) return abandonOp()
       // A passkey this tab just created shows its protection, and may take a backup, before the
       // claim commits the account's address.
-      if (front.backup && lastAttempt === CREATE_PASSKEY) {
-        const offered = await bestEffort("unknown", front.backup.offered(session))
-        if (ran !== op) return
-        return dispatch({
-          type: "passkeyReady",
-          passkey: front.backup.passkeyOf(session),
-          offered: offered === true,
-        })
-      }
+      if (front.backup && (lastAttempt === CREATE_PASSKEY || backupNext)) return showPasskey(ran)
       dispatch({ type: "claiming" })
       await claimAndApply(keys, claimRoute)
-      // Kept at signup: the tag is settled, so its address may be broadcast.
-      const claimed = route === "random" || route === "past_user" ? record() : null
-      if (claimed) await session.confirmTag(claimed)
-      // The account is entered: Home stops hosting the signup and opens on it.
-      if (
-        latest().draftTag &&
-        platform.session.enteredIdentity(
-          session.identity.get(),
-          session.device.get().passkeyMap,
-          config.rpId,
-        )
-      )
-        signup.setDrawnOffer(undefined)
-      signup.setTagDraft("")
-      signup.setChosenTag(undefined)
+      await settleClaim(route)
     } catch (err) {
       if (ran !== op || isGateCancelled(err) || signal.aborted) return
       // An unreadable attempt leaves the original error, shown below.
@@ -885,11 +1023,28 @@ export function openSignupFlow<P extends CreateTypes>(
       return dispatch({ type: "backupAdded", passkey: { securityKey: true, deviceBound: true } })
     const { keys, handle } = s()
     const { backup } = front
-    if (!keys || s().backupBusy || !backup) return
+    const held = made
+    if ((!keys && !held) || s().backupBusy || !backup) return
     op = restart(op)
     const ran = op
     dispatch({ type: "backupBusy", on: true })
     try {
+      // A held passkey's backup is held with it: the claim saves both.
+      if (held) {
+        const madeNow = await backup.make({
+          session,
+          secretKey: held.secretKey,
+          ...(held.prfAaguid && { signUpAaguid: held.prfAaguid }),
+          tag: handle,
+          attempt: ++backupAttempts,
+          ...(choice && { choice }),
+          signal: ran.signal,
+        })
+        if (ran !== op || made !== held) return
+        madeBackup = madeNow
+        return dispatch({ type: "backupAdded", passkey: madeNow.passkey })
+      }
+      if (!keys) return
       const wallet = valueOf(session.wallet)
       if (!wallet) throw new WalletError("wallet.notReady")
       const added = await backup.add({
@@ -1075,15 +1230,18 @@ export function openSignupFlow<P extends CreateTypes>(
           })
         }
         if (!wallet) throw new WalletError("wallet.missing")
-        const built = await io.createAccount(
+        const status = front.attemptStatus(scope)
+        const passkey = await io.makePasskey(session.auth, status, handle, { route, signal })
+        if (defersAccount) {
+          made = passkey
+          return undefined
+        }
+        const built = await io.saveMadeAccount(
           { wallet, authService: session.auth, accounts: () => front.signIn(session).accounts() },
-          AUTH_TYPE.WEB_AUTHN,
-          front.attemptStatus(scope),
-          handle,
+          passkey,
+          status,
           {
             prod: config.network !== Network.SANDBOX,
-            route,
-            signal,
             ...(begun && ticketId
               ? {
                   onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
@@ -1101,6 +1259,7 @@ export function openSignupFlow<P extends CreateTypes>(
         session = front.signIn(session).handOff(session, built)
         return built
       })
+      if (!account) return undefined
       dispatch({ type: "keys", created: account.getAddress().toString(), recovered: s().recovered })
       return collectOnboardingKeys(session, account)
     })
@@ -1199,6 +1358,9 @@ export function openSignupFlow<P extends CreateTypes>(
       })
     }
     const confirmed = rec?.phase === "confirmed"
+    // Asked for before the identity swaps Home in, so the overlay never drops between the two.
+    const funding = live && fundNext && !fromPaylink && !confirmed
+    if (funding) front.askDeposit(true)
     try {
       await platform.session.saveIdentity(session.page, {
         handle: tag,
@@ -1207,6 +1369,7 @@ export function openSignupFlow<P extends CreateTypes>(
         ...(rec && !confirmed ? { pending: true } : {}),
       })
     } catch (e) {
+      if (funding) front.askDeposit(false)
       failedEntry = () => enter(tag, live)
       dispatch({ type: "entry", failed: true })
       io.report(e, "onboarding:identity", {
@@ -1234,15 +1397,19 @@ export function openSignupFlow<P extends CreateTypes>(
   /** Claim retry. A cancel stops the spinner; a submission that lands anyway still routes. */
   const claimTagStep = async () => {
     if (mock) return mockAdvance()
-    const { keys } = s()
-    if (!keys) return dispatch({ type: "to", step: "create" })
+    const held = s().keys
+    if (!held) return dispatch({ type: "to", step: "create" })
     op = restart(op)
     const ran = op
     dispatch({ type: "claiming" })
     try {
+      const keys = await withBackup(held)
       if ((await resumeTicketWithKeys(keys)) || ran !== op || ran.signal.aborted) return
       const { handle, route } = s()
       await claimAndApply(keys, handle ? (fromPaylink ? "ticket" : route) : undefined)
+      await settleClaim(route)
+      // The passkey may have been made under a tag that was then refused.
+      if (handle) await front.labelPasskey(session, handle)
     } catch (err) {
       claimFailed(err, ran === op)
     } finally {
@@ -1844,6 +2011,19 @@ export function openSignupFlow<P extends CreateTypes>(
     rerollDrawnTag,
     keepDrawnTag,
     createChosenAccount: onTap(createChosenAccount),
+    /** Home's deposit step: the claim runs under the passkey the account has, then the deposit. */
+    activateAccount: onTap(() => {
+      fundNext = true
+      backupNext = false
+      createChosenAccount()
+    }),
+    /** Home's backup button: the picker, over keys taken from the session's passkey if need be. */
+    backupFromHome: onTap(() => {
+      backupNext = true
+      if (!s().keys && !made) return createChosenAccount()
+      op = restart(op)
+      void showPasskey(op)
+    }),
     pickOwnTag,
     picking: (open: boolean) => dispatch({ type: "picking", open }),
     claimTagStep: onTap(claimTagStep),
@@ -1861,14 +2041,22 @@ export function openSignupFlow<P extends CreateTypes>(
     },
     /** Home's back: the drawn tag goes, and WalletEntryGate sends a visitor to the landing. */
     dropDraft() {
+      if (made) void dropAccount()
       choose(undefined)
       signup.setDrawnOffer(undefined)
     },
     intoWallet,
     /** The passkey-ready card's main path: claim with the passkeys the account has now. */
     readyContinue: onTap(() => {
+      fundNext = true
+      if (made) return createChosenAccount()
       dispatch({ type: "to", step: "create" })
       void claimTagStep()
+    }),
+    /** The passkey-ready card's back: the held passkey is given up and another is made. */
+    backFromReady: onTap(() => {
+      if (!made) return
+      void dropAccount().then(createChosenAccount)
     }),
     pickBackup: () => dispatch({ type: "backupPick" }),
     backFromBackup: () => dispatch({ type: "to", step: "ready" }),

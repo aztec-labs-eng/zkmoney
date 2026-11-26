@@ -25,11 +25,11 @@ function leave(boot: QueryEntry<PageBoot>): Promise<void> {
   const held = boot.get()
   if (held.status === "failed") return Promise.resolve()
   if (held.status === "ready") {
-    held.value.page.leaving.set(true)
+    held.value.page.leaving.set("leaving")
     return Promise.resolve()
   }
   return Promise.allSettled([boot.read()]).then(([read]) => {
-    if (read.status === "fulfilled") read.value.page.leaving.set(true)
+    if (read.status === "fulfilled") read.value.page.leaving.set("leaving")
   })
 }
 

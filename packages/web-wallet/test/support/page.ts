@@ -23,6 +23,7 @@ import {
   service,
   type AddressScreener,
   type Database,
+  type Leaving,
   type PrimedReads,
   createSignupStash,
   depositCapacityRegistry,
@@ -189,7 +190,8 @@ export function testPage(
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
-    leaving: memoryStore(false),
+    leaving: memoryStore<Leaving>("no"),
+    depositSheet: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, testWagmi, pageAuth, config, {

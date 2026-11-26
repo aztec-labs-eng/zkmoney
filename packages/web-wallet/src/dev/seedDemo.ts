@@ -151,8 +151,12 @@ async function seedWithdrawals(session: Session, records: WithdrawalRecord[]): P
 }
 
 async function seedBridgeIns(session: Session, now: number): Promise<void> {
-  const chains = (acrossBridge(session.page.config)?.chains ?? []).map((c) => c.chainId)
+  const bridgeChains = acrossBridge(session.page.config)?.chains ?? []
+  const chains = bridgeChains.map((c) => c.chainId)
   if (!chains.length) return
+  // The trackers read each origin transaction's receipt on its own chain.
+  for (const chain of bridgeChains)
+    installL1RpcStub(chain.rpcUrl, createL1RpcHandler(chain.chainId))
   const { bridgeIns } = session
   for (const record of demoBridgeIns(now, chains)) await bridgeIns.rebuild(record)
 }
@@ -303,11 +307,15 @@ export async function seedDemo(
   await page.device.load()
   // A hidden-balance pref the load carried in would blank the seeded figure.
   await writeDeviceKeys(page.database, { hideBalances: "false" })
-  await sessionLoaded(page.switchTo(activeNamespace(page.device)))
+  const opened = page.switchTo(activeNamespace(page.device))
+  await sessionLoaded(opened)
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
+    // `?mock=draft`: Home holds a drawn tag, as after the landing's draw.
+    const query = new URLSearchParams(location.search)
+    if (query.get("mock") === "draft") opened.signup.setDrawnOffer(query.get("handle") ?? "demo")
     return page
   }
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))

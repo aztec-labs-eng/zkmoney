@@ -442,7 +442,7 @@ export const SIGN_UP_SHEET_COPY = {
 
 /** The settings sheet's backup picker; `backupAddOptionsFor` picks among these and the sign-up's. */
 export const BACKUP_ADD_SHEET_COPY = {
-  pickerLabel: "Where to save your backup passkey",
+  pickerLabel: "Where should your backup live?",
   /** A backup beside the sign-up passkey is lost with it; `{manager}` names where that one lives. */
   pickerLead: {
     named: "Keep it apart from {manager}, where your sign-up passkey is.",
@@ -464,10 +464,13 @@ export const BACKUP_ADD_SHEET_COPY = {
     notNamed: "Not {manager}.",
     unnamed: "Like 1Password.",
   },
-  phone: { description: "Scan a QR code to save it." },
+  phone: {
+    description:
+      "Scan a QR code and save it to iCloud Keychain, Google Password Manager or 1Password.",
+  },
   // Proposed copy, pending review.
   phoneOrKey: { description: "Scan a QR code and save it on your phone, or use a security key." },
-  key: { description: "YubiKey 5 or newer." },
+  key: { description: "A YubiKey 5 or newer. Some older keys can't hold a backup." },
   /** A key keeps the only copy of the backup; the wallet's other passkey still opens it. */
   keyWarning: {
     label: PHONE_STEPS_COPY.noPhone.detailsLabel,

@@ -152,7 +152,7 @@ export type OnboardingEvent =
   | "name_sheet_opened"
   | "name_route_chosen"
   | "onboarding_handle_checked"
-  // The passkey exists; `route` is how its tag was got.
+  // The account is saved, at the claim; `route` is how its tag was got.
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry. A submitted op fires it from the detection tick
   // with custody_to_confirmed_ms from the durable record, so it never needs cross-session pairing.

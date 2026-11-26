@@ -69,8 +69,9 @@ export function flowFixturePlugin(walletDir) {
       "features/limits/useAboutLimitsCapacity.ts",
     ].map((file) => path.join(walletDir, "src", file)),
   )
+  // The backup fixture's saved attempt reaches everything that reads the account's rotations.
   const rotationReaders = new Set(
-    ["ui/PasskeysModal.tsx", "app/sessionTasks.ts"].map((file) =>
+    ["features/backupPasskey/backupRotations.ts", "ui/activity/useFeed.ts"].map((file) =>
       path.join(walletDir, "src", file),
     ),
   )
@@ -94,7 +95,11 @@ export function flowFixturePlugin(walletDir) {
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session prices a move through the savings fixture.
+      if (source === "@obsidion/front-core" && rotationReaders.has(owner)) {
+        return path.join(fixtures, "backup-rotations.ts")
+      }
+      // The session prices a move through the savings fixture, and reads the backup fixture's
+      // rotations.
       if (
         source === "@obsidion/front-core" &&
         owner === path.join(walletDir, "src/app/sessionTasks.ts")
@@ -120,13 +125,6 @@ export function flowFixturePlugin(walletDir) {
         return path.join(fixtures, "sipa-terms.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
-      // The Passkeys sheet and the session read the backup fixture's saved attempt.
-      if (
-        rotationReaders.has(owner) &&
-        resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")
-      ) {
-        return path.join(fixtures, "backup-rotations.ts")
-      }
       // The pay page reads its rollup through the boot's identity check.
       if (
         owner === path.join(walletDir, "src/features/requests/RequestLandingScreen.tsx") &&
