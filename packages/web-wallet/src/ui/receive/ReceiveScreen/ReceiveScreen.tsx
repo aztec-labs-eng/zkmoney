@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -30,12 +30,13 @@ import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/up
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "../ReceiveCodeFace"
 import { RequestContactPicker } from "../RequestContactPicker/RequestContactPicker"
-import { useCodeForm } from "@obsidion/wallet-features/flows/receive/useCodeForm"
-import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useReceiveCode"
+import { openReceiveFlow } from "@obsidion/wallet-features/flows/receive/receiveFlow"
+import { shownPayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
 const demoCode = (tag: string, codes: ReceiveCodes) =>
@@ -57,10 +58,21 @@ export function ReceiveScreen() {
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed(session)
   const contacts = useContactDirectory()
-  const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
-    session,
-    !awaitingActivation,
-    { contacts, demo: import.meta.env.DEV && session.page.demo.active() ? demoCode : undefined },
+  const tag = useStore(session.identity, (identity) => identity.value?.handle)
+  const codes = session.receiveCodes
+  const demo =
+    import.meta.env.DEV && session.page.demo.active() && tag && codes
+      ? () => demoCode(tag, codes)
+      : undefined
+  const flow = useScreenFlow({ contacts: contacts.contacts }, (latest) =>
+    openReceiveFlow({ session, demo }, latest),
+  )
+  const form = useStore(flow.state)
+  const { code } = form
+  // Approval can land after the receipt shows, so `added` follows the contacts.
+  const payment = useMemo(
+    () => shownPayment(form.payment, contacts.contacts),
+    [form.payment, contacts.contacts],
   )
   const shortLink = useShortRequestLink(session, code)
   const publishing = shortLink.status === "publishing"
@@ -115,7 +127,6 @@ export function ReceiveScreen() {
     }
   }, [full])
 
-  const form = useCodeForm(session, code, setAmount)
   const amountProblem = amountError(form.amount.trim())
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
@@ -152,7 +163,7 @@ export function ReceiveScreen() {
         amount_bucket: requestAmountBucket(amount),
       })
       // The contact's request is the one row; the code holding the same amount would be a second.
-      await clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
+      await flow.clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
       navigate(REQUESTS_PATH)
     } catch (e) {
       if (e instanceof RecipientNotUpgradedError) {
@@ -181,7 +192,7 @@ export function ReceiveScreen() {
   )
 
   const content = payment ? (
-    <ReceivePaid payment={payment} next={code} onShowCode={showCode} />
+    <ReceivePaid payment={payment} next={code} onShowCode={flow.showCode} />
   ) : awaitingActivation || !tag ? (
     <div className="ww-receive__card">
       <span className="ww-receive__eyebrow">Scan to pay</span>
@@ -211,7 +222,7 @@ export function ReceiveScreen() {
               placeholder="0.00"
               inputMode="decimal"
               value={form.amount}
-              onChange={(e) => form.setAmount(e.target.value.replace(/^\$/, ""))}
+              onChange={(e) => flow.setAmount(e.target.value.replace(/^\$/, ""))}
             />
             <span className="ww-request-form__unit">USD</span>
           </span>
@@ -228,7 +239,7 @@ export function ReceiveScreen() {
               maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}
               placeholder="What's it for?"
               value={form.note}
-              onChange={(e) => form.setNote(e.target.value)}
+              onChange={(e) => flow.setNote(e.target.value)}
             />
           </span>
         </label>

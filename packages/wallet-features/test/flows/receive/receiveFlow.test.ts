@@ -1,0 +1,133 @@
+/**
+ * Receive's screen flow: the form it mints onto the visit's code once it settles, the reset a code
+ * from elsewhere brings, and the receipt a payment shows while the Task mints the next code.
+ */
+import { expect, it, vi } from "vitest"
+import {
+  createRequests,
+  createSipaDeposits,
+  createTransfers,
+  liveStore,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type SipaDepositFields,
+} from "@obsidion/front-core/headless"
+import { openReceiveFlow, type ReceiveDemo } from "../../../src/flows/receive/receiveFlow"
+import { addr, harness } from "../../receive/codeHarness"
+import { NOW, at, receiveClock, receiveWork } from "./receiveWork"
+
+receiveClock()
+
+/** The flow over the Task's work and a session's memory stores, started as Receive shows. */
+function receiveScreen(work: ReturnType<typeof receiveWork>, demo?: ReceiveDemo) {
+  const db = openDatabase(memoryBackend())
+  const now = () => Date.now()
+  /** The rail watches an address on its fast cadence while this is true. */
+  const railWatched = memoryStore(false)
+  const session = {
+    receiveCode: work.work,
+    transfers: createTransfers({ db, now }),
+    sipaDeposits: createSipaDeposits({ db, account: true, now }),
+    requests: createRequests({
+      db,
+      payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+    }),
+    wake: work.wake,
+    sipaPipeline: {
+      observedAt: liveStore<number | undefined>(undefined, {
+        whileSubscribed() {
+          railWatched.set(true)
+          return () => railWatched.set(false)
+        },
+      }),
+    },
+  }
+  const flow = openReceiveFlow({ session, demo }, () => ({ contacts: [] }))
+  const leave = new AbortController()
+  flow.start(leave.signal)
+  work.end(() => leave.abort())
+  return { flow, session, railWatched, leave: () => leave.abort(), shown: () => flow.state.get() }
+}
+
+it("mints the settled form onto the code once, and a code from elsewhere resets the form", async () => {
+  const work = receiveWork([at(1)])
+  const { flow, shown } = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown().code).toMatchObject({ amount: 0, address: addr(1) })
+  flow.setAmount("5")
+  flow.setNote("Lunch")
+  await vi.advanceTimersByTimeAsync(799)
+  expect(work.minted).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(shown()).toMatchObject({ amount: "5", note: "Lunch", code: { amount: 5, note: "Lunch" } })
+  expect(work.minted).toHaveLength(2)
+  await flow.clearAmount()
+  expect(shown()).toMatchObject({ amount: "", note: "", code: { amount: 0, address: addr(1) } })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(work.minted).toHaveLength(3)
+})
+
+it("marks a form the code didn't take, until a later form is minted", async () => {
+  const work = receiveWork([at(2)])
+  const { flow, shown } = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  const mint = work.deps.mint
+  work.deps.mint = () => {
+    work.deps.mint = mint
+    return Promise.reject(new Error("node down"))
+  }
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({ failed: true, code: { amount: 0 } })
+  flow.setAmount("6")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({ failed: false, amount: "6", code: { amount: 6 } })
+})
+
+it("shows a deposit's receipt with the next code at once, and watches only a code on show", async () => {
+  const work = receiveWork([at(3), at(4)])
+  const screen = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  const paid = screen.shown().code!
+  expect(screen.railWatched.get()).toBe(true)
+  work.paidIds.add(paid.requestId)
+  await screen.session.sipaDeposits.adopt({
+    sipaAddress: addr(3),
+    recipientL2Address: "0xriver",
+    messageSecret: "0x01",
+    recipientHash: "0x02",
+    recoveryAddress: "0x03",
+    l1ChainId: 1,
+    networkId: "0xnet",
+    amount: "12.5",
+    tokenSymbol: "USDC",
+    phase: "broadcast",
+    startTime: NOW,
+  } as SipaDepositFields)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(screen.shown().payment).toEqual({ via: "ethereum", amount: 12.5, hadAddress: true })
+  expect(screen.shown().code).toMatchObject({ amount: 0, address: addr(4) })
+  expect(screen.railWatched.get()).toBe(false)
+  screen.flow.showCode()
+  expect(screen.shown().payment).toBeUndefined()
+  expect(screen.railWatched.get()).toBe(true)
+  screen.leave()
+  expect(screen.railWatched.get()).toBe(false)
+  expect(work.visits.shown.get()).toBe(false)
+})
+
+it("opens the dev demo's stand-in code and its payment, with the wallet's services never ready", async () => {
+  const work = receiveWork([], { built: false })
+  const standIn = harness([at(5)])
+  const { shown } = receiveScreen(work, async () => ({
+    deps: standIn.deps,
+    payment: { via: "private", amount: 12.5, payer: "@bob", hadAddress: true },
+  }))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown()).toMatchObject({
+    payment: { via: "private", payer: "@bob" },
+    code: { amount: 0, address: addr(5) },
+  })
+  expect(work.minted).toHaveLength(0)
+})
