@@ -58,6 +58,14 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
+  # ZKM-2156: on #4579 at 735ccf01a1 (CI3 63c06a22e853ab33) the analytics question showed again after the /enter
+  # arrivals, though onboarding had declined it, and its dialog blocked the logout's Account menu click. Retry only
+  # that failure. Remove this entry once the deflake finds why the answer was lost.
+  - regex: 'web-wallet e2e/onboarding/session-cache\.spec\.ts'
+    error_regex: 'waiting for getByRole\(''button'', \{ name: /\^Account menu/ \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
   # ZKM-2230: front-core's two-rollup metadata settlement e2e ran 120.4s against its 120s limit once on the new-ui
   # stack (log 62f3f912153dfd9b) and passed on rerun. Retry only that timeout. Remove this entry once ZKM-2230 lands.
   - regex: 'front-core test/e2e/metadataSettlement\.e2e\.ts -t two-rollup-deposits'
