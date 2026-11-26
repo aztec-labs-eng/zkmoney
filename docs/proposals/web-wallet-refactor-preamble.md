@@ -48,7 +48,7 @@ These rules apply to wallet code together with the guidelines.
 Each slice moves the code it converts to its target place in the layout below. The block is the layout `debt-check` enforces, and it follows the guidelines' [Repository structure](../conventions/wallet-architecture.md#repository-structure). No big-bang move happens.
 
 ```
-app/        composition root: entry, routes, gates, boot views, AppShell, sessionTasks.ts
+app/        composition root: entry, routes, gates, sessionTasks.ts
 session/    openSession, services, runtime wiring, account identity, shared stateful services
 platform/   browser adapters only: storage/ (with storage/storageMigrations/), auth/, xmtp/, pxe/, desktop/, generations/, shims/
 ui/<x>/     one feature's views
