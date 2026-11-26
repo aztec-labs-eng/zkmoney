@@ -6,7 +6,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { holdingCatalog, pinnedHoldings } from "@obsidion/core/oxide"
 import { RATE_SCALE, holdingPrices, memoryStore, queries } from "@obsidion/front-core"
 import { createL1RpcHandler } from "../../src/dev/fakeL1Rpc"
-import { sheetQuote } from "../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
+import { sheetQuote } from "../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 import {
   savingsDeployment,
   savingsListed,

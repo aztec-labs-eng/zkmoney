@@ -1,0 +1,25 @@
+# Channel module: the OperationExecutor of one deployment.
+
+mixer = var.mixer
+
+# Inputs
+
+variable "mixer" {
+  type = string
+}
+
+# Operation executor
+
+resource "contract" "operationExecutor" {
+  artifact = "../../../../../l1-contracts/solidity/out/OperationExecutor.sol/OperationExecutor.json"
+  source = "src/periphery/OperationExecutor.sol"
+  name = "OperationExecutor"
+  salt = derive
+  args = []
+}
+
+# Outputs
+
+output "operationExecutor" {
+  value = contracts.operationExecutor.address
+}

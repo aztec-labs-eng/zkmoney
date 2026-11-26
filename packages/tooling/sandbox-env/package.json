@@ -40,8 +40,12 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/front-core": "workspace:*",
+    "@obsidion/l1-deployer": "workspace:*",
     "@obsidion/l2-contracts-deployer": "workspace:*",
+    "@obsidion/oxide-relayer": "workspace:*",
+    "@obsidion/resolver-service": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@oxide/deployer": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/noir-contracts.js": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
@@ -50,7 +54,8 @@
     "@oxide/tee-enclave": "workspace:*",
     "dotenv": "^16.4.7",
     "tsx": "^4.7.0",
-    "viem": "2.57.1"
+    "viem": "2.57.1",
+    "@obsidion/l1-contracts": "workspace:*"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",

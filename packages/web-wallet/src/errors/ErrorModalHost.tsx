@@ -1,4 +1,4 @@
-import { Modal } from "../ui/Modal"
+import { Modal } from "../ui/parts/Modal"
 import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useDemoMode } from "../dev/demoFlag"

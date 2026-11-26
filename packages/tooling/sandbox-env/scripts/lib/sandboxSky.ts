@@ -7,17 +7,18 @@
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { MintableTokenAbi, MintableTokenBytecode, deployProverSubsidy } from "@oxide/l1-contracts"
-import { MockDaiUsdsAbi, MockDaiUsdsBytecode } from "@oxide/l1-contracts/abis/MockDaiUsds.js"
-import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { deployProverSubsidy } from "@oxide/l1-contracts/deploy/index.js"
+import { MockDaiUsdsAbi, MockDaiUsdsBytecode } from "@obsidion/l1-contracts/abis/MockDaiUsds.js"
+import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
   SkyEscrowFactoryAbi,
   SkyEscrowFactoryBytecode,
-} from "@oxide/l1-contracts/abis/SkyEscrowFactory.js"
+} from "@obsidion/l1-contracts/abis/SkyEscrowFactory.js"
 import {
   SkyWithdrawalExecutorAbi,
   SkyWithdrawalExecutorBytecode,
-} from "@oxide/l1-contracts/abis/SkyWithdrawalExecutor.js"
+} from "@obsidion/l1-contracts/abis/SkyWithdrawalExecutor.js"
 import type { Abi, Address, Hex } from "viem"
 import type { SkyContracts } from "./sandboxFork.js"
 

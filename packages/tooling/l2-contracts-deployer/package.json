@@ -32,11 +32,11 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/service-runtime": "workspace:*",
-    "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "dotenv": "^16.4.7",
     "tsx": "^4.7.0",
-    "viem": "2.57.1"
+    "viem": "2.57.1",
+    "@obsidion/l1-contracts": "workspace:*"
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",

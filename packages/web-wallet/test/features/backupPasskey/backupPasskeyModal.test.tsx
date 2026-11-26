@@ -132,8 +132,8 @@ import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyC
 import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
-const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
+const { PasskeysModal } = await import("../../../src/ui/backupPasskey/PasskeysModal")
+const { PasskeysSheet } = await import("../../../src/ui/backupPasskey/PasskeysSheet/PasskeysSheet")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}` as const
 const L2_ADDRESS = `0x${"12".repeat(32)}`

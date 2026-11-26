@@ -3,7 +3,9 @@
  * and only the NameRegistry owner adds one. Oxide's name-core deploy lists its FPC funder; the
  * wallet deploy verifies the pinned tuple's funder is listed and refuses otherwise.
  */
-import { NameRegistryAbi, readIsBeneficiary, readRegistrationController } from "@oxide/l1-contracts"
+import { NameRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { readIsBeneficiary } from "@obsidion/l1-contracts/registration_controller.js"
+import { readRegistrationController } from "@obsidion/l1-contracts/name_registry.js"
 import { type Address, createPublicClient, http, isAddressEqual, zeroAddress } from "viem"
 
 export type BeneficiaryPlan = "no-funder" | "allowlisted" | "missing"

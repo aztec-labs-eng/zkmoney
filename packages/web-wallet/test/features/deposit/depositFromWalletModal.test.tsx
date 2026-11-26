@@ -22,10 +22,10 @@ import {
   twoRowTokens,
 } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
-import { tokenFigure } from "../../../src/ui/format"
+import { tokenFigure } from "../../../src/ui/parts/format"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
-import flowCopy from "../../../src/ui/flow/flow.copy"
+import amountCopy from "../../../src/ui/parts/flow/AmountStep/AmountStep.copy"
+import flowCopy from "../../../src/ui/parts/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
 import type { CapacityFake } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
@@ -66,7 +66,7 @@ vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
 vi.mock("../../../../wallet-features/src/flows/deposit/useL1TokenBalance", () => ({
   useL1TokenBalance,
 }))
-vi.mock("../../../src/ui/screening", () => ({
+vi.mock("../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
   ScreeningNotice: () => <span>screening-notice</span>,
 }))
@@ -117,7 +117,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 })
 
 const { DepositFromWalletModal } = await import(
-  "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
+  "../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
 const { openTestSession } = await import("../../support/session")
 // Not sandbox: the balance ceiling only applies where nothing is minted on the way.

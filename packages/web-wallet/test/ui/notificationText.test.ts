@@ -14,8 +14,8 @@ import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponso
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { fmt } from "../../src/lib/fmt"
-import copy from "../../src/ui/notifications.copy"
-import { notificationText } from "../../src/ui/notificationText"
+import copy from "../../src/ui/shell/notifications.copy"
+import { notificationText } from "../../src/ui/shell/notificationText"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)

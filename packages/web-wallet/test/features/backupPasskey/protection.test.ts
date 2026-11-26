@@ -8,7 +8,7 @@ import {
   selectProtection,
   selectSecondKey,
   type Protection,
-} from "../../../src/features/backupPasskey/protection"
+} from "../../../src/ui/backupPasskey/protection"
 import type { BackupRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 
 const SYNCED_AAGUID = "53414d53-554e-4700-0000-000000000000"

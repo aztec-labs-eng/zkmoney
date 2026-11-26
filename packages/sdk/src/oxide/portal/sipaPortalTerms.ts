@@ -4,7 +4,9 @@
  * rather than keeping them for the life of a deposit.
  */
 import type { Address, PublicClient } from "viem"
-import { OxidePortalAbi, readForwardingTableRow, type SipaIntent } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import type { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 
 /** The forwarding-table row a sweep routes through. */
 export interface SipaRoute {

@@ -18,7 +18,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
       ["app/depositProcessing.ts", "deposit-processing.ts"],
       ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
-      ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
+      ["ui/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
       ["../../wallet-features/src/flows/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
       ["../../wallet-features/src/flows/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
       ["../../wallet-features/src/flows/requests/accountlessRequest.ts", "request-landing.ts"],
@@ -45,16 +45,16 @@ export function flowFixturePlugin(walletDir) {
   )
   const contextConsumers = new Set(
     [
-      "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
-      "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
+      "ui/contacts/ContactPayScreen/ContactPayScreen.tsx",
+      "ui/onboarding/OnboardingScreen/OnboardingScreen.tsx",
       "../../wallet-features/src/flows/receive/useReceiveCode.ts",
       "../../wallet-features/src/flows/paylink/usePaylinkDeps.ts",
-      "features/paylink/LinkViewScreen.tsx",
-      "features/withdraw/WithdrawFlow/WithdrawFlow.tsx",
-      "features/deposit/DepositScreen/DepositScreen.tsx",
-      "features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
-      "features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
-      "ui/PasskeysModal.tsx",
+      "ui/paylink/LinkViewScreen.tsx",
+      "ui/withdraw/WithdrawFlow/WithdrawFlow.tsx",
+      "ui/deposit/DepositScreen/DepositScreen.tsx",
+      "ui/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
+      "ui/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
+      "ui/backupPasskey/PasskeysModal.tsx",
     ].map((file) => path.join(walletDir, "src", file)),
   )
   // The screens and the page read capacity stores and keys through the capacity fixture.
@@ -67,7 +67,7 @@ export function flowFixturePlugin(walletDir) {
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
-    ["ui/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
+    ["ui/backupPasskey/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
   )
   return {
     name: "wallet-ui-flow-fixtures",
@@ -107,13 +107,6 @@ export function flowFixturePlugin(walletDir) {
       if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")
       }
-      // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
-      if (
-        source === "@obsidion/sdk" &&
-        owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")
-      ) {
-        return path.join(fixtures, "sipa-terms.ts")
-      }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
       // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
       if (
@@ -125,8 +118,8 @@ export function flowFixturePlugin(walletDir) {
       }
       // The pay page reads its rollup through the boot's identity check.
       if (
-        owner === path.join(walletDir, "src/features/requests/RequestLandingScreen.tsx") &&
-        resolved?.id === path.join(walletDir, "src/ui/PxeBoot.tsx")
+        owner === path.join(walletDir, "src/ui/requests/RequestLandingScreen.tsx") &&
+        resolved?.id === path.join(walletDir, "src/ui/shell/PxeBoot.tsx")
       ) {
         return path.join(fixtures, "request-identity.ts")
       }

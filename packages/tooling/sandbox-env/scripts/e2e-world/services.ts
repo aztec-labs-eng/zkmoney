@@ -1,7 +1,7 @@
 // The sandbox's services for an E2E world, in this process: no process is spawned and no port opened. Each
 // listens on its placeholder host (virtualNet.ts) or is routed there, and reaches the world's node and L1 through
-// their placeholder URLs, which fetch routes in process. The resolver and relayer load from their runtime builds
-// (`run.sh --build-only`), which carry their own dependency tree; they share nothing with this one but `fetch`.
+// their placeholder URLs, which fetch routes in process. The resolver and the relayer load from their workspace
+// packages' sources (packages/backend), as the config service does (world.ts).
 import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import dotenv from "dotenv"
@@ -99,29 +99,25 @@ export async function routeMockEnclave(envFile: string): Promise<() => void> {
   })
 }
 
-// ---- the resolver and the relayer, from their runtime builds ----
+// ---- the resolver and the relayer, from their workspace packages ----
 
-const runtimeDest = (service: string, pkg: string) =>
-  join(SANDBOX_ENV, service, "runtime/yarn-project", pkg, "dest")
+const backendSource = (pkg: string) => join(SANDBOX_ENV, "../../backend", pkg, "src")
 
 type Loop = { trigger(): Promise<void> }
 /** Every running loop the services started (aztec's RunningPromise), which a change in the world runs at once. */
 const loops = new Set<Loop>()
-const tracked = new Set<string>()
+let tracking = false
 
 /**
- * Registers each RunningPromise `service`'s runtime starts. Its loops keep their production intervals as a
- * backstop; the world runs them whenever its state changes ({@link runServiceLoops}).
+ * Registers each RunningPromise this process starts, the services' among them. The loops keep their production
+ * intervals as a backstop; the world runs them whenever its state changes ({@link runServiceLoops}).
  */
-async function trackLoops(service: string): Promise<void> {
-  if (tracked.has(service)) return
-  tracked.add(service)
-  const foundation = join(
-    SANDBOX_ENV,
-    service,
-    "runtime/yarn-project/node_modules/@aztec-labs/foundation/dest/running-promise/index.js",
-  )
-  const { RunningPromise } = (await import(foundation)) as {
+async function trackLoops(): Promise<void> {
+  if (tracking) return
+  tracking = true
+  const { RunningPromise } = (await import(
+    "@aztec-labs/foundation/running-promise"
+  )) as unknown as {
     RunningPromise: { prototype: { start(): void; stop(): Promise<void> } }
   }
   const { start, stop } = RunningPromise.prototype
@@ -141,12 +137,12 @@ export function runServiceLoops(): void {
     loop.trigger().catch((err: unknown) => console.warn("[e2e-world] a service loop failed:", err))
 }
 
-/** The resolver (watcher, CCIP gateway and sweeps), its gateway at the resolver placeholder, its store in `dataDir`. */
+/** The resolver's CCIP gateway at the resolver placeholder, with its store in `dataDir`. */
 export async function startResolver(opts: { envFile: string; dataDir: string }): Promise<Service> {
   mkdirSync(opts.dataDir, { recursive: true })
-  await trackLoops("resolver-service")
-  const dest = runtimeDest("resolver-service", "resolver-service")
-  const { loadConfig } = await import(join(dest, "config.js"))
+  await trackLoops()
+  const source = backendSource("resolver-service")
+  const { loadConfig, runGateway } = await import(join(source, "index.js"))
   const config = await withEnv(
     {
       ...readEnv(opts.envFile),
@@ -161,9 +157,7 @@ export async function startResolver(opts: { envFile: string; dataDir: string }):
     },
     async () => loadConfig(),
   )
-  const { ResolverService } = await import(join(dest, "resolver_service.js"))
-  const service = await ResolverService.create(config)
-  await service.start()
+  const service = await runGateway(config)
   return { name: "resolver", stop: () => service.stop() }
 }
 
@@ -174,10 +168,10 @@ export async function startRelayer(opts: {
   privateKey: string
 }): Promise<Service> {
   const env = readEnv(opts.envFile)
-  await trackLoops("oxide-relayer")
-  const dest = runtimeDest("oxide-relayer", "oxide-relayer")
-  const { createCliProgram } = await import(join(dest, "cli/command.js"))
-  const { runRelayer } = await import(join(dest, "main.js"))
+  await trackLoops()
+  const source = backendSource("oxide-relayer")
+  const { createCliProgram } = await import(join(source, "cli/command.js"))
+  const { runRelayer } = await import(join(source, "main.js"))
   let config: unknown
   await createCliProgram((parsed: unknown) => void (config = parsed)).parseAsync([
     "node",

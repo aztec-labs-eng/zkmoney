@@ -7,10 +7,10 @@ import { getDefaultConfig, RainbowKitProvider, useConnectModal } from "@rainbow-
 import { metaMaskWallet } from "@rainbow-me/rainbowkit/wallets"
 import "@rainbow-me/rainbowkit/styles.css"
 import "../../../design-system/src/styles/styles.css"
-import "../../src/ui/shell.css"
-import { Modal } from "../../src/ui/Modal"
-import { RainbowKitModalLayer } from "../../src/features/deposit/RainbowKitModalLayer"
-import { createDialogLayers, DialogLayersContext } from "../../src/ui/dialogLayers"
+import "../../src/ui/shell/shell.css"
+import { Modal } from "../../src/ui/parts/Modal"
+import { RainbowKitModalLayer } from "../../src/ui/deposit/RainbowKitModalLayer"
+import { createDialogLayers, DialogLayersContext } from "../../src/ui/parts/dialogLayers"
 
 const config = getDefaultConfig({
   appName: "Modal regression", projectId: "modal-regression",

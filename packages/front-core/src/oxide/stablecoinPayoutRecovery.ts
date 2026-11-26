@@ -5,8 +5,8 @@
  */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
-import { decodeStablecoinWithdrawalPayload } from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { decodeStablecoinWithdrawalPayload } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import { buildStablecoinWithdrawalRecoverCall, type SwapRecovery } from "@obsidion/sdk"
 import { hexToBytes, type Address, type Hex } from "viem"
 import { logger } from "../utils/logger"
