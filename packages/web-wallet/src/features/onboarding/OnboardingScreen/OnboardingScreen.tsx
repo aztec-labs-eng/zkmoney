@@ -30,6 +30,8 @@ import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCer
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
+import { phoneLinkFor } from "../../identity/PhoneLink/phoneLinkFor"
+import { inboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
@@ -107,6 +109,7 @@ import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { WebWalletConfig } from "../../../config/env"
 import errorWords from "../../../errors/catalog.copy"
+import { useAnalytics } from "../../../lib/analytics"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
@@ -211,6 +214,7 @@ export function OnboardingScreen({
   // still cannot be claimed, so the wizard falls back to asking for one.
   const { handle: routeParam } = useParams()
   const rendered = useSession()
+  const analytics = useAnalytics()
   const registrationTokens = useDepositTokens(rendered, "registration")
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const { pathname, state: location } = useLocation()
@@ -781,10 +785,23 @@ export function OnboardingScreen({
     s.busyPhase === "passkey" && gateState.kind === "idle" && !resumingTicket
       ? s.creationWarning
       : undefined
+  // Where this computer can't reach a phone, its sheet hands the sign-up, a paylink's included, over.
+  const phoneLink = phoneLinkFor({
+    tab: tabStash,
+    landing: analytics.landing,
+    invite: inboundInvite(rendered.page.platform.storage.deviceStash, nowMs),
+    grant: rendered.signup.pageGrantToken(new URL(window.location.href)) !== undefined,
+  })
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} details={ticketSplit} tag={handle} onPick={flow.warn} />
+      <GateStep
+        state={gateState}
+        details={ticketSplit}
+        tag={handle}
+        onPick={flow.warn}
+        phoneLink={phoneLink}
+      />
     ) : draftBusy ? (
       <PhoneSteps
         reach="unknown"
@@ -800,6 +817,7 @@ export function OnboardingScreen({
       <TicketSheet
         details={ticketSplit}
         tag={handle}
+        phoneLink={phoneLink}
         disabled={!passkeysSupported() || ticketHeld}
         onChoose={flow.chooseOnSheet}
       />

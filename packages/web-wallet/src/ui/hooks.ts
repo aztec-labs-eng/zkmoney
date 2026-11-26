@@ -156,16 +156,23 @@ export function useSubmit(send: () => Promise<boolean>) {
 /** Clipboard write with a 2s "Copied!" indicator; the timer dies with the component. */
 export function useCopy() {
   const [copied, setCopied] = useState(false)
+  const [failed, setFailed] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  /** Bumped per copy: any copy that lands clears the failure, only the latest can report one. */
+  const latest = useRef(0)
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => () => clearTimeout(timer.current), [])
 
   // A refused clipboard (permission denied, no gesture, insecure context) is ordinary and
   // recoverable: swallow it so it cannot reach the global unhandled-rejection handler and
-  // surface as a crash dialog. The unchanged label is the signal nothing was copied.
+  // surface as a crash dialog. `failed` is the signal nothing was copied.
   const copy = useCallback(async (text: string) => {
-    if (!(await writeClipboard(text))) return false
+    const mine = ++latest.current
+    setFailed(false)
+    const ok = await writeClipboard(text)
+    if (ok || mine === latest.current) setFailed(!ok)
+    if (!ok) return false
     setCopied(true)
     clearTimeout(timer.current)
     // eslint-disable-next-line local/timer-in-view -- ZKM-1945
@@ -173,7 +180,7 @@ export function useCopy() {
     return true
   }, [])
 
-  return { copied, copy }
+  return { copied, failed, copy }
 }
 
 /** Web Share of a link, with clipboard fallback where the API is absent or declines. `text` rides
