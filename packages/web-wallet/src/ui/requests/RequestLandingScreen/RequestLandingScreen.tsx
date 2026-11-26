@@ -37,16 +37,16 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { useAnalytics, type Analytics } from "../../lib/analytics"
-import { usdBalance } from "../parts/format"
-import { useBack, useLinkSharing } from "../parts/hooks"
-import { BootSplash, usePxeBoot, verifiedIdentity } from "../shell/PxeBoot"
-import { enteredIdentity } from "../../session/account"
-import { useSession } from "../../session/session"
+import { l1Transport, type WebWalletConfig } from "../../../config/env"
+import { useAnalytics, type Analytics } from "../../../lib/analytics"
+import { usdBalance } from "../../parts/format"
+import { useBack, useLinkSharing } from "../../parts/hooks"
+import { BootSplash, usePxeBoot, verifiedIdentity } from "../../shell/PxeBoot"
+import { enteredIdentity } from "../../../session/account"
+import { useSession } from "../../../session/session"
 import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { InvitationChrome } from "../onboarding/InvitationChrome"
+import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type {
   AccountlessResolveResult,
@@ -57,7 +57,7 @@ import {
   RequesterNotUpgradedError,
 } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 import type { RequesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
-import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
+import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
 import {
   requestAmountDisplay,
   validateRequestPacket,
@@ -67,11 +67,11 @@ import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
-import { errorMessage } from "../../errors/catalog"
-import { fmt } from "../../lib/fmt"
+import { errorMessage } from "../../../errors/catalog"
+import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { useOpened } from "../parts/useScreenFlow"
+import { useOpened } from "../../parts/useScreenFlow"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
 const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])

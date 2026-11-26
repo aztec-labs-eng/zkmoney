@@ -95,7 +95,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { RequestLandingScreen } = await import("../../../src/ui/requests/RequestLandingScreen")
+const { RequestLandingScreen } = await import(
+  "../../../src/ui/requests/RequestLandingScreen/RequestLandingScreen"
+)
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
 const { openTestSession } = await import("../../support/session")

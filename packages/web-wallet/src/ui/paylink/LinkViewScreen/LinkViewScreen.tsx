@@ -12,12 +12,12 @@ import {
   resolveShortPaylink,
 } from "@obsidion/sdk"
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
-import { enteredIdentity } from "../../session/account"
-import { OnboardingLayout } from "../parts/OnboardingLayout"
-import { BootSplash } from "../shell/PxeBoot"
-import { tabStash } from "../../platform/storage/tabStash"
-import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
+import { showReportableError } from "../../../errors/errorModal"
+import { enteredIdentity } from "../../../session/account"
+import { OnboardingLayout } from "../../parts/OnboardingLayout"
+import { BootSplash } from "../../shell/PxeBoot"
+import { tabStash } from "../../../platform/storage/tabStash"
+import { PaylinkVisitorScreen } from "../PaylinkVisitorScreen"
 import {
   EmailPaylinkUnsupportedError,
   emitLinkOpened,
@@ -27,7 +27,7 @@ import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/u
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
-import { useSession } from "../../session/session"
+import { useSession } from "../../../session/session"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
