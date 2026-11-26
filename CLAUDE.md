@@ -52,7 +52,7 @@ When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKI
 
 ## Workflow rule: wallet code follows the wallet guidelines
 
-Before changing code in `web-wallet`, `wallet-features`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
+Before changing code in `web-wallet`, `wallet-features` or `front-core`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
 
 ## Workflow rule: public wallet export
 
@@ -185,7 +185,6 @@ packages/
   config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
-  passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers. Depends on core and @noble/curves only. Taken by web-wallet; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
@@ -212,7 +211,7 @@ packages/
   lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests.
   web-bench/         — Web benchmarking tool
-  web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
+  web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth; `src/platform/auth/passkey/` holds the browser passkey policy and the WebAuthn ceremony
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
   desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
@@ -282,24 +281,6 @@ the thing that owns `main()` acquires config and hands it down.
 
 This is **not** precedent for putting general HTTP clients outside `front-core`. The config leaf is where it is because `contracts` must not depend on the profile vocabulary, while `@obsidion/core/oxide` is the narrower dependency-free exception that acquires the same manifest its validator owns across frontend and backend layers. Other wallet HTTP clients still belong in `front-core` (gotcha #3).
 
-### Where the passkey-web leaf sits
-
-`@obsidion/passkey-web` is the second leaf beside the chain: it sits on `core` (the salt, the
-provider ids, `PrfSlot`) plus `@noble/curves`, and nothing in the chain imports it. It holds the browser passkey policy the web wallet runs — device posture, the route and slot
-rules, the backup, PRF and provider gates, the typed refusals and their copy, the two ceremony
-drivers and the WebAuthn wrapper. It became a leaf for the launch campaign, a web front without the Aztec stack that
-could not take sdk (sdk compiles the contract artifacts into whatever builds it) or `front-core`,
-which sits above sdk. The campaign has closed, so only `web-wallet` composes it now.
-
-Its end state is the web wallet's `platform/`. AZT-366, a slice after S1, folds the package in, turns
-its refusals into error codes, and moves their words to `wallet-features` with every other error
-code's words. Until then, new passkey code still goes to passkey-web.
-
-**May import it:** `web-wallet`.
-**Must not import it:** sdk and front-core, until the fold. The wallet keeps its anchors, identity
-map, key cache and screens; only the rules and the ceremony live in the leaf. A change that relaxes
-a rule there reaches the funded wallet.
-
 ### Where the tooling packages sit
 
 `packages/tooling/*` sit above sdk, beside the backend services, and nothing in the chain imports them. `@obsidion/l2-contracts-deployer` is operator code: it deploys and calls the L2 contracts, but with L1 keys, secrets and resume state that do not belong in the client-bundled sdk, so the FPC deploy helpers live there too. It reads every network's inputs from env and never reaches into sandbox files. `@obsidion/sandbox-env` owns the local sandbox and depends on the deployer, never the other way round; its `deploy:contracts` supplies the sandbox's inputs to the deployer.
@@ -311,8 +292,7 @@ new code is a shared type/constant, or a dependency-free,
   platform-neutral primitive cohesive with a core subpath  → core
 new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
-browser passkey policy or a WebAuthn ceremony, until
-  AZT-366 folds it into web-wallet's platform/              → passkey-web
+browser passkey policy or a WebAuthn ceremony               → web-wallet platform/auth/passkey/
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk

@@ -265,8 +265,8 @@ decision 2026-09-04. The detail is in
 The signing key is a **WebAuthn P-256 (ES256) credential** — a passkey. It authorizes
 transactions, and its public key is one of the two inputs to the account address.
 
-Passkeys are created and asserted through `navigator.credentials` by the wrapper in
-[`@obsidion/passkey-web`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts):
+Passkeys are created and asserted through `navigator.credentials` by the web wallet's wrapper in
+[`passkeyCeremony.ts`](../../packages/web-wallet/src/platform/auth/passkey/ceremony/passkeyCeremony.ts):
 
 - **RP ID** `"auth.zk.money"` in production (reached from the wallet origin via related origins),
   `"localhost"` in dev and e2e. `residentKey: "required"`, `userVerification: "required"` (PRF keys
@@ -275,8 +275,8 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - `pubKeyCredParams` lists **ES256 (`-7`, P-256) only** — the contract's verifier is
   `ecdsa_secp256r1` (see below), and offering a second algorithm would let an authenticator mint a
   credential the wallet must then refuse, stranding it on the authenticator.
-- The MSK is **not** embedded in the passkey's `user.id`. The user handle (`passkey-web`
-  `userHandle.ts`) is the account name the passkey was created under, a `0x00` separator, then a
+- The MSK is **not** embedded in the passkey's `user.id`. The user handle
+  ([`userHandle.ts`](../../packages/web-wallet/src/platform/auth/passkey/ceremony/userHandle.ts)) is the account name the passkey was created under, a `0x00` separator, then a
   22-byte tail: the format version `0x01`, a context byte (the creating page's device class and OS
   family with the route it asked for: a phone's own passkey, or local, QR or security key on a
   laptop), the OS major, minor and patch from Client Hints (`0xFF` each when unknown), a chip byte
@@ -302,7 +302,7 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
   two candidates per signature, so an L1 account that installed the key settles it after one
   assertion, and otherwise a second assertion over another random
   challenge picks the one candidate both share
-  ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
+  ([`pubkeyRecovery.ts`](../../packages/web-wallet/src/platform/auth/passkey/ceremony/pubkeyRecovery.ts)).
 
 ### Sign-in settles the key first
 

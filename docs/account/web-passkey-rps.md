@@ -1,6 +1,6 @@
 # Browser passkey relying parties
 
-The deployment environment selects the browser passkey RP. Changing the wallet's network or RPC endpoints does not change it. `@obsidion/core/constants` defines the IDs; `@obsidion/passkey-web` applies the policy to the wallet, campaign and separately built handoff bridge.
+The deployment environment selects the browser passkey RP. Changing the wallet's network or RPC endpoints does not change it. `@obsidion/core/constants` defines the IDs; the web wallet's [`relyingParty.ts`](../../packages/web-wallet/src/platform/auth/passkey/rules/relyingParty.ts) applies the policy to the wallet, campaign and separately built handoff bridge.
 
 | `VITE_PASSKEY_ENVIRONMENT` | RP ID              | Page origins                                                                       |
 | -------------------------- | ------------------ | ---------------------------------------------------------------------------------- |
@@ -36,8 +36,7 @@ Campaign hints, reservations and session markers carry the RP. An absent or mism
 Run the affected package builds with `pnpm build`. Focused suites cover shared RP selection and refusals, wallet creation/recovery/signing and cache restoration, campaign sessions and handoffs, and desktop configuration.
 
 ```sh
-pnpm --filter @obsidion/passkey-web build
-pnpm --filter @obsidion/passkey-web test
+pnpm --filter @obsidion/web-wallet test -- platform/auth/passkey
 pnpm --filter @obsidion/web-wallet test -- env profileBootConfig webAlphaAuthService webPasskeyIdentityMap activeStorage discardIncompatiblePasskeyState onboardingPendingStep
 pnpm --filter @obsidion/launch-campaign-web test -- campaignAccount campaignSession walletHandoff handoff
 pnpm --dir packages/web-wallet-desktop build
