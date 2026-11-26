@@ -2,7 +2,7 @@ import { isAddress, type Address } from "viem"
 
 import { isZeroAddress } from "../../utils/validate"
 
-import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
+import { UNLABELED_L1_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
 import type { EnsNames } from "../../core/services/ens"
 import { bestEffort, WalletError } from "../errors"
 import { task, type Task } from "../runtime/runtime"
@@ -61,7 +61,7 @@ export async function upsertDepositL1WalletContact(
   if (!isAddress(address) || isZeroAddress(address)) return
 
   const provider = walletProvider?.trim() || UNKNOWN_PROVIDER
-  const displayName = walletName?.trim() || L1_PLACEHOLDER_NAME
+  const displayName = walletName?.trim() || UNLABELED_L1_NAME
   const imageUrl = walletImageUrl ?? undefined
 
   await bestEffort(
@@ -96,7 +96,7 @@ export async function upsertSavedL1WalletContact(
   if (!isAddress(address) || isZeroAddress(address)) return
 
   const labeled = isUserLabel(name)
-  const displayName = labeled ? name!.trim() : L1_PLACEHOLDER_NAME
+  const displayName = labeled ? name!.trim() : UNLABELED_L1_NAME
 
   await bestEffort(
     "unknown",
@@ -146,7 +146,7 @@ export interface UpdateSavedL1WalletContactParams {
   /** Identity of the row being edited. */
   originalAddress: string
   provider: string
-  /** New values. An empty/placeholder name clears back to "External Wallet". */
+  /** New values. An empty/placeholder name clears back to `UNLABELED_L1_NAME`. */
   address: string
   name?: string | null
 }
