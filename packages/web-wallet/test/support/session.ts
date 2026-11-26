@@ -1,9 +1,13 @@
-import { fixed, memoryStore, rotationView, type Balances, type Session } from "@obsidion/front-core"
 import {
   accountKeys,
+  fixed,
+  memoryStore,
   readKeysOnDone,
+  rotationView,
   type AccountKeyReads,
-} from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+  type Balances,
+  type Session,
+} from "@obsidion/front-core"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"

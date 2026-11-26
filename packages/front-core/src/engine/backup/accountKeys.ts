@@ -1,42 +1,35 @@
 import { WalletError } from "@obsidion/core/errors"
-import {
-  authKeyPubkeyHex,
-  deriveBootstrapKey,
-  envelopeSlot,
-  parseKeyMetadata,
-  resolveOxideIdentity,
-  type BackupNudges,
-  type AuthenticatorRecord,
-  type BackupRotationRecord,
-  type KeyedSession,
-  type Page,
-  type ParsedKeyMetadata,
-  type PasskeyPolicy,
-  type Query,
-  type QueryFactory,
-  type ReadonlyStore,
-  type RecordSet,
-  type RegistrationPage,
-  type Session,
-  type WalletPlatform,
-  generationAddresses,
-  type backupAddReleases,
-} from "@obsidion/front-core/headless"
+import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import { resolveOxideIdentity } from "../../oxide/oxideIdentityGeneration"
+import { authKeyPubkeyHex } from "../../oxide/passkeyCredentialByTag"
+import { envelopeSlot, parseKeyMetadata, type ParsedKeyMetadata } from "../../oxide/passkeyEnvelope"
+import { generationAddresses } from "../page/generationAddresses"
+import type { AuthenticatorRecord, Page, PasskeyPolicy, WalletPlatform } from "../page/page"
+import type { KeyedSession } from "../registration/onboardingKeys"
+import type { RegistrationPage } from "../registration/registrationFacts"
+import type { Query, QueryFactory } from "../runtime/query"
+import type { Session } from "../session/session"
+import type { RecordSet } from "../store/persistentStore"
+import type { ReadonlyStore } from "../store/store"
+import type { BackupRotationRecord } from "./backupRotations"
 import type { Address } from "viem"
-import type { AccountHistory } from "./accountHistory"
 
-export type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
+/** A key's role on the account: the sign-up key, a backup, or a key read as neither. */
+export type KeyRole = "sign-up" | "backup" | "unknown"
 
-export type Row = {
+/** A key's passkey manager: one the provider table names, or a hardware key it does not. */
+export type KeyProvider = { kind: "named"; name: string } | { kind: "security-key" }
+
+export type AccountKeyRow = {
   pubkeyHex: string
-  label: KeyLabel
+  role: KeyRole
   signsHere: boolean
   /** The passkey manager, where this browser recorded it at creation. */
-  provider?: string
+  provider?: KeyProvider
 }
 
 export type AccountKeys = {
-  rows: Row[]
+  rows: AccountKeyRow[]
   authKeyCount: number
   /** The L1 account the keys are installed on. */
   owner: Address
@@ -67,14 +60,14 @@ export interface AccountKeyReads {
 const READS: AccountKeyReads = { resolveOxideIdentity, deriveBootstrapKey }
 
 /** The sign-up passkey keeps its raw credential id; a backup passkey carries an envelope the opener accepts. */
-export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
-  if (parsed.kind === "credential-id") return "Sign-up"
-  if (parsed.kind !== "envelope-prefixed") return "Unknown key"
+export function keyRole(parsed: ParsedKeyMetadata): KeyRole {
+  if (parsed.kind === "credential-id") return "sign-up"
+  if (parsed.kind !== "envelope-prefixed") return "unknown"
   try {
     envelopeSlot(parsed.envelope)
-    return "Backup"
+    return "backup"
   } catch {
-    return "Unknown key"
+    return "unknown"
   }
 }
 
@@ -108,11 +101,11 @@ async function readAccountKeys(
   if (identity.kind !== "verified") throw new WalletError("unknown", `identity ${identity.kind}`)
   const { entries, authKeyCount } = await page.readAuthKeys(identity.identity.account)
   const { passkey, identityMap } = page.platform
-  const rows = entries.map((entry): Row => {
+  const rows = entries.map((entry): AccountKeyRow => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
     return {
       pubkeyHex,
-      label: keyLabel(parseKeyMetadata(entry.metadata)),
+      role: keyRole(parseKeyMetadata(entry.metadata)),
       signsHere: pubkeyHex === session,
       provider: providerFor(
         passkey,
@@ -123,20 +116,20 @@ async function readAccountKeys(
   return { rows, authKeyCount, owner: identity.identity.account, session }
 }
 
-/** The manager this browser recorded for a key; a hardware key no table names is called what it is. */
+/** The manager this browser recorded for a key; a hardware key no table names is a security key. */
 function providerFor(
   passkey: Pick<PasskeyPolicy, "providerName" | "isPhysicalOnly">,
   record: AuthenticatorRecord | undefined,
-): string | undefined {
+): KeyProvider | undefined {
   if (!record) return undefined
   const named = passkey.providerName(record.prfAaguid)
-  if (named) return named
+  if (named) return { kind: "named", name: named }
   const securityKey =
     record.securityKey ||
     record.authenticatorType === "security-key" ||
     Boolean(record.inferredTransports) ||
     passkey.isPhysicalOnly(record.transports)
-  return securityKey ? "Security key" : undefined
+  return securityKey ? { kind: "security-key" } : undefined
 }
 
 /**
@@ -170,13 +163,4 @@ export function readKeysOnDone(
     const address = identity.get().value?.address
     if (done > before && address) keys(address).refresh()
   })
-}
-
-declare module "@obsidion/front-core/headless" {
-  interface SessionParts {
-    accountKeys: ReturnType<typeof accountKeys>
-    backupAddRelease: ReturnType<typeof backupAddReleases>
-    accountHistory: ReadonlyStore<AccountHistory>
-    backupNudges: BackupNudges | null
-  }
 }

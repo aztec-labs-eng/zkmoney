@@ -36,7 +36,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],
       ["../../wallet-features/src/flows/invite/useInvite.ts", "invite.ts"],
       ["../../wallet-features/src/flows/backupPasskey/backupScreen.ts", "backup-screen.ts"],
-      ["../../wallet-features/src/flows/backupPasskey/accountKeys.ts", "account-keys.ts"],
+      ["../../front-core/src/engine/backup/accountKeys.ts", "account-keys.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
@@ -78,13 +78,6 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core/react" && contextConsumers.has(owner)) {
         return path.join(fixtures, "contexts.ts")
       }
-      // The Passkeys sheet reads its keys through the backup fixture.
-      if (
-        source === "@obsidion/front-core/headless" &&
-        owner === path.join(walletDir, "../wallet-features/src/flows/backupPasskey/accountKeys.ts")
-      ) {
-        return path.join(fixtures, "passkey-keys.ts")
-      }
       // The session's front prices a move and a swap through the savings fixture.
       if (
         source === "@obsidion/front-core/headless" &&
@@ -93,6 +86,13 @@ export function flowFixturePlugin(walletDir) {
         return path.join(fixtures, "savings-quotes.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
+      // The Passkeys sheet reads its keys through the backup fixture.
+      if (
+        owner === path.join(walletDir, "../front-core/src/engine/backup/accountKeys.ts") &&
+        resolved?.id === path.join(walletDir, "../front-core/src/oxide/oxideIdentityGeneration.ts")
+      ) {
+        return path.join(fixtures, "passkey-keys.ts")
+      }
       // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
       if (
         rotationReaders.has(owner) &&

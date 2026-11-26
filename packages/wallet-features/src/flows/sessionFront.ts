@@ -128,6 +128,9 @@ import {
   type PageReadsConfig,
   createSipaAddresses,
   type ShownAddress,
+  accountKeys,
+  readKeysOnDone,
+  type BackupNudges,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -138,7 +141,6 @@ import {
 } from "@obsidion/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
 import { selectAccountHistory, type AccountHistory } from "./backupPasskey/accountHistory"
-import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
 import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { oldVersionsByRecord } from "./migration/metadataRecord"
@@ -1269,6 +1271,10 @@ declare module "@obsidion/front-core/headless" {
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     owedRegistration: ReadonlyStore<OwedRegistration | null>
+    accountKeys: ReturnType<typeof accountKeys>
+    backupAddRelease: ReturnType<typeof backupAddReleases>
+    accountHistory: ReadonlyStore<AccountHistory>
+    backupNudges: BackupNudges | null
   }
   interface SessionTasks {
     sipaBroadcasts: Task

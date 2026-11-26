@@ -7,10 +7,16 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
+import {
+  UNREAD,
+  serviceStatus,
+  type AccountKeys,
+  type QueryState,
+  type AccountKeyRow,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../../config/features"
-import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import { KEY_ROLE_LABEL, keyProviderName } from "@obsidion/wallet-features/backupPasskey/keyRow"
 import { BackupPasskeyHost } from "./BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
@@ -34,17 +40,18 @@ import { useSession } from "../../session/session"
 type KeysState = QueryState<AccountKeys | "unverified">
 
 /** A key's name from the user, else its manager. */
-const keyName = (row: Row, name?: string) => name || row.provider
+const keyName = (row: AccountKeyRow, name?: string) => name || keyProviderName(row.provider)
 
-const ROLES = { "Sign-up": "sign-up", "Backup": "backup", "Unknown key": "unknown" } as const
-
-const backupKey = (row: Row, name?: string): BackupKey => ({
-  pubkeyHex: row.pubkeyHex,
-  role: ROLES[row.label],
-  signsHere: row.signsHere,
-  ...(name && { name }),
-  ...(row.provider && { provider: row.provider }),
-})
+const backupKey = (row: AccountKeyRow, name?: string): BackupKey => {
+  const provider = keyProviderName(row.provider)
+  return {
+    pubkeyHex: row.pubkeyHex,
+    role: row.role,
+    signsHere: row.signsHere,
+    ...(name && { name }),
+    ...(provider && { provider }),
+  }
+}
 
 /**
  * One installed passkey: named by the user, else by its manager, else by its role, which then
@@ -55,14 +62,15 @@ function KeyRow({
   name,
   onRename,
 }: {
-  row: Row
+  row: AccountKeyRow
   name?: string
   onRename: (name: string) => void
 }) {
   const [draft, setDraft] = useState<string>()
-  const icon = row.label === "Backup" ? "shield-check" : "key"
+  const icon = row.role === "backup" ? "shield-check" : "key"
   const named = keyName(row, name)
-  const description = named ? row.label : undefined
+  const label = KEY_ROLE_LABEL[row.role]
+  const description = named ? label : undefined
   if (draft !== undefined) {
     const save = () => {
       onRename(draft)
@@ -82,7 +90,7 @@ function KeyRow({
           aria-label="Passkey name"
           value={draft}
           maxLength={MAX_PASSKEY_NAME}
-          placeholder={row.provider ?? row.label}
+          placeholder={keyProviderName(row.provider) ?? label}
           autoFocus
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -113,7 +121,7 @@ function KeyRow({
     <SettingsRow
       className="ww-passkeys__row"
       leading={<IconCircle name={icon} />}
-      label={named ?? row.label}
+      label={named ?? label}
       description={description}
       trailing={
         <span className="ww-passkeys__trailing">
