@@ -54,6 +54,7 @@ export const DEVICE_KEYS = {
   pendingDeposits: "webwallet.pendingDeposits",
   unresolvedPayments: UNRESOLVED_PAYMENTS_KEY,
   lastDepositNetwork: "webwallet.deposit.lastNetwork",
+  lastWithdrawNetwork: "webwallet.withdraw.lastNetwork",
   walletOpenedOn: "webwallet.wallet-opened-on",
   ...PREF_KEYS,
 } as const

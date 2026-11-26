@@ -29,6 +29,7 @@ import { useAnalytics } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
+import { rememberNetwork } from "../../../platform/storage/lastNetwork"
 import { l1Links } from "../../parts/detailRows"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
@@ -531,6 +532,7 @@ export function WithdrawFlow({
   }
   const choose = (nextChain: number, nextSymbol: string) => {
     setPicking(false)
+    rememberNetwork(session.database, "lastWithdrawNetwork", nextChain)
     flow.route(nextChain, nextSymbol as WithdrawalReceiveAsset)
   }
   const card = (label: string, children: ReactNode, backable = true, className?: string) => (
