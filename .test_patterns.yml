@@ -59,3 +59,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*sirasistant]
+  # ZKM-2295: on one CI run (CI3 e37b9a0edb1f9ffb) the demo Home never showed under the shell header within 60 s.
+  # The same change passed on two other runs. Remove this entry once the deflake finds why Home stalled.
+  - regex: 'web-wallet test/browser/shellHeader\.browser\.mjs'
+    error_regex: 'waiting for locator\(''\.ww-shell-header \+ \*''\) to be visible'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
