@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
-  L1_PLACEHOLDER_NAME,
+  UNLABELED_L1_NAME,
   createContacts,
   type Contacts,
 } from "../../../src/engine/contacts/contacts"
@@ -71,7 +71,7 @@ describe("upsertDepositL1WalletContact", () => {
 
     const [entry] = await contacts.all()
     expect(entry).toMatchObject({
-      name: L1_PLACEHOLDER_NAME,
+      name: UNLABELED_L1_NAME,
       l1Wallet: { provider: "unknown", provenance: "deposit-attested" },
     })
     expect(entry.avatar).toBeUndefined()
@@ -123,7 +123,7 @@ describe("upsertSavedL1WalletContact", () => {
 
     const [entry] = await contacts.all()
     expect(entry).toMatchObject({
-      name: L1_PLACEHOLDER_NAME,
+      name: UNLABELED_L1_NAME,
       l1Wallet: { provider: "manual", provenance: "saved-recipient" },
     })
     expect(entry.l1Wallet?.userLabeled).toBeUndefined()
@@ -178,7 +178,7 @@ describe("updateSavedL1WalletContact", () => {
       name: "  ",
     })
 
-    expect(updated.name).toBe(L1_PLACEHOLDER_NAME)
+    expect(updated.name).toBe(UNLABELED_L1_NAME)
     expect(updated.l1Wallet?.userLabeled).toBeUndefined()
   })
 

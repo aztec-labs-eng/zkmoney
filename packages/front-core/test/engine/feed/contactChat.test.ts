@@ -202,7 +202,6 @@ describe("selectContactChat", () => {
     ]
     expect(
       chat({ deposits, withdrawals }, [], {
-        tag: "w",
         address: WALLET,
         addressKind: "ethereum-l1",
       }),
@@ -251,7 +250,6 @@ describe("selectContactChat", () => {
     const requests = resolveRequests([], { rows: [], deposits })
     const feed = feedAt({ deposits }, requests, NOW)
     const amounts = selectContactChat(feed, requests, {
-      tag: "w",
       address: WALLET,
       addressKind: "ethereum-l1",
     }).map((m) => m.amount)
@@ -281,9 +279,7 @@ describe("selectContactChat", () => {
         sweeps: [sweep("7", 9n * E18, 3), sweep("8", 6n * E18, 4)],
       },
     ] as SipaDeposit[]
-    expect(
-      chat({ deposits }, [], { tag: "w", address: WALLET, addressKind: "ethereum-l1" }),
-    ).toEqual([
+    expect(chat({ deposits }, [], { address: WALLET, addressKind: "ethereum-l1" })).toEqual([
       ["0x1:7", "received-confirmed", undefined],
       ["0x1", "received-confirmed", undefined],
     ])

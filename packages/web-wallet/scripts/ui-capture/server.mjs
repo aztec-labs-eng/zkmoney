@@ -45,6 +45,9 @@ export async function startCaptureServer(port) {
       configResolved(config) {
         // Browser interception is the first guard; remove Vite's service proxies as well.
         config.server.proxy = {}
+        // No hot updates: builds and other tests write to the checkout while a page is under test. Set here, as
+        // Vite's merge with the config file drops a null.
+        config.server.watch = null
       },
       configureServer(vite) {
         vite.middlewares.use((req, res, next) => {

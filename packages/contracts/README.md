@@ -27,8 +27,9 @@ What does NOT belong here:
   drive contract methods, not artifact loading.
 - Storage classes and HTTP services → `@obsidion/front-core`.
 - Business logic that doesn't load artifacts → `@obsidion/front-core`
-  when the engine or more than one feature relies on it, and
-  `@obsidion/wallet-features` when only one feature does.
+  when it is one of the engine's building blocks, and
+  `@obsidion/wallet-features` when it combines them, however many
+  features use it.
 - Browser-only runtime adapters → `web-wallet/src/`.
 - Pure type aliases or runtime-free constants used by 2+ packages →
   `@obsidion/core` (the leaf).
