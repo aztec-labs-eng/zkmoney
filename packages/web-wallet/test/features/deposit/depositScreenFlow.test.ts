@@ -5,14 +5,17 @@
  * modal shows, the funds the watched address shows, and what holds new funding.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   createUnresolvedSends,
   memoryBackend,
   memoryStore,
   openDatabase,
   unresolvedSendState,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
@@ -29,18 +32,32 @@ import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
+  selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import type { L1WalletView } from "@obsidion/front-core"
 import { testPlatform } from "../../support/page"
+import { testQuery } from "../../support/query"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const OTHER = `0x${"b2".repeat(20)}` as Hex
 const SAVED = { address: OTHER, name: "Savings" } as SavedL1Wallet
 const SIPA = `0x${"5a".repeat(20)}` as Hex
 const SHOWN = { address: SIPA, name: "alice" }
+const coin = (symbol: string, n: number): DepositTokenOption => {
+  const address = `0x${n.toString(16).repeat(40)}` as Address
+  return { address, symbol, decimals: 18, settlesIn: address, swapped: false }
+}
+const DAI = coin("DAI", 0xd)
+const USDC = coin("USDC", 0xc)
+const FACTS: DepositDisplayFacts = {
+  fee: "0.25",
+  token: DAI.settlesIn,
+  sweepFeeAtomic: 25n * 10n ** 16n,
+  txAmountCap: 5_000n * 10n ** 18n,
+}
 
 /** A shown address whose broadcast has not landed: the publishing limit counts it. */
 const publishing = (n: number, state: "queued" | "landed" = "queued") =>
@@ -78,6 +95,27 @@ function world(
   const records = memoryStore<{ records: readonly SipaDeposit[] }>({ records: [] })
   const passedAt = memoryStore<number | undefined>(undefined)
   const owed = memoryStore(owing)
+  /** The quote reads the flow and the screen start, in order, for the case to answer. */
+  const quoteReads: {
+    token: Address
+    intent: SipaIntentName
+    resolve(facts: DepositDisplayFacts): void
+    reject(e: unknown): void
+  }[] = []
+  const quotes = testQuery()<[Address, SipaIntentName], DepositDisplayFacts>("depositQuote", {
+    load: (token, intent) =>
+      new Promise((resolve, reject) => quoteReads.push({ token, intent, resolve, reject })),
+    stale: 0,
+  })
+  const base = testPlatform()
+  const events: [string, unknown][] = []
+  const platform = {
+    ...base,
+    telemetry: {
+      ...base.telemetry,
+      event: (name: string, props?: unknown) => void events.push([name, props]),
+    },
+  }
   const picker = { open: false }
   const resumed: unknown[][] = []
   const clearStart = vi.fn()
@@ -97,15 +135,16 @@ function world(
   const flow = openDepositScreenFlow(
     {
       l1Wallet: { view: wallet.readonly },
-      platform: testPlatform(),
+      platform,
       clock: { now: () => seconds.get() + 500, seconds: seconds.readonly },
       initial: {
-        ...depositScreenStart(undefined, { picking: "closed", symbol: "DAI", now: 0 }),
+        ...depositScreenStart(undefined, { picking: "closed", token: DAI, now: 0 }),
         ...initial,
       },
       records: records.readonly,
       passedAt: passedAt.readonly,
       owed: owed.readonly,
+      quotes,
       friendlyError: String,
     },
     latest,
@@ -130,12 +169,22 @@ function world(
     clearStart,
     leave,
     owed,
+    quoteReads,
+    events,
     flow,
     screen,
     connect,
     read,
   }
 }
+
+/** The quote failures the screen reported. */
+const quoteFailures = (events: [string, unknown][]) =>
+  events.filter(
+    ([name, props]) =>
+      name === "action_failed" && (props as { action?: string }).action === "deposit:facts",
+  )
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 afterEach(() => vi.useRealTimers())
 
@@ -196,6 +245,58 @@ describe("the deposit screen's held wallet steps", () => {
     expect(selectEntry(flow.state.get(), "k1")).toBeUndefined()
     // Deposit pressed again while the screen shows.
     expect(selectEntry(flow.state.get(), "k2")).toEqual({})
+  })
+})
+
+describe("the deposit screen's quote", () => {
+  it("reports each failed read once while the screen shows, and shows a retry as pending", async () => {
+    const { flow, quoteReads, events, screen } = world()
+    expect(quoteReads.map((r) => [r.token, r.intent])).toEqual([[DAI.settlesIn, "deposit"]])
+    quoteReads[0]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(1)
+    expect(selectQuote(flow.quote().get())).toEqual({ pending: false, failed: true })
+
+    flow.quote().refresh()
+    expect(selectQuote(flow.quote().get())).toEqual({ pending: true, failed: false })
+    quoteReads[1]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(2)
+
+    screen.abort()
+    flow.quote().refresh()
+    quoteReads[2]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(2)
+  })
+
+  it("shows a failed read again as failed, not the quote it kept", async () => {
+    const { flow, quoteReads } = world()
+    quoteReads[0]!.resolve(FACTS)
+    await settled()
+    expect(selectQuote(flow.quote().get())).toEqual({ facts: FACTS, pending: false, failed: false })
+    flow.quote().refresh()
+    quoteReads[1]!.reject(new Error("rpc down"))
+    await settled()
+    expect(selectQuote(flow.quote().get())).toEqual({ pending: false, failed: true })
+  })
+
+  it("follows the coin picked and the registration owed, and drops a failure from the coin it left", async () => {
+    const { flow, quoteReads, events, owed } = world()
+    flow.pickToken(USDC)
+    quoteReads[0]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(0)
+
+    owed.set(true)
+    expect(quoteReads.map((r) => [r.token, r.intent])).toEqual([
+      [DAI.settlesIn, "deposit"],
+      [USDC.settlesIn, "deposit"],
+      [USDC.settlesIn, "registration"],
+    ])
+    quoteReads[2]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(1)
   })
 })
 
