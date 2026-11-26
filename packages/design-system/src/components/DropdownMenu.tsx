@@ -34,8 +34,11 @@ export function DropdownMenu({
   const list = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    if (open) list.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus()
+  }, [open])
+
+  useEffect(() => {
     if (!open) return
-    list.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus()
     const press = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) onClose()
     }
