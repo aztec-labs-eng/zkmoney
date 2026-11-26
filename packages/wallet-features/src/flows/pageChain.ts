@@ -54,6 +54,7 @@ import {
   type RegistryTagResolution,
   type TagResolver,
   type DepositTokens,
+  type DepositDisplayFacts,
   loadDepositDisplayFacts,
   loadDepositTokens,
   recordedRowToken,
@@ -444,9 +445,9 @@ export function createPageReads(
       provider: bridgeInProvider,
       loaders,
     }),
-    /** The deposit fee of the row for `token`, decimal in its token, read again on every read. */
-    rowDepositFee: query<[Address], string>("rowDepositFee", {
-      load: async (token) => (await loadDepositDisplayFacts(facts, { settlesIn: token })).fee,
+    /** The quote of the row `token` settles on for `intent`: its fee and cap, read again on every read. */
+    depositQuote: query<[Address, SipaIntentName], DepositDisplayFacts>("depositQuote", {
+      load: (token, intent) => loadDepositDisplayFacts(facts, { settlesIn: token }, intent),
       stale: 0,
     }),
     ...bridgeOutQueries(query, facts, {
