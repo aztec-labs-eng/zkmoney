@@ -258,12 +258,17 @@ export const size = {
 export const layer = { raised: 1, topBar: 2, overlay: 3 } as const
 
 export const layout = {
-  /** The top bar's inset from the screen's sides and from the safe area's top. */
+  /** The top bar's inset from the safe area's top. Its sides are the page's (`usePageSides`). */
   topBarInset: 16,
   /** From the safe area's top to a page's first line, clear of the top bar. */
   pageInset: 80,
-  /** A page's inset from the screen's sides. */
+  /** A page's inset from the safe area's sides. */
   pageSide: 16,
+  /**
+   * The widest a page's column runs. A wider window, such as iPhone Duo's open display, centers the
+   * column in it. It is the width Material caps its dialogs at.
+   */
+  column: 560,
 } as const
 
 /** Illustrations, at the size they show. */
