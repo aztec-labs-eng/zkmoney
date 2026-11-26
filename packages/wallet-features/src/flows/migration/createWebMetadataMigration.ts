@@ -214,7 +214,6 @@ export async function createWebMetadataMigration(params: {
       throw new ManifestUnavailableError(error)
     }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
-    network: config.network,
     client,
     scans: pageChain.scans,
     secretKey: keys.secretKey,

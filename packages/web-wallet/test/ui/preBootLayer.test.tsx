@@ -9,7 +9,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it } from "vitest"
 import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../src/platform/storage/tabStash"
-import { PreBootLayer } from "../../src/ui/PreBootLayer"
+import { PreBootLayer } from "../../src/ui/shell/PreBootLayer"
 import { pageRoot, testPage } from "../support/page"
 
 /**

@@ -16,7 +16,7 @@ async function page() {
   const { memoryStore, trackSubmission } = await import("@obsidion/front-core")
   const { runOperation } = await import("@obsidion/wallet-features/operations/operations")
   const { flowCancelled } = await import("@obsidion/wallet-features/operations/flowCancelled")
-  const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
+  const { LeaveGuardMount } = await import("../../../src/ui/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   const { beforePageExit, leavePage } = await import("../../../src/platform/storage/walletStorage")
   const session = (await import("../../support/operations")).testSession()

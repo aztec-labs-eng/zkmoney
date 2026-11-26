@@ -7,7 +7,7 @@ import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
+import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -40,28 +40,6 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// A test's own target stands in for the registration's.
-const targeted = vi.hoisted(() => ({
-  target: undefined as
-    | import("@obsidion/wallet-features/sipa/depositTarget").DepositTarget
-    | undefined,
-}))
-vi.mock(
-  "../../../../wallet-features/src/flows/registration/useRegistrationDepositTarget",
-  async (importOriginal) => {
-    const real = await importOriginal<
-      typeof import("../../../../wallet-features/src/flows/registration/useRegistrationDepositTarget")
-    >()
-    return {
-      useRegistrationDepositTarget: (
-        ...args: Parameters<typeof real.useRegistrationDepositTarget>
-      ) => {
-        const made = real.useRegistrationDepositTarget(...args)
-        return targeted.target ?? made
-      },
-    }
-  },
-)
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => true,
   getDesktopL1Bridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
@@ -71,7 +49,7 @@ const approvals = vi.hoisted(() => ({
   submission: "submission-1",
   pending: Promise.resolve(),
 }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void
@@ -126,7 +104,7 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
   ),
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { backToMethod, closeFlow, openDepositSheet, depositAddressSheet, pickL1Coin } = await import(
   "../../support/depositFlow"
 )
@@ -138,8 +116,9 @@ function Navigator() {
   return null
 }
 const { setIdentity } = await import("../../support/identity")
+const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
 const noClaim = () => async () => {}
-import { shortL1Addr } from "../../../src/ui/format"
+import { shortL1Addr } from "../../../src/ui/parts/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
@@ -301,7 +280,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
   afterEach(async () => {
     dbs.onApply = undefined
     await act(async () => root.unmount())
-    targeted.target = undefined
     container.remove()
   })
 
@@ -516,16 +494,19 @@ describe("DepositScreen after an unresolved desktop send", () => {
   }
 
   it("ends the screen when a registration's sent detail closes, so its deposit is not asked again", async () => {
-    const fee = 5n * 10n ** 17n
-    targeted.target = {
-      kind: "registration",
-      address: { address: SECOND as Hex, name: "alice" },
-      fee,
-      floor: fee + 1n,
-      ask: 10n ** 18n,
-    }
+    await seedRegistration(
+      pendingRecord({
+        tag: "alice",
+        l2Address: L2_ADDRESS,
+        l1ChainId: defaultConfig.l1ChainId,
+        sipaAddress: SECOND,
+      }),
+    )
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await renderRouted()
-    await openSheet(SECOND)
+    // The registration's landing sends from a wallet straight to its own address.
+    await act(async () => byTestId("deposit-connect-link")!.click())
+    expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
     await click("sent")
     await closeTop()
     expect(byTestId("home")).not.toBeNull()

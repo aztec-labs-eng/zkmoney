@@ -14,7 +14,7 @@ vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => 
     asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
 }))
 
-const { LinkRecoverModal } = await import("../../../src/features/paylink/LinkRecoverModal")
+const { LinkRecoverModal } = await import("../../../src/ui/paylink/LinkRecoverModal")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean

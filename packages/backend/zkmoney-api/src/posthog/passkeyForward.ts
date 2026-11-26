@@ -71,7 +71,7 @@ const READ_TIMEOUT = "60s"
 /** Rows that arrive after their hour was sent; a window, because scanning all of history is not. */
 const BEHIND_WINDOW = "6 hours"
 
-/** The job's rows, as the partial index events_wallet_opened_forward_idx defines them. */
+/** The job's rows, as the partial index events_phone_handoff_forward_idx defines them. */
 export const PASSKEY_ROWS = `event IN (${[PASSKEY_CEREMONY_EVENT, ...ONBOARDING_EVENT_PROPS.keys()]
   .map((event) => `'${event}'`)
   .join(", ")}) AND platform IS DISTINCT FROM 'web'`

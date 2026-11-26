@@ -24,11 +24,11 @@ vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkSource", () => 
 vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
+vi.mock("../../../../src/ui/contacts/PayWorking", () => ({ PayWorking: () => null }))
 const { simulation, verify, caller } = vi.hoisted(() => ({
   simulation: vi.fn(),
   verify: vi.fn(),
@@ -47,7 +47,7 @@ vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => verify(...a),
   emailL1Caller: caller,
 }))
-vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
+vi.mock("../../../../src/ui/withdraw/withdrawQuote", () => ({
   FEE_UNAVAILABLE_COPY: "fee-unavailable",
   SWAP_QUOTE_REFRESH_MS: 30_000,
   useSwapSimulation: simulation,
@@ -79,7 +79,7 @@ vi.mock(
   }),
 )
 
-const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
+const { ClaimToL1Modal } = await import("../../../../src/ui/paylink/ClaimToL1Modal")
 const recipient = `0x${"11".repeat(20)}`
 const escrow = `0x${"ee".repeat(20)}`
 const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
