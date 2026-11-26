@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { StyledQr } from "../parts/StyledQr"
-import { CODE_LOGO } from "./ReceiveCodeFace"
+import { StyledQr } from "../../parts/StyledQr"
+import { CODE_LOGO } from "../ReceiveCodeFace"
 
 /** The printed code's host: it opens the pay page, and wallets resolve it through ENS. */
 export const printedCodeHost = (tag: string) => `${tag}.zk.money`

@@ -11,12 +11,12 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import { useAnalytics } from "../../lib/analytics"
-import { amountError } from "../parts/format"
-import { BrandLockup } from "../parts/BrandLockup"
-import { StyledQr } from "../parts/StyledQr"
-import { usePhoneLayout } from "../parts/usePhoneLayout"
-import { useBack, useLinkSharing, useWakeLock } from "../parts/hooks"
+import { useAnalytics } from "../../../lib/analytics"
+import { amountError } from "../../parts/format"
+import { BrandLockup } from "../../parts/BrandLockup"
+import { StyledQr } from "../../parts/StyledQr"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { useBack, useLinkSharing, useWakeLock } from "../../parts/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
@@ -25,21 +25,21 @@ import {
   RecipientNotUpgradedError,
   requestFromContact,
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
-import { errorCopy } from "../../errors/catalog"
+import { errorCopy } from "../../../errors/catalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
-import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
-import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
+import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
+import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "../ReceiveCodeFace"
+import { RequestContactPicker } from "../RequestContactPicker/RequestContactPicker"
 import { useCodeForm } from "@obsidion/wallet-features/flows/receive/useCodeForm"
 import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useReceiveCode"
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
-import { useSession } from "../../session/session"
-import { useContactDirectory } from "../../session/contacts"
-import { useDomEffect } from "../parts/useDomEffect"
+import { useSession } from "../../../session/session"
+import { useContactDirectory } from "../../../session/contacts"
+import { useDomEffect } from "../../parts/useDomEffect"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
 const demoCode = (tag: string, codes: ReceiveCodes) =>
-  import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => ({
+  import("../../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => ({
     deps: demoCodeDeps(tag, codes),
     payment: demoPayment(location.search),
   }))

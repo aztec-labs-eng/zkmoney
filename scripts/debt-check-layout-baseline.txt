@@ -44,7 +44,7 @@ cycle features/withdraw -> features/deposit  # ZKM-1881
 cycle features/withdraw -> features/migration  # ZKM-1881
 cycle features/withdraw -> features/operations  # ZKM-1881
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
-dev ui/receive/ReceiveScreen.tsx -> dev/demoReceiveCode.ts  # ZKM-1881
+dev ui/receive/ReceiveScreen/ReceiveScreen.tsx -> dev/demoReceiveCode.ts  # ZKM-1881
 dev ui/withdraw/WithdrawalExitModal.tsx -> dev/demoFinalization.ts  # ZKM-1881
 dev ui/shell/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
 dev ui/settings/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
@@ -162,12 +162,10 @@ folder ui/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkVisitorScreen.tsx no-css  # ZKM-1668
 folder ui/paylink/PaylinkVisitorScreen.tsx no-folder  # ZKM-1668
 folder ui/paylink/googleAuth.tsx no-folder  # ZKM-1668
-folder ui/receive/PrintedCard.tsx no-css  # ZKM-1668
-folder ui/receive/PrintedCard.tsx no-folder  # ZKM-1668
+folder ui/receive/PrintedCard/PrintedCard.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-folder  # ZKM-1668
-folder ui/receive/ReceiveScreen.tsx no-css  # ZKM-1668
-folder ui/receive/ReceiveScreen.tsx no-folder  # ZKM-1668
+folder ui/receive/ReceiveScreen/ReceiveScreen.tsx no-css  # ZKM-1668
 folder ui/registration/PastUserAddressInput/PastUserAddressInput.tsx no-css  # ZKM-1881
 folder ui/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
 folder ui/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
