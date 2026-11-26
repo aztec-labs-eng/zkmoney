@@ -1,18 +1,14 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  ACROSS_INPUT_DECIMALS,
-  acrossFills,
-  l1PublicClient,
-  requireTupleField,
-  WalletError,
-  type BridgeOutProvider,
-  type ExecutorReads,
-  type PageChainConfig,
-  type QueryFactory,
-  SWAP_QUOTE_REFRESH_MS,
-  withdrawalExecutor,
-} from "@obsidion/front-core/headless"
+import { WalletError } from "@obsidion/core/errors"
+import type { BridgeOutProvider } from "../../core/services/bridge/bridgeOutProvider"
+import { ACROSS_INPUT_DECIMALS } from "../../core/services/bridge/withdrawalAmounts"
+import { acrossFills } from "../../core/services/crossChain/acrossFill"
+import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
+import { requireTupleField } from "../registration/registrationFacts"
+import type { QueryFactory } from "../runtime/query"
+import { SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
+import { withdrawalExecutor, type ExecutorReads } from "./withdrawalFee"
 import {
   acrossBridgeRoute,
   fetchAcrossDepositStatus,
@@ -22,7 +18,7 @@ import {
   type BridgeOutToken,
 } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { fillReader } from "../deposit/bridgeChains"
+import { fillReader } from "../deposits/bridgeChains"
 
 /** A token a withdrawal can land on a bridge chain. */
 export interface BridgeOutTokenProfile {

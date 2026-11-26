@@ -1,14 +1,14 @@
 /** What the claim's bridge route pays and lands, from the route's last quote. */
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { QueryState } from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
 import {
+  type QueryState,
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutChain,
   type BridgeOutChainProfile,
   type BridgeOutPriced,
-} from "../withdraw/bridgeOutQuote"
+} from "@obsidion/front-core/headless"
+import type { BridgeOutToken } from "@obsidion/sdk"
 import { claimBridgeKey, type ClaimRouteState } from "./claimRouteTransition"
 
 export interface ClaimBridge {

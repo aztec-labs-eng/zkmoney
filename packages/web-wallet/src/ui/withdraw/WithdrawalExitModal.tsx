@@ -14,11 +14,11 @@ import {
   NO_SERVICE,
   serviceStatus,
   withdrawKind,
+  l1ChainFor,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, useAnalytics } from "../../lib/analytics"
 import type { DemoMode } from "../../dev/demoFlag"

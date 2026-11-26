@@ -28,6 +28,8 @@ import {
   targetEligibility,
   type CapacityTarget,
   bridgePaymentHold,
+  bridgeRoutes,
+  acrossBridge,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -42,8 +44,6 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,

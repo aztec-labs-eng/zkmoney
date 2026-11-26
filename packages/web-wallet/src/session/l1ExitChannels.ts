@@ -13,9 +13,9 @@ import {
   type HelperPageChannelParams,
   type L1ExitChannel,
   type L1ExitStage,
+  l1ChainFor,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { l1PublicClient } from "../config/oxideTuple"
 import { submitViaDesktopBridge } from "../platform/desktopBridge"
 import { getL1Clients } from "./l1Wallet"

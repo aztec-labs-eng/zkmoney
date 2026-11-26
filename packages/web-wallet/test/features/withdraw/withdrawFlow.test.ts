@@ -10,6 +10,10 @@ import {
   type SwapQuote,
   type WithdrawalQuoteState,
   type SwapKey,
+  bridgeOutDecimals,
+  type BridgeOutAnswer,
+  type BridgeOutAsk,
+  type BridgeOutChain,
 } from "@obsidion/front-core"
 import {
   openWithdrawFlow,
@@ -19,12 +23,6 @@ import {
   type WithdrawInputs,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import type { WithdrawState } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
-import {
-  bridgeOutDecimals,
-  type BridgeOutAnswer,
-  type BridgeOutAsk,
-  type BridgeOutChain,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
   selectWithdrawQuote,

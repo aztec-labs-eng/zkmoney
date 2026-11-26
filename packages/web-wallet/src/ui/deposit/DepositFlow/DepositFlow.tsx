@@ -18,11 +18,6 @@ import {
 } from "../../../platform/storage/lastDepositNetwork"
 import { useSession } from "../../../session/session"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import {
-  firstDepositNetwork,
-  tokenAddress,
-} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import type { BridgeRoute } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { AcrossChain } from "@obsidion/config-client"
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { CoinBalance } from "../CoinBalance/CoinBalance"
@@ -31,7 +26,12 @@ import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPri
 import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
-import type { DepositTokenOption } from "@obsidion/front-core"
+import {
+  type DepositTokenOption,
+  firstDepositNetwork,
+  tokenAddress,
+  type BridgeRoute,
+} from "@obsidion/front-core"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type {
   DepositFlowStep,

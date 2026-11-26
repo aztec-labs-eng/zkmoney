@@ -19,6 +19,8 @@ import {
   type DepositTokens,
   targetEligibility,
   depositValuation,
+  bridgeRoutes,
+  acrossBridge,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -85,8 +87,6 @@ import { ChainStack } from "../../parts/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,

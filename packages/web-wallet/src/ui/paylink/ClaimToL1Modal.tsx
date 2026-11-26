@@ -16,6 +16,7 @@ import {
   type WithdrawalQuoteState,
   paylinkWindowRevert,
   withdrawalLimitProblem,
+  type BridgeOutChain,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
@@ -80,7 +81,6 @@ import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/Withdr
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import type { BridgeOutChoice } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { openClaimRouteFlow } from "@obsidion/wallet-features/flows/paylink/claimRouteFlow"
 import {
   claimBridgeChoice,

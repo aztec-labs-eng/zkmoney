@@ -50,6 +50,7 @@ import {
   WalletError,
   serviceStatus,
   settlementDecimals,
+  acrossBridge,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
@@ -63,7 +64,6 @@ import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import { BridgeInDetailModal } from "../../deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"

@@ -1,5 +1,4 @@
 import type { ErrorCode } from "@obsidion/core/errors"
-import type { BridgeOutAnswer } from "./bridgeOutQuote"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { WithdrawStage } from "./withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
@@ -10,6 +9,7 @@ import type {
   WithdrawSolve,
   WithdrawStep,
 } from "./withdrawQuoteView"
+import type { BridgeOutAnswer } from "@obsidion/front-core/headless"
 
 /** The withdrawal sent from the review, and its record's id once the gateway answers. */
 export interface WithdrawSent {

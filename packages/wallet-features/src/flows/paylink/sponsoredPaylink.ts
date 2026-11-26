@@ -84,6 +84,7 @@ import {
   withTimeout,
   type Write,
   type PageChainCore,
+  type BridgeOutReads,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -141,7 +142,6 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 import type { CreateStage, LinkFlavor, PaymentLink } from "../../paylink/types"
 import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 import {

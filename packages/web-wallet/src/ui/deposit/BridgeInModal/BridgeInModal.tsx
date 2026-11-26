@@ -8,6 +8,18 @@ import {
   type BridgeInQuoteRequest,
   type DepositTokenOption,
   type LimitProblem,
+  bridgeChainFor,
+  bridgeCharged,
+  bridgeCredit,
+  bridgeInputFor,
+  bridgeReceived,
+  bridgeLanding,
+  bridgeSize,
+  bridgeUsdValue,
+  bridgeRoutes,
+  bridgeValuation,
+  isNativeToken,
+  tokenAddress,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { AcrossBridge } from "@obsidion/config-client"
@@ -27,22 +39,6 @@ import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
 import { breakdown, FeeInfoButton } from "../../parts/FeeBreakdown/FeeBreakdown"
 import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
-import { bridgeChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import {
-  bridgeCharged,
-  bridgeCredit,
-  bridgeDepositFee,
-  bridgeInputFor,
-  bridgeReceived,
-  bridgeLanding,
-  bridgeRefusedFee,
-  bridgeSize,
-  bridgeUsdValue,
-  bridgeRoutes,
-  bridgeValuation,
-  isNativeToken,
-  tokenAddress,
-} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
@@ -70,6 +66,10 @@ import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
+import {
+  bridgeDepositFee,
+  bridgeRefusedFee,
+} from "@obsidion/wallet-features/flows/deposit/bridgeFeeFigures"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {

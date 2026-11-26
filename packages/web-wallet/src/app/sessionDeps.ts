@@ -39,6 +39,7 @@ import {
   pageSpeedupEstimator,
   networkReadiness,
   type NetworkReady,
+  l1ChainFor,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -133,7 +134,6 @@ import {
   type PageLoaders,
   type PageReads,
 } from "@obsidion/wallet-features/flows/pageChain"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"

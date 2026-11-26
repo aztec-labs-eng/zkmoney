@@ -17,18 +17,16 @@ import {
   type EtherfiAddressVerdict,
   type LoadFasterWithdrawal,
   type SwapQuote,
-} from "@obsidion/front-core"
-import type { BridgeOutToken } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
-import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
-import { delay } from "../delay"
-import {
   ACROSS_INPUT_TO_DAI,
   bridgeOutChains,
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+} from "@obsidion/front-core"
+import type { BridgeOutToken } from "@obsidion/sdk"
+import type { WebWalletConfig } from "../../config/env"
+import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
+import { delay } from "../delay"
 import { ETHERFI_PROVIDER, type L1AddressActivity } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
 import type { FreshQuote } from "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"

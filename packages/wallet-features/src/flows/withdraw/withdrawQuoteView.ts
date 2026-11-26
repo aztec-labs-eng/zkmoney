@@ -17,17 +17,15 @@ import {
   type WithdrawalQuoteState,
   withdrawalLimitProblem,
   type LimitProblem,
-} from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
-import { parseUnits } from "viem"
-import type { BridgeOutChoice } from "./bridgeOut"
-import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "./bridgeOutQuote"
+} from "@obsidion/front-core/headless"
+import type { BridgeOutToken } from "@obsidion/sdk"
+import { parseUnits } from "viem"
+import type { BridgeOutChoice } from "./bridgeOut"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"

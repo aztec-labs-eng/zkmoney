@@ -39,6 +39,7 @@ import {
   withdrawalExecutorFee,
   withdrawalRecipients,
   type WithdrawalRecord,
+  type BridgeOutReads,
 } from "@obsidion/front-core/headless"
 import type { OperationHandle } from "../../operations/operations"
 import {
@@ -70,7 +71,6 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {

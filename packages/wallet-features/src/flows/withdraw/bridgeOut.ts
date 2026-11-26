@@ -9,6 +9,10 @@ import {
   type Chain,
   requireTupleField,
   withdrawalExecutor,
+  requireAcrossEscrowFactory,
+  type BridgeOutChainProfile,
+  type BridgeOutPriced,
+  type BridgeOutReads,
 } from "@obsidion/front-core/headless"
 import {
   acrossBridgeRoute,
@@ -33,12 +37,6 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import {
-  requireAcrossEscrowFactory,
-  type BridgeOutChainProfile,
-  type BridgeOutPriced,
-  type BridgeOutReads,
-} from "./bridgeOutQuote"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {

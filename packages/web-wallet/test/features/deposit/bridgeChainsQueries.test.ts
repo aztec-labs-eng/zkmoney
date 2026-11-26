@@ -6,8 +6,9 @@ import {
   WalletError,
   type BridgeInProvider,
   type BridgeInQuoteRequest,
+  bridgeInQueries,
+  bridgeInSource,
 } from "@obsidion/front-core"
-import { bridgeInQueries, bridgeInSource } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address

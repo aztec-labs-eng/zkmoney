@@ -71,15 +71,11 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
-} from "@obsidion/front-core/headless"
-import {
   bridgeInQueries,
   bridgeInSource,
   type BridgeChain,
   type BridgeProfile,
   type OriginTokenFacts,
-} from "./deposit/bridgeChains"
-import {
   acrossBridgeOut,
   bridgeOutQueries,
   type BridgeOutAsk,
@@ -89,9 +85,12 @@ import {
   type BridgeOutPriced,
   type BridgeOutProfile,
   type WebBridgeOut,
-} from "./withdraw/bridgeOutQuote"
+  acrossBridge,
+  bridgeChainFor,
+  l1ChainFor,
+  type AcrossChainProfile,
+} from "@obsidion/front-core/headless"
 import type { AccountlessResolveResult } from "./requests/accountlessRequest"
-import { acrossBridge, bridgeChainFor, l1ChainFor, type AcrossChainProfile } from "./walletChains"
 import { resolveTagViaRegistry } from "./contacts/registryResolution"
 
 /** The profile's Across bridge, as the page's reads read it: its chains, and the exit a burn pays. */

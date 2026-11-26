@@ -19,18 +19,16 @@ import {
   routeFee,
   type ExecutorTerms,
   ETHERFI_PROVIDER,
-} from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
-import { failureCodeOf } from "../../operations/operations"
-import { submitBridgeOut } from "./bridgeOut"
-import {
   answerFloor,
   bridgeOutDecimals,
   bridgeOutSendable,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutReads,
-} from "./bridgeOutQuote"
+} from "@obsidion/front-core/headless"
+import type { BridgeOutToken } from "@obsidion/sdk"
+import { failureCodeOf } from "../../operations/operations"
+import { submitBridgeOut } from "./bridgeOut"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "./etherfiContact"
 import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
 import {

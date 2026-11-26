@@ -13,6 +13,8 @@ import {
   serviceStatus,
   isEtherfiCash,
   type EtherfiAddressVerdict,
+  bridgeOutDecimals,
+  type BridgeOutChain,
 } from "@obsidion/front-core"
 import { useEnsAddress, useLookup, useStore } from "@obsidion/front-core/react"
 import {
@@ -90,8 +92,6 @@ import type {
   WithdrawContext,
   WithdrawStep,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
-import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
 import { useAddressFacts } from "@obsidion/wallet-features/flows/withdraw/useAddressFacts"
 import {

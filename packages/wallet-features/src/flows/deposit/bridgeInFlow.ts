@@ -19,8 +19,9 @@ import {
   type L1Wallet,
   type PlatformErrors,
   type WalletPlatform,
+  bridgeCharged,
+  isUnreachable,
 } from "@obsidion/front-core/headless"
-import { bridgeCharged, isUnreachable } from "./bridgeChains"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
   bridgeInTransition,

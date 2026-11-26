@@ -17,6 +17,7 @@ import {
   type BridgeInQuote,
   type BridgeInQuoteRequest,
   type BridgeIns,
+  bridgeSize,
 } from "@obsidion/front-core"
 import {
   openBridgeInFlow,
@@ -26,8 +27,10 @@ import {
   bridgeInStart,
   bridgeQuoteKey,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
-import { bridgeInFees, selectQuote } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
-import { bridgeSize } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import {
+  bridgeInFees,
+  selectQuote,
+} from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"
 import type { L1WalletView } from "@obsidion/front-core"

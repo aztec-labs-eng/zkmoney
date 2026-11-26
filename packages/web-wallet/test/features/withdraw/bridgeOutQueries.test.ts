@@ -1,15 +1,17 @@
 /** The bridge-out quote and routes Queries, and the floor an answer names. */
 import { describe, expect, it, vi } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
 import {
+  WalletError,
+  SWAP_QUOTE_MAX_AGE_MS,
+  SWAP_QUOTE_REFRESH_MS,
   ACROSS_INPUT_TO_DAI,
   acrossBridgeOut,
   answerFloor,
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutPriced,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+} from "@obsidion/front-core"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testQuery } from "../../support/query"

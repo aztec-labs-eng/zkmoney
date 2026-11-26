@@ -1,23 +1,21 @@
 import { describe, expect, it } from "vitest"
 import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
-import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core/headless"
+import type { DepositTokenOption } from "../../../src/engine/deposits/depositTokens"
 import {
   bridgeCharged,
   bridgeCredit,
-  bridgeDepositFee,
   bridgeDollarFee,
   bridgeFeeUsd,
   bridgeInputFor,
   bridgeLanding,
   bridgeReceived,
-  bridgeRefusedFee,
   bridgeRoutes,
   bridgeSize,
   bridgeUsdValue,
   firstDepositNetwork,
   isUnreachable,
   preferredBridgeChain,
-} from "../../../src/flows/deposit/bridgeChains"
+} from "../../../src/engine/deposits/bridgeChains"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
@@ -314,72 +312,6 @@ describe("bridgeCharged", () => {
   it("charges a deposit its quote's input and a request the most the bridge may pull", () => {
     expect(bridgeCharged(quote, false)).toBe(20_500_000n)
     expect(bridgeCharged(quote, true)).toBe(20_600_000n)
-  })
-})
-
-describe("bridgeRefusedFee", () => {
-  // Across: "Bridge amount 3000000 is too low to cover bridge fees 3313944".
-  const refused = { amount: 3_000_000n, fee: 3_313_944n }
-  const base = {
-    refused,
-    typed: 3_000_000n,
-    output: 3_000_000n,
-    exactOutput: false,
-    dollars: true,
-    inDecimals: 6,
-    outDecimals: 18,
-    symbol: "USDC",
-    depositFee: "0.4",
-  }
-  const rate = {
-    inputAmount: 1n * 10n ** 18n,
-    fee: 0n,
-    outputAmount: 3000n * 10n ** 18n,
-  } as BridgeInQuote
-
-  it.each([
-    ["a dollar coin's whole fee in dollars", {}, "$3.71"],
-    [
-      "an exact output's whole fee at the landing coin",
-      { exactOutput: true, output: 3n * 10n ** 18n },
-      "$3.71",
-    ],
-    [
-      "another coin's whole fee at the last quote's rate",
-      { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH", rate },
-      "$3.71",
-    ],
-    [
-      "another coin's bridge fee in that coin without a quote",
-      { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH" },
-      "0.0011 ETH",
-    ],
-    ["nothing without a refusal", { refused: undefined }, undefined],
-    ["nothing for a zero amount", { refused: { amount: 0n, fee: 1n } }, undefined],
-    ["nothing before an amount is typed", { typed: undefined }, undefined],
-  ])("names %s", (_, over, figure) => {
-    expect(bridgeRefusedFee({ ...base, ...over })).toBe(figure)
-  })
-})
-
-describe("bridgeDepositFee", () => {
-  const dai = { symbol: "DAI", decimals: 18 }
-  const { arriving, needed } = bridgeDepositFee(dai, "0.4")
-
-  it.each([
-    [
-      "the landing less the deposit fee",
-      2_660_000_000_000_000_000n,
-      2_260_000_000_000_000_000n,
-      "2.26",
-    ],
-    ["nothing when the landing does not cover the fee", 300_000_000_000_000_000n, 0n, "0"],
-  ])("reaches the private funds with %s", (_, landed, atomic, amount) => {
-    expect(arriving(landed)).toEqual({ atomic, amount, symbol: "DAI" })
-  })
-
-  it("asks to land the target plus the deposit fee", () => {
-    expect(needed(2_220_000_000_000_000_000n)).toBe(2_620_000_000_000_000_000n)
   })
 })
 

@@ -1,6 +1,11 @@
 /** What the bridge-in sheet shows of its quote, from its flow's state. */
-import type { BridgeInQuote } from "@obsidion/front-core/headless"
-import { addDollars, bridgeCharged, bridgeDollarFee, bridgeFeeUsd } from "./bridgeChains"
+import {
+  type BridgeInQuote,
+  addDollars,
+  bridgeCharged,
+  bridgeDollarFee,
+  bridgeFeeUsd,
+} from "@obsidion/front-core/headless"
 import type { BridgeInState } from "./bridgeInTransition"
 
 /** The answer shown for `key`, if the sheet holds one for it. */

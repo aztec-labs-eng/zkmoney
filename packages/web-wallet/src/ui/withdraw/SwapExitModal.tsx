@@ -23,6 +23,7 @@ import {
   withdrawalOutput,
   type L1ExitStage,
   withdrawKind,
+  l1ChainFor,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -34,7 +35,6 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { Modal } from "../parts/Modal"

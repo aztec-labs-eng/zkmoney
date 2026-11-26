@@ -1,7 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { isEtherfiContact, UNREAD } from "@obsidion/front-core"
+import {
+  isEtherfiContact,
+  UNREAD,
+  type BridgeOutChain,
+  preferredBridgeChain,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -19,8 +24,6 @@ import { useWalletPrivacy } from "@obsidion/wallet-features/flows/withdraw/useWa
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { preferredBridgeChain } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"

@@ -4,8 +4,8 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { BridgeOutBroadcaster } from "@obsidion/sdk"
 import { getAddress } from "viem"
 import { bridgeLeg } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
-import type { BridgeOutPriced } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import type { BridgeOutPriced } from "@obsidion/front-core"
 
 const address = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
 /** Builds every broadcast call as an empty interaction. */

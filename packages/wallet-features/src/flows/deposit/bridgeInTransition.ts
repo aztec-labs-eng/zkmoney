@@ -1,8 +1,11 @@
 /** The bridge-in sheet's state: its step, the origin picked, the amount, and the quote shown. */
 import type { Address } from "viem"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import type { BridgeInQuote, BridgeInQuoteRequest } from "@obsidion/front-core/headless"
-import { bridgeBelowFee } from "./bridgeChains"
+import {
+  type BridgeInQuote,
+  type BridgeInQuoteRequest,
+  bridgeBelowFee,
+} from "@obsidion/front-core/headless"
 import type { BridgeInStart } from "../../deposit/depositStart"
 
 export type BridgeInStep = "amount" | "chain" | "token" | "progress" | "status"

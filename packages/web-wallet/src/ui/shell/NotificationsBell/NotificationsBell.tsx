@@ -19,9 +19,9 @@ import {
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 import { useSession, useOpenSession } from "../../../session/session"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { acrossBridge } from "@obsidion/front-core"
 import styles from "./NotificationsBell.module.css"
 
 function BellButton({

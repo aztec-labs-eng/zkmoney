@@ -119,6 +119,8 @@ import {
   type FeedSources,
   type RecordSet,
   type Transaction,
+  bridgeFills,
+  listedBridgeSymbol,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -147,7 +149,6 @@ import { slotExecutor } from "./broadcasts/slotExecutor"
 import { resolveTagForCommit } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
-import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { sipaPipeline } from "./deposit/sipaTasks"

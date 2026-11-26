@@ -2,14 +2,15 @@
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
-import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
-import type { WithdrawState } from "../../../src/flows/withdraw/withdrawTransition"
 import {
+  type BalanceView,
+  type WithdrawalQuoteState,
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "../../../src/flows/withdraw/bridgeOutQuote"
+} from "@obsidion/front-core/headless"
+import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
+import type { WithdrawState } from "../../../src/flows/withdraw/withdrawTransition"
 import {
   bridgeKey,
   feeRoute,

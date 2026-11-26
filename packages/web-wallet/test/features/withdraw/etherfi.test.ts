@@ -5,10 +5,14 @@
  */
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
-import { savedEtherfiAddress, type Contact, type RecordSet } from "@obsidion/front-core"
+import {
+  savedEtherfiAddress,
+  type Contact,
+  type RecordSet,
+  type BridgeOutChain,
+} from "@obsidion/front-core"
 import { etherfiRoutes } from "@obsidion/wallet-features/withdraw/etherfi"
 import { saveEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { testContacts } from "../../support/contacts"
 
 const SAVED = getAddress(`0x${"aa".repeat(20)}`)

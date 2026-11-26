@@ -5,6 +5,7 @@ import {
   type BridgeInRecord,
   bridgeInReturned,
   type DepositTokenOption,
+  bridgeCredit,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { tokenFigure } from "../../parts/format"
@@ -16,7 +17,6 @@ import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
-import { bridgeCredit } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"

@@ -1,6 +1,5 @@
 import type { Address } from "viem"
-import type { EtherfiAddressVerdict, Lookup } from "@obsidion/front-core/headless"
-import type { BridgeOutChain } from "../flows/withdraw/bridgeOutQuote"
+import type { EtherfiAddressVerdict, Lookup, BridgeOutChain } from "@obsidion/front-core/headless"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */

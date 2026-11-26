@@ -9,6 +9,7 @@ import {
   type NotificationState,
   type OperationRecord,
   type Session,
+  acrossBridge,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
@@ -21,7 +22,6 @@ import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
 import { useSession } from "../../../session/session"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import {
   openTicketClaimReview,

@@ -18,7 +18,6 @@ import {
   selectDonationMax,
   type DonateLimits,
 } from "@obsidion/wallet-features/flows/donate/donateTransition"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { usdWhole } from "@obsidion/wallet-features/format"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -27,6 +26,7 @@ import { Modal } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
+import type { BridgeOutChain } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/donate/DonateScreen/DonateScreen.copy"
 import styles from "./DonateScreen.module.css"
 

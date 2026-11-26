@@ -32,9 +32,8 @@ import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
-import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
+import { WalletError, type PredicateScreeningConfig, l1ChainFor } from "@obsidion/front-core"
 import type { Chain } from "viem/chains"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 export type EndpointSource = "settings" | "default"
 

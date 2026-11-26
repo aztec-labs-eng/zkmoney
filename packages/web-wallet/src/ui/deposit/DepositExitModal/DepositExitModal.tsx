@@ -24,6 +24,7 @@ import {
   settlementToken,
   type RecoveryReason,
   registrationRecordForSipa,
+  l1ChainFor,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -34,7 +35,6 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../parts/detailRows"
 import { useCopy } from "../../parts/hooks"
