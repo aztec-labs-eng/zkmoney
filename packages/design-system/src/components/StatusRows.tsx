@@ -67,7 +67,19 @@ export interface KeyStatusRowProps {
 export function KeyStatusRow({ name, detail, status, icon = "passkey", action }: KeyStatusRowProps) {
   return (
     <div className="zkm-key-status-row">
-      {status === "empty" ? (
+      {status === "empty" && action ? (
+        // The slot does what its button does; the button stays the one keyboard stop.
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-key-status-row__icon zkm-key-status-row__icon--empty"
+          disabled={action.disabled}
+          onClick={action.onClick}
+          tabIndex={-1}
+          aria-hidden
+        >
+          <Icon name="plus" size={14} color="var(--accent-violet)" />
+        </button>
+      ) : status === "empty" ? (
         <span className="zkm-key-status-row__icon zkm-key-status-row__icon--empty">
           <Icon name="plus" size={14} color="var(--accent-violet)" />
         </span>

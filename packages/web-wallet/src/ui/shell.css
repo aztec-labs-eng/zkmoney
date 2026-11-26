@@ -1122,6 +1122,18 @@
 .ww-activation__key[data-missing] > span:first-of-type b {
   color: var(--text-secondary);
 }
+@media (max-width: 640px) {
+  .ww-activation__key {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ww-activation__key > span:first-of-type {
+    flex-basis: calc(100% - 36px);
+  }
+  .ww-activation__key > .ww-activation__chip {
+    margin-left: 36px;
+  }
+}
 
 /* Past-user verification sheet and its results. */
 .ww-modal.ww-verify {

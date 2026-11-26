@@ -1,4 +1,5 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { protectionLevel } from "@obsidion/passkey-web"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
@@ -249,6 +250,9 @@ function AccountPasskeys(props: {
   /** Absent where no backup can be added from here. */
   onAddBackup?: () => void
 }) {
+  const poor =
+    !props.backup &&
+    protectionLevel({ passkeys: 1, deviceBound: props.root.deviceBound }) === "poor"
   return (
     <div className="ww-activation__keys" data-testid="activation-passkeys">
       <div className="ww-activation__key">
@@ -258,6 +262,8 @@ function AccountPasskeys(props: {
       <div className="ww-activation__key" data-missing={!props.backup || undefined}>
         {props.backup ? (
           <Icon name="check-circle-fill" size={24} color="var(--accent-green)" />
+        ) : poor ? (
+          <Icon name="alert-fill" size={24} color="var(--accent-warning)" />
         ) : (
           <Icon name="passkey" size={24} color="var(--text-secondary)" />
         )}
