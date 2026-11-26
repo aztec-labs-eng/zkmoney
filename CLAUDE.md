@@ -189,7 +189,7 @@ packages/
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
-  wallet-features/   — The features, written once for the web wallet and the mobile app (@obsidion/wallet-features): each feature's screen flows and their state, view Selectors, the Tasks that drive a flow, React hooks and copy, and the composition of each Session. No views, JSX, DOM or browser globals; takes front-core only through `./headless`, and a hook also through `./react`. Only its hook files (`use*.ts`) import React. Its README holds the interim `src/flows/` split, which lasts until S9.
+  wallet-features/   — The features, written once for the web wallet and the mobile app (@obsidion/wallet-features): each feature's screen flows and their state, view Selectors, React hooks, copy, the Tasks that only that feature relies on, and the composition of each Session. No views, JSX, DOM or browser globals; takes front-core only through `./headless`, and a hook also through `./react`. Only its hook files (`use*.ts`) import React. Its README holds the interim `src/flows/` split, which lasts until S9.
   front-core/        — Shared front-end library (published as @obsidion/front-core). Its `./opfs` entry opens the PXE store and the wallet database over OPFS for the browser fronts; `./headless` never reaches it.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
@@ -254,15 +254,16 @@ The distinction is: do you call a contract method, or do you query the node RPC?
 earns you sdk. Depends on contracts (and therefore core).
 
 **4. `@obsidion/front-core`** — The wallet engine: persistence, HTTP services (relayer, gateway),
-domain services, and the logic that the engine or more than one feature relies on. Depends on sdk
-for on-chain types and a few utility entry points; never originates a contract method call of its
-own. Its engine, the **Stores** and their **Transitions**, the **Services**, **Queries** and
-**Coordinators**, the **Runtime** and the **Tasks** that keep a **Store** current, follows the
+domain services, and the logic that the engine or more than one feature relies on, but no copy or
+display formatting. Depends on sdk for on-chain types and a few utility entry points; never
+originates a contract method call of its own. Its engine, the **Stores** whose values outlive a
+screen and their **Transitions**, the **Services**, **Queries** and **Coordinators**, the
+**Runtime**, and the **Tasks** that the engine or more than one feature relies on, follows the
 [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine). Its `./opfs` entry
 holds the browser-only code the browser fronts share, the openers of the PXE store and the wallet
 database over OPFS; `./headless` never reaches it, so a node front loads no OPFS code.
 
-**5. `@obsidion/wallet-features`** — The features, which the web wallet and the mobile app share: each feature's screen flows and their state, its view **Selectors**, the **Tasks** that drive a flow, the React hooks its views call and its copy, and the composition of each **Session**. It sits on front-core, through `./headless` and, in a hook, `./react`, and on sdk. `src/<x>/` holds one feature each, `src/session/` composes each **Session**'s **Tasks** and parts above every feature, and presentation code that several features share, such as `fmt`, sits at the root of `src/`. It is not a second engine: it holds no value that outlives a screen, and the **Stores**, **Services**, **Queries** and the **Tasks** that keep a **Store** current stay in front-core's `engine/<x>/`. Only its hook files, named `use*.ts`, import `react` and front-core's `./react`; a flow or a **Task** can't. A hook takes the part of the **Session** it reads as its first argument, which the view gets through its own front's `useSession` and passes in, and a hook's rule is a **Selector** it calls. What differs per front reaches the engine through front-core's `WalletPlatform`. It has no views, JSX, DOM or browser globals and no barrels, and a feature's copy file imports nothing. Its features keep web-wallet's feature ranking, and nothing in it imports web-wallet. Each feature moves in from `web-wallet/src/features/`. Until S9, its flows, their **Tasks** and its hooks sit in `src/flows/`, which the Hermes check skips: [its README](./packages/wallet-features/README.md) holds that interim split.
+**5. `@obsidion/wallet-features`** — The features, which the web wallet and the mobile app share: each feature's screen flows and their state, its view **Selectors**, the React hooks its views call, its copy, the **Tasks** that only that feature relies on, and the composition of each **Session**. It sits on front-core, through `./headless` and, in a hook, `./react`, and on sdk. `src/<x>/` holds one feature each, `src/session/` composes each **Session**'s **Tasks** and parts above every feature, and presentation code that several features share, such as `fmt`, sits at the root of `src/`. It is not a second engine: it holds no value that outlives a screen, and the **Stores** whose values outlive a screen, the **Services**, the **Queries** and the **Tasks** that more than one feature relies on stay in front-core's `engine/<x>/`. Only its hook files, named `use*.ts`, import `react` and front-core's `./react`; a flow or a **Task** can't. A hook takes the part of the **Session** it reads as its first argument, which the view gets through its own front's `useSession` and passes in, and a hook's rule is a **Selector** it calls. What differs per front reaches the engine through front-core's `WalletPlatform`. It has no views, JSX, DOM or browser globals and no barrels, and a feature's copy file imports nothing. Its features keep web-wallet's feature ranking, and nothing in it imports web-wallet. Each feature moves in from `web-wallet/src/features/`. Until S9, its flows, their **Tasks** and its hooks sit in `src/flows/`, which the Hermes check skips: [its README](./packages/wallet-features/README.md) holds that interim split.
 
 **6. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
 Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
@@ -310,9 +311,10 @@ new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or is logic
-  that the engine or several features rely on               → front-core
-a domain's view Selector, screen flow, copy, or a Task
-  that drives a flow                                        → wallet-features
+  the engine or several features rely on, but not copy
+  or display formatting                                     → front-core
+a domain's view Selector, screen flow, copy, display
+  formatting, or a Task only that domain relies on          → wallet-features
 a domain's React hook, in a `use*.ts` file                  → wallet-features
 opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet

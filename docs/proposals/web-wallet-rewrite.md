@@ -238,11 +238,11 @@ These are the things that cost real time to learn. Several of them are not visib
 
 Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests trimmed). The wallet's own code splits into the engine, the features and the views, as the [wallet guidelines](../conventions/wallet-architecture.md#the-engine) describe:
 
-- **The engine, in `front-core`.** No React, no DOM, no copy.
+- **The engine, in `front-core`.** No React, no DOM, no copy, no display formatting.
   - Contents: storage kernel, store primitive, task runtime, error codes, generation registry, session, and every domain pipeline.
   - It runs and is tested in plain node.
   - It is consumed by `wallet-features`, `web-wallet`, `cli/xmtp-bot` and the CI graph node.
-- **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, the tasks that drive a flow, hooks and copy files, which the web wallet and the mobile app share. It is `.ts` only and is tested in plain node too.
+- **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, hooks, copy files and the tasks that only that feature relies on, which the web wallet and the mobile app share. It is `.ts` only and is tested in plain node too.
 - **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client) and React views. Nothing else.
 
 This turns the layer rule from "shared front-end library" (which nothing shares) into "engine, features and views". That split is what lets ~90% of tests run without jsdom.
