@@ -1,11 +1,10 @@
 // Guards: the submitted swap, proof and tip stay bound to the plan the user verified.
 import { act } from "react"
 import { getAddress } from "viem"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../../support/session"
-
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
+import { pageRoot } from "../../../support/page"
 
 vi.mock("../../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
@@ -25,11 +24,11 @@ vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkSource", () => 
 vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
+vi.mock("../../../../src/ui/contacts/PayWorking", () => ({ PayWorking: () => null }))
 const { simulation, verify, caller } = vi.hoisted(() => ({
   simulation: vi.fn(),
   verify: vi.fn(),
@@ -48,7 +47,7 @@ vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => verify(...a),
   emailL1Caller: caller,
 }))
-vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
+vi.mock("../../../../src/ui/withdraw/withdrawQuote", () => ({
   FEE_UNAVAILABLE_COPY: "fee-unavailable",
   SWAP_QUOTE_REFRESH_MS: 30_000,
   useSwapSimulation: simulation,
@@ -80,7 +79,7 @@ vi.mock(
   }),
 )
 
-const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
+const { ClaimToL1Modal } = await import("../../../../src/ui/paylink/ClaimToL1Modal")
 const recipient = `0x${"11".repeat(20)}`
 const escrow = `0x${"ee".repeat(20)}`
 const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
@@ -112,7 +111,7 @@ beforeEach(() => {
   }))
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())

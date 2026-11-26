@@ -5,6 +5,7 @@
  * records with the link's reads and the claim standing in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession } from "../../../support/page"
 import {
   loadRecords,
   peekClaimStash,
@@ -23,7 +24,6 @@ import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
-import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,
@@ -99,7 +99,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const end of ends.splice(0)) end.abort()
-  closeSession()
+  closeTestSession()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })

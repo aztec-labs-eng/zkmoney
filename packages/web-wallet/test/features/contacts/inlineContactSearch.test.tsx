@@ -1,6 +1,6 @@
 // Guards: no save of a changed or cancelled verification; a stale lookup never wins.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { setIdentity } from "../../support/identity"
 import { assignReads } from "../../support/fakeReads"
@@ -8,6 +8,7 @@ import type { RegistryTagResolution } from "@obsidion/front-core"
 
 import { useSession } from "../../../src/session/session"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const mocks = { resolve: vi.fn(), fresh: vi.fn() }
 
@@ -41,7 +42,6 @@ function Probe({ query }: { query: string }) {
 
 const { openTestSession } = await import("../../support/session")
 const { testContacts } = await import("../../support/contacts")
-const { closeSession } = await import("../../../src/session/session")
 let add: MockInstance
 beforeEach(async () => {
   const contacts = testContacts()
@@ -52,7 +52,7 @@ beforeEach(async () => {
   })
   await setIdentity({ handle: "me" })
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("shared inline contact verification", () => {
   let root: Root
@@ -74,7 +74,7 @@ describe("shared inline contact verification", () => {
     add.mockResolvedValue(undefined)
     container = document.createElement("div")
     document.body.append(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(() => {
     act(() => root.unmount())

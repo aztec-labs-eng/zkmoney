@@ -1,6 +1,6 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Alert, AppState, Share, View } from "react-native"
 import {
   AmountField,
@@ -91,6 +91,7 @@ export function PaySheet({
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
+  const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   /** When the person confirmed, while the page holds the payment until the last one lands. */
   const [waitingSince, setWaitingSince] = useState<number>()
   const queue = useRef<QueuedPayment>(undefined)
@@ -127,7 +128,7 @@ export function PaySheet({
   }, [signedOut, outcome, working, onClose])
 
   // A payment confirmed now goes after the last one, out of what that one leaves.
-  const balance = spendable(account.balance, account.payment)
+  const balance = spendable(account.balance, payment)
   const toTag = to.kind === "tag"
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
   const request = payRequest(
@@ -137,11 +138,19 @@ export function PaySheet({
     balance,
   )
   const figure = shownAmount(amount)
-  const ours = askedAt === undefined ? undefined : paymentSince(account.payment, askedAt)
+  const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = toTag && !!ours && onWallet(ours)
   useEffect(() => {
     if (carried) toWallet()
   }, [carried, toWallet])
+  // A paylink's reply comes once it is in a block, and its link is ready once the node has it.
+  const ready = !toTag && ours && onWallet(ours) ? ours.url : undefined
+  const shownLink = useRef(false)
+  useEffect(() => {
+    if (!ready) return
+    shownLink.current = true
+    setOutcome({ kind: "link", url: ready, asks: false })
+  }, [ready])
 
   const send = async (confirmed: PayRequest) => {
     setWaitingSince(undefined)
@@ -151,7 +160,7 @@ export function PaySheet({
       confirmed.method === "createRequestLink"
         ? await engine.request(confirmed.method, confirmed.params)
         : await engine.requestSigned(confirmed.method, confirmed.params)
-    if (!mounted.current) return
+    if (!mounted.current || shownLink.current) return
     const next = afterPay(confirmed, reply)
     if (next.outcome?.kind === "sent") return toWallet()
     setFailure(next.failure)
@@ -165,15 +174,15 @@ export function PaySheet({
     setHeld(false)
     setWaitingSince(Date.now())
     queue.current = queuePayment(() => void send(request))
-    queue.current.hear(account.payment, inFront)
+    queue.current.hear(payment, inFront)
   }
   useEffect(() => {
-    if (queue.current?.hear(account.payment, inFront)) setHeld(true)
-  }, [account.payment, inFront])
+    if (queue.current?.hear(payment, inFront)) setHeld(true)
+  }, [payment, inFront])
   const sendAnyway = () => {
     queue.current?.sendAnyway()
     setHeld(false)
-    queue.current?.hear(account.payment, inFront)
+    queue.current?.hear(payment, inFront)
   }
   // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {

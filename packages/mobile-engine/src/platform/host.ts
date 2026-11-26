@@ -27,6 +27,14 @@ export function nativeHost(scope: WebKitScope): ((state: EngineState) => void) |
     void bestEffort("unknown", handler.postMessage({ kind: "state", body: JSON.stringify(state) }))
 }
 
+/** Posts a batch of Store values to the app, as JSON text. A plain browser has no host. */
+export function nativeStores(scope: WebKitScope): ((values: string) => void) | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  return (values) =>
+    void bestEffort("unknown", handler.postMessage({ kind: "stores", body: values }))
+}
+
 /**
  * Tells the app that the page's work began, with true, and that the last of it ended, so the app
  * holds background time in between (docs/mobile/README.md, "Leaving the app"). A plain browser has

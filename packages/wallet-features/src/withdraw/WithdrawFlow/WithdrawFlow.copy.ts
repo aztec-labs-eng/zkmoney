@@ -155,11 +155,14 @@ export default {
     confirm: "Withdraw privately",
     connecting: "Connecting…",
     feeChanged: "The fee changed. Check the new amounts before confirming.",
+    donateTitle: "Donate to {title}",
+    donate: "Donate",
   },
   status: {
     label: "Withdrawing",
     title: "Withdrawing to {chain}",
     releasing: "Releasing to {chain}",
+    donating: "Donation sent to {title}",
     chip: "Releasing",
     /** The release landed and the bridge's leg runs. */
     bridging: "Bridging to {chain}",
@@ -182,6 +185,8 @@ export default {
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",
+    donated: "Donated {amount} to {title}.",
+    donationSees: "{title} sees the amount, not who sent it.",
   },
   failed: {
     withdrawTitle: "Withdrawal didn't complete",

@@ -57,6 +57,7 @@ const telemetry: PlatformTelemetry = {
   landing: () => {},
   failureCode: (error) => toFailure(error).code,
   firstInTab: () => false,
+  firstInPage: () => false,
   lapTimer: () => {
     let last = performance.now()
     return () => {

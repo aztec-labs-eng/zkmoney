@@ -107,6 +107,7 @@ function sheet(ua: UserAgentInfo, input: Partial<SignUpOptionsInput> = {}): Sign
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
     backupAddable: true,
+    phoneLink: false,
     ...input,
   })
 }
@@ -297,6 +298,48 @@ describe("signUpOptionsFor", () => {
     const s = rowSheet(row, "no-hybrid")
     expect(ids(s)).toEqual(row.options.flatMap(noPhone))
     expect(s.selected).toBe(noPhone(row.selected)[0] ?? "key")
+  })
+
+  it.each(TABLE)(
+    "$name, extension $extension: no phone with a link keeps the phone as the link, the key apart",
+    (row) => {
+      const linked = (id: SignUpChoice): SignUpChoice[] =>
+        id === "phone-or-key" ? ["phone", "key"] : [id]
+      const s = sheet(row.ua, {
+        extension: row.extension,
+        reach: "no-hybrid",
+        phoneLink: true,
+        ...(row.creation ? { creation: row.creation } : {}),
+      })
+      expect(ids(s)).toEqual(row.options.flatMap(linked))
+      expect(s.selected).toBe(linked(row.selected)[0])
+      expect(option(s, "phone").phoneLink).toBe(true)
+      expect(option(s, "key").advice).not.toContain(C.key.noPhone)
+      expect(option(s, "key").advice).not.toContain(PHONE_STEPS_COPY.noPhone.caption)
+    },
+  )
+
+  it("steers to the phone's link, and offers it after an unfinished creation, where no phone is reached", () => {
+    const linked = { reach: "no-hybrid", phoneLink: true } as const
+    expect(
+      sheet(UA.linuxEdge, { ...linked, extension: "1password", refusedOften: true }),
+    ).toMatchObject({
+      selected: "phone",
+      line: { kind: "steered", text: L.steered.phone },
+    })
+    expect(
+      sheet(UA.windowsChrome, { ...linked, preferred: "computer", reopened: "unfinished" }),
+    ).toMatchObject({ selected: "computer", line: { kind: "unfinished", text: L.unfinished } })
+  })
+
+  it("offers the phone as a link only where this computer reaches no phone", () => {
+    for (const reach of ["ok", "unknown"] as const) {
+      for (const ua of [UA.linuxChrome, UA.windowsFirefox, UA.macSafari]) {
+        const s = sheet(ua, { reach, phoneLink: true })
+        expect(ids(s)).toEqual(ids(sheet(ua, { reach })))
+        expect(s.options.some((o) => o.phoneLink)).toBe(false)
+      }
+    }
   })
 
   it("splits 1Password from this computer's own managers", () => {

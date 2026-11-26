@@ -1,0 +1,96 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createEngineClient, type EngineNative } from "./engineClient.ts"
+
+const signedIn = (address: string) => ({
+  protocol: 4,
+  build: "b",
+  network: "sandbox",
+  wallet: "ready",
+  threads: true,
+  prover: "native",
+  account: { address, tag: "ana" },
+})
+
+/** The native module: `asked` lists each request, and `post` drives the page's events. */
+function fakeNative() {
+  const listeners: Record<string, (event: never) => void> = {}
+  const asked: string[] = []
+  const native: EngineNative = {
+    start: () => Promise.resolve(null),
+    request: (method, params) => (
+      asked.push(`${method} ${params}`), Promise.resolve('{"ok":true,"value":null}')
+    ),
+    requestSigned: () => Promise.resolve('{"ok":true,"value":null}'),
+    requestCreating: () => Promise.resolve('{"ok":true,"value":null}'),
+    passkeyDomain: () => null,
+    rememberedAccount: () => null,
+    forgetRememberedAccount: () => {},
+    signInWithPasskey: () => Promise.resolve(null),
+    addListener(event: string, listener: (event: never) => void) {
+      listeners[event] = listener
+      return { remove() {} }
+    },
+  }
+  const post = (event: string, body: object) => listeners[event]!(body as never)
+  return { native, asked, post }
+}
+
+test("reads a Store the page posts, with its bigints whole and null as empty, while something subscribes", () => {
+  const { native, asked, post } = fakeNative()
+  const client = createEngineClient(native)
+  const run = client.store("paymentRun")
+  assert.equal(client.store("paymentRun"), run)
+  const heard: unknown[] = []
+  const stop = run.subscribe(() => heard.push(run.get()))
+  post("onStores", {
+    values: JSON.stringify({ paymentRun: { amount: { $bigint: "12345678901234567890" } } }),
+  })
+  post("onStores", { values: JSON.stringify({ paymentRun: null }) })
+  stop()
+  post("onStores", { values: JSON.stringify({ paymentRun: {} }) })
+  assert.deepEqual(heard, [{ amount: 12345678901234567890n }, undefined])
+  assert.deepEqual(asked, [
+    'storeSubscribe {"id":"paymentRun","store":"paymentRun"}',
+    'storeUnsubscribe {"id":"paymentRun"}',
+  ])
+})
+
+test("subscribes again when another account opens, or a new page posts its account", () => {
+  const { native, asked, post } = fakeNative()
+  const client = createEngineClient(native)
+  client.store("operations").subscribe(() => {})
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  post("onState", { state: null })
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  assert.equal(asked.filter((a) => a.startsWith("storeSubscribe")).length, 3)
+})
+
+test("empties every Store when the account signs out or another opens", () => {
+  const { native, post } = fakeNative()
+  const client = createEngineClient(native)
+  const run = client.store("paymentRun")
+  const heard: unknown[] = []
+  run.subscribe(() => heard.push(run.get()))
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  post("onStores", { values: JSON.stringify({ paymentRun: { amount: "1" } }) })
+  post("onState", { state: JSON.stringify(signedIn("0x2")) })
+  post("onStores", { values: JSON.stringify({ paymentRun: { amount: "2" } }) })
+  post("onState", { state: null })
+  assert.deepEqual(heard, [{ amount: "1" }, undefined, { amount: "2" }, undefined])
+})
+
+test("applies a whole batch before any listener reads it", () => {
+  const { native, post } = fakeNative()
+  const client = createEngineClient(native)
+  const run = client.store("paymentRun")
+  const operations = client.store("operations")
+  const seen: unknown[] = []
+  run.subscribe(() => seen.push([run.get(), operations.get()]))
+  operations.subscribe(() => {})
+  post("onStores", {
+    values: JSON.stringify({ paymentRun: { amount: "1" }, operations: { records: [] } }),
+  })
+  assert.deepEqual(seen, [[{ amount: "1" }, { records: [] }]])
+})

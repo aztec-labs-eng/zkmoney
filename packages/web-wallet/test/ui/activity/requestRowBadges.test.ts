@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import copy from "../../../src/ui/activity/ActivityRow.copy"
+import copy from "../../../src/ui/parts/ActivityRow.copy"
 
 describe("feed row badges", () => {
   it("styles every status a row can name", () => {

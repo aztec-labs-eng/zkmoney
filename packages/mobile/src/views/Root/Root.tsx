@@ -76,6 +76,7 @@ function useTick(on: boolean) {
  */
 export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const [notHosted, setNotHosted] = useState<string>()
@@ -336,7 +337,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                         {engine.demo && <DemoNotice />}
                         {account?.feesTooHigh && <FeesNotice />}
                         <PaymentNotice
-                          payment={account?.payment}
+                          payment={payment}
                           activity={account?.activity}
                           paused={paused}
                           onRetry={pay}
@@ -346,7 +347,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   }
                   receive={page.receive}
                   send={page.send}
-                  payment={paymentRow(account?.payment, account?.activity, Date.now())}
+                  payment={paymentRow(payment, account?.activity, Date.now())}
                   onReceive={() => open("request")}
                   onSend={() => openSend()}
                   onOpen={setDetail}

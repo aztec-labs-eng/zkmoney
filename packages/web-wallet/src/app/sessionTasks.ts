@@ -6,7 +6,7 @@
 import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
 import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { isDemoMode } from "../dev/demoFlag"
+import type { DemoMode } from "../dev/demoFlag"
 import { contractAddresses } from "../session/contractAddresses"
 import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
@@ -16,19 +16,19 @@ import type { Page } from "./sessionDeps"
 import { signInDeps } from "./signInDeps"
 
 /** What only the web has, which the shared front reads: the web runs every Task group. */
-export const webPorts = (): FrontPorts => ({
+export const webPorts = (demo: Pick<DemoMode, "active">): FrontPorts => ({
   catchUp: {
     signInDeps,
     applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
     reload: reloadIfSessionSwitched,
   },
   backupPasskeySettings: backupPasskeySettingsEnabled,
-  demo: isDemoMode(),
+  demo,
   markWalletOpened,
 })
 
 /** Builds the web's part of each session over `page`, with `ports`, and adds the parts the web types. */
-export function webFront(page: Page, ports: FrontPorts = webPorts()): SessionFront {
+export function webFront(page: Page, ports: FrontPorts = webPorts(page.demo)): SessionFront {
   return (core, account, shared) => {
     const work = sessionFront(page, ports, core, account, shared)
     const { wallet, contractService } = core.deps
