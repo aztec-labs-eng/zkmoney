@@ -75,6 +75,8 @@ export interface OpenedAccount extends Payments {
   balance(): Promise<AccountBalance>
   activity: AccountActivity
   contacts: AccountContacts
+  /** Stops the account's Session: its Tasks write no more. */
+  close(): void
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -457,6 +459,7 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async signOut() {
       runtime.stop()
+      opened.get()?.close()
       try {
         await wipe()
       } finally {
@@ -505,6 +508,7 @@ export function createEngine(deps: EngineDeps): Engine {
     close() {
       runtime.stop()
       milestones.stop()
+      opened.get()?.close()
       account.close()
       wallet.close()
     },

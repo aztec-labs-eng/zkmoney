@@ -1,0 +1,133 @@
+// The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
+import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
+import {
+  createCatchUp,
+  createChainReads,
+  createClock,
+  keyedService,
+  memoryStore,
+  openSession,
+  pageFpcRefuel,
+  pageSpeedupEstimator,
+  SAVINGS_ESTIMATE_TICK_MS,
+  savingsMoveTimings,
+  task,
+  UpgradeActivity,
+  type Page,
+  type Session,
+  type TeeSignerSource,
+  type TrackerRails,
+} from "@obsidion/front-core/headless"
+import { refuse } from "../platform/mobilePlatform"
+import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
+
+/** Front-core's page, with what a Session reads of it beside. */
+export type MobilePage = ReturnType<typeof mobilePage>
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    page: MobilePage
+  }
+}
+
+/** What a Session reads of `page` beyond front-core's page. Each read builds on its first use. */
+export function mobilePage(page: Page) {
+  const { query, now, visible, wallet, config } = page
+  const reads = createChainReads(
+    {},
+    {
+      query,
+      client: page.chain.l1Client,
+      now,
+      bridgeChainClient: refuse("bridge chain"),
+      ensClient: () => null,
+      recordedRowToken: refuse("recorded SIPA row"),
+    },
+    page.chain,
+  )
+  // The page makes no withdrawals, so the tracker has none to read.
+  const noRails = keyedService<[], TrackerRails | null>(
+    "withdrawalRails",
+    { retry: "manual" },
+    async () => null,
+  )
+  const speedupEstimator = pageSpeedupEstimator(wallet, config)
+  return {
+    ...page,
+    config: { ...config, holdings: undefined },
+    chain: {
+      ...page.chain,
+      holdings: reads.holdings,
+      savingsPrices: reads.savingsPrices,
+      withdrawalRails: () => noRails(),
+    },
+    savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
+    fpcRefuel: pageFpcRefuel(wallet, {
+      publicClient: page.chain.l1Client,
+      threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
+    }),
+  }
+}
+
+/**
+ * The page's part of each Session: the shared refuel and operation Tasks. The page detects no
+ * registrations, so the Task the core wakes for one does nothing.
+ */
+const mobileFront: SessionFront = (_core, _account, { fees, operations }) => ({
+  tasks: [operations.provingMarks, operations.settle, operations.interruptedSweep, fees.refuels],
+  named: {
+    registrationDetection: task("registrationDetection", {
+      needs: {},
+      every: "once",
+      run: async () => {},
+    }),
+  },
+  parts: {},
+  started: () => {},
+  close: () => {},
+})
+
+export interface AccountSessionDeps {
+  /** The account a sign-in built, which the Session holds. */
+  account: ObsidionAccount
+  /** Main's token, which the Session builds on. */
+  token: TokenService
+  teeSignerSource: TeeSignerSource
+}
+
+/** Opens the Session of the account at `address`, over the records the page keeps for it. */
+export function openAccountSession(
+  page: MobilePage,
+  { account, token, teeSignerSource }: AccountSessionDeps,
+): Session {
+  const address = account.getAddress().toString()
+  return openSession({
+    namespace: { id: address, prefix: `activity/${address}/` },
+    database: page.database,
+    leaving: page.leaving,
+    wallet: page.wallet,
+    contractService: page.contractService,
+    visible: page.visible,
+    catchUp: createCatchUp(),
+    teeSignerSource,
+    sinceLoad: () => performance.now(),
+    // No older build of the app kept records anywhere else.
+    storagePrefixes: { root: "legacy/", sipaSlots: "legacy/sipa-slots/" },
+    openedAddress: () => address,
+    custody: () => memoryStore(false).readonly,
+    signIn: {
+      storageId: address,
+      auth: refuse("auth service"),
+      createToken: async () => token,
+      handoff: account,
+    },
+    rollup: {
+      upgrades: UpgradeActivity.get({ getItem: async () => null, setItem: refuse("upgrade runs") }),
+      oldVersionWithdrawals: () => memoryStore({ records: [], hydrated: true }).readonly,
+    },
+    features: sessionTasks(page, mobileFront),
+    page,
+  })
+}
