@@ -1120,7 +1120,9 @@ function EnvChips({ report }: { report: ProfileReport }) {
 // ─── Main panel — compact pill ──────────────────────────────────────────────
 
 export function ProfilePanel() {
-  const [profiler] = useState(() => new Profiler())
+  const [profiler] = useState(
+    () => (window as unknown as { __profiler?: Profiler }).__profiler ?? new Profiler(),
+  )
   const [recording, setRecording] = useState(false)
   const [report, setReport] = useState<ProfileReport | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
