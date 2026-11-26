@@ -1,9 +1,9 @@
-import type { EngineAccount, EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState } from "react"
 import { Share, StyleSheet, View } from "react-native"
 import { Button, Field, QrCard, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
   amountProblem,
@@ -22,7 +22,7 @@ const IDLE: TagCheck = { status: "idle" }
 
 interface Props {
   engine: EngineClient
-  account: EngineAccount
+  account: WalletAccount
   onBack(): void
 }
 

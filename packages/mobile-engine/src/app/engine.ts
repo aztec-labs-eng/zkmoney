@@ -1,7 +1,6 @@
 import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
-  liveStore,
   memoryStore,
   normalizeTag,
   service,
@@ -129,7 +128,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 4
+const PROTOCOL: ProtocolVersion = 5
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -148,15 +147,15 @@ function parse(params: string): unknown {
   }
 }
 
+// The scan rewrites an equal balance each pass, which the app need not hear again.
+const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
+
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
   ...(passkeyWritten(e) && { passkeyWritten: true as const }),
   ...(unreachable(e) && { unreachable: true as const }),
 })
-
-// The scan rewrites an equal balance each pass, which the app need not hear again.
-const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
 export function createEngine(deps: EngineDeps): Engine {
   const wallet = service<[], BootedWallet>(
@@ -170,33 +169,12 @@ export function createEngine(deps: EngineDeps): Engine {
   /** The sign-in that runs, from its request until its account opens. */
   const signingIn = memoryStore<EngineSignIn | undefined>(undefined)
   const prefs = memoryStore(deps.prefs.read())
-  /** A store of the signed-in account's, from its sign-in on. */
-  const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
-    liveStore<T | undefined>(undefined, {
-      whileSubscribed(set) {
-        let follows = () => {}
-        const follow = () => {
-          follows()
-          const held = opened.get()
-          const list = held && pick(held)
-          follows = list?.subscribe(() => set(list.get())) ?? (() => {})
-          set(list?.get())
-        }
-        const stop = opened.subscribe(follow)
-        follow()
-        return () => {
-          stop()
-          follows()
-        }
-      },
-    })
-  const balance = listOf((held) => held.balance)
-  const activity = listOf((held) => held.activity.list)
-  const contacts = listOf((held) => held.contacts.list)
+  /** The open account's balance. The way in reads it with the account, so it is in the state. */
+  const balance = memoryStore<EngineBalance | undefined>(undefined)
 
   const state = derived(
-    [wallet, opened, openedAt, signingIn, balance, activity, contacts, deps.lifecycle.busy, prefs],
-    (booted, held, at, entering, figure, list, people, busy, set): EngineState => ({
+    [wallet, opened, openedAt, signingIn, balance, deps.lifecycle.busy, prefs],
+    (booted, held, at, entering, figure, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -216,8 +194,6 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(held.tag && { tag: held.tag }),
           ...(at !== undefined && { openedAt: at }),
           ...(figure && { balance: figure }),
-          ...(list && { activity: list }),
-          ...(people && { contacts: people }),
         },
       }),
       ...(busy && { busy }),
@@ -304,7 +280,12 @@ export function createEngine(deps: EngineDeps): Engine {
       const held = opened.get()
       return (
         held && {
-          stores: { ...held.bridged.stores, paymentRun: deps.payment.run },
+          stores: {
+            ...held.bridged.stores,
+            paymentRun: deps.payment.run,
+            activity: held.activity.list,
+            contacts: held.contacts.list,
+          },
           actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
         }
       )
@@ -322,6 +303,7 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   }
   let stopEndings = () => {}
+  let stopBalance = () => {}
   const handlers: Handlers = {
     storeSubscribe: async (params) => bridge.subscribe(params),
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
@@ -363,6 +345,8 @@ export function createEngine(deps: EngineDeps): Engine {
         step("opening")
         const held = await found.open(tag)
         openedAt.set(deps.now())
+        balance.set(held.balance.get())
+        stopBalance = held.balance.subscribe(() => balance.set(held.balance.get()))
         opened.set(held)
         stopEndings = followEndings(held)
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
@@ -440,6 +424,7 @@ export function createEngine(deps: EngineDeps): Engine {
     close() {
       bridge.close()
       stopEndings()
+      stopBalance()
       opened.get()?.close()
       wallet.close()
     },

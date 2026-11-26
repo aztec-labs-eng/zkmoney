@@ -1,6 +1,9 @@
 import type {
   BridgedStores,
   CreatingMethod,
+  EngineAccount,
+  EngineActivity,
+  EngineContacts,
   EngineMethod,
   EngineReply,
   EngineRequests,
@@ -14,7 +17,21 @@ import type {
 import { followPayment, type EnginePayment } from "../payment/payment.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 4
+export const PROTOCOL: ProtocolVersion = 5
+
+/** The account as the screens read it: the page's, with the Stores the client follows for it. */
+export interface WalletAccount extends EngineAccount {
+  /** Absent until the page lists it. */
+  activity?: EngineActivity
+  /** Absent until the page lists it. */
+  contacts?: EngineContacts
+}
+
+/** The page's state, as the screens read it. */
+export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
+
+/** The Stores the client folds into the account. */
+const FOLDED: readonly StoreName[] = ["activity", "contacts"]
 
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
@@ -58,7 +75,7 @@ export interface EngineClient {
    * For `useSyncExternalStore`: the same object until the page posts a new state. Undefined until
    * the page posts one, and again when iOS ends its process.
    */
-  getState(): EngineState | undefined
+  getState(): WalletState | undefined
   /** Hears each new state, and each change of the account the phone remembers. */
   subscribe(listener: () => void): () => void
   /**
@@ -142,6 +159,9 @@ const revive = (_key: string, value: unknown) =>
 
 export function createEngineClient(native: EngineNative): EngineClient {
   let state: EngineState | undefined
+  /** `state` with the account's Stores. Undefined while stale. */
+  let view: WalletState | undefined
+  let stale = true
   let remembered = rememberedFrom(native.rememberedAccount())
   let started: Promise<void> | undefined
   const listeners = new Set<() => void>()
@@ -160,11 +180,17 @@ export function createEngineClient(native: EngineNative): EngineClient {
     for (const h of held) h.value = next(h.name)
     for (const h of held) for (const listener of h.listeners) listener()
   }
-  const subscribeStore = (name: string) =>
-    void ask("request", "storeSubscribe", { id: name, store: name })
+  /** Stores whose last subscribe failed, which the next state asks for again. */
+  const failed = new Set<string>()
+  const subscribeStore = async (name: string) => {
+    failed.delete(name)
+    const reply = await ask("request", "storeSubscribe", { id: name, store: name })
+    if (!reply.ok && stores.has(name)) failed.add(name)
+  }
   const take = (json: string | null) => {
     const before = state
     state = json === null ? undefined : (JSON.parse(json) as EngineState)
+    stale = true
     if (before?.account?.address !== state?.account?.address) {
       // The values were the last account's. A new page, or a new account, holds no
       // subscriptions: each Store subscribes again.
@@ -172,8 +198,9 @@ export function createEngineClient(native: EngineNative): EngineClient {
         [...stores.values()].filter((held) => held.value !== undefined),
         () => undefined,
       )
-      if (state?.account) for (const name of stores.keys()) subscribeStore(name)
-    }
+      failed.clear()
+      if (state?.account) for (const name of stores.keys()) void subscribeStore(name)
+    } else if (state?.account) for (const name of failed) void subscribeStore(name)
     notify()
   }
   /** After a sign-in, which may have changed the account the phone remembers. */
@@ -192,6 +219,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
   native.addListener("onStores", (event) => {
     const values = JSON.parse(event.values, revive) as StoreValues
     const changed = Object.keys(values).flatMap((name) => stores.get(name) ?? [])
+    // One view for the whole batch.
+    if (changed.some((held) => FOLDED.includes(held.name as StoreName))) stale = true
     // The page posts a Store that empties as null.
     settle(changed, (name) => values[name] ?? undefined)
   })
@@ -219,7 +248,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
           let held = stores.get(name)
           if (!held) stores.set(name, (held = { name, value: undefined, listeners: new Set() }))
           held.listeners.add(listener)
-          if (held.listeners.size === 1) subscribeStore(name)
+          // A new account subscribes each Store again (`take`).
+          if (held.listeners.size === 1 && state?.account) void subscribeStore(name)
           return () => {
             held.listeners.delete(listener)
             if (held.listeners.size > 0) return
@@ -232,8 +262,31 @@ export function createEngineClient(native: EngineNative): EngineClient {
     }
     return handle as EngineStore<BridgedStores[S]>
   }
+  const value = <S extends StoreName>(name: S) =>
+    stores.get(name)?.value as BridgedStores[S] | undefined
+  const compose = (): WalletState | undefined => {
+    if (!state?.account) return state
+    const activity = value("activity")
+    const contacts = value("contacts")
+    return {
+      ...state,
+      account: {
+        ...state.account,
+        ...(activity && { activity }),
+        ...(contacts && { contacts }),
+      },
+    }
+  }
+  // The screens read these with the account, so the client follows them for as long as it lives.
+  for (const name of FOLDED) store(name).subscribe(notify)
   return {
-    getState: () => state,
+    getState() {
+      if (stale) {
+        view = compose()
+        stale = false
+      }
+      return view
+    },
     subscribe(listener) {
       listeners.add(listener)
       return () => void listeners.delete(listener)

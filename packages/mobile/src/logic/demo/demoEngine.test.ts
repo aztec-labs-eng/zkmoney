@@ -3,11 +3,12 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import type { ActivityItem, EngineState } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { paymentNotice, paymentRow } from "../payment/payment.ts"
 import { copy } from "./demo.copy.ts"
 import { createDemoEngineClient, REFUSED, STEPS, type DemoClock } from "./demoEngine.ts"
 import { ACCOUNT, FAILING_TAG, PEOPLE } from "./demoState.ts"
+import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = Date.UTC(2026, 10, 23, 12)
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -50,7 +51,7 @@ function demo() {
   return { client, tick, account, steps }
 }
 
-const balanceOf = (state: EngineState | undefined) => BigInt(state!.account!.balance!.atomic)
+const balanceOf = (state: WalletState | undefined) => BigInt(state!.account!.balance!.atomic)
 
 /** Every link the demo shows: on a host that resolves nowhere, with no name or address in it. */
 function assertDemoLink(url: string) {

@@ -1,16 +1,19 @@
 import type {
   ActivityItem,
   BusyWork,
-  EngineAccount,
   EngineContact,
   EngineFailure,
   EngineMethod,
   EngineReply,
   EngineRequests,
-  EngineState,
   PaymentRunningStep,
 } from "@obsidion/mobile-engine/protocol"
-import type { EngineClient, EngineStore } from "../engineClient/engineClient.ts"
+import type {
+  EngineClient,
+  EngineStore,
+  WalletAccount,
+  WalletState,
+} from "../engineClient/engineClient.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
@@ -90,18 +93,18 @@ const saved = ({ tag, name, address }: EngineContact): EngineContact => ({ tag, 
  * call. A payment runs its steps on timers and moves the balance and the activity once it lands.
  */
 export function createDemoEngineClient(clock: DemoClock = realClock): EngineClient {
-  let state: EngineState = demoState(clock.now())
+  let state: WalletState = demoState(clock.now())
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
   /** Payments and links made so far, which number the next. */
   let made = 0
   const listeners = new Set<() => void>()
-  const set = (next: EngineState) => {
+  const set = (next: WalletState) => {
     state = next
     for (const listener of listeners) listener()
   }
-  const account = () => state.account as Required<EngineAccount>
-  const setAccount = (change: (current: Required<EngineAccount>) => EngineAccount) =>
+  const account = () => state.account as Required<WalletAccount>
+  const setAccount = (change: (current: Required<WalletAccount>) => WalletAccount) =>
     set({ ...state, account: change(account()) })
   const setContacts = (change: (all: readonly EngineContact[]) => EngineContact[]) =>
     setAccount((current) => {
@@ -275,7 +278,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
     passkeyDomain: undefined,
-    // ponytail: the demo serves no Store: its screens read EngineState and `payment`.
+    // ponytail: the demo serves no Store: its screens read WalletState and `payment`.
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),

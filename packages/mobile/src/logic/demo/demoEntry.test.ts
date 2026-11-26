@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import type { EngineFailure, EngineState, SignInStep } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, SignInStep } from "@obsidion/mobile-engine/protocol"
 import { copy as rowCopy } from "../../views/ActivityItemRow/ActivityItemRow.copy.ts"
 import { copy as payCopy } from "../../views/PaySheet/PaySheet.copy.ts"
 import { createAppearance, type AppearanceChoice } from "../appearance/appearance.ts"
@@ -14,13 +14,14 @@ import { wayIn } from "../wayIn/wayIn.ts"
 import { STEPS, type DemoClock } from "./demoEngine.ts"
 import { DEMO_ENTRY, offersDemo, startDemo } from "./demoEntry.ts"
 import { isDemoLink } from "./demoState.ts"
+import type { WalletState } from "../engineClient/engineClient.ts"
 
 const VIEWS = resolve(dirname(fileURLToPath(import.meta.url)), "../../views")
 const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
 
 /** The page's state with nobody signed in. */
-const SIGNED_OUT: EngineState = {
-  protocol: 4,
+const SIGNED_OUT: WalletState = {
+  protocol: 5,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -96,7 +97,7 @@ test("a signed-in account, or a sign-in at any step, never opens the demo, whate
   assert.ok(signedIn?.account)
   const steps: SignInStep[] = ["waiting", "finding", "needsTag", "clearing", "opening"]
   const signingIn = steps.map(
-    (step): EngineState => ({ ...SIGNED_OUT, signIn: { step, since: 0 } }),
+    (step): WalletState => ({ ...SIGNED_OUT, signIn: { step, since: 0 } }),
   )
   for (const state of [signedIn, ...signingIn]) {
     for (const sheet of Object.values(SHEETS)) assert.equal(offersDemo(state, sheet), false)

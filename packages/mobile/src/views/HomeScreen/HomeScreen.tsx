@@ -1,4 +1,4 @@
-import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
@@ -18,10 +18,11 @@ import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
+import type { WalletAccount } from "../../logic/engineClient/engineClient"
 
 interface Props {
   /** Absent on the way in: the page draws from a launch's first frame, before the account opens. */
-  account?: EngineAccount
+  account?: WalletAccount
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void

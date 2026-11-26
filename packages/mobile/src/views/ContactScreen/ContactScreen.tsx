@@ -1,4 +1,4 @@
-import type { ActivityItem, EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { Fragment, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
@@ -14,14 +14,14 @@ import {
 } from "@obsidion/mobile-ds"
 import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./ContactScreen.copy"
 
 interface Props {
   engine: EngineClient
-  account: EngineAccount
+  account: WalletAccount
   person: Person
   onBack(): void
   /** Called once the page has taken the contact out of the book. */

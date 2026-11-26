@@ -132,7 +132,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 4, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 5, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -184,6 +184,13 @@ function running(
   const settled = () => vi.waitFor(() => expect(states.at(-1)?.wallet).not.toBe("loading"))
   const request = async (method: string, params = "null") =>
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
+  /** The value the page last posted for the subscription `id`. */
+  const posted = (id: string) =>
+    [...stored].reverse().find((batch) => id in (batch as object)) as
+      | Record<string, unknown>
+      | undefined
+  const subscribe = (id: string, store: string) =>
+    request("storeSubscribe", JSON.stringify({ id, store }))
   const balance = () => states.at(-1)?.account?.balance
   const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
   return {
@@ -192,6 +199,8 @@ function running(
     stop,
     settled,
     request,
+    posted,
+    subscribe,
     balance,
     hear,
     holds,
@@ -282,7 +291,7 @@ describe("engine state", () => {
 })
 
 describe("engine account", () => {
-  it("shows the account and the balance its Session read", async () => {
+  it("shows the account and its balance, and bridges the activity and contacts its Session read", async () => {
     vi.useFakeTimers()
     const figure = memoryStore<EngineBalance | undefined>(undefined)
     const page = (open = running(holding(account({ tag: "ada", balance: figure.readonly }))))
@@ -296,9 +305,11 @@ describe("engine account", () => {
       address: ADDRESS,
       tag: "ada",
       openedAt: Date.now(),
-      activity: NOTHING_YET,
-      contacts: NOBODY,
     })
+    await page.subscribe("a", "activity")
+    await page.subscribe("c", "contacts")
+    await vi.advanceTimersByTimeAsync(0)
+    expect([page.posted("a")?.a, page.posted("c")?.c]).toEqual([NOTHING_YET, NOBODY])
     figure.set({ ...DAI, complete: false })
     expect(page.balance()).toEqual({ ...DAI, complete: false })
   })

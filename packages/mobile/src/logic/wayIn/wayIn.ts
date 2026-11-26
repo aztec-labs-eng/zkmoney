@@ -1,5 +1,6 @@
-import type { EngineFailure, EngineState, SignInStep } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, SignInStep } from "@obsidion/mobile-engine/protocol"
 import type { SignIn } from "../signIn/signIn.ts"
+import type { WalletState } from "../engineClient/engineClient.ts"
 
 /** How long finding the account may run before the way in calls the network slow. */
 export const SLOW_FIND_MS = 15_000
@@ -59,7 +60,7 @@ function errorOf(failure: EngineFailure): WayInError {
  * after the boot is the page's own word, so a sign-in asked while the wallet boots reads as the
  * passkey asked and the boot running, then as the answer waiting for the boot.
  */
-export function wayIn(state: EngineState | undefined, signIn: SignIn, now: number): WayIn {
+export function wayIn(state: WalletState | undefined, signIn: SignIn, now: number): WayIn {
   const account = state?.account
   const entering = state?.signIn
   const since = (at: number | undefined) => (at === undefined ? undefined : Math.max(0, now - at))

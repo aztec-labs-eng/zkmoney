@@ -2,11 +2,10 @@ import type {
   ActivityItem,
   EngineAmount,
   EngineContact,
-  EngineState,
   SignedInAccount,
   TxState,
 } from "@obsidion/mobile-engine/protocol"
-import { PROTOCOL } from "../engineClient/engineClient.ts"
+import { PROTOCOL, type WalletState } from "../engineClient/engineClient.ts"
 import { copy } from "./demo.copy.ts"
 
 /** The token's decimals, as on every network. */
@@ -153,7 +152,7 @@ export function recentTags(
  * The page's state for the demo account at `now`: open, read and complete, typed as the bridge
  * types it, so a change to the bridge fails this file's typecheck until the demo follows.
  */
-export function demoState(now: number): EngineState {
+export function demoState(now: number): WalletState {
   const items = SAMPLE_ITEMS.map((item, i) => item(now, i + 1))
   const all = [
     contact("ada-lumen"),
