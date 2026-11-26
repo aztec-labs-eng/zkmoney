@@ -12,16 +12,16 @@ import {
   priceFeedForChainId,
   readUsdPerEth,
   weiToUSD,
-} from "@oxide/oxide-client/eth_usd_price_feed.js"
+} from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   WEI_PER_ETH,
   gasCostAtQuotePrice,
   type L1OperationQuoteBlock,
-} from "@oxide/oxide-client/l1_operation_quote.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
 import {
   PAR_TOKEN_PRICE,
   type PortalTokenPrice,
-} from "@oxide/oxide-client/partial_epoch_proof_profit.js"
+} from "@obsidion/app-client/partial_epoch_proof_profit.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, FeeValuesEIP1559, PublicClient } from "viem"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"

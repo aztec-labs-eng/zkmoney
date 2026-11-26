@@ -19,7 +19,8 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { deployContract, MintableTokenAbi, MintableTokenBytecode } from "@oxide/l1-contracts"
+import { deployContract } from "@obsidion/l1-contracts/deploy/index.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
 import { FakeTransferNode, type TransferNodeClient, type TransferSend } from "./fakeTransferNode"
 
 const sender = privateKeyToAccount(

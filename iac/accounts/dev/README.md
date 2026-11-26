@@ -18,6 +18,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` and `plyg.zk.mon
 | `github-actions-admin-dev` | AdministratorAccess, 2 h sessions | `environment:dev` | `AWS_DEPLOY_ROLE_DEV` secret in `dev` |
 | `github-actions-admin-plyg` | AdministratorAccess, 2 h sessions | `environment:playground` | `AWS_DEPLOY_ROLE_PLYG` secret in `playground` |
 | `github-actions-feature-config-dev` | Publish `features/v6/current.json`, read two config-store facts, invalidate dev distributions | `environment:cdn-dev` | `AWS_ROLE_ARN` secret in `cdn-dev` |
+| `github-actions-oxide-periphery-dev`, `github-actions-oxide-periphery-devnext` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-dev`, `environment:oxide-periphery-devnext` | `AWS_DEPLOYMENT_ROLE_ARN` variable in each ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
 
 ## Apply
 
@@ -28,8 +29,8 @@ Keep plans and applies targeted while the `ci_cache` resources in dev state are 
 ```sh
 cd iac/accounts/dev
 AWS_PROFILE=zkmoney-dev terraform init -lockfile=readonly
-AWS_PROFILE=zkmoney-dev terraform plan -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish
-AWS_PROFILE=zkmoney-dev terraform apply -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish
+AWS_PROFILE=zkmoney-dev terraform plan -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish -target=module.oxide_periphery_deploy
+AWS_PROFILE=zkmoney-dev terraform apply -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish -target=module.oxide_periphery_deploy
 ```
 
 ## After apply
@@ -41,6 +42,7 @@ AWS_PROFILE=zkmoney-dev terraform apply -target=module.admin -target=module.depl
 | `playground_role_arn` | Secret `AWS_DEPLOY_ROLE_PLYG` in GitHub environment `playground` |
 | `plyg_name_servers` | The `plyg` NS record in the `zk.money` zone |
 | `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-dev` |
+| `oxide_periphery_deploy_role_arns` | Variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environments `oxide-periphery-dev` and `oxide-periphery-devnext` |
 
 > [!NOTE]
 > The `dev` NS delegation in `zk.money` is not in Terraform (`iac/accounts/prod/dns.tf` has no `dev` record). If this zone is ever recreated, update that record by hand in the prod account.

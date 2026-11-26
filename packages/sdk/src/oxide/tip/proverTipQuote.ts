@@ -3,8 +3,8 @@
  * `quoteProverTip` is the relayer's own rule; this module reads its L1 inputs the way the relayer does and
  * quotes at a buffered gas price, since the relayer decides minutes after the burn.
  */
-import { ProverSubsidyAbi } from "@oxide/l1-contracts"
-import { quoteProverTip } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
+import { ProverSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
+import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.js"
 import type { Address, PublicClient } from "viem"
 import { PROVER_TIP_GAS_PRICE_BUFFER_BPS } from "@obsidion/core/constants"
 import { readTipPrices, type TipTokenPrice } from "./tipQuote.js"

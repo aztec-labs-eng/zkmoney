@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
-import { SipaIntent } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import { createRegistrationDepositReader } from "../../src/oxide/oxideRegistrationDeps"
 
 const REGISTRY = "0x0000000000000000000000000000000000000e40"

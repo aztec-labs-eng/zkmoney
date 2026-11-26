@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { ErrorsAbi, OxidePortalAbi, SIPAAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { ErrorsAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,

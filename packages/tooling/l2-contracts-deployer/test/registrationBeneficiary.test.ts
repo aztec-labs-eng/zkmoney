@@ -1,16 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@oxide/l1-contracts", () => ({
-  NameRegistryAbi: [],
-  readRegistrationController: vi.fn(),
-  readIsBeneficiary: vi.fn(),
-}))
+vi.mock("@obsidion/l1-contracts/artifacts.js", () => ({ NameRegistryAbi: [] }))
+vi.mock("@obsidion/l1-contracts/name_registry.js", () => ({ readRegistrationController: vi.fn() }))
+vi.mock("@obsidion/l1-contracts/registration_controller.js", () => ({ readIsBeneficiary: vi.fn() }))
 vi.mock("viem", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem")>()),
   createPublicClient: vi.fn(),
 }))
 
-import { readIsBeneficiary, readRegistrationController } from "@oxide/l1-contracts"
+import { readIsBeneficiary } from "@obsidion/l1-contracts/registration_controller.js"
+import { readRegistrationController } from "@obsidion/l1-contracts/name_registry.js"
 import { createPublicClient } from "viem"
 import { beneficiaryPlan, ensureFunderBeneficiary } from "../src/registrationBeneficiary.js"
 
