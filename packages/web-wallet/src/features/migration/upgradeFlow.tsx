@@ -28,7 +28,6 @@ import { cutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverA
 import { useElapsed } from "@obsidion/wallet-features/flows/cutover/useElapsed"
 import { SLOW_AFTER_MS } from "@obsidion/wallet-features/cutover/cutoverView"
 import { useSession } from "../../session/session"
-import { ChooseTransactions } from "../cutover/ChooseTransactions/ChooseTransactions"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
 import type { UpgradeRing } from "@obsidion/wallet-features/cutover/upgradeProgress"
@@ -122,6 +121,7 @@ export function UpgradeChoose(props: {
   /** The offer is on screen, its check answered. */
   onShown?: () => void
   overlay?: ReactNode
+  transactions: (onClose: () => void) => ReactNode
 }) {
   const session = useSession()
   // A phone that sleeps suspends the run, so every migration screen keeps it awake.
@@ -188,7 +188,7 @@ export function UpgradeChoose(props: {
         />
         <Pills items={PILLS} />
       </CutoverPage>
-      {transactionsOpen && <ChooseTransactions onClose={() => setTransactionsOpen(false)} />}
+      {transactionsOpen && props.transactions(() => setTransactionsOpen(false))}
       {props.overlay}
     </>
   )

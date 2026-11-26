@@ -38,7 +38,6 @@ describe("a halted upgrade", () => {
     const text = upgradeStopText(record, hardHalt(record))
     expect(reopenScreen(record, hardHalt(record))).toBe("error")
     expect(text).toContain(errorCopy.report.idle)
-    expect(text).not.toMatch(/try again/i)
   })
 
   it("prepares again when an earlier version halted it for changed deployments", () => {

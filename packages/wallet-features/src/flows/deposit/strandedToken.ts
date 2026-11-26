@@ -23,7 +23,7 @@ import { EmptyDepositError } from "../../deposit/depositReadErrors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 
 /** What opens the account's chain on a retired tuple, for the previous version's lookups. */
-type OpenSourceChain = Parameters<typeof findPreviousVersionDeposit>[2]
+export type OpenSourceChain = Parameters<typeof findPreviousVersionDeposit>[2]
 import {
   findFrozenDeposit,
   type FrozenDeposit,

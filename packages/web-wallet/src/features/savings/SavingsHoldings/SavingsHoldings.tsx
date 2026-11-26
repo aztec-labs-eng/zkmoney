@@ -1,7 +1,6 @@
 import { HoldingRow, Shimmer, SkeletonBlock } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
-import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { COIN, HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { selectHoldingRows } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/savings/SavingsHoldings/SavingsHoldings.copy"
@@ -17,12 +16,17 @@ const Placeholder = () => (
 )
 
 /** "You're earning on": each Savings line's asset, yield, worth and rate; a row opens its details. */
-export function SavingsHoldings({ onOpen }: { onOpen: (holdingId: string) => void }) {
+export function SavingsHoldings({
+  onOpen,
+  vaultSwapping,
+}: {
+  onOpen: (holdingId: string) => void
+  vaultSwapping: ReadonlyMap<string, bigint>
+}) {
   const { savingsLine, device, page } = useSession()
   const savings = useStore(savingsLine)
   const hidden = useStore(device, (s) => s.hideBalances)
-  const { arriving } = useActivityHost().feed
-  const rows = selectHoldingRows(savings, page.config.holdingCopy, arriving.vaultSwapping)
+  const rows = selectHoldingRows(savings, page.config.holdingCopy, vaultSwapping)
   return (
     <section
       className={styles.card}

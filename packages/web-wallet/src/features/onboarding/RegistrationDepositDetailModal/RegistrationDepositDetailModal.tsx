@@ -13,7 +13,6 @@ import {
   fundsIn,
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
-  truncateMiddle,
   type PendingRegistrationRecord,
   type RegistrationStage,
   serviceStatus,
@@ -21,6 +20,7 @@ import {
   type L1ExitStage,
   registrationOverLimit,
 } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
