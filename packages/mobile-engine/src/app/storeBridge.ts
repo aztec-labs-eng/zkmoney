@@ -41,7 +41,8 @@ export function storeBridge(
         post(encodeRecord(values))
       })
     }
-    pending[id] = value
+    // JSON drops an undefined member, and the app must hear a Store that empties.
+    pending[id] = value ?? null
   }
   const session = () => {
     const bridged = current()

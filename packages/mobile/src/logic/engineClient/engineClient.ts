@@ -11,9 +11,10 @@ import type {
   StoreName,
   StoreValues,
 } from "@obsidion/mobile-engine/protocol"
+import { followPayment, type EnginePayment } from "../payment/payment.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 3
+export const PROTOCOL: ProtocolVersion = 4
 
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
@@ -104,6 +105,8 @@ export interface EngineClient {
    * subscribes, and the same object comes back for the same name.
    */
   store<S extends StoreName>(name: S): EngineStore<BridgedStores[S]>
+  /** The payment the account runs, or ran last, from `paymentRun` and `operations`. */
+  payment: EngineStore<EnginePayment>
   /** The demo's sample wallet, served from memory in place of the wallet page. */
   demo?: true
 }
@@ -176,7 +179,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
     for (const [name, value] of Object.entries(values)) {
       const held = stores.get(name)
       if (!held) continue
-      held.value = value
+      // The page posts a Store that empties as null.
+      held.value = value ?? undefined
       for (const listener of held.listeners) listener()
     }
   })
@@ -195,6 +199,28 @@ export function createEngineClient(native: EngineNative): EngineClient {
       if (method === "signIn") reread()
     }
   }
+  const store = <S extends StoreName>(name: S): EngineStore<BridgedStores[S]> => {
+    let handle = handles.get(name)
+    if (!handle) {
+      handle = {
+        get: () => stores.get(name)?.value,
+        subscribe(listener) {
+          let held = stores.get(name)
+          if (!held) stores.set(name, (held = { value: undefined, listeners: new Set() }))
+          held.listeners.add(listener)
+          if (held.listeners.size === 1) subscribeStore(name)
+          return () => {
+            held.listeners.delete(listener)
+            if (held.listeners.size > 0) return
+            stores.delete(name)
+            void ask("request", "storeUnsubscribe", { id: name })
+          }
+        },
+      }
+      handles.set(name, handle)
+    }
+    return handle as EngineStore<BridgedStores[S]>
+  }
   return {
     getState: () => state,
     subscribe(listener) {
@@ -211,28 +237,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
     requestSigned: (method, params) => ask("requestSigned", method, params),
     requestCreating: (method, params) => ask("requestCreating", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
-    store<S extends StoreName>(name: S) {
-      let handle = handles.get(name)
-      if (!handle) {
-        handle = {
-          get: () => stores.get(name)?.value,
-          subscribe(listener) {
-            let held = stores.get(name)
-            if (!held) stores.set(name, (held = { value: undefined, listeners: new Set() }))
-            held.listeners.add(listener)
-            if (held.listeners.size === 1) subscribeStore(name)
-            return () => {
-              held.listeners.delete(listener)
-              if (held.listeners.size > 0) return
-              stores.delete(name)
-              void ask("request", "storeUnsubscribe", { id: name })
-            }
-          },
-        }
-        handles.set(name, handle)
-      }
-      return handle as EngineStore<BridgedStores[S]>
-    },
+    store,
+    payment: followPayment(store("paymentRun"), store("operations")),
     async signInWithPasskey(credentialId) {
       try {
         await start()

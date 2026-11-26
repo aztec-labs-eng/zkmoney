@@ -1,4 +1,4 @@
-import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   createCatchUp,
   createMilestones,
@@ -27,8 +27,10 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import { recordedCeremony } from "../platform/passkeyCeremony"
+import { until } from "@obsidion/wallet-features/operations/operations"
 import type {
   AppEvent,
+  BridgedActions,
   BridgedMethod,
   BusyWork,
   EngineFailure,
@@ -45,8 +47,9 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
-import { paymentHolds, type PaymentStage } from "./paymentStage"
-import type { Paid, Payments } from "./payments"
+import type { BridgedSession } from "./bridged"
+import type { PaymentStage } from "./paymentStage"
+import type { Payments } from "./payments"
 import { unreachable } from "./reach"
 import { storeBridge, type Bridged } from "./storeBridge"
 
@@ -77,8 +80,8 @@ export interface OpenedAccount extends Payments {
   balance(): Promise<AccountBalance>
   activity: AccountActivity
   contacts: AccountContacts
-  /** The Session's Stores and flows that the app reaches by name. */
-  bridged: Bridged
+  /** The Session's Stores and payments that the app reaches by name. */
+  bridged: BridgedSession
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
@@ -146,7 +149,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 3
+const PROTOCOL: ProtocolVersion = 4
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -282,9 +285,8 @@ export function createEngine(deps: EngineDeps): Engine {
       contacts,
       deps.lifecycle.busy,
       prefs,
-      deps.payment.payment,
     ],
-    (booted, held, at, entering, read, complete, list, people, busy, set, paid): EngineState => ({
+    (booted, held, at, entering, read, complete, list, people, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -314,7 +316,6 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
-          ...(paid && { payment: paid }),
         },
       }),
       ...(busy && { busy }),
@@ -352,50 +353,83 @@ export function createEngine(deps: EngineDeps): Engine {
     created.hold(await deps.createPasskey(ceremony, name))
     return null
   }
+  /** A payment runs, from its request until its flow ends. */
+  let paying = false
   /**
-   * The app holds background time until the payment's Operation holds the hash: from there the
-   * chain decides. The payment's stage follows the Operation to its end.
+   * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
+   * is in a block, and the app allows a signature for two minutes from its request
+   * (docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
+   * The app holds background time until the payment's Operation holds the hash: from there the chain
+   * decides.
    */
-  const pay = async <T extends { txHash: string }>(
-    reason: BusyWork,
-    { amount, tag }: { amount: string; tag?: string },
-    run: (held: OpenedAccount) => Promise<Paid<T>>,
-  ): Promise<T> => {
-    const held = signedIn()
-    // One payment at a time: the sdk holds a send until the one before it is in a block, and the
-    // app allows a signature for two minutes from its request (docs/mobile/README.md, "Signing a
-    // payment"). The Operations hold an earlier page's payment too.
-    if (paymentHolds(deps.payment.payment.get()) || held.running.get().length > 0)
-      throw new WalletError("operation.running")
-    const payee = typeof tag === "string" ? normalizeTag(tag) : null
-    deps.payment.hear({ kind: "begin", work: reason, amount, ...(payee && { tag: payee }) })
-    try {
-      const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
-      deps.payment.hear({ kind: "sent", txHash: made.txHash })
-      void included.then(async (first) => {
-        // Past five minutes, Wallet says no block has it yet, and the page watches it until it ends.
-        if (first === "unknown")
-          deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion: first })
-        const inclusion = first === "unknown" ? await held.watch(made.txHash) : first
-        // The figure and the activity move only now. The app hears the block with the figure
-        // after it, or without it once that read fails or runs past a poll.
+  const payment =
+    <K extends BusyWork>(held: OpenedAccount, kind: K) =>
+    async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
+      if (paying || held.running.get().some((r) => !r.background))
+        throw new WalletError("operation.running")
+      paying = true
+      const { flow, run } = held.bridged.payments[kind]
+      const typed = (params as { tag?: string }).tag
+      const tag = typed === undefined ? null : normalizeTag(typed)
+      const { amount } = params
+      deps.payment.hear({ kind: "begin", work: kind, flow, amount, ...(tag && { tag }) })
+      const startedAt = deps.payment.run.get()?.startedAt ?? deps.runtime.now()
+      const handed = new AbortController()
+      try {
+        const made = held.bridged
+          .prepare()
+          .then(() => run(params, (url) => deps.payment.hear({ kind: "link", url })))
+        const hashed = until(
+          held.bridged.stores.operations,
+          ({ records }) =>
+            records.some(
+              (r) =>
+                r.flow === flow && !r.background && r.startedAt >= startedAt && r.state !== "local",
+            ) || undefined,
+          handed.signal,
+        )
+        await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
+        return await made
+      } catch (e) {
+        const failure = failureOf(e)
+        deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
+        throw e
+      } finally {
+        handed.abort()
+        paying = false
+      }
+    }
+  /** What the app reaches of the signed-in account, built once per account. */
+  let served: { held: OpenedAccount; bridged: Bridged } | undefined
+  const bridge = storeBridge(
+    () => {
+      const held = opened.get()
+      if (!held) return undefined
+      if (served?.held !== held) {
+        const bridged: Bridged = {
+          stores: { ...held.bridged.stores, paymentRun: deps.payment.run },
+          actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
+        }
+        served = { held, bridged }
+      }
+      return served.bridged
+    },
+    (values) => deps.postStores?.(values),
+  )
+  /** When an Operation ends, the figure and the activity move. */
+  const followEndings = (held: OpenedAccount) => {
+    let running = new Set(held.running.get().map((r) => r.operationId))
+    return held.running.subscribe(() => {
+      const next = new Set(held.running.get().map((r) => r.operationId))
+      if ([...running].some((id) => !next.has(id))) {
         balance().refresh()
         void runtime.wake(transfers)
         void runtime.wake(links)
-        await bestEffort("balance.unread", within(balance().read(), "balance", { ms: BALANCE_MS }))
-        deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
-      })
-      return made as unknown as T
-    } catch (e) {
-      const failure = failureOf(e)
-      deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
-      throw e
-    }
+      }
+      running = next
+    })
   }
-  const bridge = storeBridge(
-    () => opened.get()?.bridged,
-    (values) => deps.postStores?.(values),
-  )
+  let stopEndings = () => {}
   const handlers: Handlers = {
     storeSubscribe: async (params) => bridge.subscribe(params),
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
@@ -438,6 +472,7 @@ export function createEngine(deps: EngineDeps): Engine {
         const held = await found.open(tag)
         openedAt.set(deps.runtime.now())
         opened.set(held)
+        stopEndings = followEndings(held)
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
@@ -486,9 +521,6 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    send: (payment) => pay("send", payment, (held) => held.send(payment)),
-    createPaylink: (payment) =>
-      pay("createPaylink", payment, (held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async savePrefs(changes) {
       const next = { ...prefs.get(), ...changes }
@@ -516,6 +548,7 @@ export function createEngine(deps: EngineDeps): Engine {
     lifecycle: deps.lifecycle.hear,
     close() {
       bridge.close()
+      stopEndings()
       runtime.stop()
       milestones.stop()
       opened.get()?.close()

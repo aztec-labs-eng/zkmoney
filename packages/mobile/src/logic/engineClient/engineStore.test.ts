@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 3,
+  protocol: 4,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -36,22 +36,23 @@ function fakeNative() {
   return { native, asked, post }
 }
 
-test("reads a Store the page posts, with its bigints whole, while something subscribes", () => {
+test("reads a Store the page posts, with its bigints whole and null as empty, while something subscribes", () => {
   const { native, asked, post } = fakeNative()
   const client = createEngineClient(native)
-  const running = client.store("running")
-  assert.equal(client.store("running"), running)
+  const run = client.store("paymentRun")
+  assert.equal(client.store("paymentRun"), run)
   const heard: unknown[] = []
-  const stop = running.subscribe(() => heard.push(running.get()))
+  const stop = run.subscribe(() => heard.push(run.get()))
   post("onStores", {
-    values: JSON.stringify({ running: [{ amount: { $bigint: "12345678901234567890" } }] }),
+    values: JSON.stringify({ paymentRun: { amount: { $bigint: "12345678901234567890" } } }),
   })
+  post("onStores", { values: JSON.stringify({ paymentRun: null }) })
   stop()
-  post("onStores", { values: JSON.stringify({ running: [] }) })
-  assert.deepEqual(heard, [[{ amount: 12345678901234567890n }]])
+  post("onStores", { values: JSON.stringify({ paymentRun: {} }) })
+  assert.deepEqual(heard, [{ amount: 12345678901234567890n }, undefined])
   assert.deepEqual(asked, [
-    'storeSubscribe {"id":"running","store":"running"}',
-    'storeUnsubscribe {"id":"running"}',
+    'storeSubscribe {"id":"paymentRun","store":"paymentRun"}',
+    'storeUnsubscribe {"id":"paymentRun"}',
   ])
 })
 

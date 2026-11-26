@@ -1,4 +1,5 @@
 // The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
+import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 
 /**
  * A user transaction's Operation, as the app reads it: front-core's `OperationRecord`, with the
@@ -11,6 +12,8 @@ export interface OperationView {
   state: "local" | "sent" | "settled" | "failed"
   background?: boolean
   startedAt: number
+  /** When the wallet began proving it. */
+  provingStartedAt?: number
   txHash?: string
   failure?: { code: string }
   endedAt?: number
@@ -27,8 +30,8 @@ export interface RecordsView<R> {
 export interface BridgedStores {
   /** The account's Operations, as the web's notifications panel reads them. */
   operations: RecordsView<OperationView>
-  /** The account's Operations still running, this page's or an earlier page's. */
-  running: readonly OperationView[]
+  /** The payment the page runs, or ran last. Undefined before the first. */
+  paymentRun: PaymentRun | undefined
 }
 
 export type StoreName = keyof BridgedStores
@@ -42,11 +45,19 @@ export interface StoreRequests {
   storeUnsubscribe: { params: { id: string }; result: null }
 }
 
-/** Each flow the app runs by name, with its params and what it resolves with. */
+/**
+ * Each flow the app runs by name, with its params and what it resolves with. A payment resolves
+ * once its transaction is in a block, so a screen follows it through `paymentRun` and `operations`.
+ */
 export interface BridgedActions {
-  /** wallet-features' `sendToContact`. It resolves once the transaction is in a block. */
-  sendToContact: {
-    params: { tag: string; amount: string; note?: string }
-    result: { txHash: string }
-  }
+  /**
+   * wallet-features' `sendToContact`: sends the amount to the account `tag` names, and adds them to
+   * the contact book. It asks the app for one signature.
+   */
+  send: { params: Payment & TagQuery; result: Sent }
+  /**
+   * wallet-features' `createSponsoredLink`: puts the amount in a link that whoever holds it can
+   * claim. It asks for one signature.
+   */
+  createPaylink: { params: Payment; result: Sent & { url: string } }
 }

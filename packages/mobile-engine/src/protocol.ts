@@ -15,7 +15,7 @@ import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
-import type { EnginePayment, PaymentRequests } from "./protocol/payments"
+import type { PaymentRequests } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
@@ -35,9 +35,10 @@ export type * from "./protocol/stores"
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
  * another. Raise it for a change an app built before it would misread, or for a field an app built
  * after it waits on, as version 2's `payment`. Version 3's sign-in waits at `needsTag` for a tag
- * that an app built before it never sends.
+ * that an app built before it never sends. Version 4 drops the account's `payment`, which the app
+ * now reads from the `paymentRun` and `operations` Stores, and a payment replies once in a block.
  */
-export type ProtocolVersion = 3
+export type ProtocolVersion = 4
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -60,8 +61,6 @@ export interface EngineAccount extends SignedInAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
-  /** Absent until the account's first payment. */
-  payment?: EnginePayment
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */

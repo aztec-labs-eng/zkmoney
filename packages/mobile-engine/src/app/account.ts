@@ -256,7 +256,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       account,
       token: main,
       session,
-      prepare: connected,
       resolveTag,
       tag,
       networkId: wallet.networkId,
@@ -295,7 +294,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...payments,
       activity,
       contacts,
-      bridged: bridgedSession(session, { prepare: connected, tag }),
+      bridged: bridgedSession(session, {
+        prepare: connected,
+        tag,
+        networkId: wallet.networkId,
+      }),
       address: recipient.toString(),
       tag,
       async replayDeposits(signal, reread) {

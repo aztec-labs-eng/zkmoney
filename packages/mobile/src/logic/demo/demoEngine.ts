@@ -5,13 +5,13 @@ import type {
   EngineContact,
   EngineFailure,
   EngineMethod,
-  EnginePayment,
   EngineReply,
   EngineRequests,
   EngineState,
   PaymentRunningStep,
 } from "@obsidion/mobile-engine/protocol"
-import type { EngineClient } from "../engineClient/engineClient.ts"
+import type { EngineClient, EngineStore } from "../engineClient/engineClient.ts"
+import type { EnginePayment } from "../payment/payment.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -117,7 +117,20 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
         ? all.map((c) => (c.tag === tag ? saved(c) : c))
         : [...all, { tag, name: copy.names[tag] ?? tag, address }],
     )
-  const step = (payment: EnginePayment) => setAccount((current) => ({ ...current, payment }))
+  /** The demo's payment, which a real page derives from its run and its Operation. */
+  let payment: EnginePayment | undefined
+  const paymentListeners = new Set<() => void>()
+  const step = (next: EnginePayment | undefined) => {
+    payment = next
+    for (const listener of paymentListeners) listener()
+  }
+  const paymentStore: EngineStore<EnginePayment> = {
+    get: () => payment,
+    subscribe(listener) {
+      paymentListeners.add(listener)
+      return () => void paymentListeners.delete(listener)
+    },
+  }
 
   /** Runs a payment's steps until the node would have it, and lands it a while after. */
   const pay = async (
@@ -145,12 +158,14 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     }
     const id = ++made
     const txHash = `0x${"de70".repeat(15)}${id.toString(16).padStart(4, "0")}`
-    step({ ...about, step: "sent", since: clock.now(), txHash })
+    const url = kind === "createPaylink" ? demoLink("paylink", id) : undefined
+    step({ ...about, ...(url && { url }), step: "sent", since: clock.now(), txHash })
     void clock.wait(SETTLE_MS).then(() => {
       paying = false
       // The activity lists it now, and its items carry no transaction for Wallet to match the
       // payment to, so the payment goes as its row arrives.
-      setAccount(({ payment: _landed, ...current }) => {
+      step(undefined)
+      setAccount((current) => {
         const item = listed(clock.now(), { atomic: String(atomic), decimals: DECIMALS }, id)
         const items = [{ ...item, ...(note && { note }) }, ...current.activity.items]
         return {
@@ -231,10 +246,9 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       set({ ...state, prefs: { hideBalances: false, ...state.prefs, ...changes } })
       return null
     },
-    // ponytail: the demo serves no Store, and its pay sheet sends through `send`.
+    // ponytail: the demo serves no Store: its screens read `payment`.
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
-    sendToContact: async () => refused(),
   }
 
   async function answer<M extends EngineMethod>(
@@ -264,6 +278,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     passkeyDomain: undefined,
     // ponytail: the demo's screens read EngineState alone; it serves no Store yet.
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
+    payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
     demo: true,
   }

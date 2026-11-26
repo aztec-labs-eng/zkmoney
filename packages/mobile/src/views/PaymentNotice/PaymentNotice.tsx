@@ -1,4 +1,5 @@
-import type { EngineActivity, EnginePayment } from "@obsidion/mobile-engine/protocol"
+import type { EngineActivity } from "@obsidion/mobile-engine/protocol"
+import type { EnginePayment } from "../../logic/payment/payment"
 import { useEffect, useReducer } from "react"
 import { AccessibilityInfo } from "react-native"
 import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"

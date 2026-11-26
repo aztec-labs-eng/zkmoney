@@ -20,7 +20,7 @@ const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: EngineState = {
-  protocol: 3,
+  protocol: 4,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -137,7 +137,7 @@ test("the demo's passkey step is simulated, says so, and asks for no passkey", a
   assert.equal((await engine.signInWithPasskey())?.ok, false)
 
   const steps: string[] = []
-  engine.subscribe(() => steps.push(engine.getState()?.account?.payment?.step ?? "none"))
+  engine.payment.subscribe(() => steps.push(engine.payment.get()?.step ?? "none"))
   const sent = engine.requestSigned("send", { tag: "ada-lumen", amount: "1.00" })
   // The clock alone moves it past the passkey: nothing waits on a tap or a passkey's answer.
   await tick(STEPS.length)
