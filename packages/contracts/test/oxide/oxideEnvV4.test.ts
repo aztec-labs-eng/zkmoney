@@ -80,7 +80,6 @@ describe("parseDeployment", () => {
       paymaster: V1.paymaster,
       entryPoint: V1.entryPoint,
       ensDomain: V1.ensDomain,
-      sipaFactory: V1.sipaFactory,
       sipaRecoveryProtocol: "legacy-eoa",
       sipaResolver: V1.sipaResolver,
       resolverProofVerifier: V1.resolverProofVerifier,
