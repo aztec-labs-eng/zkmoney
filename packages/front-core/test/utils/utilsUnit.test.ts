@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  shortenAddress,
   shortenAddressSm,
-  shortenTxHash,
   addContactSchema,
   validateAddress,
   validateAmount,
@@ -104,20 +102,9 @@ describe("utilsUnitTests", () => {
     })
   })
 
-  describe("shortenAddress", () => {
-    it("should shorten address", () => {
-      expect(shortenAddress(VALID_ADDRESS)).toBe("0x2b9d7dc8...c0509e5380")
-    })
-  })
   describe("shortenAddressSm", () => {
     it("should shorten address", () => {
       expect(shortenAddressSm(VALID_ADDRESS)).toBe("0x2b9d...5380")
-    })
-  })
-
-  describe("shortenTxHash", () => {
-    it("should shorten tx hash", () => {
-      expect(shortenTxHash(VALID_ADDRESS)).toBe("0x2b9d7dc8...c0509e5380")
     })
   })
 })

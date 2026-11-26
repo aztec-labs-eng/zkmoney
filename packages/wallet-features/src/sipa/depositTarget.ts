@@ -40,3 +40,12 @@ export interface DepositTarget {
   /** What the address already holds. */
   held?: bigint
 }
+
+/**
+ * A settlement-token amount in the picked coin's units: the ask is priced in the settlement token,
+ * and any stablecoin funds it one to one, in its own units.
+ */
+export const settledInCoin = (
+  settled: bigint,
+  decimals: { coin: number; settlement: number },
+): bigint => (settled * 10n ** BigInt(decimals.coin)) / 10n ** BigInt(decimals.settlement)

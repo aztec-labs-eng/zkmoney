@@ -1,6 +1,6 @@
 /** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -117,7 +117,7 @@ import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { seedDeviceKeys, testCore, pageRoot } from "../../support/page"
 import {
   OWNER,
   createdRecord,
@@ -133,8 +133,8 @@ import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyC
 import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
-const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
+const { PasskeysModal } = await import("../../../src/ui/backupPasskey/PasskeysModal")
+const { PasskeysSheet } = await import("../../../src/ui/backupPasskey/PasskeysSheet/PasskeysSheet")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}` as const
 const L2_ADDRESS = `0x${"12".repeat(32)}`
@@ -187,7 +187,7 @@ const flush = async (rounds = 1) => {
 async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction} />) {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => {
     root.render(node)
   })

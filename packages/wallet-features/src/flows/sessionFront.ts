@@ -98,6 +98,7 @@ import {
   l1PublicClient,
   NO_SAVINGS,
   savingsLine,
+  registrationAsk,
   type Page,
   type SessionCore,
   type Claims,
@@ -145,11 +146,13 @@ import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
 import { bell, bellRows, notificationSources } from "../notifications/notifications"
+import { signedWithoutSchedule } from "../registration/registrationAsk"
 import { claimPublishesAddress } from "./paylink/ticketContinuation"
 import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
 import { claimVerdictNow } from "./claimVerdict"
 import { registrationPricing, type RegistrationPricing } from "./registration/registrationPricing"
 import { registrationRecovery } from "./registration/registrationRecovery"
+import { owedRegistrationStore, type OwedRegistration } from "./registration/owedRegistration"
 import {
   registrationDetection,
   registrationEntry,
@@ -447,8 +450,8 @@ export interface FrontPorts {
   catchUp?: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
   /** The account can add a backup passkey from Settings; false when missing. */
   backupPasskeySettings?: boolean
-  /** Demo mode: a claim's verdict skips the upgrade lock; false when missing. */
-  demo?: boolean
+  /** The demo switch: a claim's verdict skips the upgrade lock while it is on; off when missing. */
+  demo?: { active(): boolean }
   /** The groups whose Tasks the session runs; every group when missing. */
   run?: ReadonlySet<TaskGroup>
   /** The front's own Tasks, listed after the shared ones. */
@@ -610,7 +613,7 @@ export function sessionFront(
               page,
               address,
               own.backupRotations,
-              front.demo ?? false,
+              front.demo?.active() ?? false,
               named,
             )) === "open"
           )
@@ -1110,6 +1113,24 @@ export function sessionFront(
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
+      registrationAsk: registrationAsk({
+        registrations: session.registrations,
+        identity: session.identity,
+        sipaDeposits,
+        wallClock: page.wallClock,
+        registrationSchedule: pricing.registrationSchedule,
+        readsSchedule: signedWithoutSchedule,
+        railWatch: pipeline?.observedAt ?? memoryStore(undefined).readonly,
+      }),
+      /** The open registration while it owes its deposit, at the **Page**'s wall clock. */
+      owedRegistration: owedRegistrationStore({
+        registrations: session.registrations,
+        identity: session.identity,
+        sipaDeposits,
+        withdrawals,
+        registrationRecovery: recovery,
+        page,
+      }),
       /** Who funded each registration address, read while a view subscribes. */
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
@@ -1229,6 +1250,7 @@ declare module "@obsidion/front-core/headless" {
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    owedRegistration: ReadonlyStore<OwedRegistration | null>
   }
   interface SessionTasks {
     sipaBroadcasts: Task

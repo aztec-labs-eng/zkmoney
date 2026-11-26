@@ -1,6 +1,6 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, AppState, Share, View } from "react-native"
 import {
   AmountField,
@@ -96,6 +96,7 @@ export function PaySheet({
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
+  const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   /** When the person confirmed, while the page holds the payment until the last one lands. */
   const [waitingSince, setWaitingSince] = useState<number>()
   const queue = useRef<QueuedPayment>(undefined)
@@ -129,13 +130,8 @@ export function PaySheet({
     return () => listener.remove()
   }, [])
 
-  // A form has nothing to send from. An outcome stays: its link exists nowhere else.
-  useEffect(() => {
-    if (signedOut && !outcome && !working) onClose()
-  }, [signedOut, outcome, working, onClose])
-
   // A payment confirmed now goes after the last one, out of what that one leaves.
-  const balance = spendable(account.balance, account.payment)
+  const balance = spendable(account.balance, payment)
   const toTag = to.kind === "tag"
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
   const request = payRequest(
@@ -145,10 +141,14 @@ export function PaySheet({
     balance,
   )
   const figure = shownAmount(amount)
-  const ours = askedAt === undefined ? undefined : paymentSince(account.payment, askedAt)
+  const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = toTag && !!ours && onWallet(ours)
-  // The page names a paylink's link before the passkey asks, and its reply comes once the node has it.
+  // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
   const link = outcome?.kind === "link" ? outcome.url : shownLink(ours)
+  // A form has nothing to send from. A link stays, since the person may have shared it already.
+  useEffect(() => {
+    if (signedOut && !outcome && !working && !link) onClose()
+  }, [signedOut, outcome, working, link, onClose])
   useEffect(() => {
     if (carried) toWallet()
   }, [carried, toWallet])
@@ -186,15 +186,15 @@ export function PaySheet({
     setHeld(false)
     setWaitingSince(Date.now())
     queue.current = queuePayment(() => void send(request))
-    queue.current.hear(account.payment, inFront)
+    queue.current.hear(payment, inFront)
   }
   useEffect(() => {
-    if (queue.current?.hear(account.payment, inFront)) setHeld(true)
-  }, [account.payment, inFront])
+    if (queue.current?.hear(payment, inFront)) setHeld(true)
+  }, [payment, inFront])
   const sendAnyway = () => {
     queue.current?.sendAnyway()
     setHeld(false)
-    queue.current?.hear(account.payment, inFront)
+    queue.current?.hear(payment, inFront)
   }
   // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
@@ -203,7 +203,8 @@ export function PaySheet({
 
   if (link) {
     const confirmation = linkConfirmation(ours)
-    if (confirmation === "failed") {
+    // A failed reply after the link showed: the page failed it, or iOS ended the page.
+    if (confirmation === "failed" || failure) {
       return (
         <Sheet onClose={onClose}>
           <Unsent onRetry={retry} onClose={onClose} />

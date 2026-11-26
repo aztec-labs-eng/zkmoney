@@ -7,9 +7,10 @@ import { getDefaultConfig, RainbowKitProvider, useConnectModal } from "@rainbow-
 import { metaMaskWallet } from "@rainbow-me/rainbowkit/wallets"
 import "@rainbow-me/rainbowkit/styles.css"
 import "../../../design/web/src/styles/styles.css"
-import "../../src/ui/shell.css"
-import { Modal } from "../../src/ui/Modal"
-import { RainbowKitModalLayer } from "../../src/features/deposit/RainbowKitModalLayer"
+import "../../src/ui/shell/shell.css"
+import { Modal } from "../../src/ui/parts/Modal"
+import { RainbowKitModalLayer } from "../../src/ui/deposit/RainbowKitModalLayer"
+import { createDialogLayers, DialogLayersContext } from "../../src/ui/parts/dialogLayers"
 
 const config = getDefaultConfig({
   appName: "Modal regression", projectId: "modal-regression",
@@ -33,9 +34,11 @@ function Fixture() {
   </>
 }
 createRoot(document.getElementById("root")!).render(<StrictMode>
-  <WagmiProvider config={config} reconnectOnMount={false}>
-    <QueryClientProvider client={new QueryClient()}>
-      <RainbowKitProvider><RainbowKitModalLayer><Fixture /></RainbowKitModalLayer></RainbowKitProvider>
-    </QueryClientProvider>
-  </WagmiProvider>
+  <DialogLayersContext.Provider value={createDialogLayers()}>
+    <WagmiProvider config={config} reconnectOnMount={false}>
+      <QueryClientProvider client={new QueryClient()}>
+        <RainbowKitProvider><RainbowKitModalLayer><Fixture /></RainbowKitModalLayer></RainbowKitProvider>
+      </QueryClientProvider>
+    </WagmiProvider>
+  </DialogLayersContext.Provider>
 </StrictMode>)

@@ -6,15 +6,20 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import type { OpenWallet } from "@obsidion/front-core"
-import { ObsidionWallet, type ContractServiceFactory, type SendTurns } from "@obsidion/sdk"
+import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
+import {
+  ObsidionWallet,
+  type ContractServiceFactory,
+  type OxideTokenImmutablesSource,
+  type SendTurns,
+} from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
-import { fireEvent } from "../lib/analytics"
+import type { Analytics } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
-import type { PxeBootTarget } from "../ui/PxeBoot"
+import type { PxeBootTarget } from "../ui/shell/PxeBoot"
 import { barretenbergWasm } from "./barretenberg"
 import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } from "./moduleDownload"
-import { isActiveTab } from "./storage/activeTab"
+import { isActiveTab, type TabState } from "./storage/activeTab"
 import { reloadPage } from "./storage/walletStorage"
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
@@ -45,11 +50,16 @@ function isNodeFetchFailure(e: unknown): boolean {
 }
 
 /**
- * The wallet pinned to the identity the active tab checked against L1, its waits on `pace` and its
- * sends on the page's `prover`.
+ * The wallet pinned to the identity the active tab checked against L1, its waits on `pace`, its
+ * sends on the page's `prover` and its tokens' immutables read from `tokenImmutables`.
  */
 export const createWallet =
-  (config: WebWalletConfig, pace: Pace, prover: SendTurns): CreateWallet =>
+  (
+    config: WebWalletConfig,
+    pace: Pace,
+    prover: SendTurns,
+    tokenImmutables: OxideTokenImmutablesSource,
+  ): CreateWallet =>
   (node, { store, identity }, bb, contractService) => {
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
@@ -75,6 +85,7 @@ export const createWallet =
         pace,
         prover,
         contractService,
+        tokenImmutables,
       },
     )
   }
@@ -92,18 +103,20 @@ async function boot(
   target: PxeTarget,
   create: CreateWallet,
   contractService: ContractServiceFactory,
+  tab: ReadonlyStore<TabState>,
+  analytics: Analytics,
 ) {
   try {
     const wallet = await create(node, target, barretenbergWasm(), contractService)
-    fireEvent("pxe_boot_completed", {
+    analytics.fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - target.bootStartedAt),
       attempts: target.attempts,
       ...provingDevice(),
     })
     clearDownloadReloads()
-    return isActiveTab() ? wallet : reloading()
+    return isActiveTab(tab) ? wallet : reloading()
   } catch (e) {
-    if (!isActiveTab()) return reloading()
+    if (!isActiveTab(tab)) return reloading()
     const error = isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
     if (isModuleDownloadFailure(error) && takeDownloadReload()) {
       void reloadPage()
@@ -113,8 +126,17 @@ async function boot(
   }
 }
 
-/** The page wallet's boot over the active tab's `target`, the wallet built by `create`. */
+/**
+ * The page wallet's boot over the active tab's `target`, the wallet built by `create`; `tab` says
+ * whether this page still runs the wallet, and `analytics` hears that it booted.
+ */
 export const pxeBoot =
-  (node: AztecNode, target: PxeTarget, create: CreateWallet): OpenWallet =>
+  (
+    node: AztecNode,
+    target: PxeTarget,
+    create: CreateWallet,
+    tab: ReadonlyStore<TabState>,
+    analytics: Analytics,
+  ): OpenWallet =>
   (contractService) =>
-    boot(node, target, create, contractService)
+    boot(node, target, create, contractService, tab, analytics)

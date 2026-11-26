@@ -17,9 +17,8 @@ import {
   runRegistrationSweep,
   type RegistrationSweepDeps,
 } from "@obsidion/wallet-features/flows/registration/registrationSweep"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
   DAI,
   FAR_DEADLINE,
@@ -246,7 +245,7 @@ beforeEach(async () => {
   send.mockResolvedValue(TX)
   wait.mockResolvedValue(true)
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("runRegistrationSweep", () => {
   it("sweeps a funded address and stamps the record and the rail with the sweep", async () => {

@@ -1,12 +1,17 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testCore } from "../support/page"
+import { testCore, closeTestSession } from "../support/page"
 import { sessionPage } from "../support/session"
 import { operationRows, type PaylinkTransaction, type Session } from "@obsidion/front-core"
-import { activeNamespace, closeSession } from "../../src/session/session"
+import { activeNamespace } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import { captureOn, fixtureState, operation } from "../../scripts/ui-capture/fixtures/control"
+import {
+  captureDemo,
+  captureOn,
+  fixtureState,
+  operation,
+} from "../../scripts/ui-capture/fixtures/control"
 import {
   capturePaylinkRows,
   claimSponsoredLink,
@@ -22,8 +27,7 @@ import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
 
-const demo = vi.hoisted(() => ({ enabled: true }))
-vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => demo.enabled }))
+const demo = { enabled: true }
 
 let session: Session
 const deps = {
@@ -52,6 +56,7 @@ describe("capture service boundary contracts", () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-09-01T00:00:00Z"))
     demo.enabled = true
+    vi.spyOn(captureDemo, "active").mockImplementation(() => demo.enabled)
     const tab = new Map<string, string>()
     vi.stubGlobal("sessionStorage", {
       getItem: (key: string) => tab.get(key) ?? null,
@@ -88,7 +93,7 @@ describe("capture service boundary contracts", () => {
   })
 
   afterEach(() => {
-    closeSession()
+    closeTestSession()
     offSigning()
     vi.clearAllTimers()
     vi.useRealTimers()
@@ -254,7 +259,7 @@ describe("capture service boundary contracts", () => {
       new URL("http://localhost/?demo=activity&flowFixture=success&desktopFixture=unresolved"),
     )
     // No account rows here, and the session's clock would keep every timer running.
-    closeSession()
+    closeTestSession()
     const calls: string[] = []
     // The fixture sends nothing, so it reads no deps.
     const sent = handled(

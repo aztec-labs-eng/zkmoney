@@ -5,14 +5,14 @@ import type { Network } from "@obsidion/core/constants"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
 import { assertHostProfileUrl } from "../config/hostProfileUrl"
 import { formatLocalDate, formatUtcDate } from "../lib/date"
-import { EndpointFields, useEndpointEditor } from "../ui/endpointsEditor"
+import { EndpointFields, useEndpointEditor } from "../ui/parts/endpointsEditor"
 import {
   readDesktopSettingsState,
   type ConfigKey,
   type ConfigValues,
   type DesktopSettingsState,
 } from "./state"
-import { useDomEffect } from "../ui/useDomEffect"
+import { useDomEffect } from "../ui/parts/useDomEffect"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",

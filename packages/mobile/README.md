@@ -130,7 +130,7 @@ After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstrap
 
 ## Build the store version
 
-The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the store build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once the Play App Signing key's fingerprint is in ([why](../../docs/mobile/android.md#signing-in)).
+The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the store build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once it lists the fingerprints of the keys Google Play signs the store app with ([why](../../docs/mobile/android.md#signing-in)).
 
 1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment, and the node's key from its `WEB_WALLET_NODE_API_KEY` secret:
 
@@ -213,16 +213,21 @@ The native module's JVM unit tests, such as the signing policy's, need no phone.
 
 ### Release it on Google Play
 
-Google Play takes an Android App Bundle (AAB) signed with the app's upload key. For the staging build, that key is the team's staging key, which is also the key Play signs the app with on each phone ([why](../../docs/mobile/android.md#google-play)).
+Google Play takes an Android App Bundle (AAB) signed with the app's upload key. Each build has its own, and `app.config.ts` names its SHA-256 as the build's `uploadCertificate`:
 
-1. Build the page for staging and the prover's Android libraries, and copy both into the app, as above.
-2. Generate `android/` anew. Its `versionCode` is the minute of this prebuild, and Play refuses a versionCode it already has, so each upload needs its own prebuild:
+- **Staging**, `money.zk.mobile.staging`, uploads with the team's staging key, `FA:AA:FD:87:…:CA:D6`. It is also the key Play signs the staging app with on each phone.
+- **Store**, `money.zk.mobile`, uploads with the store upload key, `85:22:D2:81:…:23:ED:43`. Play signs the store app with keys Google generates and holds ([why](../../docs/mobile/android.md#google-play)).
+
+1. Build the page and the prover's Android libraries, and copy both into the app, as above. For the store build, build the page in mainnet mode and copy it with `APP_VARIANT=store pnpm engine:sync`, as in [Build the store version](#build-the-store-version).
+2. Generate `android/` anew for the build you release. Its `versionCode` is the minute of this prebuild, and Play refuses a versionCode it already has, so each upload needs its own prebuild:
 
    ```sh
-   pnpm exec expo prebuild --platform android --clean
+   APP_VARIANT=staging pnpm exec expo prebuild --platform android --clean
    ```
 
-3. Name the key, in the shell that builds. A release build signs with it once all four settings are set. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones.
+   For the store build, set `APP_VARIANT=store`.
+
+3. Name the key, in the shell that builds. A release build signs with it once all four settings are set. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones. With all four, Gradle also stops unless the key's certificate is the build's `uploadCertificate`, so the staging key can never sign a store build.
 
    ```sh
    export ZKM_RELEASE_STORE_FILE="$HOME/zkmoney-keys/zkmoney-staging.jks" ZKM_RELEASE_KEY_ALIAS=staging
@@ -231,7 +236,7 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
    export ZKM_RELEASE_STORE_PASSWORD ZKM_RELEASE_KEY_PASSWORD
    ```
 
-   Give the store file as an absolute path: Gradle reads a relative one from `android/app`, and expands no `~`. Gradle properties of the same names work too, such as in `~/.gradle/gradle.properties`. But that file keeps the passwords in plain text and applies to every build on the computer, so a store build (`APP_VARIANT=store`) would sign with the staging key too. The store build needs its own upload key.
+   For the store build, the store file is `$HOME/zkmoney-keys/zkmoney-store-upload.jks` and the alias is `upload`. Its key password is the keystore password. Give the store file as an absolute path: Gradle reads a relative one from `android/app`, and expands no `~`. Gradle properties of the same names work too, such as in `~/.gradle/gradle.properties`, but that file keeps the passwords in plain text.
 
 4. Build the bundle:
 
@@ -241,13 +246,13 @@ Google Play takes an Android App Bundle (AAB) signed with the app's upload key. 
 
    The bundle is `android/app/build/outputs/bundle/release/app-release.aab`.
 
-5. Check the key that signed it. The SHA-256 must be the staging key's, `FA:AA:FD:87:…:CA:D6`, which `iac/apex/environment.tf` lists for `money.zk.mobile.staging`:
+5. Check the key that signed it. The SHA-256 must be the build's `uploadCertificate`:
 
    ```sh
    keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | grep SHA256
    ```
 
-6. Upload it to the internal testing track in Play Console. Before a new app's first upload, set its app signing key to the staging key: on the Play app signing page, choose Change key, and give Play a copy of the staging key with Google's PEPK tool, as the page says. Play's default is a key Google generates, and it allows the change only until a release reaches open testing or production.
+6. Upload it to the internal testing track in Play Console. A new app's first upload sets its app signing key, and Play allows a change only until a release reaches open testing or production. The staging app's key is the staging key: before its first upload, on the Play app signing page, choose Change key and give Play a copy of the staging key with Google's PEPK tool, as the page says. The store app keeps Play's default, keys that Google generates.
 
 When the key is on another computer than the build, build without it, then sign the bundle where the key is. Remove the debug key's signature first, so that the bundle has one signer:
 
@@ -256,6 +261,8 @@ zip -d app-release.aab 'META-INF/*'
 jarsigner -keystore ~/zkmoney-keys/zkmoney-staging.jks -signedjar zk-money-staging.aab app-release.aab staging
 keytool -printcert -jarfile zk-money-staging.aab | grep SHA256
 ```
+
+For the store build, sign with `-keystore ~/zkmoney-keys/zkmoney-store-upload.jks` and the alias `upload`.
 
 ## Send and request
 

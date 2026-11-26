@@ -4,7 +4,7 @@
  */
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
 import {
@@ -15,8 +15,8 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
-import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
-import { defaultConfig } from "../../support/page"
+import { usdAtomic, usdAtomicFloor } from "../../../src/ui/parts/format"
+import { defaultConfig, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -34,8 +34,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   tokenAmount: (v: string) => v,
   AMOUNT_MAX_DECIMALS: 2,
   decimalPlaces: (v: string) => (v.split(".")[1] ?? "").length,
-  formatDateLabel: () => "Today",
-  formatTimeLabel: () => "14:32",
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
 }))
@@ -56,7 +54,7 @@ vi.mock("../../../../wallet-features/src/limits/withdrawalLimit", () => ({
     cap !== undefined && shares > cap ? cap : shares,
   withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
 }))
-vi.mock("../../../src/features/limits/publicLimit", () => ({
+vi.mock("../../../src/ui/limits/publicLimit", () => ({
   usdFigureGrouped: (display: string) => `$${Number(display).toFixed(2)}`,
   LimitNotice: ({
     problem,
@@ -73,10 +71,10 @@ vi.mock("../../../src/features/limits/publicLimit", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/ui/Modal", () => ({
+vi.mock("../../../src/ui/parts/Modal", () => ({
   Modal: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
 }))
-vi.mock("../../../src/ui/hooks", () => ({
+vi.mock("../../../src/ui/parts/hooks", () => ({
   useProvingOutcome: () => ({
     start: vi.fn(),
     updateStage: vi.fn(),
@@ -85,7 +83,7 @@ vi.mock("../../../src/ui/hooks", () => ({
   }),
 }))
 const handOff = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/features/operations/OperationHandOff", () => ({
+vi.mock("../../../src/ui/operations/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
     handOff(props)
     return (
@@ -96,19 +94,18 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
+vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
 const reported = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 import {
   MoveFundsSheet,
   sharesFor,
   sheetQuote,
   vaultSwapSheetQuote,
-} from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
+} from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
@@ -223,7 +220,7 @@ beforeEach(() => {
   reported.mockReset()
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
   vi.useFakeTimers()
   state.quote.mockReset()
   state.move.mockReset()
@@ -921,7 +918,7 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     expect(button("Confirm move").disabled).toBe(false)
     act(() => root.unmount())
-    root = createRoot(host)
+    root = pageRoot(host)
     await review()
     expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)

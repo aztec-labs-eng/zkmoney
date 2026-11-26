@@ -3,16 +3,15 @@ import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constant
 import type { PasskeyEnvironment } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/core/constants"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
 vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-// Pin the API URL and session id; keep fireEvent/failureCode real (consent-gated off in tests).
+// Pin the API URL; keep failureCode real. Each page load pins its own report id.
 vi.mock("../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/analytics")>()),
   analyticsUrl: "http://api.test",
-  reportId: () => "test-report-id",
   appVersion: "test",
 }))
 // The DS button drags in liquid-glass optics that jsdom can't render; the test is about behavior.
@@ -56,7 +55,6 @@ describe("the device a report says it came from", () => {
     vi.stubGlobal("fetch", fetchMock)
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
   })
 
   afterEach(() => {
@@ -70,13 +68,26 @@ describe("the device a report says it came from", () => {
   /** A fresh page load: its own tracker and modal, over an iCloud Keychain authenticator. */
   async function load() {
     vi.resetModules()
-    const { passkeyTelemetry, bindPasskeyEnvironment } = await import(
-      "../../src/lib/passkeyTelemetry"
-    )
-    bindPasskeyEnvironment(() => earlier)
+    const { AnalyticsContext, createAnalytics } = await import("../../src/lib/analytics")
+    const { createDemoMode, DemoModeContext } = await import("../../src/dev/demoFlag")
+    const { captureLanding } = await import("../../src/lib/trafficSource")
+    const demo = createDemoMode()
+    const analytics = createAnalytics(captureLanding(), demo)
+    vi.spyOn(analytics, "reportId").mockReturnValue("test-report-id")
+    const { tracker: passkeyTelemetry, bindEnvironment } = analytics.passkeys
+    bindEnvironment(() => earlier)
     const errors = await import("../../src/errors/errorModal")
     const { ErrorModalHost: Host } = await import("../../src/errors/ErrorModalHost")
-    act(() => root.render(<Host network={Network.SANDBOX} />))
+    root = (await import("../support/uiRoot")).uiRoot(container)
+    act(() =>
+      root.render(
+        <DemoModeContext.Provider value={demo}>
+          <AnalyticsContext.Provider value={analytics}>
+            <Host network={Network.SANDBOX} />
+          </AnalyticsContext.Provider>
+        </DemoModeContext.Provider>,
+      ),
+    )
     raise = (title) =>
       act(() => errors.showErrorModal({ title, message: "failed", showReport: true }))
     const fake = new FakePasskeyCeremony({

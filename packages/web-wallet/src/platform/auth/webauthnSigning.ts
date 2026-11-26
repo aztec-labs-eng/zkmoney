@@ -6,7 +6,7 @@ import {
   type PasskeyAssertResult,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
-import { activeSigningFlow, passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
 
 /**
  * The passkey signed, but not with the key this browser holds for it. The recorded key is wrong —
@@ -35,6 +35,9 @@ export interface SigningSteering {
   refused(): void
 }
 
+/** The passkey telemetry a signature runs under: its tracker and the flow that holds the screen. */
+export type SigningPasskeys = Pick<WalletPasskeys, "tracker" | "activeSigningFlow">
+
 /**
  * signFn for `WebAuthnAlphaAuthProvider`: assert with the 32-byte messageHash as the WebAuthn
  * challenge and convert the DER signature to the 64-byte low-S r||s the account contract
@@ -51,6 +54,7 @@ export interface SigningSteering {
  * passkey attempt, named for the proving flow that holds the screen when the signature is asked for.
  */
 export function makeWebauthnSignFn(
+  passkeys: SigningPasskeys,
   ceremony: PasskeyCeremony,
   rpId: string,
   credentialId: string,
@@ -60,12 +64,12 @@ export function makeWebauthnSignFn(
 ): (challenge: Buffer, opts?: SignChallengeOptions) => Promise<WebAuthnSignResult> {
   return async (challenge: Buffer, opts?: SignChallengeOptions) => {
     // Before any await: another flow can take the screen while the steering loads.
-    const flow = activeSigningFlow()
+    const flow = passkeys.activeSigningFlow()
     signing?.start()
     let result: WebAuthnSignResult
     try {
       const steer = await steering?.transports()
-      result = await passkeyTelemetry.track({ ceremony: "approve_tx", flow }, async (own) => {
+      result = await passkeys.tracker.track({ ceremony: "approve_tx", flow }, async (own) => {
         let assertion: PasskeyAssertResult
         try {
           assertion = await own(ceremony).assert({

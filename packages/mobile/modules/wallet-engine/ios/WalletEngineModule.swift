@@ -9,7 +9,7 @@ public final class WalletEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState")
+    Events("onState", "onStores")
 
     /// Starts the page if it is not running. Resolves with the page's last state, as JSON, or nil.
     AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
@@ -17,6 +17,7 @@ public final class WalletEngineModule: Module {
       let host = try Self.host ?? Self.makeHost(in: window)
       if let window { host.attach(to: window) }
       host.onState = { [weak self] json in self?.sendEvent("onState", ["state": json]) }
+      host.onStores = { [weak self] json in self?.sendEvent("onStores", ["values": json]) }
       return host.state
     }
 

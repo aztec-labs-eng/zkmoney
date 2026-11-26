@@ -1,8 +1,9 @@
 /** A token service reports the name, symbol and decimals its token's immutables commit to. */
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
+import type { OxideTokenImmutablesSource } from "../../../src/oxide/token/tokenRegistration.js"
 import { TokenService } from "../../../src/services/token/TokenService.js"
 
 const USDC: OxideTokenImmutables = {
@@ -14,23 +15,27 @@ const USDC: OxideTokenImmutables = {
   maxNoteAmount: 10n ** 12n,
 }
 
-function tokenServiceAt(address: AztecAddress): TokenService {
-  const service = Object.create(TokenService.prototype) as { contractAddress?: AztecAddress }
+function tokenServiceAt(
+  address: AztecAddress,
+  tokenImmutables?: OxideTokenImmutablesSource,
+): TokenService {
+  const service = Object.create(TokenService.prototype) as {
+    contractAddress?: AztecAddress
+    wallet?: { tokenImmutables?: OxideTokenImmutablesSource }
+  }
   service.contractAddress = address
+  service.wallet = { tokenImmutables }
   return service as unknown as TokenService
 }
 
 describe("TokenService token metadata", () => {
-  afterEach(() => TokenService.setImmutablesSource(undefined))
-
   it("reads a 6-decimal token's metadata from its immutables", async () => {
     const token = AztecAddress.fromNumberUnsafe(7)
     const asked: string[] = []
-    TokenService.setImmutablesSource(async (address) => {
+    const service = tokenServiceAt(token, async (address) => {
       asked.push(address.toString())
       return USDC
     })
-    const service = tokenServiceAt(token)
 
     expect(await service.fetchTokenInformation()).toEqual({
       address: token.toString(),

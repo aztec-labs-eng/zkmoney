@@ -20,9 +20,8 @@ import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremo
 import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { closeSession } from "../../../src/session/session"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import { testCore } from "../../support/page"
+import { testCore, closeTestSession } from "../../support/page"
 import {
   pageHide,
   passkeyTelemetryHarness,
@@ -56,7 +55,7 @@ beforeEach(async () => {
 afterEach(() => {
   ended?.abort()
   pageHide()
-  closeSession()
+  closeTestSession()
 })
 
 /** A flow over the test session; every outside call is a spy or the test's own. */

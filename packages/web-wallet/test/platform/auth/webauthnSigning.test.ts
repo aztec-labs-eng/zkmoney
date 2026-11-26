@@ -1,12 +1,17 @@
 // @vitest-environment node
 import { signatureMatchesKey, type PasskeyCeremony } from "@obsidion/passkey-web"
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
-import { type SigningSteering, makeWebauthnSignFn } from "../../../src/platform/auth/webauthnSigning"
+import {
+  type SigningSteering,
+  SignerKeyMismatchError,
+  makeWebauthnSignFn,
+} from "../../../src/platform/auth/webauthnSigning"
+import { createWalletPasskeys, type WalletPasskeys } from "../../../src/lib/passkeyTelemetry"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import { passkeyEvents } from "../../support/passkeyTelemetryHarness"
 
-const fireEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
+/** Passkeys whose reports nobody reads. */
+const unheard = createWalletPasskeys(() => {})
 
 const createRequest = {
   rpId: "localhost",
@@ -33,6 +38,7 @@ describe("makeWebauthnSignFn", () => {
     const created = await ceremony.create(createRequest)
     const events = signingEvents()
     const sign = makeWebauthnSignFn(
+      unheard,
       ceremony,
       "localhost",
       created.credentialId,
@@ -48,28 +54,19 @@ describe("makeWebauthnSignFn", () => {
 })
 
 describe("makeWebauthnSignFn passkey telemetry", () => {
-  /** This test's page load: the tracker and the sign function that reports to it, imported anew. */
-  let page: {
-    passkeyTelemetry: typeof import("../../../src/lib/passkeyTelemetry").passkeyTelemetry
-    holdSigningFlow: typeof import("../../../src/lib/passkeyTelemetry").holdSigningFlow
-    signing: typeof import("../../../src/platform/auth/webauthnSigning")
-  }
+  /** This test's page load: its passkeys, whose reports reach `fireEvent`. */
+  const fireEvent = vi.fn()
+  let passkeys: WalletPasskeys
 
-  beforeEach(async () => {
+  beforeEach(() => {
     fireEvent.mockClear()
-    vi.resetModules()
-    const { passkeyTelemetry, holdSigningFlow } = await import("../../../src/lib/passkeyTelemetry")
-    page = {
-      passkeyTelemetry,
-      holdSigningFlow,
-      signing: await import("../../../src/platform/auth/webauthnSigning"),
-    }
+    passkeys = createWalletPasskeys((props) => fireEvent("passkey_ceremony", props))
   })
 
   /** A fake the tracker hears, behind the tracker's wrapper. */
   const tracked = () => {
-    const inner = new FakePasskeyCeremony({ onRequest: page.passkeyTelemetry.requestHook })
-    return { inner, ceremony: page.passkeyTelemetry.wrap(inner) }
+    const inner = new FakePasskeyCeremony({ onRequest: passkeys.tracker.requestHook })
+    return { inner, ceremony: passkeys.tracker.wrap(inner) }
   }
 
   it("names the flow that asked, even when another takes the screen while the steering loads", async () => {
@@ -81,16 +78,17 @@ describe("makeWebauthnSignFn passkey telemetry", () => {
       learned: () => {},
       refused: () => {},
     }
-    const sign = page.signing.makeWebauthnSignFn(
+    const sign = makeWebauthnSignFn(
+      passkeys,
       ceremony,
       "localhost",
       created.credentialId,
       created.pubkey,
       steering,
     )
-    const releaseSend = page.holdSigningFlow("send")
+    const releaseSend = passkeys.holdSigningFlow("send")
     const signing = sign(Buffer.alloc(32, 7))
-    const releaseWithdraw = page.holdSigningFlow("withdraw")
+    const releaseWithdraw = passkeys.holdSigningFlow("withdraw")
     loadSteering()
     await signing
     releaseWithdraw()
@@ -105,7 +103,8 @@ describe("makeWebauthnSignFn passkey telemetry", () => {
     const created = await inner.create(createRequest)
     const other = await inner.create({ ...createRequest, userName: "@bob" })
     const events = signingEvents()
-    const sign = page.signing.makeWebauthnSignFn(
+    const sign = makeWebauthnSignFn(
+      passkeys,
       ceremony,
       "localhost",
       created.credentialId,
@@ -113,9 +112,7 @@ describe("makeWebauthnSignFn passkey telemetry", () => {
       undefined,
       events.report,
     )
-    await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(
-      page.signing.SignerKeyMismatchError,
-    )
+    await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(SignerKeyMismatchError)
     expect(events.seen).toEqual(["start", "end:failed"])
     expect(passkeyEvents(fireEvent)).toEqual([
       expect.objectContaining({
@@ -143,7 +140,13 @@ describe("makeWebauthnSignFn steering", () => {
   it("hands the caller's signal to the ceremony, so a cancel ends it before its prompt opens", async () => {
     const ceremony = new FakePasskeyCeremony()
     const created = await ceremony.create(createRequest)
-    const sign = makeWebauthnSignFn(ceremony, "localhost", created.credentialId, created.pubkey)
+    const sign = makeWebauthnSignFn(
+      unheard,
+      ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+    )
     const cancel = new AbortController()
     await sign(Buffer.alloc(32, 7), { signal: cancel.signal })
     expect(ceremony.assertRequests.at(-1)!.signal).toBe(cancel.signal)
@@ -166,6 +169,7 @@ describe("makeWebauthnSignFn steering", () => {
       }
       const steer = steering({ transports: ["usb"], inferred: true })
       const sign = makeWebauthnSignFn(
+        unheard,
         ceremony,
         "localhost",
         created.credentialId,

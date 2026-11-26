@@ -5,13 +5,13 @@ import { act } from "react"
 vi.mock("../../../../wallet-features/src/flows/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
 }))
-vi.mock("../../../src/ui/Skeletons", () => ({
+vi.mock("../../../src/ui/parts/Skeletons", () => ({
   BalanceSkeleton: () => null,
   TextSkeleton: () => null,
 }))
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { ProgressScreen } from "../../../src/features/cutover/ProgressScreen"
+import { ProgressScreen } from "../../../src/ui/cutover/ProgressScreen"
 import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 
 let root: Root | undefined

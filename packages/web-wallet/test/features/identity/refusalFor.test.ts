@@ -2,7 +2,7 @@
 /** Which passkey refusals offer a retry. */
 import * as errors from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
-import { refusalFor } from "../../../src/features/identity/PasskeyRefusal"
+import { refusalFor } from "../../../src/ui/identity/PasskeyRefusal"
 
 describe("refusalFor", () => {
   it("offers no retry where another attempt cannot help", () => {

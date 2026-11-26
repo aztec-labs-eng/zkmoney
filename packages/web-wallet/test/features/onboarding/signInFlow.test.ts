@@ -2,9 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { service } from "@obsidion/front-core"
 import { RESOLVE_DEBOUNCE_MS } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
-import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
-import { committed, seedDeviceKeys } from "../../support/page"
+import { committed, seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
   ceremonyRequired,
   confirmResult,
@@ -28,7 +27,7 @@ beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   for (const { ended } of opened) ended.abort()
   opened = []
-  closeSession()
+  closeTestSession()
 })
 
 describe("the arrival", () => {

@@ -1,6 +1,6 @@
 import { readIdentity, stageIdentity, type WalletIdentity } from "@obsidion/front-core"
-import { activeNamespace, namespaceOf, openedSession } from "../../src/session/session"
-import { seedDeviceKeys, testCore } from "./page"
+import { activeNamespace, namespaceOf } from "../../src/session/session"
+import { seedDeviceKeys, testCore, openedTestSession } from "./page"
 
 const ADDRESS = `0x${"1d".repeat(32)}`
 
@@ -12,7 +12,7 @@ export async function setIdentity(identity?: Partial<WalletIdentity> | null) {
   const { database, device } = testCore()
   const saved = identity ? { address: ADDRESS, claimedAt: 1, ...identity } : null
   await database.write(async (w) => stageIdentity(w, activeNamespace(device).prefix, saved))
-  await openedSession.get()?.identity.ready
+  await openedTestSession()?.identity.ready
 }
 
 /** The entered account and the passkey record that opened it under `rpId`. */
