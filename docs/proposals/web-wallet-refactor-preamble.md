@@ -18,7 +18,7 @@ Stop, and report back without implementing, in each case the guidelines' [When t
 
 - A change would alter `flow` values, and the task does not approve it.
 - An invariant seems to block the refactor. Do not work around it.
-- You would leave part of the slice's scope as a new issue. Solve it in the slice, or report it. A new issue needs the deferral cap below.
+- You would leave part of the slice's scope as a new issue. Solve it in the slice, or report it. A slice opens a new issue only when it closes at least as many.
 
 ## Rules the guidelines do not state
 
