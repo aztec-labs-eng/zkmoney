@@ -7,14 +7,15 @@
 import {
   contactRowFromEntry,
   isPaymentContactEntry,
-  isUserLabel,
   normalizeTag,
+  UNLABELED_L1_NAME,
   type Contact,
   type ContactRow,
   type InlineResolveResult,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import { shortenAddressSm } from "../shortenAddr"
+import copy from "./contactsView.copy"
 
 /** The cached type-ahead address is display-only; a commit persists it only when the
  *  fresh-manifest resolution confirms the same address for the same tag. */
@@ -148,17 +149,30 @@ export function removeIdentityOf(entry: Contact): {
   }
 }
 
+/**
+ * The name a view shows for a contact. An L1 wallet saved with no name shows none, never the
+ * `UNLABELED_L1_NAME` its record stores: the view puts its own word in its place.
+ */
+export function shownContactName(
+  contact: Pick<Contact, "name" | "addressKind">,
+): string | undefined {
+  return contact.addressKind === "ethereum-l1" && contact.name.trim() === UNLABELED_L1_NAME
+    ? undefined
+    : contact.name
+}
+
 /** Detail-header copy for an L1 wallet, matching DS `ContactRow` (`isL1`). */
 export function l1ContactHeader(entry: Contact): { title: string; subtitle: string } {
   const truncated = shortenAddressSm(entry.address)
-  return isUserLabel(entry.name)
-    ? { title: entry.name.trim(), subtitle: truncated }
+  const label = shownContactName(entry)?.trim()
+  return label
+    ? { title: label, subtitle: truncated }
     : { title: truncated, subtitle: "Ethereum wallet" }
 }
 
-/** Prefill for the L1 rename field: a real label, else empty (not "External Wallet"). */
+/** Prefill for the L1 rename field: a real label, else empty. */
 export function l1AliasDraft(entry: Contact): string {
-  return isUserLabel(entry.name) ? entry.name.trim() : ""
+  return shownContactName(entry)?.trim() ?? ""
 }
 
 /** The name a user gave a zk.money contact, if any. A contact saves under its tag, and a connect
@@ -174,7 +188,8 @@ export function l2ContactLabel(entry: Pick<Contact, "name" | "tag">): string | u
 export function contactDisplayName(
   contact: Pick<ContactRow, "name" | "tag" | "addressKind">,
 ): string {
-  if (contact.addressKind === "ethereum-l1") return contact.name
+  if (contact.addressKind === "ethereum-l1")
+    return shownContactName(contact) ?? copy.unlabeledWallet
   return l2ContactLabel(contact) ?? `@${contact.tag}`
 }
 

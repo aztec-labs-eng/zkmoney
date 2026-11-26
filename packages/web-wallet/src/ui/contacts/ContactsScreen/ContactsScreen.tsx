@@ -22,7 +22,7 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useBack } from "../../parts/hooks"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
+import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
 import { TagSearchBar } from "../TagSearchBar"
 import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
 import { useSession } from "../../../session/session"
@@ -59,7 +59,7 @@ function ContactGroup({
           <ContactRow
             key={c.id}
             tag={shownContactTag(c)}
-            name={c.name}
+            name={shownContactName(c)}
             isL1={c.addressKind === "ethereum-l1"}
             colors={avatarColors(shownContactTag(c))}
             avatarStyle={phone ? { fontSize: 28, fontWeight: 500 } : undefined}

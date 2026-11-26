@@ -128,7 +128,7 @@ export interface UpdateL1WalletContactInput {
   /** Identity of the row being edited. */
   originalAddress: string
   provider: string
-  /** New values. An empty/placeholder name falls back to "External Wallet". */
+  /** New values. An empty/placeholder name falls back to `UNLABELED_L1_NAME`. */
   name: string
   address: string
 }
@@ -152,16 +152,18 @@ const GENERIC_L1_PROVIDERS: ReadonlySet<string> = new Set(["", UNKNOWN_PROVIDER_
 const isGenericProvider = (provider: string | undefined): boolean =>
   !provider || GENERIC_L1_PROVIDERS.has(provider)
 
-/** Display-name placeholder written for an L1 wallet with no user label / known wallet name. */
-export const L1_PLACEHOLDER_NAME = "External Wallet"
+/**
+ * The name an L1 wallet's record stores when it has no user label or known wallet name. It is a
+ * stored value, not a word: every build's records carry it, so it never changes, and read paths
+ * compare against it. A view shows its own word in its place (wallet-features' `shownContactName`).
+ */
+export const UNLABELED_L1_NAME = "External Wallet"
 /**
  * Whether an L1 wallet name is a real user label — non-empty (after trimming) and
- * not the "External Wallet" placeholder. The source of truth for the "show
- * the label, else the address" rule; the DS `ContactRow` mirrors this exact
- * rule (kept in lockstep by hand — it can't import front-core).
+ * not `UNLABELED_L1_NAME`.
  */
 export const isUserLabel = (name: string | null | undefined): boolean =>
-  !!name && name.trim().length > 0 && name.trim() !== L1_PLACEHOLDER_NAME
+  !!name && name.trim().length > 0 && name.trim() !== UNLABELED_L1_NAME
 
 /**
  * Whether two L1 provider slugs identify the same wallet for the same address.
@@ -201,7 +203,7 @@ const isDeletedL1 = (contact: Contact): boolean => contact.l1Wallet?.deletedAt !
 /**
  * Merge rule for the display name of two same-address L1 contacts. A user-given
  * label outranks an auto-derived deposit/provider name; among the same rank a
- * real label beats the "External Wallet" placeholder; the incoming (newer) side
+ * real label beats `UNLABELED_L1_NAME`; the incoming (newer) side
  * wins ties so a rename takes effect.
  */
 const mergeL1Name = (existing: Contact, incoming: Contact): string => {
@@ -652,7 +654,7 @@ export function updateL1WalletContact(
   id: () => string,
 ): Changed<Contact> {
   const trimmedName = input.name.trim()
-  const name = isUserLabel(trimmedName) ? trimmedName : L1_PLACEHOLDER_NAME
+  const name = isUserLabel(trimmedName) ? trimmedName : UNLABELED_L1_NAME
   const userLabeled = isUserLabel(trimmedName) ? true : undefined
   const addressChanged = normalizeAddress(input.originalAddress) !== normalizeAddress(input.address)
 

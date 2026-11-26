@@ -15,7 +15,11 @@ import {
 import { PhoneIcon } from "../parts/PhoneIcon"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { filterContacts, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  filterContacts,
+  shownContactName,
+  shownContactTag,
+} from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
 
 /**
@@ -157,7 +161,7 @@ export function TagSearchBar({
               key={c.id}
               className="ww-search__row"
               tag={shownContactTag(c)}
-              name={c.name}
+              name={shownContactName(c)}
               isL1={c.addressKind === "ethereum-l1"}
               colors={avatarColors(shownContactTag(c))}
               trailing={
