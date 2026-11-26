@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom"
 import { atOrBelow, SecondaryPage } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
-import { isDemoMode } from "../../../dev/demoFlag"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
@@ -37,7 +36,7 @@ export function EarningsCalculatorScreen() {
 function Calculator() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   const phone = usePhoneLayout()
   // At the compact width the form and the chart no longer fit side by side, so they stack as on a phone.
   const stacked = useMediaQuery(atOrBelow("compact"))

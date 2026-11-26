@@ -4,14 +4,7 @@
  * decides both, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
-import {
-  seedDeviceKeys,
-  testPage,
-  testCore,
-  closeTestSession,
-  pageRoot,
-  openedTestSession,
-} from "../support/page"
+import { seedDeviceKeys, testPage, testCore, closeTestSession, pageRoot } from "../support/page"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
