@@ -145,6 +145,7 @@ export async function bootWallet(
           networkId: identity.rollupAddress,
           contractService,
           prover: heardTurns(engine.prover, page.payment),
+          tokenImmutables: (token) => engine.chain.tokenImmutablesOf(token.toString()).read(),
         },
       ),
     )

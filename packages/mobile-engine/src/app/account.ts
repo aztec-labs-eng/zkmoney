@@ -17,7 +17,6 @@ import {
   deriveStealthKey,
   keyedService,
   accountContacts,
-  portalTokenImmutables,
   resolveTagViaRegistry,
   scanSipaDeposits,
   setupSipaDiscovery,
@@ -37,7 +36,6 @@ import {
   readDeploymentTable,
   sipaNullifierHidingKey,
   type ObsidionWallet,
-  type OxideTokenImmutables,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { defineChain, erc20Abi, type Address, type PublicClient } from "viem"
@@ -102,7 +100,7 @@ const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K)
   return value
 }
 
-/** Signs accounts in on `ctx`'s wallet, and tells the sdk where a token's immutables are read. */
+/** Signs accounts in on `ctx`'s wallet. */
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, l1Scans, network, l1ChainId } = ctx
   const contracts = wallet.contractService
@@ -128,15 +126,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const txAmountCap = page.query<[string], bigint>("txAmountCap", {
     load: (portal) => portalAt(portal).getTxAmountCap(),
   })
-  const tokenImmutables = page.query<[string], OxideTokenImmutables>("tokenImmutables", {
-    load: async (token, signal) => {
-      const { bridges } = (await deployment().read(signal)).deployment
-      const bridge = bridges.find((b) => same(b.l2Token, token))
-      if (!bridge) throw new WalletError("config.invalid", `no bridge lists the token ${token}`)
-      return portalTokenImmutables(portalAt(bridge.portal), bridge.tuple.l2TokenImmutables)
-    },
-  })
-  TokenService.setImmutablesSource((token) => tokenImmutables(token.toString()).read())
 
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await deployment().read()).pinned.tuple
@@ -183,11 +172,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const recipient = account.getAddress()
 
     const mainToken = required(tuple, "l2Token")
-    await TokenService.ensureImmutablesStored(
-      wallet,
-      contracts,
-      AztecAddress.fromStringUnsafe(mainToken),
-    )
+    await wallet.ensureTokenImmutablesStored(contracts, AztecAddress.fromStringUnsafe(mainToken))
     const sponsorFpc = await contracts.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
     await setupSipaDiscovery({
       pxe: wallet.pxe as never,
@@ -195,7 +180,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       scans: deploymentScans(page.query, () => l1Scans, ctx.saved),
       publicClient: l1Scans,
       tuple,
-      network,
       ...(sponsorFpc && { sponsorFpc }),
     })
     const main = await TokenService.create(wallet, account)
