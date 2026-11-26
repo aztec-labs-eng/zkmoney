@@ -7,9 +7,8 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import type { Session } from "@obsidion/front-core"
-import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { confirmResult, flush, named, nameless } from "../../support/signIn"
 import { deferred, signInSuite } from "../../support/signInFlow"
 
@@ -126,7 +125,7 @@ describe("a sign-in that commits", () => {
 
     // The reloaded document, opened under the account the first one committed.
     first.ended.abort()
-    closeSession()
+    closeTestSession()
     await seedDeviceKeys({ storageId: PAGE })
     const reloaded = await open("handle=cris", { start: false })
     reloaded.io.enterWithPasskey.mockResolvedValueOnce(nameless(reloaded.session))

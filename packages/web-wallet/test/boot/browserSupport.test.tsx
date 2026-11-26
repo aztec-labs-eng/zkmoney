@@ -6,7 +6,7 @@ import { SIMD_PROBE } from "../../src/browserSupport"
 const h = vi.hoisted(() => ({ walletBootLoaded: vi.fn() }))
 vi.mock("../../src/walletBoot", () => {
   h.walletBootLoaded()
-  return { default: () => <div>Wallet boot</div> }
+  return { startWalletBoot: () => () => <div>Wallet boot</div> }
 })
 
 const FEATURES: [string, object, string, string, string][] = [

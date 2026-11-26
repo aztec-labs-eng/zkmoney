@@ -31,7 +31,7 @@ import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen
 import styles from "./ContactsScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 
-const NO_SOURCES: ContactActivitySources = {}
+const NO_SOURCES: Readonly<ContactActivitySources> = {}
 
 function ContactGroup({
   label,

@@ -1,5 +1,4 @@
 import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi } from "vitest"
 import {
   createRotationMarks,
@@ -26,6 +25,7 @@ import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { sandboxConfig } from "../../../support/seedBootConfig"
+import { pageRoot } from "../../../support/page"
 
 const ACCOUNT = "0xabc"
 const SOURCE = "0x" + "05".repeat(20)
@@ -108,7 +108,7 @@ describe("the upgrade lock", () => {
     }
     const session = (await import("../../../support/session")).openTestSession({ config })
     await loadRecords(session.rotationMarks.view)
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     act(() => root.render(createElement(Probe)))
     await closeWalletStore()
 

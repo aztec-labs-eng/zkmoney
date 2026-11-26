@@ -51,7 +51,7 @@ import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { askRules } from "../../../app/askRules"
@@ -373,6 +373,7 @@ export function ManualSweepAction({
   /** Whether to say why the sweep is held; false where the surface already states the reason. */
   showReason?: boolean
 }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const feeSymbol =
     useDepositTokens(session, "registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
@@ -482,7 +483,10 @@ export function ManualSweepAction({
         return
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
-      fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
+      analytics.fireEvent("action_failed", {
+        action: "registration_deposit",
+        code: failureCode(err),
+      })
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: errorMessage(err) })
         return

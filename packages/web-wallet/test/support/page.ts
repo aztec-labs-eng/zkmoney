@@ -1,7 +1,10 @@
 import { createPace } from "@obsidion/core/cadence"
+import { createElement } from "react"
+import type { Root } from "react-dom/client"
 import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
+import { QueryClient } from "@tanstack/react-query"
 import {
   createPageWallet,
   createProver,
@@ -40,6 +43,12 @@ import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
 import { signInDeps } from "../../src/app/signInDeps"
 import { signupFront } from "../../src/app/signupFront"
+import {
+  closeSession,
+  currentSession,
+  CurrentSessionContext,
+  type CurrentSession,
+} from "../../src/session/currentSession"
 import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
@@ -84,6 +93,12 @@ import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
 import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
 import { createWalletPrompt } from "@obsidion/front-core"
+import type { TabState } from "../../src/platform/storage/activeTab"
+import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
+import { uiRoot } from "./uiRoot"
+import { testAnalytics } from "./analytics"
+import { testDemo } from "./demo"
+import type { Analytics } from "../../src/lib/analytics"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -96,7 +111,13 @@ export const testScreenings = (screener: AddressScreener = passThroughScreener) 
 const never = (name: string) =>
   service(name, { from: [], retry: "manual" }, () => new Promise<never>(() => {}))
 
-type Core = { database: Database; device: Device; sessionLock: SessionLock }
+type Core = {
+  database: Database
+  device: Device
+  sessionLock: SessionLock
+  current: CurrentSession
+  analytics: Analytics
+}
 
 /** `test/setup.ts` reloads its device keys before each test. */
 const TEST_PAGE = Symbol.for("zk.money/test-page")
@@ -105,8 +126,8 @@ const TEST_PAGE = Symbol.for("zk.money/test-page")
 const unopened = () => undefined
 
 /**
- * The suite's page database, device keys and session lock, built on first use. The device keys
- * load at once, ahead of every write made through the database.
+ * The suite's page database, device keys, session lock and current session, built on first use.
+ * The device keys load at once, ahead of every write made through the database.
  */
 export function testCore(): Core {
   const holder = globalThis as { [TEST_PAGE]?: Core }
@@ -114,7 +135,13 @@ export function testCore(): Core {
     const database = openDatabase(opfsBackend)
     const device = deviceState(database)
     void device.load().then(undefined, unopened)
-    holder[TEST_PAGE] = { database, device, sessionLock: sessionLock() }
+    holder[TEST_PAGE] = {
+      database,
+      device,
+      sessionLock: sessionLock(),
+      current: currentSession(),
+      analytics: testAnalytics(),
+    }
   }
   return holder[TEST_PAGE]
 }
@@ -125,8 +152,29 @@ export function pageOver(database: Database): Core {
   if (database === core.database) return core
   const device = deviceState(database)
   void device.load().then(undefined, unopened)
-  return { database, device, sessionLock: core.sessionLock }
+  return { ...core, database, device }
 }
+
+/** The suite page's open session, if any. */
+export const openedTestSession = () => testCore().current.open.get()
+
+/** Closes the suite page's session; the page still serves the account it served. */
+export const closeTestSession = () => closeSession(testCore().current)
+
+/**
+ * Closes the suite page's session and forgets the account it served, for a suite whose tests each
+ * import the wallet's modules afresh as a new page.
+ */
+export function leaveTestPage(): void {
+  closeTestSession()
+  testCore().current.served = undefined
+}
+
+/** A root whose trees render under the suite page's session, as the wallet entry's do. */
+export const pageRoot = (container: Element | DocumentFragment): Root =>
+  uiRoot(container, (children) =>
+    createElement(CurrentSessionContext.Provider, { value: testCore().current }, children),
+  )
 
 /** The suite page's device keys as saved. */
 export const committed = () => testCore().device.get()
@@ -160,7 +208,7 @@ function lazy<T extends object>(build: () => T): T {
 
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
-  ...browserHost(),
+  ...browserHost(testCore().current, testCore().analytics, testDemo()),
   identityMap: browserIdentityMap,
   authErrors: browserAuthErrors,
   now: () => Date.now(),
@@ -180,7 +228,12 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const provers = browserProvers(noirWasm, browserHost().telemetry)
+  const provers = browserProvers(
+    noirWasm,
+    browserHost(testCore().current, testCore().analytics, testDemo()).telemetry,
+  )
+  // Suites run as the active tab; takeover suites revoke it.
+  const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
   const pace = createPace()
   const visible = memoryStore(true).readonly
@@ -192,6 +245,7 @@ export function testPage(
     ...testCore(),
     config,
     chain,
+    demo: testDemo(),
     ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
@@ -243,7 +297,7 @@ export function testPage(
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
-      ...browserHost(),
+      ...browserHost(testCore().current, testCore().analytics, testDemo()),
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
@@ -282,6 +336,10 @@ export function testPage(
       query,
     ),
     activeTab: { attempts: 0 },
+    tabState,
+    freshOrigin: createFreshOrigin(),
+    endpointHolds: memoryStore(0),
+    queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
     // A suite's page reads no slot grid.

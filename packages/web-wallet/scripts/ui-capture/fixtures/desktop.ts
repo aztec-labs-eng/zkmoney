@@ -3,14 +3,13 @@ import type { SipaDeposit, Session } from "@obsidion/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { isDemoMode } from "../../../src/dev/demoFlag"
 import {
   DEMO_L1_FUNDER,
   DEMO_L1_TOKEN,
   DEMO_L2_ADDRESS,
   demoStealthKey,
 } from "../../../src/dev/demoFixtures"
-import { captureSession } from "./control"
+import { captureDemo, captureSession } from "./control"
 import { ROLLUP, SIPA, SIPA_NEXT } from "./data"
 
 // The desktop launcher's approved send that never reports a hash. `unresolved-funded` also lands the late transfer.
@@ -22,7 +21,7 @@ const LATE_TRANSFER_MS = 5000
 
 /** `?desktopFixture=`, latched for the tab like `flowFixture`; `off` clears it. */
 export function desktopState(): DesktopState | null {
-  if (!isDemoMode()) return null
+  if (!captureDemo.active()) return null
   const requested = new URLSearchParams(location.search).get("desktopFixture")
   if (requested === "off") {
     sessionStorage.removeItem(KEY)

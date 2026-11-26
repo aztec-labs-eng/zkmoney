@@ -8,12 +8,12 @@ import {
   openWalletStore,
   walletStorage,
 } from "../../src/platform/storage/walletStorage"
-import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
+import { activeNamespace, switchSession } from "../../src/session/session"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
-import { reloadDevice, testCore, testPage } from "../support/page"
+import { reloadDevice, testCore, testPage, closeTestSession } from "../support/page"
 
 afterEach(() => {
-  closeSession()
+  closeTestSession()
   vi.restoreAllMocks()
 })
 
@@ -53,7 +53,7 @@ describe("the rollup migration's page-wide stores", () => {
     const listen = vi.spyOn(getOldVersionWithdrawalStore(webStorage), "onListChanged")
     for (let i = 0; i < 2; i++) {
       switchSession(activeNamespace(testCore().device), deps).feedBase.get()
-      closeSession()
+      closeTestSession()
     }
     expect(listen).toHaveBeenCalledOnce()
   })

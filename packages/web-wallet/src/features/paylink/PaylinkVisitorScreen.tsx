@@ -21,8 +21,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
-import { markTicketChannel } from "../../lib/trafficSource"
+import { useAnalytics } from "../../lib/analytics"
 import { shortL1Addr, usdFigure } from "../../ui/format"
 import { BalanceSkeleton } from "../../ui/Skeletons"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel/NotificationsPanel"
@@ -105,6 +104,7 @@ export function PaylinkVisitorScreen({
   /** Reads the link's status again. */
   onRetryStatus: () => void
 }) {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
   const session = useSession()
@@ -146,7 +146,7 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
-  useOpened(() => reportLanding("paylink"))
+  useOpened(() => analytics.reportLanding("paylink"))
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
@@ -238,8 +238,8 @@ export function PaylinkVisitorScreen({
   const reportTicketStart = () => {
     if (ticketShown.current) return
     ticketShown.current = true
-    markTicketChannel()
-    fireOnboardingEvent("onboarding_started", { entry: "ticket" })
+    analytics.landing.markTicket()
+    analytics.fireOnboardingEvent("onboarding_started", { entry: "ticket" })
   }
 
   /**
@@ -252,7 +252,10 @@ export function PaylinkVisitorScreen({
     if (!paid && eligibility !== undefined && eligibility !== "eligible") return false
     // The link pays the name only with its amount in the marker: a later read never reaches it.
     if (ticket && paid && amount === undefined) return false
-    fireEvent("paylink_visitor_chose", { choice: "account", ticket: !paid && ticketOffered })
+    analytics.fireEvent("paylink_visitor_chose", {
+      choice: "account",
+      ticket: !paid && ticketOffered,
+    })
     if (ticket) {
       stashTicketSignup(tabStash, {
         fragment: link.fragment,
@@ -270,7 +273,7 @@ export function PaylinkVisitorScreen({
       })
     } else clearTicketSignup(tabStash)
     if (ticket && paid) reportTicketStart()
-    if (ticket) markTicketChannel()
+    if (ticket) analytics.landing.markTicket()
     setTicketSignup(ticket)
     setCashOut(false)
     setSignup(true)
@@ -290,7 +293,7 @@ export function PaylinkVisitorScreen({
     if (offer === undefined || voucherUnread) return
     if (resumable && peekTicketSignup(tabStash)?.fragment === link.fragment) {
       resumed.current = true
-      markTicketChannel()
+      analytics.landing.markTicket()
       setTicketSignup(true)
       setSignup(true)
     } else if (resumable || (sentHere && eligibility === "eligible")) {
@@ -408,7 +411,10 @@ export function PaylinkVisitorScreen({
                 !known || !canCashOut || signup || (!unreadable && (!deps || claimWait !== 0)),
               onClick: () => {
                 if (unreadable) return onRetryStatus()
-                fireEvent("paylink_visitor_chose", { choice: "ethereum", ticket: ticketOffered })
+                analytics.fireEvent("paylink_visitor_chose", {
+                  choice: "ethereum",
+                  ticket: ticketOffered,
+                })
                 setCashOut(true)
               },
               pending: externalPending,

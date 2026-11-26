@@ -1,21 +1,17 @@
 // Guard: link recovery waits for a new link's create before it runs.
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { asOperation } from "../../support/handOff"
+import { pageRoot } from "../../support/page"
 
 const h = vi.hoisted(() => ({
   recoverSponsoredLink: vi.fn(),
-  fireEvent: vi.fn(),
 }))
 
 vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: (...args: unknown[]) =>
     asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
-}))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: h.fireEvent,
-  failureCode: () => "unknown",
 }))
 
 const { LinkRecoverModal } = await import("../../../src/features/paylink/LinkRecoverModal")
@@ -57,7 +53,7 @@ describe("LinkRecoverModal", () => {
     h.recoverSponsoredLink.mockResolvedValue(undefined)
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {

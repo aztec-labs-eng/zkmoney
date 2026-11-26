@@ -123,8 +123,8 @@ export function SavingsMoveDetailModal({
   onWithdraw?: () => void
   onClose: () => void
 }) {
-  const { config } = useSession().page
-  const { l1TxUrl, l1AddressUrl } = l1Links(config)
+  const { config, demo } = useSession().page
+  const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
   const vaultSwapped = move.intoHoldingId !== undefined
   const into = move.direction === "in"
   const vault = (held?: HoldingPrice) =>

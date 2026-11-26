@@ -1,3 +1,4 @@
+import { useAnalytics } from "../../../lib/analytics"
 import { useEffect, useRef, useState } from "react"
 import { useLocation } from "react-router-dom"
 import {
@@ -16,7 +17,7 @@ import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { useSession } from "../../../session/session"
-import { stampLandingSource, withLandingSource } from "../../../lib/trafficSource"
+import type { Landing } from "../../../lib/trafficSource"
 import {
   inAppCardShown,
   inAppCardTapped,
@@ -37,9 +38,14 @@ type WayOut =
  * fragment; the app's own menu opens the whole address; nothing carries this browser's storage or
  * router memory, so there only the link the user was sent can start again.
  */
-function wayOut(path: string | undefined, routerState: unknown, grant: string | undefined): WayOut {
+function wayOut(
+  landing: Landing,
+  path: string | undefined,
+  routerState: unknown,
+  grant: string | undefined,
+): WayOut {
   const { origin, pathname, search, hash } = window.location
-  const url = withLandingSource(`${origin}${path ?? `${pathname}${search}`}`)
+  const url = landing.withSource(`${origin}${path ?? `${pathname}${search}`}`)
   const href = currentOpenInBrowserHref(url)
   if (!href) return { kind: "none" }
   if (hash || new URLSearchParams(search).get("next")?.includes("#")) return { kind: "hint" }
@@ -68,9 +74,15 @@ export function OpenInBrowser({
   mode?: InAppUpFront
   telemetry?: InAppCardContext
 }) {
+  const analytics = useAnalytics()
   const { state } = useLocation()
-  const { signup, page } = useSession()
-  const way = wayOut(path, state, signup.pageGrantToken(new URL(window.location.href)))
+  const { signup } = useSession()
+  const way = wayOut(
+    analytics.landing,
+    path,
+    state,
+    signup.pageGrantToken(new URL(window.location.href)),
+  )
   const linkDropped = currentAppDropsOpenLink()
   const { copied, copy } = useCopy()
   const [copyFailed, setCopyFailed] = useState(false)
@@ -80,16 +92,16 @@ export function OpenInBrowser({
   // Routing may have dropped the landing's stamp; the app's own menu opens the address bar.
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
-    if (way.kind !== "none") stampLandingSource()
-  }, [way.kind])
+    if (way.kind !== "none") analytics.landing.stamp()
+  }, [way.kind, analytics])
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
-    if (counted) inAppCardShown(page.platform.telemetry, counted)
+    if (counted) inAppCardShown(analytics, counted)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944 once per card and screen
   }, [counted?.when, counted?.screen])
 
   const copyLink = async (url: string) => {
-    if (counted) inAppCardTapped(counted, "copy_link")
+    if (counted) inAppCardTapped(analytics, counted, "copy_link")
     const mine = ++latestCopy.current
     setCopyFailed(false)
     const ok = await copy(url)
@@ -129,7 +141,7 @@ export function OpenInBrowser({
                 className={`zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ${styles.open}`}
                 data-testid="open-in-browser-link"
                 href={way.href}
-                onClick={() => counted && inAppCardTapped(counted, "open_link")}
+                onClick={() => counted && inAppCardTapped(analytics, counted, "open_link")}
               >
                 <span className="zkm-primary-btn__label">{COPY.open}</span>
               </a>
@@ -153,7 +165,7 @@ export function OpenInBrowser({
                 className="ww-invite__link"
                 data-testid="update-chrome-maybe"
                 href={PLAY_STORE_CHROME_URL}
-                onClick={() => counted && inAppCardTapped(counted, "update_link")}
+                onClick={() => counted && inAppCardTapped(analytics, counted, "update_link")}
               >
                 {UPDATE.maybeLink}
               </a>

@@ -16,10 +16,12 @@ import {
   type Session,
   type SessionDeps,
 } from "@obsidion/front-core"
-import { useSessionOf } from "@obsidion/front-core/react"
+import { useSessionOf, useStore } from "@obsidion/front-core/react"
 import type { CommitSecretInput, ObsidionAccount } from "@obsidion/sdk"
+import { useContext } from "react"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
+import { CurrentSessionContext, type CurrentSession } from "./currentSession"
 
 export const namespaceOf = (id: string | null): Namespace => ({
   id,
@@ -30,27 +32,18 @@ export const namespaceOf = (id: string | null): Namespace => ({
 export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =>
   namespaceOf(device.get().storageId)
 
-/** The deps of this page's session for a namespace: `app/sessionDeps.ts` builds them. */
-export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) => SessionDeps
+/**
+ * The page's current session, and the deps of a new one for a namespace: `app/sessionDeps.ts`
+ * builds them.
+ */
+export interface PageSessionDeps {
+  current: CurrentSession
+  open(namespace: Namespace, handoff?: ObsidionAccount): SessionDeps
+}
 
 /** The page's one way to change sessions; `app/sessionDeps.ts` builds it over the page's deps. */
 export interface PageSessions {
   switchTo(namespace: Namespace, handoff?: ObsidionAccount): Session
-}
-
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const current = memoryStore<Session | null>(null)
-/** The first account this page served: no other account's stores open before it reloads. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let pageAccount: string | undefined
-
-/** The open session: null before boot opens one and once sign-out closes it. */
-export const openedSession: ReadonlyStore<Session | null> = current.readonly
-
-/** Whether the committed account is not the one this page served, so the page must reload. */
-export function servesAnotherAccount(device: ReadonlyStore<DeviceState>): boolean {
-  const id = device.get().storageId
-  return id !== null && pageAccount !== undefined && id !== pageAccount
 }
 
 /** The session a switch makes current, and the open one it replaces when it opens one. */
@@ -61,8 +54,9 @@ function nextSession(
   sessions: PageSessionDeps,
   handoff?: ObsidionAccount,
 ): Switch {
-  const open = current.get()
-  if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
+  const { current } = sessions
+  const open = current.open.get()
+  if (namespace.id !== null && (current.served ??= namespace.id) !== namespace.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
     return open ? { next: open } : nextSession(namespaceOf(null), sessions)
   }
@@ -73,7 +67,7 @@ function nextSession(
     if (handoff) open.account?.handOff(handoff)
     return { next: open }
   }
-  return { next: openSession(sessions(namespace, handoff)), replaces: open }
+  return { next: openSession(sessions.open(namespace, handoff)), replaces: open }
 }
 
 /**
@@ -91,7 +85,7 @@ export function switchSession(
   const { next, replaces } = nextSession(namespace, sessions, handoff)
   if (replaces === undefined) return next
   replaces?.close()
-  current.set(next)
+  sessions.current.open.set(next)
   return next
 }
 
@@ -101,16 +95,6 @@ export function switchSession(
  */
 export const handOffAccount = (session: Session, account: ObsidionAccount): Session =>
   session.page.switchTo(activeNamespace(session.device), account)
-
-/** Stops the open session's work for a page that is leaving; it stays current for the last render. */
-export function stopSession(): void {
-  current.get()?.close()
-}
-
-export function closeSession(): void {
-  current.get()?.close()
-  current.set(null)
-}
 
 /** Resolves once each store the first render reads has loaded or failed. */
 export const sessionLoaded = async (open: Session): Promise<void> =>
@@ -126,10 +110,11 @@ export async function followSavedSession(
   sessions: PageSessionDeps,
 ): Promise<void> {
   const namespace = activeNamespace(device)
+  const current = sessions.current.open
   const open = current.get()
   const { next, replaces } =
     namespace.id === null && open && open.namespace.id !== null
-      ? { next: openSession(sessions(namespace)), replaces: open }
+      ? { next: openSession(sessions.open(namespace)), replaces: open }
       : nextSession(namespace, sessions)
   replaces?.close()
   await sessionLoaded(next)
@@ -156,9 +141,6 @@ export async function commitSecret(
   return { generation, session: session.page.switchTo(activeNamespace(session.device)) }
 }
 
-/** The open session's account record; none for a visitor or before a session opens. */
-export const accountsOfSession = () => current.get()?.accountRecord ?? null
-
 /**
  * The committed account's record. A sign-in commits before the page switches to it, so a commit
  * of another account than `session`'s writes to that account's own namespace.
@@ -180,5 +162,14 @@ export function signedInAccount(
   return record
 }
 
+const NO_OPEN_SESSION: ReadonlyStore<Session | null> = memoryStore(null).readonly
+const useOpened = () => useContext(CurrentSessionContext)?.open ?? NO_OPEN_SESSION
+
+/**
+ * The open session: null before the page is built, before boot opens one, and once sign-out closes
+ * it.
+ */
+export const useOpenSession = (): Session | null => useStore(useOpened())
+
 /** The open session; a view renders only once boot opens one. */
-export const useSession = (): Session => useSessionOf(current.readonly)
+export const useSession = (): Session => useSessionOf(useOpened())

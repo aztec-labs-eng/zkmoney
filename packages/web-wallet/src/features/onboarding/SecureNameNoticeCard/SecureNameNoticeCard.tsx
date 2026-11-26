@@ -69,7 +69,6 @@ import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registr
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
-import { isDemoMode } from "../../../dev/demoFlag"
 
 /** A direct link, which Home claims without a tap; an email link's sign-in needs one. */
 
@@ -181,7 +180,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const chainNow = usePolledChainSeconds(session, stashedLink !== null)
   const opensAt = stashedLink?.claimableFrom ?? undefined
   const countdown = useClaimCountdown(session, claimWaitSeconds(opensAt, chainNow), chainNow)
-  const claimOpen = useActionVerdict(session, "claim", isDemoMode()) === "open"
+  const claimOpen = useActionVerdict(session, "claim", session.page.demo.active()) === "open"
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
