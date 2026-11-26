@@ -5,29 +5,34 @@
   width: 100%;
   max-width: var(--shell-content-width);
 }
+/* The Popover anchors under its trigger, so the row must not stretch it. */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+/* Two cards side by side while each holds its line whole, else one column. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  gap: var(--space-12);
+}
+.day {
+  display: flex;
+  flex-direction: column;
+}
 .list {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
 }
-/* Requests: the way to the full contacts list. */
-:global(.zkm-btn-reset).contacts {
-  align-self: flex-start;
-  padding: var(--space-4) 0;
-  font-size: var(--font-size-14);
-  font-weight: 600;
-  color: var(--blue-400);
+.handle {
+  align-self: center;
+  margin-bottom: var(--space-16);
 }
-@media (max-width: 640px) {
-  /* The summary takes its own full-width line under the avatars and count. */
-  :global(.ww-shell) :global(.ww-noncontacts-entry).requestsEntry {
-    flex-wrap: wrap;
-  }
-  .requestsEntry :global(.ww-noncontacts-entry__count) {
-    margin-left: auto;
-  }
-  .requestsEntry :global(.ww-noncontacts-entry__text) {
-    order: 1;
-    flex-basis: 100%;
-  }
+.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-8) var(--space-4) 0;
 }

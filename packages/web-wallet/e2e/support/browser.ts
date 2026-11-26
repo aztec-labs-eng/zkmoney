@@ -316,7 +316,7 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
  * covers both, so none outlives the call: when two pending actions reach a locator handler at the
  * same moment, Playwright resumes only one, and the other waits out its whole timeout.
  */
-export async function raceErrorModal(page: Page, successText: string, timeout = 300_000) {
+export async function raceErrorModal(page: Page, successText: string | RegExp, timeout = 300_000) {
   const success = page.getByText(successText)
   const alert = page.getByRole("alertdialog").filter({ visible: true })
   // `first()` picks in page order, so a hidden match must not be in the running.

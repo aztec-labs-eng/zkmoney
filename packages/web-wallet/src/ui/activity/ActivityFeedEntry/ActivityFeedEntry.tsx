@@ -1,0 +1,171 @@
+import {
+  ActivityFeedRow,
+  GradientInitialAvatar,
+  avatarColors,
+  type ActivityTileTone,
+} from "@obsidion/web-ds"
+import type { FeedItem, MoveItem } from "@obsidion/front-core"
+import { useEnsName } from "@obsidion/front-core/react"
+import { fmt } from "../../../lib/fmt"
+import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import { rowTimestamp } from "../../format"
+import { useRequestRow, useRowBehavior, type Of } from "../ActivityRow/ActivityRow"
+import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
+import rowCopy from "../ActivityRow.copy"
+import {
+  activityStatus,
+  activityType,
+  type ActivityType,
+} from "../../../features/activity/activityView"
+import { CoinIcon } from "../../CoinIcon/CoinIcon"
+import { usePhoneLayout } from "../../usePhoneLayout"
+import {
+  entryLine,
+  entryWords,
+  moveWords,
+  rowFigure,
+  rowTitle,
+  type EntryWords,
+  type VaultFaces,
+  type WordsContext,
+} from "./entryWords"
+import copy from "./ActivityFeedEntry.copy"
+
+export type { VaultFace, VaultFaces } from "./entryWords"
+
+const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
+  sent: { icon: "arrow-right-up-line", tone: "out" },
+  received: { icon: "arrow-left-down-line", tone: "in" },
+  deposits: { icon: "arrow-down-line", tone: "in" },
+  withdrawals: { icon: "expand-right-line", tone: "out" },
+  moves: { icon: "arrow-left-right-fill", tone: "move" },
+}
+
+/** What a feed entry reads from the wallet, handed down by the feature that renders it. */
+export interface EntrySource {
+  vaults: VaultFaces
+  config: WordsContext["config"]
+  ensNames: Parameters<typeof useEnsName>[1]
+}
+
+function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): EntryWords {
+  const host = useActivityHost()
+  const recipient = item.kind === "withdrawal" ? item.record.recipient : undefined
+  const ensName = useEnsName(recipient, ensNames)
+  return entryWords(item, { host, config, ensName: ensName ?? undefined, vaults })
+}
+
+/** Each kind's button name, as the feed's rows have always named it. */
+const ARIA: Record<FeedItem["kind"], string> = {
+  tx: rowCopy.aria.transaction,
+  link: rowCopy.aria.transaction,
+  paidLink: rowCopy.aria.requestLink,
+  request: rowCopy.aria.request,
+  withdrawal: rowCopy.aria.withdrawal,
+  withdrawalGroup: rowCopy.aria.withdrawal,
+  oldVersionWithdrawal: rowCopy.aria.oldVersionWithdrawal,
+  upgrade: rowCopy.aria.upgrade,
+  deposit: rowCopy.aria.deposit,
+  bridgeIn: rowCopy.aria.bridgeIn,
+  move: moveRowCopy.open,
+  tagPurchase: rowCopy.aria.tagPurchase,
+  registration: rowCopy.aria.registration,
+}
+
+function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type: ActivityType }) {
+  const { open, actions } = useRowBehavior(item)
+  const phone = usePhoneLayout()
+  const status = activityStatus(item)
+  const tile = TILE[type]
+  const inline = !phone && actions.length > 0 ? actions : undefined
+  return (
+    <ActivityFeedRow
+      title={words.title}
+      subtitle={entryLine(words, status, item.ts)}
+      amount={words.amount}
+      amountTone={
+        status === "failed"
+          ? "failed"
+          : words.sweep
+          ? "in"
+          : words.neutral
+          ? "out"
+          : status === "inProgress"
+          ? "muted"
+          : words.amount.startsWith("+")
+          ? "in"
+          : "out"
+      }
+      icon={tile.icon}
+      tone={words.sweep ? "wait" : tile.tone}
+      leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={44} /> : undefined}
+      badge={
+        status === "failed"
+          ? "failed"
+          : words.sweep
+          ? "waiting"
+          : status === "inProgress"
+          ? "progress"
+          : undefined
+      }
+      badgeLabel={
+        status === "failed"
+          ? copy.status.failed
+          : words.sweep
+          ? copy.status.sweepNeeded
+          : status === "inProgress"
+          ? copy.status.inProgress
+          : undefined
+      }
+      actions={inline ? [] : actions}
+      trailingActions={inline}
+      onClick={open}
+      ariaLabel={ARIA[item.kind]}
+    />
+  )
+}
+
+/** One entry of Main's feed, in the Activity page's row. */
+export function ActivityFeedEntry({ item, source }: { item: FeedItem; source: EntrySource }) {
+  const words = useWords(item, source)
+  return <Entry item={item} words={words} type={activityType(item) ?? "received"} />
+}
+
+/** One Savings move, as the Savings account sees it. */
+export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: VaultFaces }) {
+  const host = useActivityHost()
+  const words = moveWords(item, "savings", { host, vaults })
+  return <Entry item={item} words={{ ...words, amount: rowFigure(words.amount) }} type="moves" />
+}
+
+/** An unpaid request on the Requests page, with its actions under it. */
+export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
+  const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
+  return (
+    <ActivityFeedRow
+      title={rowTitle(counterparty)}
+      subtitle={fmt(copy.withTime, {
+        status: link
+          ? status
+          : fmt(copy.withTime, { status: rowCopy.badge.requested, time: status }),
+        time: rowTimestamp(item.ts),
+      })}
+      amount={rowFigure(amount)}
+      amountTone={amount.startsWith("+") ? "in" : "out"}
+      icon={link ? "link" : undefined}
+      tone={link ? "move" : "out"}
+      leading={
+        !link && tag ? (
+          <GradientInitialAvatar
+            name={counterparty.replace(/^@/, "")}
+            colors={avatarColors(tag)}
+            size={44}
+          />
+        ) : undefined
+      }
+      actions={actions}
+      onClick={open}
+      ariaLabel={rowCopy.aria.request}
+    />
+  )
+}

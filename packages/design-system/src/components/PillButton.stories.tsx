@@ -19,6 +19,10 @@ export const LeadingIcon: Story = {
 
 export const Plain: Story = { args: { label: "Add contact", onClick: () => {} } }
 
+export const IconOnly: Story = {
+  args: { label: "Export CSV", icon: "download", iconOnly: true, onClick: () => {} },
+}
+
 /** The larger capsule at the end of a page title. */
 export const PageAction: Story = {
   args: { label: "Add contact", trailingIcon: "add-large-line", size: "md", onClick: () => {} },
@@ -27,4 +31,18 @@ export const PageAction: Story = {
       <PageHeader title="Contacts" trailing={<PillButton {...args} />} />
     </div>
   ),
+}
+
+/** The Filters trigger over Activity, counting the filters applied. */
+export const FiltersWithCount: Story = {
+  args: {
+    label: "Filters",
+    icon: "equalizer-line",
+    size: "control",
+    count: 3,
+    ariaLabel: "Filters, 3 applied",
+    ariaHasPopup: "dialog",
+    ariaExpanded: false,
+    onClick: () => {},
+  },
 }

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  ActivityFeedSkeleton,
   BalanceHeroCard,
   InviteCard,
   LiquidGlassPill,
@@ -49,6 +50,11 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { useLinkSharing } from "../../../ui/hooks"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
+import {
+  ActivityFeedEntry,
+  RequestFeedEntry,
+} from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { useVaultFaces } from "../../savings/vaultFaces"
 import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
@@ -104,6 +110,7 @@ function Wallet() {
   const others = useNonContactInbox().requests.length
   const requests = selectRequests(feed, others)
   const transactions = selectHome(feed).feed
+  const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),
     items: feed.items,
@@ -260,7 +267,7 @@ function Wallet() {
             }
           />
           {!hydrated ? (
-            <ActivityListSkeleton rows={PREVIEW_ROWS} />
+            <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
           ) : empty ? (
             <div className={styles.cta}>
               <DepositArt />
@@ -269,7 +276,11 @@ function Wallet() {
           ) : (
             <div className={styles.rows}>
               {transactions.slice(0, PREVIEW_ROWS).map((item) => (
-                <ActivityRow key={item.id} item={item} />
+                <ActivityFeedEntry
+                  key={item.id}
+                  item={item}
+                  source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
+                />
               ))}
               {transactions.length === 0 && (
                 <span className={styles.empty}>{copy.noTransactions}</span>
@@ -297,9 +308,13 @@ function Wallet() {
             <ActivityListSkeleton rows={2} />
           ) : (
             <div className={styles.rows}>
-              {visibleRequests.map((item) => (
-                <ActivityRow key={item.id} item={item} />
-              ))}
+              {visibleRequests.map((item) =>
+                item.kind === "request" ? (
+                  <RequestFeedEntry key={item.id} item={item} />
+                ) : (
+                  <ActivityRow key={item.id} item={item} />
+                ),
+              )}
               {visibleRequests.length === 0 && (
                 <span className={styles.empty}>
                   {box === "received" ? copy.requests.emptyReceived : copy.requests.emptySent}

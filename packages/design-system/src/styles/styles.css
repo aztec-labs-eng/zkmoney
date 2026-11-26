@@ -43,6 +43,20 @@
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: #060606; /* a dropdown menu over the page */
+  /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
+  --tile-out: #a8ccf4;
+  --tile-out-bg: rgba(168, 204, 244, 0.14);
+  --tile-in: #a8e5c1;
+  --tile-in-bg: rgba(168, 229, 193, 0.14);
+  --tile-move: #ccb5f2;
+  --tile-move-bg: rgba(204, 181, 242, 0.14);
+  --tile-wait: #dec971;
+  --tile-wait-bg: rgba(249, 210, 127, 0.16);
+  /* The mark on a tile's corner: in progress, failed, waiting, and the ring that cuts it from the tile. */
+  --badge-progress: #44444f;
+  --badge-failed: #db3838;
+  --badge-ring: #111114;
+  --badge-waiting: #212121;
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
@@ -93,6 +107,8 @@
   --border-card: rgba(var(--ink-rgb), 0.07); /* card and list outlines on the shell */
   --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
   --border-strong: rgba(var(--ink-rgb), 0.2); /* the account pill's outline */
+  --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
+  --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
@@ -129,9 +145,11 @@
   --radius-full: 9999px;
 
   /* ---- Spacing scale ---- */
+  --space-1: 1px; /* a small count capsule's vertical padding */
   --space-2: 2px;
   --space-4: 4px;
   --space-6: 6px;
+  --space-7: 7px; /* a small count capsule's side padding */
   --space-8: 8px;
   --space-10: 10px;
   --space-12: 12px;
@@ -145,6 +163,7 @@
   /* ---- Type scale: sizes the type helper classes and components read ---- */
   --font-size-10: 10px;
   --font-size-11: 11px;
+  --font-size-12: 12px;
   --font-size-13: 13px;
   --font-size-14: 14px;
   --font-size-16: 16px;
@@ -158,7 +177,9 @@
   --shell-nav-width: clamp(240px, 25vw, 300px); /* the side navigation: 300px from 1200px wide */
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
+  --popover-width: 340px; /* a panel under its trigger, such as the Activity filters */
   --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
+  --calendar-day-height: 30px; /* a MonthCalendar day and weekday cell */
 
   /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
      media query, so stylesheets write the pixel value and name the token beside it. ---- */
@@ -226,6 +247,18 @@
   --surface-raised: #ffffff;
   --surface-popover: #ffffff;
   --surface-menu: #ffffff;
+  --tile-out: #2f6aa8;
+  --tile-out-bg: rgba(47, 106, 168, 0.12);
+  --tile-in: #23804c;
+  --tile-in-bg: rgba(35, 128, 76, 0.12);
+  --tile-move: #6b46b8;
+  --tile-move-bg: rgba(107, 70, 184, 0.12);
+  --tile-wait: #805900;
+  --tile-wait-bg: rgba(128, 89, 0, 0.12);
+  --badge-progress: #5d5d6b;
+  --badge-failed: #d02f2f;
+  --badge-ring: #ffffff;
+  --badge-waiting: #f4ecd8;
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
   --brand-disabled-base: #ffffff;
@@ -1076,6 +1109,13 @@
 }
 .zkm-activity-action--gradient {
   background: var(--gradient-brand);
+}
+.zkm-activity-action--sm {
+  flex: none;
+  height: auto;
+  padding: var(--space-6) var(--space-14);
+  font-weight: 500;
+  line-height: 1.2;
 }
 .zkm-activity-action:disabled:not([aria-busy]) {
   opacity: 0.5;

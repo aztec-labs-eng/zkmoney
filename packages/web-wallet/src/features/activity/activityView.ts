@@ -1,23 +1,235 @@
-import { isUnpaidRequest, type Feed, type FeedItem, type MoveItem } from "@obsidion/front-core"
+import {
+  FUNDING_STATUS,
+  isUnpaidRequest,
+  worstWithdrawalPhase,
+  type Feed,
+  type FeedItem,
+  type MoveItem,
+} from "@obsidion/front-core"
 
-export type ActivityChip = "all" | "wallet" | "savings" | "requests"
+export type ActivityAccount = "wallet" | "savings"
+export type ActivityType = "sent" | "received" | "deposits" | "withdrawals" | "moves"
+export type ActivityStatus = "completed" | "inProgress" | "failed"
+export type ActivityPeriod = "last7" | "last30" | "thisYear"
+/** A calendar day, `YYYY-MM-DD`, in the user's time zone. */
+export type CalendarDay = string
+export type ActivityDate = { period: ActivityPeriod } | { from: CalendarDay; to: CalendarDay }
+
+export interface ActivityFilters {
+  /** Unset lists the Wallet's feed, which carries every Savings move too. */
+  account?: ActivityAccount
+  /** A holding id; applies under Savings only. */
+  vault?: string
+  /** Only the links the user sent that nobody has claimed yet; applies under the Wallet only. */
+  paylinks?: true
+  types: readonly ActivityType[]
+  statuses: readonly ActivityStatus[]
+  date?: ActivityDate
+}
+
+export const NO_FILTERS: ActivityFilters = { types: [], statuses: [] }
+
+export const ACTIVITY_TYPES: readonly ActivityType[] = [
+  "sent",
+  "received",
+  "deposits",
+  "withdrawals",
+  "moves",
+]
+export const ACTIVITY_STATUSES: readonly ActivityStatus[] = ["completed", "inProgress", "failed"]
+export const ACTIVITY_PERIODS: readonly ActivityPeriod[] = ["last7", "last30", "thisYear"]
 
 export type ActivityList =
   | { account: "main"; items: readonly FeedItem[] }
   | { account: "savings"; items: readonly MoveItem[] }
 
+/** Which Type chip an item files under; an unpaid request files under none. */
+export function activityType(item: FeedItem): ActivityType | undefined {
+  switch (item.kind) {
+    case "tx":
+      return item.direction === "out" ? "sent" : "received"
+    case "link":
+    case "tagPurchase":
+      return "sent"
+    case "paidLink":
+      return "received"
+    case "bridgeIn":
+      return item.pays ? "sent" : "deposits"
+    case "deposit":
+    case "registration":
+    case "upgrade":
+      return "deposits"
+    case "withdrawal":
+    case "withdrawalGroup":
+    case "oldVersionWithdrawal":
+      return "withdrawals"
+    case "move":
+      return "moves"
+    case "request":
+      return undefined
+  }
+}
+
+const FAILED_PHASES: ReadonlySet<string> = new Set(["failed", "recoverable", "recovered"])
+
+function failed(item: FeedItem): boolean {
+  switch (item.kind) {
+    case "tx":
+      return item.tx.status === "failed"
+    case "link":
+      return FUNDING_STATUS[item.funding] === "failed"
+    case "move":
+      return item.state.kind === "failed"
+    case "withdrawal":
+    case "deposit":
+      return FAILED_PHASES.has(item.record.phase)
+    case "withdrawalGroup":
+      return item.unsent || FAILED_PHASES.has(worstWithdrawalPhase(item.group))
+    case "oldVersionWithdrawal":
+      return item.record.phase === "failed"
+    case "bridgeIn":
+      return ["failed", "expired", "refunded"].includes(item.record.status)
+    default:
+      return false
+  }
+}
+
+/** A link the user sent and funded that nobody has claimed yet. */
+export function isUnclaimedLink(item: FeedItem): boolean {
+  return (
+    item.kind === "link" &&
+    item.paylinkStatus === "awaitingClaim" &&
+    FUNDING_STATUS[item.funding] === "success"
+  )
+}
+
+/** Whether an item finished, still runs, or failed. */
+export function activityStatus(item: FeedItem): ActivityStatus {
+  if (failed(item)) return "failed"
+  return item.pending ? "inProgress" : "completed"
+}
+
+/** Local midnight of a calendar day. */
+export function dayStart(day: CalendarDay): number {
+  const [y, m, d] = day.split("-").map(Number)
+  return new Date(y, m - 1, d).getTime()
+}
+
+/** The calendar day a time falls on, in the user's time zone. */
+export function dayOf(ms: number): CalendarDay {
+  const date = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** The times a date filter keeps, both ends inclusive. A custom range takes whole days. */
+export function dateBounds(date: ActivityDate, now: number): { from: number; to: number } {
+  if ("from" in date) {
+    const [y, m, d] = date.to.split("-").map(Number)
+    return { from: dayStart(date.from), to: new Date(y, m - 1, d + 1).getTime() - 1 }
+  }
+  const today = new Date(now)
+  if (date.period === "thisYear")
+    return { from: new Date(today.getFullYear(), 0, 1).getTime(), to: Infinity }
+  const back = date.period === "last7" ? 6 : 29
+  return {
+    from: new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime(),
+    to: Infinity,
+  }
+}
+
 /**
- * What an Activity chip lists. All is Main's feed, unpaid requests included; Wallet drops those;
- * Requests is every unpaid request, read or not; Savings is the Savings account's own feed.
- * `paged`: Main's items as far as the rows read so far reach.
+ * What the Activity page lists under its filters. Main's feed drops unpaid requests, which the
+ * Requests page holds. `paged`: Main's items as far as the rows read so far reach.
  */
-export function selectActivityList(
-  feed: Pick<Feed, "items" | "savings">,
+export function selectActivity(
+  feed: Pick<Feed, "savings">,
   paged: readonly FeedItem[],
-  chip: ActivityChip,
+  filters: ActivityFilters,
+  now: number,
 ): ActivityList {
-  if (chip === "savings") return { account: "savings", items: feed.savings.items }
-  if (chip === "requests") return { account: "main", items: feed.items.filter(isUnpaidRequest) }
-  if (chip === "wallet") return { account: "main", items: paged.filter((i) => !isUnpaidRequest(i)) }
-  return { account: "main", items: paged }
+  const bounds = filters.date && dateBounds(filters.date, now)
+  const keep = (item: FeedItem) => {
+    const type = activityType(item)
+    if (filters.types.length > 0 && (!type || !filters.types.includes(type))) return false
+    if (filters.statuses.length > 0 && !filters.statuses.includes(activityStatus(item)))
+      return false
+    return !bounds || (item.ts >= bounds.from && item.ts <= bounds.to)
+  }
+  if (filters.account === "savings") {
+    const { vault } = filters
+    return {
+      account: "savings",
+      items: feed.savings.items.filter(
+        (item) => (vault === undefined || item.move.holdingId === vault) && keep(item),
+      ),
+    }
+  }
+  return {
+    account: "main",
+    items: paged.filter(
+      (item) =>
+        !isUnpaidRequest(item) && (!filters.paylinks || isUnclaimedLink(item)) && keep(item),
+    ),
+  }
+}
+
+/** Items under the day each falls on, newest day first, in the order given. */
+export function groupByDay<T extends { ts: number }>(
+  items: readonly T[],
+): { day: CalendarDay; items: T[] }[] {
+  const groups: { day: CalendarDay; items: T[] }[] = []
+  for (const item of items) {
+    const day = dayOf(item.ts)
+    const last = groups.at(-1)
+    if (last?.day === day) last.items.push(item)
+    else groups.push({ day, items: [item] })
+  }
+  return groups
+}
+
+/** One applied filter, as its removable chip names it. */
+export type ActiveFilter =
+  | { kind: "account"; value: ActivityAccount }
+  | { kind: "vault"; value: string }
+  | { kind: "paylinks" }
+  | { kind: "type"; value: ActivityType }
+  | { kind: "status"; value: ActivityStatus }
+  | { kind: "date"; value: ActivityDate }
+
+/** The applied filters in the panel's order; their count is the Filters button's. */
+export function activeFilters(filters: ActivityFilters): ActiveFilter[] {
+  return [
+    ...(filters.account ? [{ kind: "account" as const, value: filters.account }] : []),
+    ...(filters.account === "savings" && filters.vault !== undefined
+      ? [{ kind: "vault" as const, value: filters.vault }]
+      : []),
+    ...(filters.account !== "savings" && filters.paylinks ? [{ kind: "paylinks" as const }] : []),
+    ...filters.types.map((value) => ({ kind: "type" as const, value })),
+    ...filters.statuses.map((value) => ({ kind: "status" as const, value })),
+    ...(filters.date ? [{ kind: "date" as const, value: filters.date }] : []),
+  ]
+}
+
+/** The filters with only the unclaimed links on: the Wallet's feed, other filters kept. */
+export function withPaylinks(filters: ActivityFilters): ActivityFilters {
+  return { ...filters, account: undefined, vault: undefined, paylinks: true }
+}
+
+/** The filters without one applied filter. Leaving Savings drops its vault. */
+export function removeFilter(filters: ActivityFilters, active: ActiveFilter): ActivityFilters {
+  switch (active.kind) {
+    case "account":
+      return { ...filters, account: undefined, vault: undefined }
+    case "vault":
+      return { ...filters, vault: undefined }
+    case "paylinks":
+      return { ...filters, paylinks: undefined }
+    case "type":
+      return { ...filters, types: filters.types.filter((t) => t !== active.value) }
+    case "status":
+      return { ...filters, statuses: filters.statuses.filter((s) => s !== active.value) }
+    case "date":
+      return { ...filters, date: undefined }
+  }
 }

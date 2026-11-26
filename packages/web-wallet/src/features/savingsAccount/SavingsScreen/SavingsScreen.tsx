@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  ActivityFeedSkeleton,
   BalanceHeroCard,
   ComingSoonPill,
   MenuList,
@@ -45,11 +46,11 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { SavingsActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
+import { SavingsFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { useVaultFaces } from "../../savings/vaultFaces"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
-import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SavingsScreen.copy"
 import styles from "./SavingsScreen.module.css"
@@ -165,6 +166,7 @@ function Savings() {
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
   const { items, hydrated } = feed.savings
+  const vaultNames = useVaultFaces()
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
@@ -283,7 +285,7 @@ function Savings() {
             }
           />
           {!hydrated ? (
-            <ActivityListSkeleton rows={PREVIEW_ROWS} />
+            <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
           ) : items.length === 0 ? (
             <div className={styles.cta}>
               <SavingsArt />
@@ -294,7 +296,7 @@ function Savings() {
           ) : (
             <div className={styles.rows}>
               {items.slice(0, PREVIEW_ROWS).map((item) => (
-                <SavingsActivityRow key={item.id} item={item} />
+                <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} />
               ))}
             </div>
           )}

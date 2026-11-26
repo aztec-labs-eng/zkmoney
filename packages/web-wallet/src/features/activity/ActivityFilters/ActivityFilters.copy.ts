@@ -1,0 +1,35 @@
+// Proposed: every string on the filters panel and its custom range step.
+export default {
+  title: "Filters",
+  reset: "Reset",
+  showResults: "Show results",
+  account: { label: "Account", wallet: "Wallet", savings: "Savings" },
+  vault: { label: "Vault", all: "All vaults" },
+  type: {
+    label: "Type",
+    sent: "Sent",
+    received: "Received",
+    deposits: "Deposits",
+    withdrawals: "Withdrawals",
+    moves: "Moves",
+  },
+  status: { label: "Status", completed: "Completed", inProgress: "In progress", failed: "Failed" },
+  date: {
+    label: "Date",
+    last7: "Last 7 days",
+    last30: "Last 30 days",
+    thisYear: "This year",
+    custom: "Custom range",
+  },
+  range: {
+    title: "Custom range",
+    back: "Back to filters",
+    from: "From",
+    to: "To",
+    apply: "Apply range",
+    calendar: "Choose the dates",
+    previousMonth: "Previous month",
+    nextMonth: "Next month",
+    span: "{from} – {to}",
+  },
+} as const

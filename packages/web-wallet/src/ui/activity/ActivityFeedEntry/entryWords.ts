@@ -1,0 +1,339 @@
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { StatusLabel } from "@obsidion/web-ds"
+import {
+  SIPA_PROCESSING_COPY,
+  WITHDRAWAL_FUNDS_UNSENT,
+  bridgeInReturned,
+  formatTimeLabel,
+  savingsMoveFigure,
+  savingsMoveStatus,
+  upgradeRunValue,
+  vaultSwapFigures,
+  withdrawalGroupAmount,
+  worstWithdrawalPhase,
+  type FeedItem,
+  type MoveItem,
+  type SavingsAccount,
+} from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
+import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
+import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
+import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
+import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import {
+  shortAddr,
+  shortL1Addr,
+  tokenFigure,
+  usdAtomicFloor,
+  usdBalance,
+  usdFigure,
+} from "../../format"
+import { BRIDGE_IN_LABEL, phaseLabel } from "../ActivityRow/ActivityRow"
+import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
+import rowCopy from "../ActivityRow.copy"
+import {
+  depositRowAmount,
+  depositRowStatusLabel,
+  requestAmountText,
+  rowView,
+  upgradeRowStatusLabel,
+} from "../../screens/activityView"
+import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../screens/backupFee"
+import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
+import type { ActivityStatus } from "../../../features/activity/activityView"
+import copy from "./ActivityFeedEntry.copy"
+
+/** A vault as the Activity page names and draws it: its name, and its coin when its symbol is known. */
+export interface VaultFace {
+  name: string
+  coin?: string
+}
+
+/** Each vault's face, by holding id. */
+export type VaultFaces = ReadonlyMap<string, VaultFace>
+
+/**
+ * What an entry says. The title names the other side; the line under it is the state or the
+ * address, then the time.
+ */
+export interface EntryWords {
+  title: string
+  /** A coin that fills the tile in place of the glyph, such as a vault's. */
+  coin?: string
+  /** What kind of entry it is, where the title alone does not say, such as "Registration". */
+  kind?: string
+  label?: StatusLabel | string
+  /** Before the time once the entry settles: an address, or which way a move went. */
+  detail?: string
+  /** In place of the line while the entry runs. */
+  note?: string
+  amount: string
+  /** An unsigned figure, in the primary color even while it runs: a move between own accounts. */
+  neutral?: true
+  /** A deposit that waits on a manual sweep. */
+  sweep?: true
+}
+
+/** What the words read beyond the item. */
+export interface WordsContext {
+  host: Pick<
+    ActivityHost,
+    "chainName" | "registration" | "movePrice" | "upgradePricing" | "depositDecimals" | "savingsEta"
+  >
+  config: Parameters<typeof upgradeRunAccount>[0]
+  /** The withdrawal recipient's ENS name, once read. */
+  ensName?: string
+  vaults: VaultFaces
+}
+
+const tag = (name: string) => fmt(rowCopy.counterparty.tag, { tag: name })
+const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ")
+
+/** One Savings move, as `perspective` sees it. Signed under Savings, unsigned under the Wallet. */
+export function moveWords(
+  item: MoveItem,
+  perspective: SavingsAccount,
+  { host, vaults }: Pick<WordsContext, "host" | "vaults">,
+): EntryWords {
+  const { move, state } = item
+  const vaultTitle = (holdingId: string) => {
+    const vault = vaults.get(holdingId)
+    return vault ? fmt(copy.title.vault, { vault: vault.name }) : copy.title.savings
+  }
+  const into = move.direction === "in"
+  const switched = move.intoHoldingId
+  const lands = switched ?? move.holdingId
+  const status = savingsMoveStatus(move, state)
+  const price = host.movePrice(move.holdingId)
+  const figure = switched
+    ? vaultSwapFigures(move, price, host.movePrice(switched)).left
+    : savingsMoveFigure(move, perspective, price)
+  const eta = host.savingsEta(move, item.burn)
+  const value = figure === undefined ? undefined : usdAtomicFloor(figure)
+  const route =
+    switched &&
+    fmt(moveRowCopy.switchRoute, {
+      from: price?.assetSymbol ?? moveRowCopy.noFigure,
+      to: host.movePrice(switched)?.assetSymbol ?? moveRowCopy.noFigure,
+    })
+  return {
+    coin: vaults.get(lands)?.coin,
+    title: route ? moveRowCopy.switched : vaultTitle(lands),
+    label:
+      status?.kind === "failed"
+        ? moveCopy.failed
+        : status?.kind === "recovered"
+        ? moveCopy.recovered
+        : undefined,
+    detail: route || (into ? copy.move.movedFromWallet : copy.move.movedToWallet),
+    note: move.recoveredTo
+      ? fmt(moveCopy.recoveredTo, { address: shortL1Addr(move.recoveredTo) })
+      : status?.kind === "moving" || status?.kind === "delayed"
+      ? join(
+          route ? moveCopy.switching : into ? copy.move.movingFromWallet : copy.move.movingToWallet,
+          status.kind === "delayed" ? moveCopy.delayed : eta && savingsEtaCopy(eta),
+        )
+      : undefined,
+    amount:
+      value === undefined
+        ? rowCopy.amount.unknown
+        : perspective === "main" || switched
+        ? value
+        : `${into ? "+" : "-"}${value}`,
+    ...(perspective === "main" || switched ? { neutral: true as const } : {}),
+  }
+}
+
+const DOLLARS = /^([+-]?)\$([\d,]+(?:\.\d+)?)$/
+
+/** A row's dollar figure in the one form every row shows: `-$1,000.02`. Other figures pass as they are. */
+export function rowFigure(amount: string): string {
+  const parts = DOLLARS.exec(amount)
+  return parts ? `${parts[1]}${usdBalance(parts[2].replaceAll(",", ""))}` : amount
+}
+
+/** A title that is an address, in the short form: `0x8d2F…41c9`. */
+export function rowTitle(title: string): string {
+  return /^0x[0-9a-fA-F]+(?:\.{3}[0-9a-fA-F]+)?$/.test(title) ? shortAddr(title) : title
+}
+
+/** What a feed entry says, by the one rule: the other side, then its state or address and time. */
+export function entryWords(item: FeedItem, ctx: WordsContext): EntryWords {
+  const words = kindWords(item, ctx)
+  return { ...words, title: rowTitle(words.title), amount: rowFigure(words.amount) }
+}
+
+function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
+  const { host } = ctx
+  switch (item.kind) {
+    case "tx":
+    case "link": {
+      const row = rowView(item)
+      const viaLink = item.kind === "link" || !!item.link
+      const sending = item.kind === "tx" && item.pending
+      return {
+        title: viaLink ? copy.title.paylink : row.counterparty,
+        label: sending ? undefined : row.statusLabel,
+        note: sending
+          ? item.direction === "in"
+            ? copy.status.receiving
+            : copy.status.sending
+          : undefined,
+        amount: row.amount,
+      }
+    }
+    case "paidLink":
+      return {
+        title: copy.title.paylink,
+        amount: requestAmountText(item.amount, "+", true),
+      }
+    case "withdrawal": {
+      const { record, intent, registrationTag, delayed, fee } = item
+      const backup = intent === "backup"
+      const plain = intent !== "migration" && !backup && !registrationTag
+      return {
+        title:
+          intent === "migration"
+            ? rowCopy.counterparty.upgrade
+            : backup
+            ? backupFundingTitle(item, rowCopy.counterparty.backupPasskeyFee)
+            : registrationTag
+            ? tag(registrationTag)
+            : record.bridgeOut?.chainName ?? record.recipientAlias ?? ctx.ensName ?? copy.ethereum,
+        kind:
+          intent === "migration"
+            ? record.phase === "done"
+              ? rowCopy.badge.leftOldVersion
+              : undefined
+            : backup
+            ? undefined
+            : registrationTag
+            ? rowCopy.badge.registration
+            : record.source === "paylink"
+            ? rowCopy.badge.paylinkToEthereum
+            : undefined,
+        label: backup ? backupFeeStatus(item) : phaseLabel(record.phase),
+        detail: plain ? shortL1Addr(record.recipient) : undefined,
+        note: delayed
+          ? rowCopy.stuck
+          : (fee && backupHoldLine(fee, record.tokenDecimals)) || undefined,
+        amount: withdrawalHeroAmount(record, fee),
+      }
+    }
+    case "withdrawalGroup":
+      return {
+        title: item.head.recipientAlias ?? copy.ethereum,
+        label: item.unsent ? WITHDRAWAL_FUNDS_UNSENT : phaseLabel(worstWithdrawalPhase(item.group)),
+        detail: shortL1Addr(item.head.recipient),
+        note: item.delayed ? rowCopy.stuck : undefined,
+        amount: `-${usdFigure(withdrawalGroupAmount(item.group))}`,
+      }
+    case "oldVersionWithdrawal":
+      return {
+        title: copy.ethereum,
+        kind: rowCopy.badge.oldVersion,
+        label: item.record.phase === "done" ? undefined : rowCopy.status.releasing,
+        detail: shortL1Addr(item.record.to),
+        amount: `-${usdFigure(formatUnits(withdrawalSent(item.record), DEFAULT_DECIMALS))}`,
+      }
+    case "upgrade": {
+      const value = upgradeRunValue(item.run, host.upgradePricing)
+      return {
+        title: upgradeRunTitle[upgradeRunAccount(ctx.config, item.run.run)],
+        label: upgradeRowStatusLabel(item.run),
+        amount:
+          value === undefined
+            ? rowCopy.amount.unknown
+            : `+${usdFigure(formatUnits(value, DEFAULT_DECIMALS))}`,
+      }
+    }
+    case "deposit": {
+      const { record, intent, subline, arriving, offer } = item
+      const from = record.walletAddress ?? record.fundingFromAddress
+      return {
+        title:
+          intent === "registration"
+            ? tag(item.tag ?? "")
+            : intent === "migration"
+            ? rowCopy.counterparty.upgrade
+            : intent === "backup"
+            ? backupFundingTitle(item)
+            : item.bridgeIn
+            ? host.chainName(item.bridgeIn.originChainId)
+            : record.walletName?.trim() || copy.ethereum,
+        kind: intent === "registration" ? rowCopy.badge.registration : undefined,
+        label: arriving ? rowCopy.status.pending : depositRowStatusLabel(record),
+        detail: intent === "deposit" && from ? shortL1Addr(from) : undefined,
+        note:
+          subline === "stuck"
+            ? rowCopy.stuck
+            : subline
+            ? SIPA_PROCESSING_COPY[subline.reason].short
+            : undefined,
+        amount: arriving
+          ? arriving.net !== undefined
+            ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
+            : ""
+          : depositRowAmount(
+              record,
+              !!offer,
+              host.depositDecimals(record.tokenAddress),
+              item.tagPrice,
+            ),
+        ...(offer?.action === "sweep" ? { sweep: true as const } : {}),
+      }
+    }
+    case "bridgeIn": {
+      const { record, pays } = item
+      const back = record.status !== "pending" && record.status !== "filled"
+      const returned = bridgeInReturned(record)
+      return {
+        title: pays ? tag(pays.payee) : host.chainName(record.originChainId),
+        label: bridgeInPaid(record) ? rowCopy.status.paid : BRIDGE_IN_LABEL[record.status],
+        amount: back
+          ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)
+          : `${pays ? "-" : "+"}${usdFigure(
+              formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+            )}`,
+      }
+    }
+    case "move":
+      return moveWords(item, "main", ctx)
+    case "tagPurchase":
+      return {
+        title: tag(item.tag),
+        kind: rowCopy.counterparty.tagPurchase,
+        amount: `-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`,
+      }
+    case "registration":
+      return {
+        title: host.registration ? tag(host.registration.tag) : rowCopy.counterparty.deposit,
+        kind: host.registration ? rowCopy.badge.registration : undefined,
+        amount: host.registration?.amount ?? "",
+      }
+    case "request":
+      return {
+        title: rowCopy.counterparty.requestLink,
+        amount: requestAmountText(item.amount, item.role === "incoming" ? "-" : "+", true),
+      }
+  }
+}
+
+/** The line under the title: the state or address, then the time, after any kind word. */
+export function entryLine(words: EntryWords, status: ActivityStatus, ts: number): string {
+  const time = formatTimeLabel(ts)
+  const line = words.sweep
+    ? join(copy.status.sweepNeeded, words.detail, time)
+    : status === "failed"
+    ? join(words.label ?? copy.status.failed, time)
+    : words.note
+    ? words.note
+    : status === "inProgress"
+    ? words.label ?? copy.status.inProgress
+    : join(words.label === rowCopy.status.paid ? undefined : words.label, words.detail, time)
+  return join(words.kind, line)
+}
