@@ -13,6 +13,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
 
   /// Hears each state the page posts, and nil when the page's process ends.
   var onState: (String?) -> Void = { _ in }
+  /// Hears each batch of Store values the app subscribed to, as JSON text.
+  var onStores: (String) -> Void = { _ in }
   /// The last state the page posted, for an app that starts listening after it.
   private(set) var state: String?
   /// The page has put its entry on `window` since it last loaded: it posts its first state right
@@ -162,6 +164,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       state = json
       onState(json)
       lifecycle.pagePosted()
+      replyHandler(nil, nil)
+    case ("stores", let json?):
+      onStores(json)
       replyHandler(nil, nil)
     case ("work", "start"):
       lifecycle.pageWorkStarted()

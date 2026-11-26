@@ -37,8 +37,8 @@ function fakeNative(
     rememberedAccount: () => phone.remembered,
     forgetRememberedAccount: () => void (phone.remembered = null),
     signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
-    addListener(_event, listener) {
-      post = listener
+    addListener(event: string, listener: (event: never) => void) {
+      if (event === "onState") post = listener as typeof post
       return { remove() {} }
     },
   }

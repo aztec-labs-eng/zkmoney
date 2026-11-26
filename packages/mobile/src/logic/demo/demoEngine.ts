@@ -231,6 +231,10 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       set({ ...state, prefs: { hideBalances: false, ...state.prefs, ...changes } })
       return null
     },
+    // ponytail: the demo serves no Store, and its pay sheet sends through `send`.
+    storeSubscribe: async () => null,
+    storeUnsubscribe: async () => null,
+    sendToContact: async () => refused(),
   }
 
   async function answer<M extends EngineMethod>(
@@ -258,6 +262,8 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
     passkeyDomain: undefined,
+    // ponytail: the demo's screens read EngineState alone; it serves no Store yet.
+    store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
     demo: true,
   }

@@ -1,4 +1,5 @@
 import type {
+  BridgedStores,
   CreatingMethod,
   EngineMethod,
   EngineReply,
@@ -7,6 +8,8 @@ import type {
   ProtocolVersion,
   SignedMethod,
   SignedParams,
+  StoreName,
+  StoreValues,
 } from "@obsidion/mobile-engine/protocol"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
@@ -36,6 +39,16 @@ export interface EngineNative {
     event: "onState",
     listener: (event: { state: string | null }) => void,
   ): { remove(): void }
+  addListener(event: "onStores", listener: (event: { values: string }) => void): { remove(): void }
+}
+
+/**
+ * One of the page's Stores, as front-core's `ReadonlyStore`, for `useSyncExternalStore`. Undefined
+ * until the page posts its first value, and while no account is signed in.
+ */
+export interface EngineStore<T> {
+  get(): T | undefined
+  subscribe(listener: () => void): () => void
 }
 
 /** The wallet page, as the app's screens read it. */
@@ -86,6 +99,11 @@ export interface EngineClient {
    * the page and its wallet. Never rejects. Undefined when the user dismissed the passkey sheet.
    */
   signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
+  /**
+   * The signed-in account's Store named `name`. The page sends its value while something
+   * subscribes, and the same object comes back for the same name.
+   */
+  store<S extends StoreName>(name: S): EngineStore<BridgedStores[S]>
   /** The demo's sample wallet, served from memory in place of the wallet page. */
   demo?: true
 }
@@ -111,6 +129,14 @@ function rememberedFrom(json: string | null): RememberedAccount | undefined {
   }
 }
 
+/** front-core writes a bigint as `{ "$bigint": "<decimal>" }`, so its exact value crosses. */
+const revive = (_key: string, value: unknown) =>
+  value !== null &&
+  typeof value === "object" &&
+  typeof (value as { $bigint?: unknown }).$bigint === "string"
+    ? BigInt((value as { $bigint: string }).$bigint)
+    : value
+
 export function createEngineClient(native: EngineNative): EngineClient {
   let state: EngineState | undefined
   let remembered = rememberedFrom(native.rememberedAccount())
@@ -119,8 +145,17 @@ export function createEngineClient(native: EngineNative): EngineClient {
   const notify = () => {
     for (const listener of listeners) listener()
   }
+  /** Each Store something subscribes to, by name, which is also its subscription's id. */
+  const stores = new Map<string, { value: unknown; listeners: Set<() => void> }>()
+  const handles = new Map<string, EngineStore<unknown>>()
+  const subscribeStore = (name: string) =>
+    void ask("request", "storeSubscribe", { id: name, store: name })
   const take = (json: string | null) => {
+    const before = state
     state = json === null ? undefined : (JSON.parse(json) as EngineState)
+    // A new page, or a new account, holds no subscriptions: each Store subscribes again.
+    if (state?.account && before?.account?.address !== state.account.address)
+      for (const name of stores.keys()) subscribeStore(name)
     notify()
   }
   /** After a sign-in, which may have changed the account the phone remembers. */
@@ -136,6 +171,15 @@ export function createEngineClient(native: EngineNative): EngineClient {
       if (last && !state) take(last)
     }))
   native.addListener("onState", (event) => take(event.state))
+  native.addListener("onStores", (event) => {
+    const values = JSON.parse(event.values, revive) as StoreValues
+    for (const [name, value] of Object.entries(values)) {
+      const held = stores.get(name)
+      if (!held) continue
+      held.value = value
+      for (const listener of held.listeners) listener()
+    }
+  })
   const ask = async (
     via: "request" | "requestSigned" | "requestCreating",
     method: string,
@@ -167,6 +211,28 @@ export function createEngineClient(native: EngineNative): EngineClient {
     requestSigned: (method, params) => ask("requestSigned", method, params),
     requestCreating: (method, params) => ask("requestCreating", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
+    store<S extends StoreName>(name: S) {
+      let handle = handles.get(name)
+      if (!handle) {
+        handle = {
+          get: () => stores.get(name)?.value,
+          subscribe(listener) {
+            let held = stores.get(name)
+            if (!held) stores.set(name, (held = { value: undefined, listeners: new Set() }))
+            held.listeners.add(listener)
+            if (held.listeners.size === 1) subscribeStore(name)
+            return () => {
+              held.listeners.delete(listener)
+              if (held.listeners.size > 0) return
+              stores.delete(name)
+              void ask("request", "storeUnsubscribe", { id: name })
+            }
+          },
+        }
+        handles.set(name, handle)
+      }
+      return handle as EngineStore<BridgedStores[S]>
+    },
     async signInWithPasskey(credentialId) {
       try {
         await start()

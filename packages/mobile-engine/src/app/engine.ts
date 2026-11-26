@@ -29,6 +29,7 @@ import {
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
   AppEvent,
+  BridgedMethod,
   BusyWork,
   EngineFailure,
   EngineMethod,
@@ -47,6 +48,7 @@ import { heldPasskey } from "./passkeyCreation"
 import { paymentHolds, type PaymentStage } from "./paymentStage"
 import type { Paid, Payments } from "./payments"
 import { unreachable } from "./reach"
+import { storeBridge, type Bridged } from "./storeBridge"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -75,6 +77,8 @@ export interface OpenedAccount extends Payments {
   balance(): Promise<AccountBalance>
   activity: AccountActivity
   contacts: AccountContacts
+  /** The Session's Stores and flows that the app reaches by name. */
+  bridged: Bridged
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
@@ -115,6 +119,8 @@ export interface EngineDeps {
    * store is open.
    */
   removeData(): Promise<void>
+  /** Posts a batch of Store values the app subscribed to. A plain browser has no app. */
+  postStores?(values: string): void
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void
   /** The app's passkey sheet. A plain browser has none. */
@@ -156,7 +162,9 @@ const LINKS_MS = 60_000
 const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
 
 type Handlers = {
-  [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
+  [M in Exclude<EngineMethod, BridgedMethod>]: (
+    params: EngineRequests[M]["params"],
+  ) => Promise<EngineRequests[M]["result"]>
 }
 
 function parse(params: string): unknown {
@@ -384,7 +392,13 @@ export function createEngine(deps: EngineDeps): Engine {
       throw e
     }
   }
+  const bridge = storeBridge(
+    () => opened.get()?.bridged,
+    (values) => deps.postStores?.(values),
+  )
   const handlers: Handlers = {
+    storeSubscribe: async (params) => bridge.subscribe(params),
+    storeUnsubscribe: async (params) => bridge.unsubscribe(params),
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
       if (entered) throw new WalletError("invariant", "an account has signed in on this page")
@@ -489,10 +503,11 @@ export function createEngine(deps: EngineDeps): Engine {
     state,
     async request(method, params) {
       try {
-        if (!Object.hasOwn(handlers, method)) {
-          throw new WalletError("invariant", `no request named ${method}`)
-        }
-        const value = await handlers[method as EngineMethod](parse(params) as never)
+        const run = Object.hasOwn(handlers, method)
+          ? handlers[method as keyof Handlers]
+          : bridge.action(method)
+        if (!run) throw new WalletError("invariant", `no request named ${method}`)
+        const value = await run(parse(params) as never)
         return JSON.stringify({ ok: true, value })
       } catch (e) {
         return JSON.stringify({ ok: false, failure: failureOf(e) })
@@ -500,6 +515,7 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     lifecycle: deps.lifecycle.hear,
     close() {
+      bridge.close()
       runtime.stop()
       milestones.stop()
       opened.get()?.close()

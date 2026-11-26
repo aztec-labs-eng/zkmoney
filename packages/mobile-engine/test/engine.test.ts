@@ -85,6 +85,13 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   watch: () => new Promise(() => {}),
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  bridged: {
+    stores: {
+      operations: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+      running: memoryStore<readonly OperationRecord[]>([]).readonly,
+    },
+    actions: { sendToContact: () => Promise.resolve(SENT) },
+  },
   close: () => {},
   ...over,
 })
@@ -144,6 +151,8 @@ function running(
   const now = Date.now
   const payment = createPaymentStage(now)
   let reloads = 0
+  /** Each batch of Store values the page posted to the app. */
+  const stored: unknown[] = []
   const engine = createEngine({
     ...facts,
     boot,
@@ -158,6 +167,7 @@ function running(
     },
     removeData,
     reload: () => void reloads++,
+    postStores: (values) => stored.push(JSON.parse(values)),
     ...BROWSER,
     prefs: {
       read: () => saved,
@@ -188,6 +198,7 @@ function running(
     reloads: () => reloads,
     written,
     payment,
+    stored,
   }
 }
 
@@ -197,6 +208,21 @@ afterEach(() => {
   open?.engine.close()
   open = undefined
   vi.useRealTimers()
+})
+
+describe("the store bridge", () => {
+  it("serves the signed-in Session's Stores and flows by name, and none before a sign-in", async () => {
+    const page = running(holding(account()))
+    open = page
+    await page.settled()
+    const subscribe = JSON.stringify({ id: "r", store: "running" })
+    expect(await page.request("storeSubscribe", subscribe)).toMatchObject({ ok: false })
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("storeSubscribe", subscribe)).toEqual({ ok: true, value: null })
+    await vi.waitFor(() => expect(page.stored).toEqual([{ r: [] }]))
+    const send = JSON.stringify({ tag: "bob", amount: "1" })
+    expect(await page.request("sendToContact", send)).toEqual({ ok: true, value: SENT })
+  })
 })
 
 describe("engine state", () => {

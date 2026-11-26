@@ -19,6 +19,7 @@ import type { EnginePayment, PaymentRequests } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
+import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
@@ -28,6 +29,7 @@ export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/scan"
+export type * from "./protocol/stores"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -98,9 +100,14 @@ export interface EngineRequests
     ContactRequests,
     PasskeyCreationRequests,
     PrefsRequests,
-    ScanRequests {}
+    ScanRequests,
+    StoreRequests,
+    BridgedActions {}
 
 export type EngineMethod = keyof EngineRequests
+
+/** The requests the bridge answers from the signed-in Session's actions. */
+export type BridgedMethod = keyof BridgedActions
 
 /** The requests that ask the app for a passkey's signature (`signedRequests`). */
 export type SignedRequests = typeof signedRequests

@@ -7,7 +7,7 @@ import { createLifecycle } from "./app/lifecycle"
 import { createPaymentStage } from "./app/paymentStage"
 import { createPasskey } from "./app/passkeyCreation"
 import { serve } from "./app/serve"
-import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "./platform/host"
+import { nativeHold, nativeHost, nativeSign, nativeStoreKey, nativeStores } from "./platform/host"
 import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
 import { removePageData } from "./platform/pageStores"
@@ -48,6 +48,7 @@ function openPage() {
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
     removeData: () => removePageData(storeKey),
     reload: () => setTimeout(() => location.reload()),
+    postStores: nativeStores(window),
     ceremony: nativeCeremony(window),
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),

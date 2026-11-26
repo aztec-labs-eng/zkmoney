@@ -47,6 +47,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import type { PaymentStage } from "./paymentStage"
+import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
@@ -294,6 +295,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...payments,
       activity,
       contacts,
+      bridged: bridgedSession(session, { prepare: connected, tag }),
       address: recipient.toString(),
       tag,
       async replayDeposits(signal, reread) {
