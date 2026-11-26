@@ -1,11 +1,15 @@
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 import { test } from "node:test"
-import config from "../app.config.ts"
+import config, { VARIANTS } from "../app.config.ts"
 
 const { RELEASE_SIGNING, releaseSigning, versionCode } = createRequire(import.meta.url)(
   "../plugins/androidRelease.js",
 )
+
+/** An upload certificate's SHA-256, as keytool prints it. */
+const CERTIFICATE =
+  "FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"
 
 /** Google Play's largest versionCode. */
 const PLAY_MAX = 2_100_000_000
@@ -55,7 +59,7 @@ test("the app's versionCode comes from the same minute as its iOS build number",
 })
 
 test("a release build signs with the release key only once all four of its settings are set", () => {
-  const signed = releaseSigning(template)
+  const signed = releaseSigning(template, CERTIFICATE)
   for (const name of RELEASE_SIGNING) assert.ok(signed.includes(`"${name}"`))
   assert.match(signed, /findProperty\(it\) \?: System\.getenv\(it\)/)
   assert.match(signed, /if \(zkmReleaseMissing && zkmReleaseMissing\.size\(\) < zkmRelease\.size\(\)\) \{\n\s*throw new GradleException/)
@@ -63,10 +67,47 @@ test("a release build signs with the release key only once all four of its setti
   assert.match(signed, /signingConfigs \{\n {8}if \(!zkmReleaseMissing\) \{\n {12}release \{\n {16}storeFile file\(zkmRelease\.ZKM_RELEASE_STORE_FILE\)/)
   assert.match(signed, /release \{\n(?:\s*\/\/.*\n)* {12}signingConfig zkmReleaseMissing \? signingConfigs\.debug : signingConfigs\.release\n/)
   assert.match(signed, /debug \{\n {12}signingConfig signingConfigs\.debug\n/)
-  assert.equal(releaseSigning(signed), signed)
+  assert.equal(releaseSigning(signed, CERTIFICATE), signed)
+})
+
+test("a release build signs only with the key whose certificate is its upload certificate", () => {
+  const signed = releaseSigning(template, CERTIFICATE)
+  const check = signed.slice(
+    signed.indexOf("if (!zkmReleaseMissing) {"),
+    signed.indexOf("android {"),
+  )
+  assert.match(check, /zkmKeys\.getCertificate\(zkmRelease\.ZKM_RELEASE_KEY_ALIAS\)/)
+  assert.match(check, /MessageDigest\.getInstance\("SHA-256"\)/)
+  assert.ok(
+    check.includes(`if (zkmSha256 != "${CERTIFICATE}") {\n        throw new GradleException(`),
+  )
+})
+
+test("the prebuild stops when the upload certificate isn't a SHA-256 fingerprint as keytool prints it", () => {
+  for (const certificate of [
+    undefined,
+    "",
+    CERTIFICATE.toLowerCase(),
+    CERTIFICATE.slice(3),
+    CERTIFICATE.replaceAll(":", ""),
+  ]) {
+    assert.throws(() => releaseSigning(template, certificate), /must be a SHA-256 fingerprint/)
+  }
+})
+
+test("each variant has its own upload key, and the app's release build signs with its variant's", () => {
+  const certificates = Object.values(VARIANTS).map((variant) => variant.uploadCertificate)
+  assert.equal(new Set(certificates).size, certificates.length)
+  const release = config.plugins!.find(
+    (plugin) => Array.isArray(plugin) && plugin[0] === "./plugins/withAndroidRelease",
+  )
+  assert.deepEqual(release, [
+    "./plugins/withAndroidRelease",
+    { uploadCertificate: VARIANTS.staging.uploadCertificate },
+  ])
 })
 
 test("the prebuild stops when the template no longer signs its release build with the debug key", () => {
   const changed = template.replace(/(release \{\n(?:\s*\/\/.*\n)*\s*)signingConfig signingConfigs\.debug\n/, "$1")
-  assert.throws(() => releaseSigning(changed), /no longer signs its release build with the debug key/)
+  assert.throws(() => releaseSigning(changed, CERTIFICATE), /no longer signs its release build with the debug key/)
 })

@@ -21,13 +21,24 @@ function versionCode(date) {
   return Math.floor(date.getTime() / 60_000)
 }
 
+/** A certificate's SHA-256 as keytool prints it: 32 bytes in upper-case hex, joined by colons. */
+const SHA256_FINGERPRINT = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/
+
 /**
  * Signs the release build with the key that `RELEASE_SIGNING` names, read when Gradle runs, so no
  * password is written into `android/`. With none of them set, the release build keeps the debug key.
- * With only some, Gradle stops and names the missing ones. Throws when Expo's template no longer signs
- * its release build with the debug key, rather than leave the release build's key to the template.
+ * With only some, Gradle stops and names the missing ones. With all of them, Gradle stops unless the
+ * key's certificate has the SHA-256 `uploadCertificate`, the variant's upload key, so settings meant
+ * for one variant, such as a computer's `~/.gradle/gradle.properties`, never sign another. Throws when
+ * Expo's template no longer signs its release build with the debug key, rather than leave the release
+ * build's key to the template.
  */
-function releaseSigning(buildGradle) {
+function releaseSigning(buildGradle, uploadCertificate) {
+  if (!SHA256_FINGERPRINT.test(uploadCertificate ?? "")) {
+    throw new Error(
+      `The upload certificate must be a SHA-256 fingerprint as keytool prints it, not "${uploadCertificate}"`,
+    )
+  }
   if (buildGradle.includes(RELEASE_SIGNING[0])) return buildGradle
   const android = /^android \{$/m
   const signingConfigs = /^(\s*)signingConfigs \{\n/m
@@ -42,6 +53,15 @@ function releaseSigning(buildGradle) {
 def zkmReleaseMissing = zkmRelease.findAll { !it.value }.keySet()
 if (zkmReleaseMissing && zkmReleaseMissing.size() < zkmRelease.size()) {
     throw new GradleException("A release build signs with its own key only when all of \${zkmRelease.keySet().join(', ')} are set. Missing: \${zkmReleaseMissing.join(', ')}")
+}
+if (!zkmReleaseMissing) {
+    def zkmKeys = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType())
+    file(zkmRelease.ZKM_RELEASE_STORE_FILE).withInputStream { zkmKeys.load(it, zkmRelease.ZKM_RELEASE_STORE_PASSWORD.toCharArray()) }
+    def zkmCertificate = zkmKeys.getCertificate(zkmRelease.ZKM_RELEASE_KEY_ALIAS)
+    def zkmSha256 = zkmCertificate ? java.security.MessageDigest.getInstance("SHA-256").digest(zkmCertificate.encoded).collect { String.format("%02X", it & 0xff) }.join(":") : "missing"
+    if (zkmSha256 != "${uploadCertificate}") {
+        throw new GradleException("This build signs only with the upload key whose SHA-256 is ${uploadCertificate}. The certificate of ZKM_RELEASE_KEY_ALIAS in ZKM_RELEASE_STORE_FILE is \${zkmSha256}.")
+    }
 }
 
 `
