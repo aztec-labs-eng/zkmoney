@@ -113,6 +113,8 @@ export function PaySheet({
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
+  /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
+  const [shown, setShown] = useState<string>()
   const [kept, setKept] = useState(false)
   // A send's reply can come after the sheet closed, which is no time to set its state. A payment
   // still waiting for the last one never goes.
@@ -145,7 +147,11 @@ export function PaySheet({
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = toTag && !!ours && onWallet(ours)
   // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
-  const link = outcome?.kind === "link" ? outcome.url : shownLink(ours)
+  const early = shownLink(ours)
+  useEffect(() => {
+    if (early) setShown(early)
+  }, [early])
+  const link = outcome?.kind === "link" ? outcome.url : early ?? shown
   // A form has nothing to send from. A link stays, since the person may have shared it already.
   useEffect(() => {
     if (signedOut && !outcome && !working && !link) onClose()
@@ -158,6 +164,7 @@ export function PaySheet({
     const mine = ++attempt.current
     setWaitingSince(undefined)
     setReplied(false)
+    setShown(undefined)
     setAskedAt(Date.now())
     // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
@@ -177,6 +184,7 @@ export function PaySheet({
     attempt.current++
     setOutcome(undefined)
     setFailure(undefined)
+    setShown(undefined)
     setAskedAt(undefined)
     setReplied(false)
     setKept(false)
