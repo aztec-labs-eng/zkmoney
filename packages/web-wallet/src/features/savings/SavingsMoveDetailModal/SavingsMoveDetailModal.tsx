@@ -1,14 +1,13 @@
 import { formatUnits } from "viem"
 import {
   REORGED_ERROR,
-  savingsMoveLabel,
-  shortHex,
   type HoldingPrice,
   type MoveRecord,
   type MoveState,
   type SavingsMoveEta,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { savingsMoveLabel, shortHex } from "@obsidion/wallet-features/savings/savingsMoveLabel"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { l2TxUrl } from "../../../lib/explorer"

@@ -6,8 +6,6 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   contactRowFromEntry,
-  formatDateLabel,
-  formatTimeLabel,
   isPaymentContactEntry,
   type ChatContact,
   type ChatItem,
@@ -15,6 +13,7 @@ import {
   type Contact,
 } from "@obsidion/front-core/headless"
 import { fmt } from "../fmt"
+import { formatDateLabel, formatTimeLabel } from "../dateLabels"
 import { usdCents } from "../money"
 import copy from "./contactChat.copy"
 

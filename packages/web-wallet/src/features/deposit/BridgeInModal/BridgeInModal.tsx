@@ -176,7 +176,8 @@ export function BridgeInModal({
         platform: page.platform,
         quote: page.bridgeInQuote,
         reader: page.chain.bridgeChainClient,
-        depositFee: (token) => page.rowDepositFee(token as Address).read(),
+        depositFee: async (token) =>
+          (await page.depositQuote(token as Address, "deposit").read()).fee,
         bridgeIns: session.bridgeIns,
         contacts: session.contacts,
         track: () => void session.wake(session.tasks.bridgeInTracker),
@@ -204,8 +205,8 @@ export function BridgeInModal({
   const credit = bridgeCredit(coins, landing)
   const settlement = credit?.coin
   // The fee the landing row's sweep keeps from what lands, decimal in its coin.
-  const feeRead = useStore(landing ? page.rowDepositFee(landing.settlesIn) : UNREAD)
-  const depositFee = feeRead.status === "ready" ? feeRead.value : undefined
+  const rowQuote = useStore(landing ? page.depositQuote(landing.settlesIn, "deposit") : UNREAD)
+  const depositFee = rowQuote.status === "ready" ? rowQuote.value.fee : undefined
   const sweepFee =
     landing && depositFee !== undefined ? bridgeDepositFee(landing, depositFee) : undefined
   const { side, maxed } = s.amount

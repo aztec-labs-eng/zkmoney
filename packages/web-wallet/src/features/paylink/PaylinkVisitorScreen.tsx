@@ -4,7 +4,6 @@ import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidi
 import {
   canSelfFinalizeWithdrawal,
   clearTicketSignup,
-  memoryStore,
   peekTicketSignup,
   type QueryState,
   receivesToAccount,
@@ -20,6 +19,7 @@ import {
   withdrawalWait,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useAnalytics } from "../../lib/analytics"
 import { shortL1Addr, usdFigure } from "../../ui/format"
@@ -64,11 +64,7 @@ import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
 
-const NO_CLOCK = memoryStore(0).readonly
-const NO_TIMING = memoryStore<QueryState<SavingsMoveTiming>>({
-  status: "pending",
-  refreshing: false,
-}).readonly
+const PENDING: QueryState<SavingsMoveTiming> = { status: "pending", refreshing: false }
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {
@@ -131,10 +127,13 @@ export function PaylinkVisitorScreen({
   const [openedAt] = useState(Date.now)
   const burned = !!withdrawal?.l2TxHash
   const { wallClock } = useSession().page
-  const now = useStore(burned ? wallClock : NO_CLOCK, (t) => (burned ? t : openedAt))
+  const now = useOptionalStore(burned ? wallClock : undefined, openedAt)
   // The release estimate the Savings moves share, read once the burn is sent and the wallet is up.
   const walletUp = useStore(session.wallet, serviceStatus) === "ready"
-  const timing = useStore(burned && walletUp ? session.page.savingsMoveTiming() : NO_TIMING)
+  const timing = useOptionalStore(
+    burned && walletUp ? session.page.savingsMoveTiming() : undefined,
+    PENDING,
+  )
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.

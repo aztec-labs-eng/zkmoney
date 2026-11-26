@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { SIPA_PROCESSING_COPY, type SipaProcessingState } from "@obsidion/front-core"
+import type { SipaProcessingState } from "@obsidion/front-core"
+import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import {
   capacityAmount,
   heldDepositLine,
@@ -167,7 +168,7 @@ describe("heldDepositLine", () => {
   it("takes the current blocker's headline when the read confirms it", () => {
     const opCap = { kind: "operation-cap" as const, observedAt: AT }
     expect(heldDepositLine({ reason: opCap, blocker: opCap })).toBe(
-      `${SIPA_PROCESSING_COPY["operation-cap"].headline}.`,
+      `${processingReasonCopy["operation-cap"].headline}.`,
     )
   })
 

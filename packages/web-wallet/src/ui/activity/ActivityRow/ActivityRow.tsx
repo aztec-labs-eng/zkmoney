@@ -10,9 +10,6 @@ import {
   type TransactionRowAction,
 } from "@obsidion/web-ds"
 import {
-  SIPA_PROCESSING_COPY,
-  WITHDRAWAL_FUNDS_UNSENT,
-  WITHDRAWAL_PHASE_COPY,
   depositDetailId,
   isSettledSipaPhase,
   upgradeRunValue,
@@ -24,6 +21,9 @@ import {
   type WithdrawalRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
+import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
+import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
@@ -420,7 +420,9 @@ function GroupRow({ item }: { item: Of<"withdrawalGroup"> }) {
       counterpartyBadge={copy.badge.freshAddress}
       timestamp={delayed ? copy.stuck : rowTimestamp(item.ts)}
       amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
-      statusLabel={item.unsent ? WITHDRAWAL_FUNDS_UNSENT : phaseLabel(worstWithdrawalPhase(group))}
+      statusLabel={
+        item.unsent ? withdrawalPhaseCopy.fundsUnsent : phaseLabel(worstWithdrawalPhase(group))
+      }
       avatar={<EthereumAvatar />}
       avatarIcon="wallet"
       onClick={open}
@@ -490,7 +492,7 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
         subline === "stuck"
           ? copy.stuck
           : subline
-          ? SIPA_PROCESSING_COPY[subline.reason].short
+          ? processingReasonCopy[subline.reason].short
           : rowTimestamp(item.ts)
       }
       amount={

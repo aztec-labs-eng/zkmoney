@@ -2,10 +2,7 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
-  SIPA_PROCESSING_COPY,
-  WITHDRAWAL_FUNDS_UNSENT,
   bridgeInReturned,
-  formatTimeLabel,
   savingsMoveFigure,
   savingsMoveStatus,
   upgradeRunValue,
@@ -16,6 +13,9 @@ import {
   type MoveItem,
   type SavingsAccount,
 } from "@obsidion/front-core"
+import { formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
+import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
+import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
 import { fmt } from "../../../lib/fmt"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
@@ -227,7 +227,9 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
     case "withdrawalGroup":
       return {
         title: item.head.recipientAlias ?? copy.ethereum,
-        label: item.unsent ? WITHDRAWAL_FUNDS_UNSENT : phaseLabel(worstWithdrawalPhase(item.group)),
+        label: item.unsent
+          ? withdrawalPhaseCopy.fundsUnsent
+          : phaseLabel(worstWithdrawalPhase(item.group)),
         detail: shortL1Addr(item.head.recipient),
         note: item.delayed ? rowCopy.stuck : undefined,
         amount: `-${usdFigure(withdrawalGroupAmount(item.group))}`,
@@ -272,7 +274,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
           subline === "stuck"
             ? rowCopy.stuck
             : subline
-            ? SIPA_PROCESSING_COPY[subline.reason].short
+            ? processingReasonCopy[subline.reason].short
             : undefined,
         amount: arriving
           ? arriving.net !== undefined

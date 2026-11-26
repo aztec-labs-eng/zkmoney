@@ -27,7 +27,7 @@ import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
-import copy from "./DonateScreen.copy"
+import copy from "@obsidion/wallet-features/donate/DonateScreen/DonateScreen.copy"
 import styles from "./DonateScreen.module.css"
 
 /** A donation lands on Ethereum: the Withdraw flow offers no bridge. */

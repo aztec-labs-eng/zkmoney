@@ -1,4 +1,3 @@
-// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * What a deposit sheet says about a deposit waiting for its sweep. The headline is the shared wording the activity row
  * and the notification also use. A reading describes the current blocker only: nothing here says why an earlier sweep
@@ -6,12 +5,8 @@
  */
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
-import {
-  SIPA_PROCESSING_COPY,
-  type SipaProcessingState,
-  type SipaSweepBlocker,
-} from "@obsidion/front-core/headless"
+import type { SipaProcessingState, SipaSweepBlocker } from "@obsidion/front-core/headless"
+import processingReasonCopy from "./processingReason.copy"
 
 export interface ProcessingCopy {
   headline: string
@@ -75,13 +70,13 @@ export function processingCopy(state: SipaProcessingState, symbol: string): Proc
 export function heldDepositLine(state: SipaProcessingState | undefined): string | undefined {
   if (!state?.blocker) return undefined
   return isBlockerKind(state.reason.kind)
-    ? `${SIPA_PROCESSING_COPY[state.reason.kind].headline}.`
+    ? `${processingReasonCopy[state.reason.kind].headline}.`
     : `${LAST_KNOWN[state.blocker.kind]}.`
 }
 
 function reasonCopy(state: SipaProcessingState, symbol: string): ProcessingCopy {
   const { reason } = state
-  const headline = SIPA_PROCESSING_COPY[reason.kind].headline
+  const headline = processingReasonCopy[reason.kind].headline
   const amount = (atomic: bigint, decimals: number) => capacityAmount(atomic, decimals, symbol)
   switch (reason.kind) {
     case "capacity": {

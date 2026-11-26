@@ -22,7 +22,7 @@ import { chooseOwnName } from "@obsidion/wallet-features/flows/registration/choo
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
-import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
+import { selectRegistrationAsk } from "@obsidion/wallet-features/registration/registrationAskView"
 import {
   formatDepositDue,
   formatDepositSeen,
@@ -332,7 +332,9 @@ export function ActivationHome() {
   const session = useSession()
   const open = useOpenRegistration(session)
   const confirmed = useRegistrationTagConfirmed(session, open?.record ?? null)
-  const ask = useRegistrationAsk()
+  const ask = useStore(session.registrationAsk, (facts) =>
+    selectRegistrationAsk(facts, session.page.platform.registrationAsks.admissionRules),
+  )
   const terms = useRegistrationTerms(session, open?.record?.account, open?.record?.tag)
   const verified = useStore(session.pastUser.state, (s) => s.verified)
   const verifying = useStore(session.pastUser.state, (s) => s.open)

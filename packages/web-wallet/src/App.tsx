@@ -58,6 +58,7 @@ import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { ChooseTransactions } from "./features/cutover/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
@@ -243,7 +244,9 @@ function WalletGate() {
       {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
       {/* Last so the upgrade dialog stacks above route-level sheets. */}
-      <MigrationDetectionMount />
+      <MigrationDetectionMount
+        transactions={(onClose) => <ChooseTransactions onClose={onClose} />}
+      />
     </UnlockGate>
   )
 }

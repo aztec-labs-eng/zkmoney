@@ -8,7 +8,6 @@ import {
   type EmailClaimStage,
   emailL1Caller,
   type FasterWithdrawal,
-  memoryStore,
   obtainEmailL1Proof,
   type SavedL1Wallet,
   swapFloorAtomic,
@@ -18,6 +17,7 @@ import {
   paylinkWindowRevert,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
+import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -91,7 +91,6 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
-const UNREAD = memoryStore<undefined>(undefined).readonly
 
 /**
  * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,
@@ -315,7 +314,7 @@ export function ClaimToL1Modal({
         : undefined,
     [offered, bridgeChainId, bridgeToken, amountAtomic, bridgeTip],
   )
-  const bridgeRead = useStore(bridgeAsk ? routeFlow.quote(bridgeAsk) : UNREAD)
+  const bridgeRead = useOptionalStore(bridgeAsk ? routeFlow.quote(bridgeAsk) : undefined, undefined)
   const bridge = selectClaimBridge(routeState, routes, amountAtomic, bridgeRead)
   const quote = useSwapSimulation({
     receiveAsset,
@@ -327,7 +326,10 @@ export function ClaimToL1Modal({
     proverTip: speedChoice.pricedTip,
   })
   // What the link's own deployment can pay out, which the claim burns on.
-  const sourceRead = useStore(link.tokenAddress ? chain.paylinkTuple(link.tokenAddress) : UNREAD)
+  const sourceRead = useOptionalStore(
+    link.tokenAddress ? chain.paylinkTuple(link.tokenAddress) : undefined,
+    undefined,
+  )
   const sourceTuple = sourceRead?.status === "ready" ? sourceRead.value : null
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.

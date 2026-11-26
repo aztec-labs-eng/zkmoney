@@ -2,15 +2,11 @@
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
-  SIPA_PROCESSING_COPY,
-  WITHDRAWAL_PHASE_COPY,
   depositAmounts,
   depositPhaseCopy,
   isNativeEth,
   isZeroAddress,
-  savingsMoveLabel,
   tokenAmount,
-  truncateMiddle,
   shortenAddressSm,
   type BridgeActivityItem,
   type BurnMove,
@@ -24,6 +20,10 @@ import {
   INTERRUPTED_ERRORS,
   paylinkWindowRevert,
 } from "@obsidion/front-core"
+import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
+import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
@@ -171,7 +171,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const amount = bridgeAmount(about)
   if (savings) return { title, description: amount }
   const label = reason
-    ? SIPA_PROCESSING_COPY[reason].short
+    ? processingReasonCopy[reason].short
     : item.kind === "bridge.withdrawal"
     ? withdrawalLive(item.record.phase, bridgeOut?.chainName)
     : depositPhaseCopy(item.record).live ?? ""
@@ -287,7 +287,7 @@ function registrationLive(
   const r = copy.registration
   const securing = fmt(r.securing, { tag: about.tag })
   if (about.reason)
-    return { title: r.received, description: SIPA_PROCESSING_COPY[about.reason].short }
+    return { title: r.received, description: processingReasonCopy[about.reason].short }
   switch (about.stage) {
     case "funding":
       return { title: r.claimingTag, description: securing }

@@ -290,6 +290,7 @@ function Savings() {
       {sheet !== null && typeof sheet === "object" && "vault" in sheet && (
         <VaultDetails
           holdingId={sheet.vault}
+          vaultSwapping={feed.arriving.vaultSwapping}
           onAdd={() => openVaultMove("in", sheet.vault)}
           onMoveOut={() => openVaultMove("out", sheet.vault)}
           onClose={() => setSheet(null)}
