@@ -20,8 +20,8 @@ import {
   type OpenedDoublerGame,
   type SessionDoubler,
   type SessionDoublerDeps,
-} from "../../../src/features/doubler/doublerReads"
-import { openNewDoublerFlow } from "../../../src/features/doubler/NewDoublerScreen/newDoublerFlow"
+} from "../../../src/ui/doubler/doublerReads"
+import { openNewDoublerFlow } from "../../../src/ui/doubler/NewDoublerScreen/newDoublerFlow"
 import { operationRecord, testSession } from "../../support/operations"
 
 /** These tests build no client: a read would fail them. */

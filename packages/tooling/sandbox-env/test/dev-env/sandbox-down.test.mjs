@@ -32,11 +32,11 @@ test("an oxide redeploy drops the relayer's and resolver's state for the old dep
   const root = mkdtempSync(join(tmpdir(), "sandbox-state-"))
   const at = (path) => join(root, "packages/tooling/sandbox-env", path)
   const stale = [
-    "oxide-relayer/runtime/oxide-relayer.2357fe5b.0xc578.sqlite3",
-    "oxide-relayer/runtime/oxide-relayer.2357fe5b.0xc578.sqlite3-wal",
+    "oxide-relayer/state/oxide-relayer.2357fe5b.0xc578.sqlite3",
+    "oxide-relayer/state/oxide-relayer.2357fe5b.0xc578.sqlite3-wal",
     "resolver-service/data/sandbox-resolver.2357fe5b/cursor.json",
   ]
-  const kept = ["oxide-relayer/runtime/package.json", "resolver-service/data/.gitkeep"]
+  const kept = ["oxide-relayer/package.json", "resolver-service/data/.gitkeep"]
   for (const path of [...stale, ...kept]) {
     mkdirSync(dirname(at(path)), { recursive: true })
     writeFileSync(at(path), "")

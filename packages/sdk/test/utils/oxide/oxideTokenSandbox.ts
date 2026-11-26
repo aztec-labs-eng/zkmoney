@@ -18,11 +18,9 @@ import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
-import {
-  OxidePortalContract,
-  PortalFactoryContract,
-  TeeRegistryContract,
-} from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
+import { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import type { DoublerClient } from "@obsidion/sdk"
-import type { SessionDoubler } from "../../../src/features/doubler/doublerReads"
-import { openTreasuryFlow } from "../../../src/features/doubler/TreasurySection/treasuryFlow"
+import type { SessionDoubler } from "../../../src/ui/doubler/doublerReads"
+import { openTreasuryFlow } from "../../../src/ui/doubler/TreasurySection/treasuryFlow"
 import { operationRecord, testSession } from "../../support/operations"
 
 const TX = `0x${"ef".repeat(32)}`

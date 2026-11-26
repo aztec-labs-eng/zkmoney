@@ -1,5 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process"
-import { existsSync } from "node:fs"
+import { spawn, type ChildProcess } from "node:child_process"
 import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -31,20 +30,8 @@ export interface RelayerOptions {
 }
 
 const ZERO = `0x${"00".repeat(20)}`
-const RUNTIME = fileURLToPath(
-  new URL("../../../../tooling/sandbox-env/oxide-relayer/runtime", import.meta.url),
-)
-const RUNNER = fileURLToPath(
-  new URL("../../../../tooling/sandbox-env/oxide-relayer/run.sh", import.meta.url),
-)
 const WORKER = fileURLToPath(new URL("./relayerWorker.mjs", import.meta.url))
 
-/** The worker's withdrawal signer: the sandbox builds the relayer runtime without it. */
-function buildTestSigner(): void {
-  if (existsSync(join(RUNTIME, "yarn-project/tee-enclave/dest/signer.js"))) return
-  console.log("[migrationRelayer] building the relayer runtime's test signer")
-  execFileSync(RUNNER, ["--build-only", "--build-test-signer"], { stdio: "inherit" })
-}
 /** Anvil account 9: its own nonce space beside the fixture deployer and the sequencer. */
 const RELAYER_KEY = "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6"
 const SDN =
@@ -83,7 +70,6 @@ export class MigrationRelayer {
   private constructor(private readonly configPath: string, private readonly statusPath: string) {}
 
   static async start(options: RelayerOptions): Promise<MigrationRelayer> {
-    buildTestSigner()
     const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-relayer-"))
     const manifest = join(dir, "manifest.json")
     await writeFile(
@@ -98,7 +84,6 @@ export class MigrationRelayer {
     await writeFile(
       configPath,
       JSON.stringify({
-        runtime: RUNTIME,
         manifest,
         l1Url: process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545",
         nodeUrl: process.env.AZTEC_NODE_URL ?? "http://localhost:8080",

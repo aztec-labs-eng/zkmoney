@@ -65,7 +65,7 @@ const notes = vi.hoisted(() => ({
 vi.mock("../../../src/session/session", async (importOriginal) => {
   const { useOpenSession } = await importOriginal<typeof import("../../../src/session/session")>()
   const core = await import("@obsidion/front-core")
-  const { notificationText } = await import("../../../src/ui/notificationText")
+  const { notificationText } = await import("../../../src/ui/shell/notificationText")
   const bell = core.createNotifications({
     db: core.openDatabase(core.memoryBackend()),
     now: () => Date.now(),
@@ -329,14 +329,12 @@ const residualsWrites = () =>
     (id) => id === "migration:residuals",
   )
 const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS } = await import(
-  "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount"
+  "../../../src/ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 )
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
-const { KeepOpenNotice } = await import(
-  "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
-)
+const { KeepOpenNotice } = await import("../../../src/ui/operations/KeepOpenNotice/KeepOpenNotice")
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope } = await import(
   "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 )
@@ -427,7 +425,7 @@ async function render({ request = true } = {}) {
     root.render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <MigrationDetectionMount />
+          <MigrationDetectionMount transactions={() => null} />
         </MemoryRouter>
         <Status />
       </QueryClientProvider>,
@@ -2400,7 +2398,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       root.render(
         <QueryClientProvider client={client}>
           <MemoryRouter>
-            <MigrationDetectionMount />
+            <MigrationDetectionMount transactions={() => null} />
           </MemoryRouter>
           <History />
         </QueryClientProvider>,
@@ -2609,7 +2607,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       root.render(
         <QueryClientProvider client={client}>
           <MemoryRouter>
-            <MigrationDetectionMount />
+            <MigrationDetectionMount transactions={() => null} />
           </MemoryRouter>
           <Status />
           <Waiting />

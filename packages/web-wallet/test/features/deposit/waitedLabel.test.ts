@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { waitedLabel } from "../../../src/features/deposit/DepositExitModal/DepositExitModal"
+import { waitedLabel } from "../../../src/ui/deposit/DepositExitModal/DepositExitModal"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { fmt } from "../../../src/lib/fmt"
 

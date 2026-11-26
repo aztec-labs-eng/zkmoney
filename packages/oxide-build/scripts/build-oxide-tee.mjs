@@ -81,22 +81,27 @@ const REFUND_CIRCUITS = [
 ]
 
 // Build oxide-lib-tee before oxide-lib, which re-exports its shared protocol types.
-// resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
-// experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
-// migration-lib holds the source-runner protocol and has no @oxide/* deps.
+// telemetry is the metrics client of the relayer, the resolver and the L1 observer.
 const PACKAGES = [
   "oxide-lib-tee",
   "oxide-lib",
-  "resolver-lib",
   "tee-enclave",
   "l1-contracts",
   "refund-proof",
   "oxide-client",
-  "experiments",
-  "migration-lib",
+  "telemetry",
 ]
+// Oxide's bridge e2e harness, which only @obsidion/app-e2e imports. It reads the generated @oxide/noir-contracts.js, so
+// only `build:e2e-harness` builds it, after the E2E runtime (sandbox-env's scripts/e2e-world/prepare.sh).
+const E2E_HARNESS = ["deploy-lib", "snapshot-service", "end-to-end"]
+// Oxide's deployer, whose `run_local_bridges --prebuilt` deploys the bridges of the local sandbox and the E2E world.
+// It sits beside yarn-project, builds to dist/, and only `build:deployer` builds it, for sandbox-env.
+const DEPLOYER = "deployer"
+const packageDir = (pkg) =>
+  pkg === DEPLOYER ? resolve(VENDOR_ROOT, pkg) : resolve(YARN_PROJECT, pkg)
+const outDir = (pkg) => resolve(packageDir(pkg), pkg === DEPLOYER ? "dist" : "dest")
 
 function newestMtime(dir) {
   let newest = 0
@@ -125,13 +130,15 @@ function run(cmd, args, cwd) {
 // where git is unavailable but the stamp is still wanted.
 const VENDOR_SHA_STAMP = resolve(L1_DIST, ".vendor-sha")
 const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
-// The public export omits test-only packages such as migration-lib.
+// The public export can omit a package, which it then does not build.
 const exportedPackages = existsSync(exportManifest)
   ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePackages
   : undefined
-const BUILT_PACKAGES = exportedPackages
-  ? PACKAGES.filter((pkg) => exportedPackages.includes(`@oxide/${pkg}`))
-  : PACKAGES
+const BUILT_PACKAGES = [
+  ...PACKAGES,
+  ...(process.env.OXIDE_E2E_HARNESS === "1" ? E2E_HARNESS : []),
+  ...(process.env.OXIDE_DEPLOYER === "1" ? [DEPLOYER] : []),
+].filter((pkg) => !exportedPackages || exportedPackages.includes(`@oxide/${pkg}`))
 const vendorSha =
   process.env.OXIDE_VENDOR_SHA?.trim() ||
   (existsSync(exportManifest) ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePin : "") ||
@@ -160,8 +167,8 @@ if (
   // survives as an orphan importing symbols the regenerated modules no longer export — and the
   // mtime check below sees a dest/ newer than src/ and skips the package entirely. Neither the
   // failure nor the skip is visible here: it surfaces later as a SyntaxError from a consumer.
-  for (const pkg of PACKAGES) {
-    rmSync(resolve(YARN_PROJECT, pkg, "dest"), { recursive: true, force: true })
+  for (const pkg of [...PACKAGES, ...E2E_HARNESS, DEPLOYER]) {
+    rmSync(outDir(pkg), { recursive: true, force: true })
   }
   for (const circuit of REFUND_CIRCUITS) {
     rmSync(resolve(NOIR_PROJECTS, circuit, "target"), { recursive: true, force: true })
@@ -230,11 +237,10 @@ if (!tsc) {
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
 //
 // EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
-// don't build. oxide-client's broadcaster.ts, sipa_events.ts and token.ts import the
-// generated @oxide/noir-contracts.js bindings, and the barrel index.ts
-// re-exports them, so all four drop out. Consumers import oxide-client's
-// bindings-free subpaths (broadcaster_calls.js, sipa_event_calls.js,
-// withdraw_escrows/swap.js, …), never the barrel.
+// don't build. oxide-client's token.ts imports the generated @oxide/noir-contracts.js
+// bindings, so it drops out, and so does the barrel index.ts: consumers import
+// oxide-client's bindings-free subpaths (l2_operations.js, types.js, …), never the barrel.
+// The e2e harness imports token.js and builds after @oxide/noir-contracts.js, so it keeps token.ts.
 //
 // tee-enclave's src/testing/ holds worker entrypoints that only its own *.test.ts
 // spawn, by URL, for Node to run under native type stripping — so they import with
@@ -242,14 +248,17 @@ if (!tsc) {
 // (and that in turn forbids emit). Excluding the whole directory keeps them out of a
 // build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/broadcaster.ts", "src/sipa_events.ts", "src/token.ts", "src/index.ts"],
+  "oxide-client": [
+    ...(process.env.OXIDE_E2E_HARNESS === "1" ? [] : ["src/token.ts"]),
+    "src/index.ts",
+  ],
   "tee-enclave": ["src/testing/**"],
+  [DEPLOYER]: ["src/test/**"],
 }
 
-function writeBuildConfig(pkgDir, pkg) {
-  const overridePath = resolve(pkgDir, "tsconfig.wallet-build.json")
-  writeFileSync(
-    overridePath,
+// Returns whether the config changed, since a dest/ built under other excludes is stale however new it is.
+function writeBuildConfig(buildConfig, pkg) {
+  const config =
     JSON.stringify(
       {
         extends: "./tsconfig.json",
@@ -257,20 +266,22 @@ function writeBuildConfig(pkgDir, pkg) {
       },
       null,
       2,
-    ) + "\n",
-  )
-  return overridePath
+    ) + "\n"
+  if (existsSync(buildConfig) && readFileSync(buildConfig, "utf8") === config) return false
+  writeFileSync(buildConfig, config)
+  return true
 }
 
 for (const pkg of BUILT_PACKAGES) {
-  const dir = resolve(YARN_PROJECT, pkg)
-  const dest = resolve(dir, "dest")
+  const dir = packageDir(pkg)
+  const dest = outDir(pkg)
   const src = resolve(dir, "src")
-  if (existsSync(dest) && newestMtime(src) <= newestMtime(dest)) {
+  const buildConfig = resolve(dir, "tsconfig.wallet-build.json")
+  const configChanged = writeBuildConfig(buildConfig, pkg)
+  if (!configChanged && existsSync(dest) && newestMtime(src) <= newestMtime(dest)) {
     continue
   }
-  console.error(`Building @oxide/${pkg} dest/ ...`)
-  const buildConfig = writeBuildConfig(dir, pkg)
+  console.error(`Building @oxide/${pkg} ${outDir(pkg).slice(dir.length + 1)}/ ...`)
   try {
     execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
   } catch (err) {

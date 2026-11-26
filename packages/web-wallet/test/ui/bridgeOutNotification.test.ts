@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AcrossBridge } from "@obsidion/config-client"
 import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core"
-import { notificationText } from "../../src/ui/notificationText"
+import { notificationText } from "../../src/ui/shell/notificationText"
 
 const bridge: AcrossBridge = {
   apiUrl: "https://across.example",

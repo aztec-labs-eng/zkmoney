@@ -6,8 +6,8 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore } from "@obsidion/front-core"
 import { encodeDoublerInline, type DoublerClient } from "@obsidion/sdk"
-import { sessionDoubler, type SessionDoublerDeps } from "../../../src/features/doubler/doublerReads"
-import { openDoublerFlow } from "../../../src/features/doubler/DoublerScreen/doublerFlow"
+import { sessionDoubler, type SessionDoublerDeps } from "../../../src/ui/doubler/doublerReads"
+import { openDoublerFlow } from "../../../src/ui/doubler/DoublerScreen/doublerFlow"
 import { testSession } from "../../support/operations"
 
 /** A session doubler over the test page's queries, with nothing to read or sign unless a test gives it. */

@@ -1,4 +1,4 @@
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { Network } from "@obsidion/core/constants"
 import {
   extractPinnedOxideEnvTuple,

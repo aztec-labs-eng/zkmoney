@@ -4,7 +4,7 @@
  * new game through Games.
  */
 import { describe, expect, it } from "vitest"
-import { activePath } from "../../../src/ui/AppShell/activePath"
+import { activePath } from "../../../src/ui/shell/AppShell/activePath"
 
 describe("activePath", () => {
   it.each([

@@ -24,7 +24,7 @@ vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
 vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ stablecoinWithdrawalExecutor: m.executor }),
 }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,
 }))
@@ -35,7 +35,7 @@ vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: ()
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
 const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unavailable" }))
 const FEE_COPY = "The fee can't be read right now. Check your connection and try again."
-vi.mock("../../../../src/features/withdraw/withdrawQuote", () => {
+vi.mock("../../../../src/ui/withdraw/withdrawQuote", () => {
   return {
     FEE_UNAVAILABLE_COPY: "The fee can't be read right now. Check your connection and try again.",
     SWAP_QUOTE_REFRESH_MS: 30_000,
@@ -64,13 +64,13 @@ vi.mock(
   }),
 )
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-vi.mock("../../../../src/ui/format", () => ({
+vi.mock("../../../../src/ui/parts/format", () => ({
   shortAddr: (v: string) => v,
   shortL1Addr: (v: string) => v,
   usdFigure: (v: string) => v,
   tokenAmount: (v: string) => v,
 }))
-const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
+const { ClaimToL1Modal } = await import("../../../../src/ui/paylink/ClaimToL1Modal")
 const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
 const address = "0x2222222222222222222222222222222222222222"
 let container: HTMLDivElement

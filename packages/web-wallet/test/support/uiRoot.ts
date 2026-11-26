@@ -7,7 +7,7 @@ import {
   createDialogLayers,
   DialogLayersContext,
   type DialogLayers,
-} from "../../src/ui/dialogLayers"
+} from "../../src/ui/parts/dialogLayers"
 import { testAnalytics } from "./analytics"
 import { testDemo } from "./demo"
 

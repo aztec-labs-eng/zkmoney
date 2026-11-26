@@ -14,12 +14,12 @@ import {
   roundAt,
   winPayout,
   type PlacedFlip,
-} from "../../../src/features/doubler/doubler"
+} from "../../../src/ui/doubler/doubler"
 import {
   doublerTransition,
   INITIAL_DOUBLER,
   type DoublerFlowState,
-} from "../../../src/features/doubler/DoublerScreen/doublerTransition"
+} from "../../../src/ui/doubler/DoublerScreen/doublerTransition"
 
 const E = 10n ** 18n
 const GENESIS = 1_727_521_075n

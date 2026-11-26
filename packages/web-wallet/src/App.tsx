@@ -12,7 +12,7 @@ import {
   useLocation,
   useOutlet,
 } from "react-router-dom"
-import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
+import { ScanNavigationProvider } from "./ui/scan/ScanNavigation"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { useDemoMode } from "./dev/demoFlag"
@@ -20,51 +20,52 @@ import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { useAnalytics, type Analytics } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { enteredIdentity } from "./session/account"
-import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
-import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
-import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
+import { NameRequiredScreen } from "./ui/shell/NameRequiredScreen"
+import { BalanceMovingScreen } from "./ui/backupPasskey/BalanceMovingScreen"
+import { LinkWaitsScreen } from "./ui/backupPasskey/LinkWaitsScreen"
 import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
-import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
+import { UnlockGate } from "./ui/identity/UnlockGate/UnlockGate"
+import { EnterAppScreen } from "./ui/onboarding/EnterAppScreen/EnterAppScreen"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { OnboardingScreen } from "./features/onboarding/OnboardingScreen/OnboardingScreen"
+import { OnboardingScreen } from "./ui/onboarding/OnboardingScreen/OnboardingScreen"
 import { LinkRoute } from "./app/LinkRoute/LinkRoute"
-import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
-import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
-import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
-import { DonateLanding } from "./features/donate/DonateLanding/DonateLanding"
-import { DonateScreen } from "./features/donate/DonateScreen/DonateScreen"
-import { DonationLookup } from "./features/donate/DonationLookup/DonationLookup"
-import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
-import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
+import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
+import { NewLinkScreen } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
+import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen"
+import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
+import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
+import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
+import { NonContactRequestsScreen } from "./ui/requests/NonContactRequestsScreen"
+import { RequestsScreen } from "./ui/activity/RequestsScreen/RequestsScreen"
 import {
   NON_CONTACT_REQUESTS_PATH,
   REQUESTS_PATH,
 } from "@obsidion/wallet-features/requests/nonContactView"
-import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
+import { DepositScreen } from "./ui/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "./app/askRules"
-import { ReceiveScreen } from "./features/receive/ReceiveScreen"
-import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
-import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
-import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
-import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
-import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
-import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
+import { ReceiveScreen } from "./ui/receive/ReceiveScreen"
+import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
+import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
+import { GamesScreen } from "./ui/doubler/GamesScreen/GamesScreen"
+import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
+import { ContactPayScreen } from "./ui/contacts/ContactPayScreen/ContactPayScreen"
+import { ConnectReceiveScreen } from "./ui/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "./platform/storage/tabStash"
-import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
-import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
+import { WithdrawMethodScreen } from "./ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
+import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
-import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
+import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
+import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession } from "./session/session"
-import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
+import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
-import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
-import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
-import { BootErrorScreen } from "./ui/BootErrorScreen"
+import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
+import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
+import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
 import { PreBootRouterBridge, type PreBoot } from "./session/preBoot"
 import {
   BootStarter,
@@ -72,13 +73,13 @@ import {
   PxeBootProvider,
   usePxeBoot,
   type PxeBootTarget,
-} from "./ui/PxeBoot"
+} from "./ui/shell/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
-import { RainbowKitModalLayer } from "./features/deposit/RainbowKitModalLayer"
+import { RainbowKitModalLayer } from "./ui/deposit/RainbowKitModalLayer"
 import "@rainbow-me/rainbowkit/styles.css"
-import "./features/deposit/rainbowkit.css"
+import "./ui/deposit/rainbowkit.css"
 import { rainbowkitLightCss, rainbowkitTheme } from "./session/wagmi"
 
 // The profiling overlay and everything it pulls in (canvas waterfall, the interceptors) sit behind
@@ -93,12 +94,12 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
-import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
-import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
-import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
-import { SettingsScreen } from "./ui/screens/SettingsScreen"
-import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
-import { KeepOpenNotice } from "./features/operations/KeepOpenNotice/KeepOpenNotice"
+import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
+import { HomeScreen } from "./ui/home/HomeScreen/HomeScreen"
+import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
+import { SettingsScreen } from "./ui/settings/SettingsScreen"
+import { LeaveGuardMount } from "./ui/operations/LeaveGuardMount"
+import { KeepOpenNotice } from "./ui/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
 import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 
@@ -235,7 +236,9 @@ function WalletGate() {
       {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
       {/* Last so the upgrade dialog stacks above route-level sheets. */}
-      <MigrationDetectionMount />
+      <MigrationDetectionMount
+        transactions={(onClose) => <ChooseTransactions onClose={onClose} />}
+      />
     </UnlockGate>
   )
 }

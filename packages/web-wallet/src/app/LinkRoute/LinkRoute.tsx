@@ -6,12 +6,9 @@ import { useMemo, type ReactNode } from "react"
 import { useLocation } from "react-router-dom"
 import { decodeDoublerInline, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { useSession } from "../../session/session"
-import {
-  DoublerLinkView,
-  ShortDoublerView,
-} from "../../features/doubler/DoublerLinkView/DoublerLinkView"
-import { InvitationChrome } from "../../features/onboarding/InvitationChrome"
-import { LinkViewScreen } from "../../features/paylink/LinkViewScreen"
+import { DoublerLinkView, ShortDoublerView } from "../../ui/doubler/DoublerLinkView/DoublerLinkView"
+import { InvitationChrome } from "../../ui/onboarding/InvitationChrome"
+import { LinkViewScreen } from "../../ui/paylink/LinkViewScreen"
 import styles from "./LinkRoute.module.css"
 
 export function LinkRoute() {

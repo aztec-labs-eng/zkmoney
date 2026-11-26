@@ -576,6 +576,9 @@ export const ELIGIBILITY_ROOT = "0x1593dd7edddda73cac8f9442017e6ad99bccca8bd1f66
 // is asked for, and the floor rule relating them. Every consumer reads it from there.
 export * from "./registration.js"
 
+// The protocol constants that only zk.money's code reads, mirrored in Solidity and Noir.
+export * from "./zkMoneyConstants.js"
+
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
  * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the

@@ -2,7 +2,7 @@
 /** Who is told that this computer's copy of the passkey may answer, and for how many showings. */
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import { describe, expect, it, vi } from "vitest"
-import { localPasskeyHintApplies } from "../../src/ui/LocalPasskeyHint"
+import { localPasskeyHintApplies } from "../../src/ui/identity/LocalPasskeyHint"
 
 type Readers = NonNullable<Parameters<typeof localPasskeyHintApplies>[0]>
 const readers = (over: Partial<Readers> = {}): Readers => ({

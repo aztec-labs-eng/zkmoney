@@ -10,12 +10,12 @@ import { chunkRecoveryData } from "@oxide/oxide-lib/withdrawal_recovery_data.js"
 import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
-} from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+} from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import {
   assertStablecoinWithdrawalTip,
   decodeStablecoinWithdrawalPayload,
   type StablecoinWithdrawalPayload,
-} from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
+} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 
 import type { Operation } from "../token/l2_operations.js"
 
@@ -76,7 +76,7 @@ export function assertWalletWithdrawals(
     throw new Error("A withdrawal needs the deployment's plain withdrawal executor")
   }
   for (const withdrawal of withdrawals) {
-    if (!withdrawal.finalizationRequestBroadcastParams) {
+    if (!withdrawal.buildFinalizationRequestCall) {
       throw new Error("A wallet withdrawal must broadcast its finalization request")
     }
     if (withdrawal.executor.equals(plainWithdrawal!.executor)) {

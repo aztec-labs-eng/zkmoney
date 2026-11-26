@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { parseGwei, type Address, type PublicClient } from "viem"
-import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { estimateL1OperationFeeValues } from "@oxide/oxide-client/l1_operation_quote.js"
+import { ETH_USD_FEED_DECIMALS } from "@obsidion/app-client/eth_usd_price_feed.js"
+import { estimateL1OperationFeeValues } from "@obsidion/app-client/l1_operation_quote.js"
 import {
   PAR_TIP_TOKEN,
   ethUsdFeedOf,

@@ -22,13 +22,9 @@ import {
   type PublicClient,
 } from "viem"
 import { mainnet } from "viem/chains"
-import {
-  ForwardingTableAbi,
-  OxidePortalAbi,
-  OxidePortalEventsAbi,
-  SIPAAbi,
-  SIPAFactoryAbi,
-} from "@oxide/l1-contracts"
+import { ForwardingTableAbi, SIPAAbi, SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address
 /** The address a sweep's relayer sends from. */
