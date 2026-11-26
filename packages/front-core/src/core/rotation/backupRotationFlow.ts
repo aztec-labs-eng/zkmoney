@@ -1150,17 +1150,21 @@ async function sendNextChunk(
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
     const spent = spentCover(auth, err)
+    const envelope = isSpendEnvelopeRefusal(err)
     // A chunk that got its hash is past the claim; the write over it declines. A chunk whose cover
-    // the node refused asks for an approval from then on, the refusal kept on the cover's send.
+    // the node refused asks for an approval from then on, the refusal kept on the cover's send. A
+    // covered chunk the node turned away for its envelope, such as a balance spent elsewhere since
+    // the run was planned, gives its cover up so the retry cuts it again over the live balance.
     await apply({
       type: "failed",
       send,
       claim: claim.id,
       ...(spent && { refused: spent }),
+      ...(auth && envelope && !spent && { recut: true as const }),
       ...(declined && { declined: true as const }),
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     }).catch(() => undefined)
-    if (isSpendEnvelopeRefusal(err)) {
+    if (envelope) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
     if (!declined && !withdrawn && !spent) throw err
