@@ -14,7 +14,7 @@ set -euo pipefail
 
 # Every root that runs `terraform init` — tf-check.sh validates all but accounts/prod, whose private
 # Sentinel module CI cannot clone; locking it here needs git read access to chainalert-sentinel.
-ROOTS=(zkmoney-app apex static-sites accounts/dev accounts/staging accounts/prod)
+ROOTS=(zkmoney-app websites accounts/dev accounts/staging accounts/prod)
 
 # The zh: checksums come from the registry's signed SHA256SUMS and cover every platform, so one
 # -platform would already verify anywhere. darwin_arm64 is here only so an operator's own init

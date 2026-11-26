@@ -1,7 +1,7 @@
-# One root per tier's zone apex: `-var environment=<env>` selects every per-tier value (environment.tf).
+# Website hosting: `-var environment=<env>` selects staging or production.
 #   terraform init \
 #     -backend-config=bucket=obsidion-tfstate-<env> \
-#     -backend-config=key=iac/envs/<env>/apex/terraform.tfstate
+#     -backend-config=key=iac/envs/<env>/websites/terraform.tfstate
 
 terraform {
   required_version = ">= 1.10"
@@ -45,5 +45,13 @@ provider "aws" {
       project   = "obsidion-wallet"
       managedBy = "terraform"
     }
+  }
+}
+
+removed {
+  from = module.site_publish
+
+  lifecycle {
+    destroy = false
   }
 }

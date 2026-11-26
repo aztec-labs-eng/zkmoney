@@ -48,11 +48,11 @@ A merge to `main` that changes the wallet's sources or the svc proxy Lambda code
 
 ## Static-site publishing
 
-**Deploy Static Sites** (`deploy-static-sites.yml`) uses one job to build and publish all hosted sites for a tier from a `main` commit. The job's `sites-production` or `sites-staging` environment requires human approval before any steps run. `sites-dev` is reserved and dormant; dev is not a dispatch target. Infrastructure remains one locally applied `iac/static-sites` root per environment; this workflow never runs Terraform.
+**Deploy Static Sites** (`deploy-static-sites.yml`) uses one job to build and publish all hosted sites for a tier from a `main` commit. The job's `sites-production` or `sites-staging` environment requires human approval before any steps run. `sites-dev` is reserved and dormant; dev is not a dispatch target. Infrastructure remains one locally applied `iac/websites` root per environment; this workflow never runs Terraform.
 
-The job passes package paths directly to the build and publish scripts, starting with `packages/auth-web`. It builds each declared dependency closure, then requests AWS credentials using the dedicated environment's `AWS_ROLE_ARN` variable and publishes the built `dist/` in the same workspace. The publisher reads existing hosting facts, validates the index and association JSON, preserves hashed assets, removes obsolete non-asset files, writes the index last, and invalidates the distribution. Auth is production-only and currently the only hosted site.
+The job passes package paths directly to the build and publish scripts, starting with `packages/auth-web`. It builds each declared dependency closure, then requests AWS credentials using the dedicated environment's `AWS_ROLE_ARN` variable and publishes the built `dist/` in the same workspace. The publisher reads existing hosting facts, validates the index and association JSON, preserves hashed assets, removes obsolete non-asset files, writes the index last, and invalidates the distribution. Auth is production-only and currently the only site published by this workflow.
 
-Runs are serialized per tier. The dedicated publisher roles are defined in the account roots, trust only their matching sites environment, and are applied locally. Before first dispatch, configure required reviewers, a main-only branch rule, and the role variable in each environment. See [Static sites](../../iac/static-sites/README.md#environment-setup) for setup and the one-time DNS cutover.
+Runs are serialized per tier. The dedicated publisher roles are defined in the account roots, trust only their matching sites environment, and are applied locally. Before first dispatch, configure required reviewers, a main-only branch rule, and the role variable in each environment. See [Static sites](../../iac/websites/README.md#environment-setup) for publisher setup and state migration.
 
 ## Deploy zkMoney
 

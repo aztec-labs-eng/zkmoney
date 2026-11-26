@@ -24,3 +24,23 @@ resource "aws_cloudfront_response_headers_policy" "auth_web" {
     }
   }
 }
+
+module "auth_web" {
+  count                      = local.production ? 1 : 0
+  source                     = "../modules/lib/static-site"
+  bucket_name                = "obsidion-prod-auth-web"
+  aliases                    = ["auth.zk.money"]
+  acm_certificate_arn        = data.aws_acm_certificate.auth_web[0].arn
+  http_version               = "http2"
+  response_headers_policy_id = aws_cloudfront_response_headers_policy.auth_web[0].id
+}
+
+resource "aws_route53_record" "auth_web" {
+  count = local.production ? 1 : 0
+
+  zone_id = data.aws_route53_zone.apex.zone_id
+  name    = "auth.${local.domain}"
+  type    = "CNAME"
+  ttl     = 300
+  records = [module.auth_web[0].distribution_domain]
+}
