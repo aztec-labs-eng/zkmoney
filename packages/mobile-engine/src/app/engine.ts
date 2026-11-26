@@ -375,7 +375,7 @@ export function createEngine(deps: EngineDeps): Engine {
       deps.payment.hear({ kind: "begin", work: kind, flow, amount, ...(tag && { tag }) })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.runtime.now()
       const handed = new AbortController()
-      // Nothing above may throw once this is set: only the `finally` below clears it.
+      // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
       paying = true
       try {
         const made = held.bridged

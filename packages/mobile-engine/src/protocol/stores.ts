@@ -2,8 +2,8 @@
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 
 /**
- * A user transaction's Operation, as the app reads it: front-core's `OperationRecord` without its
- * flow's payload.
+ * A user transaction's Operation, as the app reads it: the fields of front-core's `OperationRecord`
+ * that the app reads. Background Operations do not cross.
  */
 export interface OperationView {
   operationId: string

@@ -43,7 +43,7 @@ export interface BridgedDeps extends Pick<BridgedSession, "prepare"> {
   networkId: string
 }
 
-/** An Operation without its flow's payload, which the app does not read. */
+/** An Operation's fields that the app reads. */
 const operationView = (r: OperationRecord): OperationView => ({
   operationId: r.operationId,
   flow: r.flow,
