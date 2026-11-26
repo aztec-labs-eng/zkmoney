@@ -19,7 +19,7 @@ const { L2_ADDRESS, SIPA, pendingRecord, seedRegistration } = await import(
 )
 const { openTestSession } = await import("../../support/session")
 const { AnalyticsConsentPrompt } = await import(
-  "../../../src/features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
+  "../../../src/ui/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 )
 
 let container: HTMLDivElement

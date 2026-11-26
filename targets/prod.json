@@ -1,14 +1,15 @@
 {
   "target": "prod",
+  "tier": "prod",
   "awsAccountId": "478111025638",
   "awsRegion": "eu-west-2",
   "network": "mainnet",
   "ssmPrefix": "/obsidion/prod",
   "l1RpcUrl": "https://ethereum-rpc.publicnode.com",
+  "l1ChainId": 1,
   "domain": "zk.money",
   "zkmoneyApi": true,
   "shared": {
-    "l1ChainId": 1,
     "xmtpEnv": "production",
     "rollupVersion": "2070860440"
   },
@@ -66,5 +67,20 @@
         }
       ]
     }
+  },
+  "oxidePeriphery": {
+    "oxideEnvironment": "v6-prod",
+    "awsCliProfile": "zkmoney-prod",
+    "manifestCdnDomain": "cdn.zk.money",
+    "catalogPrefix": "oxide/v6-prod/",
+    "ciAllowedRefs": ["refs/heads/main"],
+    "chain": {
+      "genesisHash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+      "registryAddress": "0x35b22e09Ee0390539439E24f06Da43D83f90e298",
+      "registryCodeHash": "0x7c4e241c9ac6d2d77919675d4bf60b01af766f3941800867f0a076bdc98dfabe"
+    },
+    "allowAccountsAdoption": true,
+    "sharedSeeds": false,
+    "bridgeSite": "https://v6-prod.oxide.zk.money/v6/v6-prod/"
   }
 }

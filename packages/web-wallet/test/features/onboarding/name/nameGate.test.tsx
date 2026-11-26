@@ -10,10 +10,10 @@ const useSponsoredRailPending = vi.fn()
 vi.mock("../../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending,
 }))
-vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
+vi.mock("../../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
-vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
+vi.mock("../../../../src/ui/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")

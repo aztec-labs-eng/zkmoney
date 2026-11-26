@@ -1,5 +1,5 @@
-import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
-import { multiStepRecoveryDigest } from "@oxide/l1-contracts/multi_step/index.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import { decodeFunctionData, getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"

@@ -1,7 +1,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { buildMigrationOperation } from "@oxide/oxide-client/migration_operation.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { buildMigrationExecutorCall } from "@oxide/oxide-lib/migration_executor.js"
+import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
 import type {
   FrozenRefundKind,
   SourceExecutorCall,

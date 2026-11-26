@@ -25,6 +25,11 @@ export type SignUpOption = {
   helloWarning?: HelloWarning
   /** On Proton Pass. */
   protonWarning?: ProtonWarning
+  /**
+   * On the phone where this computer reaches none: Continue shows a link that opens the sign-up on
+   * the phone, and no prompt opens here.
+   */
+  phoneLink?: true
   /** The managers behind this option; an early pick is re-checked against it. */
   supported: readonly string[]
 }
@@ -63,6 +68,8 @@ export type SignUpOptionsInput = {
   os: OsFamily
   /** Whether the front lets the account add a backup passkey once it is in. */
   backupAddable: boolean
+  /** Whether the front can hand the sign-up to the phone by a link, where this computer reaches none. */
+  phoneLink: boolean
   /** The option a re-open or an earlier pick asks for. */
   preferred?: SignUpChoice
   /** Set when the sheet re-opens after a creation ended with nothing made. */
@@ -120,7 +127,8 @@ const lines = (...xs: (string | false | undefined)[]): string[] =>
  * aside; "1Password" names none so it answers, and is offered only where the script answering the
  * page is 1Password's. "Proton Pass" is offered where the row names it and the page-start lock kept
  * its creation wrapper, which the pick then calls. Where the browser ignores hints, phone and key
- * are one option.
+ * are one option. Where this computer reaches no phone, the phone stays on the list wherever the
+ * front can hand the sign-up over by a link, and the key stands apart.
  */
 export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const { creation, reach, extension, protonKept, refusedOften, ignoresHints, os } = input
@@ -145,7 +153,14 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const macOnePassword = mac && listsOnePassword && !viaExtension
   const macWindow = macOnePassword && onePasswordAlone
   const offersOnePassword = viaExtension && listsOnePassword
-  const phone = reach === "no-hybrid" ? undefined : ignoresHints ? "phone-or-key" : "phone"
+  const linkOnly = reach === "no-hybrid"
+  const phone = linkOnly
+    ? input.phoneLink
+      ? "phone"
+      : undefined
+    : ignoresHints
+    ? "phone-or-key"
+    : "phone"
   const computerLabel = mac ? copy.computer.macLabel : copy.computer.label
   const crossDevice = script && PHONE_STEPS_COPY.extension
   const windows = os === "windows"
@@ -201,8 +216,9 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
     options.push({
       id: "phone",
       label: copy.phone.label,
-      description: copy.phone.description,
-      advice: lines(crossDevice),
+      description: linkOnly ? copy.phone.linkDescription : copy.phone.description,
+      advice: linkOnly ? [] : lines(crossDevice),
+      ...(linkOnly ? { phoneLink: true as const } : {}),
       supported: PHONE_SUPPORTED,
     })
   } else if (phone === "phone-or-key") {

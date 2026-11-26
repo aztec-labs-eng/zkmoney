@@ -111,6 +111,6 @@ only ever valid for its `callerAddress`. A leaked proof cannot be used by anothe
 | Proof store          | `packages/front-core/src/engine/account/zkJwtProofs.ts`                               |
 | Proof generation     | `packages/front-core/src/core/services/zkJwt/generateZkJwtProof.ts`           |
 | Prover interface     | `packages/front-core/src/core/services/zkJwt/IZkJwtProver.ts`                 |
-| Claim flow           | `packages/web-wallet/src/features/paylink/emailClaim.ts`                       |
+| Claim flow           | `packages/front-core/src/engine/paylinks/emailClaim.ts`                       |
 | Registry allowlist   | `packages/sdk/src/services/oidc/OidcKeyRegistryService.ts`                         |
 | Email claim service  | `packages/sdk/src/services/paylink/claim/claimServices/PaylinkEmailClaimService.ts` |

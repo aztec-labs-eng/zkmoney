@@ -2,7 +2,7 @@
 // routes the funds through the executor's adapters into the other bridge's portal.
 import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
-import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import type { MultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { erc4626Abi, getAddress, isAddressEqual } from "viem"
 import type { Address, PublicClient } from "viem"
 import type { HoldingAdapters } from "./adapters.js"

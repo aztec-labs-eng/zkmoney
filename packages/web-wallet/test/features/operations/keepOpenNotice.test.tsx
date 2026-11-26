@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
+import { KeepOpenNotice } from "../../../src/ui/operations/KeepOpenNotice/KeepOpenNotice"
 import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
@@ -29,7 +29,7 @@ import { cashOutSummary } from "@obsidion/wallet-features/flows/paylink/paylinkE
 import { requestLinkSummary } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { moveSummary } from "@obsidion/wallet-features/flows/savings/moveSummary"
 import { fmt } from "../../../src/lib/fmt"
-import { tokenFigure, usdBalance } from "../../../src/ui/format"
+import { tokenFigure, usdBalance } from "../../../src/ui/parts/format"
 import { testCore, testPage, closeTestSession, pageRoot } from "../../support/page"
 import { testSession } from "../../support/operations"
 

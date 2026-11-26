@@ -60,7 +60,7 @@ test("Feedback headings clear Close through form states, scrolling and native di
     sourceStatus: execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }).trim(),
     sourceHashes: {}, cases: [], failures: [],
   }
-  for (const file of ["src/ui/shell.css", "src/ui/FeedbackModals.tsx", "src/ui/Modal.tsx", "scripts/ui-capture/test/feedback.test.mjs", "scripts/ui-capture/fixtures/feedback.ts"]) {
+  for (const file of ["src/ui/shell/shell.css", "src/ui/parts/FeedbackModals.tsx", "src/ui/parts/Modal.tsx", "scripts/ui-capture/test/feedback.test.mjs", "scripts/ui-capture/fixtures/feedback.ts"]) {
     report.sourceHashes[file] = hash(await readFile(path.join(walletDir, file)))
   }
   const environments = [

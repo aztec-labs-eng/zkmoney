@@ -92,7 +92,8 @@
     "vite": "^8.3.7",
     "vite-plugin-node-polyfills": "^0.28.0",
     "vitest": "^4.1.12",
-    "zone.js": "^0.16.1"
+    "zone.js": "^0.16.1",
+    "@obsidion/l1-contracts": "workspace:*"
   },
   "engines": {
     "node": "24.x"

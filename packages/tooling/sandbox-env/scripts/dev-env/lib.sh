@@ -14,7 +14,7 @@ say() { echo ">>> $*"; }
 # reproduces the l2Token they key it on but not the broadcaster, which the relayer then refuses as a
 # deployment mismatch, so every oxide deploy drops it.
 drop_oxide_service_state() {
-  rm -f "$SANDBOX_ENV_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3*
+  rm -f "$SANDBOX_ENV_DIR/oxide-relayer/state/"oxide-relayer.*.sqlite3*
   rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver*
 }
 

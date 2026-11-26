@@ -160,7 +160,7 @@ const serveStaging = (
       label: "v12",
       updatedAt: TIMESTAMP,
       rollupVersion: STAGING.shared.rollupVersion,
-      chainId: String(STAGING.shared.l1ChainId),
+      chainId: String(STAGING.l1ChainId),
     },
     [bridge("dai", PORTAL, DAI), bridge("susds", SKY_PORTAL, SUSDS)],
     features,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { ProverSubsidyAbi } from "@oxide/l1-contracts"
-import { quoteProverTip } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
+import { ProverSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
+import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
 import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../../src/oxide/tip/proverTipQuote.js"

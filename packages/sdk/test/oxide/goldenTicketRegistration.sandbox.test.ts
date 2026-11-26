@@ -21,22 +21,24 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
+import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
+import { getUserOpHash, CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
+import { getAuthKeys, predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import {
-  buildR1InstallUserOp,
-  getUserOpHash,
-  getAuthKeys,
-  CANONICAL_ENTRY_POINT_V08,
   encodeRegistrationIntentData,
   encodeRegistrationRecord,
-  predictAccountAddressLocally,
+  type RegistrationIntent,
+} from "@obsidion/l1-contracts/intent.js"
+import {
   predictSIPA,
+  encodeDeploySIPA,
+  type SipaDeployArgs,
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import {
   readRegistrationController,
   readUserAddress,
-  MintableTokenAbi,
-  encodeDeploySIPA,
-  type RegistrationIntent,
-  type SipaDeployArgs,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/name_registry.js"
+import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { p256 } from "@noble/curves/p256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { type ContractName, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"

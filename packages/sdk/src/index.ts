@@ -46,13 +46,13 @@ export {
   type BackupSweepQuote,
 } from "./oxide/tip/l1OperationQuote.js"
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
-export { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+export { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"
 export {
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
-  OxidePortalAbi,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/add_passkey_intent.js"
+export { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
 export * from "./obsidion/index.js"

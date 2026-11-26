@@ -11,7 +11,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 
 const { AnalyticsContext } = await import("../../src/lib/analytics")
-const { useAsyncAction } = await import("../../src/ui/hooks")
+const { useAsyncAction } = await import("../../src/ui/parts/hooks")
 const { testAnalytics } = await import("../support/analytics")
 
 let latest: ReturnType<typeof useAsyncAction>

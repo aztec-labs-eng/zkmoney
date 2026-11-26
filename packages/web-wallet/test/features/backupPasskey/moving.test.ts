@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { SavingsLine, SavingsLineFigures } from "@obsidion/front-core"
-import { selectMoving } from "../../../src/features/backupPasskey/moving"
+import { selectMoving } from "../../../src/ui/backupPasskey/moving"
 
 const DAI = 10n ** 18n
 /** Savings over lines of `[shares, value]`, a null value an unpriced line. */

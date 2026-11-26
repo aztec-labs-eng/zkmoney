@@ -14,7 +14,8 @@ import { localRefusalsOverLimit } from "./localRefusals"
 
 /**
  * The laptop sign-up sheet's options for what the probes said, with this page's own reads taken
- * now. The sheet and the gate's check of an earlier pick both ask here, so they never disagree.
+ * now. The sheet and the gate's check of an earlier pick both ask here, so they never disagree; the
+ * gate checks only a payment link's pick, whose sheet has no phone link.
  */
 export function signUpSheetOptions(input: {
   creation: LaptopCreation
@@ -25,6 +26,8 @@ export function signUpSheetOptions(input: {
   refusals: number
   /** Whether the front lets the account add a backup passkey once it is in. */
   backupAddable: boolean
+  /** The sheet can hand the sign-up to the phone by a link. */
+  phoneLink: boolean
 }): SignUpOptions {
   const extension = passkeyExtensionFor()
   const ua = currentUserAgentInfoSync()
