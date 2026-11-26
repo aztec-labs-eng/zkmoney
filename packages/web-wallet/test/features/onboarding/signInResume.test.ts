@@ -4,9 +4,8 @@ import { namehash } from "viem/ens"
 import { PasskeyEnvelopeError } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
   confirmResult,
   flush,
@@ -44,7 +43,7 @@ beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   for (const end of ended) end.abort()
   ended = []
-  closeSession()
+  closeTestSession()
 })
 
 describe("a reservation", () => {

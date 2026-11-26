@@ -3,7 +3,7 @@
  * another account's refund is refused before anything is proven or recorded.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { PaylinkTransaction } from "@obsidion/front-core"
@@ -30,9 +30,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { recoverSponsoredLink } = await import(
   "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const link: PaylinkTransaction = {
@@ -83,7 +81,7 @@ beforeEach(async () => {
     pageSessionDeps(testPage()),
   ).transfers.importHistoricRows([link])
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("recoverSponsoredLink", () => {
   it("refuses a refund by an account that did not make the link, before proving or recording", async () => {

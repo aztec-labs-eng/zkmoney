@@ -27,15 +27,11 @@ type OperationReads = Pick<Operations, "view" | "live" | "running" | "tabBound">
 /** The open session, whose operations the hooks read; null before boot opens one. */
 export type OpenSession = { operations: OperationReads } | null
 
-const NONE: OperationReads = {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+const NONE: Readonly<OperationReads> = {
   view: memoryStore<RecordSet<OperationRecord>>({ records: [], loaded: false, failed: false })
     .readonly,
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   tabBound: memoryStore<OperationRecord | undefined>(undefined).readonly,
 }
 

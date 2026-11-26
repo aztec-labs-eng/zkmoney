@@ -1,7 +1,7 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
 import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
@@ -41,15 +41,15 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
-vi.mock("../../../src/ui/detailRows", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/detailRows")>()),
+vi.mock("../../../src/ui/parts/detailRows", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/ui/parts/detailRows")>()),
   l1TxUrl: () => undefined,
   l1AddressUrl: () => undefined,
   whenLabel: () => "19 August, 12:00",
 }))
 
 /** The Settings recovery sheet: its wallet and its L1 transaction are not the panel's to test. */
-vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositExitModal/DepositExitModal", () => ({
   DepositExitModal: ({
     stranded,
     onRecovered,
@@ -68,7 +68,7 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
   ),
 }))
 
-import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
+import { BackupPasskeyScreens } from "../../../src/ui/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import {
   holdCopy,
@@ -77,15 +77,14 @@ import {
 } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
-import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import { BackupStandIn } from "../../../src/ui/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
+import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/ui/withdraw/speedChoice"
 import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import { closeSession, openedSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { balancesOf } from "../../support/balances"
 import {
@@ -102,6 +101,7 @@ import {
   word,
   type World,
 } from "../../support/backupAdd"
+import { closeTestSession, openedTestSession, pageRoot } from "../../support/page"
 
 /** The store's first record as an external store, as the modal reads the view. */
 function recordState(store: BackupRotations) {
@@ -198,7 +198,7 @@ async function until(found: () => boolean, cap = 40) {
 const untilText = (line: string) => until(() => text().includes(line))
 
 /** The open session's rotation driver, which the wallet's mount starts. */
-const sessionDriver = () => openedSession.get()!.rotationDriver
+const sessionDriver = () => openedTestSession()!.rotationDriver
 
 /** The session's driver over the test's store, as the wallet's mount starts it. */
 function drive(made: Made, pollMs: number) {
@@ -248,7 +248,7 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
   drive(made, pollMs)
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   const host = <Host deps={made.deps} approver={approver} onFinished={onFinished} />
   await act(async () => {
     root.render(strict ? <StrictMode>{host}</StrictMode> : host)
@@ -296,10 +296,10 @@ const approveMove = () =>
 const retryMove = () => container.querySelector('[data-testid="backup-move-retry"]')
 
 afterEach(async () => {
-  openedSession.get()?.rotationDriver.stop()
+  openedTestSession()?.rotationDriver.stop()
   await act(async () => root.unmount())
   container.remove()
-  closeSession()
+  closeTestSession()
   vi.clearAllMocks()
   vi.useRealTimers()
   mainBalance.set(SHOWN_BALANCE)
@@ -502,7 +502,7 @@ describe("BackupPasskeyScreens", () => {
     openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     const idle = new Proxy({}, { get: () => () => {} }) as BackupActions
     const cancelled = () => container.querySelector('[data-testid="backup-cancelled"]')
     for (const screen of [
@@ -548,7 +548,7 @@ describe("BackupPasskeyScreens", () => {
     })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })
@@ -577,7 +577,7 @@ describe("BackupPasskeyScreens", () => {
     await flush(3)
     expect(sessionDriver().drive(OWNER)?.approving).toBe(true)
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     read()
     await flush(5)
     expect(made.deps.move.send).not.toHaveBeenCalled()
@@ -591,7 +591,7 @@ describe("BackupPasskeyScreens", () => {
     openSession(made)
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })

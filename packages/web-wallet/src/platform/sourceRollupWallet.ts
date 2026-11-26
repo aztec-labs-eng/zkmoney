@@ -82,7 +82,7 @@ async function open(
       node,
       { proverEnabled },
       { loggers: { pxe: createLogger("pxe:source") }, proverOrOptions: barretenbergWasm(), store },
-      { contractService: () => active.contractService },
+      { contractService: () => active.contractService, tokenImmutables: active.tokenImmutables },
     )
     return {
       wallet,

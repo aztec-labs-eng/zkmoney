@@ -50,7 +50,7 @@ export interface AccountScan {
 
 /** The Tasks, named Tasks and parts of each domain a front still wires itself. */
 export type FrontWork = Omit<SessionFeatures, "parts"> & {
-  parts: Omit<SessionFeatures["parts"], "paylinkSweep" | "oweFpcRefuel">
+  parts: Omit<SessionFeatures["parts"], "paylinkSweep" | "refreshTransfers" | "oweFpcRefuel">
 }
 
 /** What the shared Tasks read of the front's page. */
@@ -82,11 +82,13 @@ export function sessionTasks(page: SessionPage, front: SessionFront) {
       fees,
       operations: operationsWork(core, page),
     })
+    const scan = account?.scan
     return {
       ...work,
       // Assigned, not spread: a spread would read every part the front builds on its first read.
       parts: Object.assign(work.parts, {
         paylinkSweep: account?.paylinks ?? noSweep(),
+        refreshTransfers: scan ? () => scan.refresh() : null,
         oweFpcRefuel: fees.oweFpcRefuel,
       }),
       close() {
@@ -150,4 +152,11 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
     wake,
   )
   return { scan, paylinks }
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    /** A full transfer scan now, settled once a pass begun after the call ends; null for a visitor. */
+    refreshTransfers: (() => Promise<void>) | null
+  }
 }

@@ -30,7 +30,13 @@ const MAC: LaptopCreation = {
 const browser = (userAgent: string, create: unknown = nativeCreate) =>
   vi.stubGlobal("navigator", { userAgent, credentials: { create } })
 const sheet = (refusals = 0) =>
-  signUpSheetOptions({ creation: WINDOWS, reach: "unknown", refusals, backupAddable: false })
+  signUpSheetOptions({
+    creation: WINDOWS,
+    reach: "unknown",
+    refusals,
+    backupAddable: false,
+    phoneLink: false,
+  })
 const ids = () => sheet().options.map((o) => o.id)
 const advice = (refusals: number) =>
   sheet(refusals).options.find((o) => o.id === "computer")?.advice ?? []
@@ -56,7 +62,13 @@ describe("signUpSheetOptions", () => {
   it("opens on Proton Pass, with its tip, only where the page-start lock kept its wrapper", () => {
     browser(MAC_CHROME_UA)
     const mac = () =>
-      signUpSheetOptions({ creation: MAC, reach: "ok", refusals: 0, backupAddable: false })
+      signUpSheetOptions({
+        creation: MAC,
+        reach: "ok",
+        refusals: 0,
+        backupAddable: false,
+        phoneLink: false,
+      })
     vi.stubGlobal(KEPT_PASSKEY_API_KEY, { create: () => Promise.resolve(null) })
     const kept = mac()
     expect(kept.selected).toBe("proton")

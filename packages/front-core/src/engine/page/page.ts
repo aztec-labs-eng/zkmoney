@@ -389,6 +389,8 @@ export interface PlatformTelemetry {
   failureCode(error: unknown): string
   /** True the first time this tab asks for `name`, and false after. */
   firstInTab(name: string): boolean
+  /** True the first time this page asks for `key`, and false after. */
+  firstInPage(key: string): boolean
   /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
   lapTimer(): () => number
   /** Names the flow the passkey signatures report under until the returned release runs. */

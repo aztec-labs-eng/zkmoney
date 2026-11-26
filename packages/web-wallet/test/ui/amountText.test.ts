@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { amountError, floorToCents, parseAmount } from "../../src/ui/format"
+import { amountError, floorToCents, parseAmount } from "../../src/ui/parts/format"
 
 describe("amountError", () => {
   it("says nothing for an empty or acceptable field", () => {

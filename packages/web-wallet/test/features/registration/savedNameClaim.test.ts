@@ -1,8 +1,7 @@
 /** The name-claim gate reads the NameClaim of the session it was handed, not the current one. */
 import { afterEach, expect, it } from "vitest"
 import { type NameClaimRecord, savedNameClaim } from "@obsidion/front-core"
-import { closeSession } from "../../../src/session/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ADDRESS = `0x${"0a".repeat(32)}`
@@ -16,13 +15,13 @@ const claim: NameClaimRecord = {
   nameHash: "0xnode",
 }
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 it("reads the NameClaim of the session it is handed after another one becomes current", async () => {
   await seedDeviceKeys({ storageId: "a1" })
   const signedIn = openTestSession()
   await signedIn.nameClaims.put(claim)
-  closeSession()
+  closeTestSession()
   await seedDeviceKeys({ storageId: null })
   const visitor = openTestSession()
 

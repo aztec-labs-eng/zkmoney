@@ -1,3 +1,4 @@
+import { openedTestSession } from "./page"
 import {
   encodeRecord,
   loadRecords,
@@ -7,11 +8,10 @@ import {
   type SipaDepositFields,
   type SipaObservation,
 } from "@obsidion/front-core"
-import { openedSession } from "../../src/session/session"
 import { openTestSession } from "./session"
 
 /** The open session's deposit store; opens the namespace's session when none is. */
-export const testSipaDeposits = () => (openedSession.get() ?? openTestSession()).sipaDeposits
+export const testSipaDeposits = () => (openedTestSession() ?? openTestSession()).sipaDeposits
 
 /** Saves `fields` as the record at its address, or lays them over the record already there. */
 export async function seedSipaDeposit(fields: SipaDepositFields): Promise<void> {
@@ -34,7 +34,7 @@ export async function patchSipaDeposit(
  * a fixture's state, not an event a writer sends. Resolves once the session's view holds it.
  */
 export async function forceSipaDeposit(address: string, patch: Partial<SipaDeposit>) {
-  const { db, sipaDeposits } = openedSession.get() ?? openTestSession()
+  const { db, sipaDeposits } = openedTestSession() ?? openTestSession()
   const held = await sipaDeposits.get(address)
   if (!held) throw new Error(`no deposit record at ${address}`)
   await db.write(async (w) =>
