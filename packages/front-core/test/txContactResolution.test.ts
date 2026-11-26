@@ -17,7 +17,6 @@ const alice: ContactRow = {
 const coldWallet: ContactRow = {
   id: `l1:rainbow:${L1_ADDR}`,
   name: "My cold wallet",
-  tag: "0x1111...1111",
   address: L1_ADDR,
   addressKind: "ethereum-l1",
   provider: "rainbow",

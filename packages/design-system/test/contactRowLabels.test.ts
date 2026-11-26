@@ -17,7 +17,7 @@ describe("contactRowLabels", () => {
       { title: "Rainbow", subtitle: "0x5c1A…7e02", initialSource: "Rainbow" },
     ],
     [
-      { tag: "0x5c1A…7e02", name: "External Wallet", isL1: true },
+      { tag: "0x5c1A…7e02", isL1: true },
       { title: "Ethereum wallet", subtitle: "0x5c1A…7e02", initialSource: "0x5c1A…7e02" },
     ],
   ])("names %o", (input, expected) => {

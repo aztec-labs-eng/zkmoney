@@ -10,13 +10,13 @@ import {
   contactRowFromEntry,
   isPaymentContactEntry,
   isUserLabel,
-  shortenAddressSm,
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
   type Contact,
   type SipaDeposit,
 } from "@obsidion/front-core"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { useStore } from "@obsidion/front-core/react"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"

@@ -6,10 +6,10 @@
  */
 import {
   depositAmounts,
-  depositPhaseCopy,
   fundingUnread,
   isNativeEth,
   neverCreditsL2,
+  shownSipaPhase,
   type SIPADepositPhase,
   type BridgeInRecord,
   type SipaDeposit,
@@ -26,6 +26,7 @@ import { depositTokenIcon } from "../CoinIcon/coinIcons"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import copy from "./DepositDetailModal.copy"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
@@ -43,7 +44,7 @@ import { DepositStatusValue } from "../DepositStatusValue"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
-/** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
+/** The sheet's badge per phase; the word is `DEPOSIT_PHASE_COPY`'s. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
   resolved: "pending",
   funding: "pending",
@@ -61,7 +62,10 @@ export function depositStatus(record: SipaDeposit): {
   label: string
   badge: StatusBadgeStyle
 } {
-  return { label: depositPhaseCopy(record).status, badge: PHASE_BADGE[record.phase] }
+  return {
+    label: DEPOSIT_PHASE_COPY[shownSipaPhase(record)].status,
+    badge: PHASE_BADGE[record.phase],
+  }
 }
 
 export function DepositDetailModal({

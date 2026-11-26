@@ -1,11 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { ContactRow } from "@obsidion/front-core"
-import {
-  contactKindOf,
-  contactRating,
-  filterByKind,
-} from "../../../src/ui/contacts/contactKinds"
+import { contactKindOf, contactRating, filterByKind } from "../../../src/ui/contacts/contactKinds"
 import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 
 const friend: ContactRow = {
@@ -18,7 +14,6 @@ const friend: ContactRow = {
 const wallet: ContactRow = {
   id: "l1:rainbow:0xbb",
   name: "Rainbow",
-  tag: "0xbb",
   address: "0xBB",
   addressKind: "ethereum-l1",
   provider: "rainbow",

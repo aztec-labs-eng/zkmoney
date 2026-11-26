@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
-import { normalizeTag, shortenAddressSm, upsertSavedL1WalletContact } from "@obsidion/front-core"
+import { normalizeTag, upsertSavedL1WalletContact } from "@obsidion/front-core"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import {
   GradientSpinner,
   InfoBox,
@@ -89,7 +90,12 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
   const [query, setQuery] = useState("")
   const inline = useInlineContactSearch(useSession(), contacts, query)
   const tag = normalizeTag(query)
-  const saved = tag ? contacts.find((c) => c.tag === tag) : undefined
+  const saved = tag
+    ? contacts.find(
+        (c): c is Extract<(typeof contacts)[number], { addressKind: "aztec-l2" }> =>
+          c.addressKind === "aztec-l2" && c.tag === tag,
+      )
+    : undefined
   const panel = inline.panel
   const add = async (found: string) => {
     const result = await inline.save(found)

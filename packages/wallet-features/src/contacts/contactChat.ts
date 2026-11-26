@@ -36,12 +36,10 @@ export interface ChatMessage {
 export function chatContactOf(entry: Contact): ChatContact {
   if (isPaymentContactEntry(entry)) {
     const row = contactRowFromEntry(entry)
-    return {
-      tag: row.tag,
-      address: row.address,
-      retiredAddresses: entry.retiredAddresses,
-      addressKind: row.addressKind,
-    }
+    const party = { address: row.address, retiredAddresses: entry.retiredAddresses }
+    return row.addressKind === "ethereum-l1"
+      ? { ...party, addressKind: row.addressKind }
+      : { ...party, tag: row.tag, addressKind: row.addressKind }
   }
   return { tag: entry.tag ?? entry.name, addressKind: "aztec-l2" }
 }

@@ -20,6 +20,7 @@ import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPrivacy"
 import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
 import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
 import { useSession } from "../../../session/session"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
@@ -49,8 +50,8 @@ function ContactList({
     <MenuList ariaLabel={label}>
       {contacts.map((c) => {
         const { title, subtitle, initialSource } = contactRowLabels({
-          tag: c.tag,
-          name: c.name,
+          tag: shownContactTag(c),
+          name: shownContactName(c),
           isL1: c.addressKind === "ethereum-l1",
         })
         const rating = contactRating(c, rated)

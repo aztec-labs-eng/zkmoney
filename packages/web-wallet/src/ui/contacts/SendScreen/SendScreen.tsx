@@ -20,6 +20,7 @@ import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponso
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { StableCopy } from "../../parts/StableCopy"
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
+import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
 import { useSession } from "../../../session/session"
 import { useBack } from "../../parts/hooks"
 import styles from "./SendScreen.module.css"
@@ -43,7 +44,10 @@ export function SendScreen() {
   const found = useMemo(() => filterContacts(contacts, query), [contacts, query])
   const typed = normalizeTag(query)
   const offerTyped =
-    searching && !!typed && typed !== ownTag && !found.some((c) => normalizeTag(c.tag) === typed)
+    searching &&
+    !!typed &&
+    typed !== ownTag &&
+    !found.some((c) => c.addressKind === "aztec-l2" && normalizeTag(c.tag) === typed)
   const latest = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
   const ready = (hydrated || failed) && !!sources.hydrated
   // The first complete order stays for this visit, though discovery finds more while it is open.
@@ -127,7 +131,14 @@ export function SendScreen() {
         {searching ? (
           (found.length > 0 || offerTyped) && (
             <div className="ww-contacts__group">
-              {found.map((c) => person(c.id, c.tag, c.name, c.addressKind === "ethereum-l1"))}
+              {found.map((c) =>
+                person(
+                  c.id,
+                  shownContactTag(c),
+                  shownContactName(c),
+                  c.addressKind === "ethereum-l1",
+                ),
+              )}
               {offerTyped && person(typed, typed, undefined)}
             </div>
           )
@@ -140,7 +151,14 @@ export function SendScreen() {
           </div>
         ) : (
           <div className={`ww-contacts__group ${pending}`}>
-            {recent.map((c) => person(c.id, c.tag, c.name, c.addressKind === "ethereum-l1"))}
+            {recent.map((c) =>
+              person(
+                c.id,
+                shownContactTag(c),
+                shownContactName(c),
+                c.addressKind === "ethereum-l1",
+              ),
+            )}
           </div>
         )}
         <TextLink className={`${styles.sendAll} ${pending}`} onClick={() => navigate("/contacts")}>

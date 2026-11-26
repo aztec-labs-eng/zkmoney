@@ -16,7 +16,11 @@ import {
 import { PhoneIcon } from "../parts/PhoneIcon"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  filterContacts,
+  shownContactName,
+  shownContactTag,
+} from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
 
 /**
@@ -167,10 +171,10 @@ export function TagSearchBar({
             <ContactRow
               key={c.id}
               className="ww-search__row"
-              tag={c.tag}
-              name={c.name}
+              tag={shownContactTag(c)}
+              name={shownContactName(c)}
               isL1={c.addressKind === "ethereum-l1"}
-              colors={avatarColors(c.tag)}
+              colors={avatarColors(shownContactTag(c))}
               trailing={
                 phone ? (
                   <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
