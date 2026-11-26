@@ -66,3 +66,31 @@ test("subscribes again when another account opens, or a new page posts its accou
   post("onState", { state: JSON.stringify(signedIn("0x1")) })
   assert.equal(asked.filter((a) => a.startsWith("storeSubscribe")).length, 3)
 })
+
+test("empties every Store when the account signs out or another opens", () => {
+  const { native, post } = fakeNative()
+  const client = createEngineClient(native)
+  const run = client.store("paymentRun")
+  const heard: unknown[] = []
+  run.subscribe(() => heard.push(run.get()))
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  post("onStores", { values: JSON.stringify({ paymentRun: { amount: "1" } }) })
+  post("onState", { state: JSON.stringify(signedIn("0x2")) })
+  post("onStores", { values: JSON.stringify({ paymentRun: { amount: "2" } }) })
+  post("onState", { state: null })
+  assert.deepEqual(heard, [{ amount: "1" }, undefined, { amount: "2" }, undefined])
+})
+
+test("applies a whole batch before any listener reads it", () => {
+  const { native, post } = fakeNative()
+  const client = createEngineClient(native)
+  const run = client.store("paymentRun")
+  const operations = client.store("operations")
+  const seen: unknown[] = []
+  run.subscribe(() => seen.push([run.get(), operations.get()]))
+  operations.subscribe(() => {})
+  post("onStores", {
+    values: JSON.stringify({ paymentRun: { amount: "1" }, operations: { records: [] } }),
+  })
+  assert.deepEqual(seen, [[{ amount: "1" }, { records: [] }]])
+})

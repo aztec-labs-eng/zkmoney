@@ -148,17 +148,32 @@ export function createEngineClient(native: EngineNative): EngineClient {
   const notify = () => {
     for (const listener of listeners) listener()
   }
+  type Held = { name: string; value: unknown; listeners: Set<() => void> }
   /** Each Store something subscribes to, by name, which is also its subscription's id. */
-  const stores = new Map<string, { value: unknown; listeners: Set<() => void> }>()
+  const stores = new Map<string, Held>()
   const handles = new Map<string, EngineStore<unknown>>()
+  /**
+   * Gives each Store its next value, then tells their listeners, so a listener that reads several
+   * Stores never sees half of a batch.
+   */
+  const settle = (held: Held[], next: (name: string) => unknown) => {
+    for (const h of held) h.value = next(h.name)
+    for (const h of held) for (const listener of h.listeners) listener()
+  }
   const subscribeStore = (name: string) =>
     void ask("request", "storeSubscribe", { id: name, store: name })
   const take = (json: string | null) => {
     const before = state
     state = json === null ? undefined : (JSON.parse(json) as EngineState)
-    // A new page, or a new account, holds no subscriptions: each Store subscribes again.
-    if (state?.account && before?.account?.address !== state.account.address)
-      for (const name of stores.keys()) subscribeStore(name)
+    if (before?.account?.address !== state?.account?.address) {
+      // The values were the last account's. A new page, or a new account, holds no
+      // subscriptions: each Store subscribes again.
+      settle(
+        [...stores.values()].filter((held) => held.value !== undefined),
+        () => undefined,
+      )
+      if (state?.account) for (const name of stores.keys()) subscribeStore(name)
+    }
     notify()
   }
   /** After a sign-in, which may have changed the account the phone remembers. */
@@ -176,13 +191,9 @@ export function createEngineClient(native: EngineNative): EngineClient {
   native.addListener("onState", (event) => take(event.state))
   native.addListener("onStores", (event) => {
     const values = JSON.parse(event.values, revive) as StoreValues
-    for (const [name, value] of Object.entries(values)) {
-      const held = stores.get(name)
-      if (!held) continue
-      // The page posts a Store that empties as null.
-      held.value = value ?? undefined
-      for (const listener of held.listeners) listener()
-    }
+    const changed = Object.keys(values).flatMap((name) => stores.get(name) ?? [])
+    // The page posts a Store that empties as null.
+    settle(changed, (name) => values[name] ?? undefined)
   })
   const ask = async (
     via: "request" | "requestSigned" | "requestCreating",
@@ -206,7 +217,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
         get: () => stores.get(name)?.value,
         subscribe(listener) {
           let held = stores.get(name)
-          if (!held) stores.set(name, (held = { value: undefined, listeners: new Set() }))
+          if (!held) stores.set(name, (held = { name, value: undefined, listeners: new Set() }))
           held.listeners.add(listener)
           if (held.listeners.size === 1) subscribeStore(name)
           return () => {
