@@ -7,6 +7,7 @@ import {
   type BridgeInQuote,
   type BridgeInQuoteRequest,
   type DepositTokenOption,
+  type LimitProblem,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { AcrossBridge } from "@obsidion/config-client"
@@ -68,10 +69,7 @@ import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundin
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
-import {
-  usdFigureGrouped,
-  type LimitProblem,
-} from "@obsidion/wallet-features/limits/publicLimitWords"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {

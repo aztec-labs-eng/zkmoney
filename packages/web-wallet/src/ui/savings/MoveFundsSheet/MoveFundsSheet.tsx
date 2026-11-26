@@ -11,6 +11,10 @@ import {
   type SavingsDirection,
   type SavingsMoveTiming,
   WalletError,
+  sharesBurnLimitProblem,
+  sharesBurnMax,
+  withdrawalLimitProblem,
+  withdrawalMaxAtomic,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -54,12 +58,6 @@ import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { LimitNotice } from "../../limits/publicLimit"
-import {
-  sharesBurnLimitProblem,
-  sharesBurnMax,
-  withdrawalLimitProblem,
-  withdrawalMaxAtomic,
-} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "@obsidion/wallet-features/flows/savings/movesSession"
 import {

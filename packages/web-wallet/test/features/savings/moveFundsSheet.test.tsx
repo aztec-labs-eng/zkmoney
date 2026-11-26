@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   balance: 50n * 10n ** 18n,
   savingsMoveEta: vi.fn(),
 }))
+// A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
+const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   savingsMoveEta: state.savingsMoveEta,
@@ -36,23 +38,19 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   decimalPlaces: (v: string) => (v.split(".")[1] ?? "").length,
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
-}))
-vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
-  isPasskeyCancelled: () => false,
-}))
-// A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
-const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
-vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
-  useTxAmountCap: () => limits.cap,
-}))
-vi.mock("../../../../wallet-features/src/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
     cap !== undefined && shares > cap ? "protocol" : undefined,
   sharesBurnMax: (shares: bigint, cap?: bigint) =>
     cap !== undefined && shares > cap ? cap : shares,
   withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
+}))
+vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
+  isPasskeyCancelled: () => false,
+}))
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => limits.cap,
 }))
 vi.mock("../../../src/ui/limits/publicLimit", () => ({
   usdFigureGrouped: (display: string) => `$${Number(display).toFixed(2)}`,

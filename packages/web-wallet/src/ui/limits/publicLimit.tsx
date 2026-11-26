@@ -1,12 +1,9 @@
 import type { ReactNode } from "react"
+import type { LimitProblem } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
 import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
-import {
-  formatPublicLimit,
-  LIMIT_LINE,
-  type LimitProblem,
-} from "@obsidion/wallet-features/limits/publicLimitWords"
+import { formatPublicLimit, LIMIT_LINE } from "@obsidion/wallet-features/limits/publicLimitWords"
 import "./aboutLimits.css"
 
 type Operation = "deposit" | "withdrawal" | "move"

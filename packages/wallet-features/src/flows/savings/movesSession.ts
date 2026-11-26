@@ -66,9 +66,13 @@ import {
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { runOperation } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../../limits/withdrawalLimit"
+import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { l2TokenService } from "../../token/l2TokenService"
-import { l1PublicClient, portalContract } from "@obsidion/front-core/headless"
+import {
+  l1PublicClient,
+  portalContract,
+  sharesBurnLimitProblem,
+} from "@obsidion/front-core/headless"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {
   noteSponsoredMine,

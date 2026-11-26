@@ -29,5 +29,3 @@ export const LIMIT_LINE: Record<"address" | "eachWithdrawal", string> = {
   eachWithdrawal: `Max per withdrawal: ${formatPublicLimit()} incl. fees`,
   address: `Deposit limit: ${formatPublicLimit()} incl. fees`,
 }
-
-export type LimitProblem = "public" | "protocol" | "valuation"

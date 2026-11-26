@@ -15,6 +15,7 @@ import {
   type WithdrawalPayout,
   type WithdrawalQuoteState,
   paylinkWindowRevert,
+  withdrawalLimitProblem,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
@@ -68,10 +69,7 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../identity/LocalPasskeyHint"
 import { Warning } from "../parts/Warning"
 import { LimitReason } from "../limits/publicLimit"
-import {
-  withdrawalLimitProblem,
-  withdrawalLimitRefusal,
-} from "@obsidion/wallet-features/limits/withdrawalLimit"
+import { withdrawalLimitRefusal } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
 import { PickerList } from "../parts/PickerList/PickerList"
