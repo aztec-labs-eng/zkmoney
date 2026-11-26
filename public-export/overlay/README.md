@@ -9,7 +9,7 @@ Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST
 | `packages/web-wallet` | The browser wallet (React + Vite). The PXE runs in the browser. |
 | `packages/web-wallet-desktop` | The Electron launcher that serves the built web wallet locally. |
 | `packages/core`, `contracts`, `sdk`, `front-core`, `wallet-features` | The wallet stack: shared types, Noir contracts and circuits, contract calls, app logic, and each wallet domain's screen logic. |
-| `packages/config-client`, `passkey-web`, `design-system`, `metrics-policy` | Libraries that the wallet imports. |
+| `packages/config-client`, `design-system`, `metrics-policy` | Libraries that the wallet imports. |
 | `packages/l1-contracts` | The zk.money L1 contracts in Solidity, their ABIs, and the TypeScript that calls them. |
 | `packages/app-client`, `watcher-lib` | The L1 operation, quote and withdrawal clients, and the L1 log scanning and sanctions screening, that the relayer and the resolver use. |
 | `packages/backend/oxide-relayer` | The relayer. See [Relayer](#relayer). |

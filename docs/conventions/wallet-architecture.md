@@ -1,7 +1,6 @@
 ---
 title: Wallet architecture and coding guidelines
-description:
-  The reference for every change to web-wallet, wallet-features, front-core and passkey-web
+description: The reference for every change to web-wallet, wallet-features and front-core
 ---
 
 # Wallet architecture and coding guidelines
