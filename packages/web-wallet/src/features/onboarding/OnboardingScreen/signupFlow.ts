@@ -83,7 +83,6 @@ import {
   saveSignupBackup,
   type MadeBackup,
   madePasskeyOf,
-  signupOffersBackup,
   signupPasskeyOf,
 } from "../signupBackup"
 import {
@@ -186,7 +185,6 @@ export const SIGNUP_IO = {
   claimLink: claimSponsoredLink,
   ticketActivation,
   discardPasskey,
-  offersBackup: signupOffersBackup,
 }
 
 /** A dev build's `?mock=` preview, which fakes every backend step (`dev/mockOnboarding.ts`). */
@@ -197,7 +195,6 @@ export interface OnboardingMock {
     SignupState,
     | "rootPasskey"
     | "backupPasskey"
-    | "backupOffered"
     | "backupRefused"
     | "backupRefusal"
     | "backupBusy"
@@ -828,14 +825,12 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
   /** Home's backup button asked for the keys: the passkey card opens on its backup picker. */
   let backupNext = false
   /** The passkey card for the session's passkey, on the picker when a backup was asked for. */
-  const showPasskey = async (ran: typeof op) => {
+  const showPasskey = () => {
     const pick = backupNext
     backupNext = false
-    const offered = await bestEffort("unknown", io.offersBackup(session))
-    if (ran !== op) return
     const passkey = made ? madePasskeyOf(session.auth, made) : signupPasskeyOf(session)
-    dispatch({ type: "passkeyReady", passkey, offered: offered === true })
-    if (pick && offered === true) toBackup()
+    dispatch({ type: "passkeyReady", passkey })
+    if (pick) toBackup()
   }
 
   /** The backup picker. A phone has nothing to pick, so its prompt opens on the same tap. */
@@ -867,7 +862,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       if (!keys) {
         if (ran !== op) return
         fastRefusals = 0
-        return showPasskey(ran)
+        return showPasskey()
       }
       const address = keys.account.getAddress().toString()
       dispatch({ type: "keys", keys, address, recovered: s().recovered })
@@ -886,7 +881,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       // A passkey this tab just created shows its protection, and may take a backup, before the
       // claim commits the account's address.
       if (backupPasskeySignupEnabled && (lastAttempt === CREATE_PASSKEY || backupNext))
-        return showPasskey(ran)
+        return showPasskey()
       dispatch({ type: "claiming" })
       await claimAndApply(keys, claimRoute)
       await settleClaim(route)
@@ -1924,7 +1919,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       backupNext = true
       if (!s().keys && !made) return createChosenAccount()
       op = restart(op)
-      void showPasskey(op)
+      showPasskey()
     }),
     pickOwnTag,
     picking: (open: boolean) => dispatch({ type: "picking", open }),

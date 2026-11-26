@@ -45,11 +45,7 @@ describe("signupTransition", () => {
       "an account dropped for a new tag",
       [
         { type: "keys", keys: KEYS, address: "0xa", created: "0xa", recovered: false },
-        {
-          type: "passkeyReady",
-          passkey: { securityKey: false, deviceBound: false },
-          offered: true,
-        },
+        { type: "passkeyReady", passkey: { securityKey: false, deviceBound: false } },
         { type: "accountDropped" },
       ],
       {
@@ -58,18 +54,13 @@ describe("signupTransition", () => {
         address: undefined,
         created: undefined,
         rootPasskey: undefined,
-        backupOffered: undefined,
       },
     ],
     [
       "an account dropped for another passkey, the sheet staying up",
       [
         { type: "keys", keys: KEYS, address: "0xa", created: "0xa", recovered: false },
-        {
-          type: "passkeyReady",
-          passkey: { securityKey: false, deviceBound: false },
-          offered: true,
-        },
+        { type: "passkeyReady", passkey: { securityKey: false, deviceBound: false } },
         { type: "accountDropped", step: "create" },
       ],
       { step: "create", keys: undefined, rootPasskey: undefined },

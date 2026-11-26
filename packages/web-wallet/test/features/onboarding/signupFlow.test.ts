@@ -85,7 +85,6 @@ async function open(
     makePasskey: vi.fn(),
     saveMadeAccount: vi.fn(async () => built),
     discardPasskey: vi.fn(),
-    offersBackup: vi.fn(async () => true),
     reuse: vi.fn(),
     viewLink: vi.fn(async () => ({ flavor: "direct" })),
     claimLink: vi.fn(async () => {}),

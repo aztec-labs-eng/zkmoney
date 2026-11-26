@@ -79,33 +79,33 @@ const MOCKS = {
     expired: true,
   },
   "funded": { step: "pending", busy: false, depositPhase: "funded", free: false },
-  "ready": { step: "ready", busy: false, state: { rootPasskey: SYNCED, backupOffered: true } },
+  "ready": { step: "ready", busy: false, state: { rootPasskey: SYNCED } },
   "ready-poor": {
     step: "ready",
     busy: false,
-    state: { rootPasskey: ON_KEY, backupOffered: true },
+    state: { rootPasskey: ON_KEY },
   },
-  "backup": { step: "backup", busy: false, state: { rootPasskey: ON_KEY, backupOffered: true } },
+  "backup": { step: "backup", busy: false, state: { rootPasskey: ON_KEY } },
   "backup-adding": {
     step: "backup",
     busy: false,
-    state: { rootPasskey: ON_KEY, backupOffered: true, backupBusy: true },
+    state: { rootPasskey: ON_KEY, backupBusy: true },
   },
   "backup-refused": {
     step: "backup",
     busy: false,
-    state: { rootPasskey: SYNCED, backupOffered: true, backupRefused: true },
+    state: { rootPasskey: SYNCED, backupRefused: true },
   },
   "backup-provider": {
     step: "backup",
     busy: false,
-    state: { rootPasskey: SYNCED, backupOffered: true },
+    state: { rootPasskey: SYNCED },
   },
-  "draft": { step: "invite", busy: false, state: { rootPasskey: ON_KEY, backupOffered: true } },
+  "draft": { step: "invite", busy: false, state: { rootPasskey: ON_KEY } },
   "account-ready": {
     step: "accountReady",
     busy: false,
-    state: { rootPasskey: ON_KEY, backupPasskey: SYNCED, backupOffered: true },
+    state: { rootPasskey: ON_KEY, backupPasskey: SYNCED },
   },
 } as const
 
@@ -215,7 +215,7 @@ export function mockOnboarding(): OnboardingMock | null {
     ...(name === "passkey" && { sheet: mockSheet(q) }),
     ...(name === "refused" && { state: { modalRefusal: refused() } }),
     ...(name === "backup-provider" && {
-      state: { rootPasskey: SYNCED, backupOffered: true, backupRefusal: providerRefused() },
+      state: { rootPasskey: SYNCED, backupRefusal: providerRefused() },
     }),
     handle: q.get("handle") ?? "honktheg00se",
     min: q.get("min") ? parseUnits(q.get("min")!, 18) : schedule.min,

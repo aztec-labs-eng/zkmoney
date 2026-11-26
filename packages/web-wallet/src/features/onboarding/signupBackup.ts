@@ -1,7 +1,6 @@
 import {
   createOxideL1Reader,
   deriveBootstrapKey,
-  registrationInstallsBackup,
   WalletError,
 } from "@obsidion/front-core"
 import { recordProtection, type BackupAddChoice } from "@obsidion/passkey-web"
@@ -24,12 +23,6 @@ import {
   type Session,
 } from "../../session/session"
 import { stageTicketSignupAccount } from "../paylink/ticketSignupAccount"
-
-/** Whether the registration controller installs a backup passkey beside the sign-up one. */
-export async function signupOffersBackup(session: Pick<Session, "page">): Promise<boolean> {
-  const { env, publicClient } = await session.page.chain.oxideEnv.read()
-  return registrationInstallsBackup(createOxideL1Reader(publicClient), env.registry)
-}
 
 const passkeyOf = (record: BackupRecord | undefined): SignupPasskey => ({
   ...(record?.prfAaguid && { aaguid: record.prfAaguid }),

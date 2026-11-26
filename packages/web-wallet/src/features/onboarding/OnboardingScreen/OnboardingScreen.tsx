@@ -963,7 +963,6 @@ export function OnboardingScreen({
       {step === "ready" && s.rootPasskey && (
         <PasskeyReadyStep
           passkey={s.rootPasskey}
-          offered={s.backupOffered === true}
           busy={s.modalBusy}
           continueLabel={signupContinueLabel}
           onAdd={flow.pickBackup}

@@ -81,8 +81,6 @@ export interface SignupState {
   recovered: boolean
   /** The sign-up passkey this tab created, once the passkey-ready card shows it. */
   rootPasskey?: SignupPasskey
-  /** The registration can install a backup passkey beside it. */
-  backupOffered?: boolean
   backupPasskey?: SignupPasskey
   backupBusy?: boolean
   /** The backup the user just made was refused: it is in the sign-up passkey's own manager. */
@@ -122,7 +120,7 @@ export type SignupEvent =
   | { type: "reading"; on: boolean }
   | { type: "entry"; failed: boolean }
   | { type: "claimLeft"; left: boolean }
-  | { type: "passkeyReady"; passkey: SignupPasskey; offered: boolean }
+  | { type: "passkeyReady"; passkey: SignupPasskey }
   | { type: "backupPick" }
   | { type: "backupBusy"; on: boolean }
   | { type: "backupRefused" }
@@ -243,7 +241,7 @@ export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
     case "claimLeft":
       return { ...s, claimLeft: e.left, ...(e.left ? { modalBusy: false } : {}) }
     case "passkeyReady":
-      return { ...s, ...OP_ENDED, step: "ready", rootPasskey: e.passkey, backupOffered: e.offered }
+      return { ...s, ...OP_ENDED, step: "ready", rootPasskey: e.passkey }
     case "backupPick":
       return {
         ...s,
@@ -276,7 +274,6 @@ export function signupTransition(s: SignupState, e: SignupEvent): SignupState {
         created: undefined,
         recovered: false,
         rootPasskey: undefined,
-        backupOffered: undefined,
         backupPasskey: undefined,
         backupRefused: undefined,
         backupRefusal: undefined,

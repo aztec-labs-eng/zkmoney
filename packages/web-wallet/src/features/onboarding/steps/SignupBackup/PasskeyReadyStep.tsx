@@ -12,11 +12,10 @@ import { signupPasskeyManager, signupPasskeyRow } from "./signupPasskeyRow"
 function sentence(
   passkey: SignupPasskey,
   level: ReturnType<typeof protectionLevel>,
-  offered: boolean,
 ): string {
   const manager = signupPasskeyManager(passkey)
   if (level === "poor" && passkey.securityKey) return copy.ready.poorKey
-  if (level === "good" && offered)
+  if (level === "good")
     return manager ? fmt(copy.ready.goodBackup, { manager }) : copy.ready.goodBackupUnknown
   return protectionSentence({ level, passkeys: 1, manager, securityKey: passkey.securityKey })
 }
@@ -28,7 +27,6 @@ function sentence(
  */
 export function PasskeyReadyStep({
   passkey,
-  offered,
   busy,
   continueLabel,
   onAdd,
@@ -37,8 +35,6 @@ export function PasskeyReadyStep({
   onClose,
 }: {
   passkey: SignupPasskey
-  /** The registration installs a backup beside the sign-up passkey. */
-  offered: boolean
   busy: boolean
   /** The main path's label: funding the account, or a ticket's claim. */
   continueLabel: string
@@ -75,7 +71,7 @@ export function PasskeyReadyStep({
             flush
             testId="signup-protection"
           >
-            {sentence(passkey, level, offered)}
+            {sentence(passkey, level)}
           </ProtectionCard>
           <hr className={styles.divider} />
           <KeyStatusRow
@@ -84,19 +80,17 @@ export function PasskeyReadyStep({
             icon={passkey.securityKey ? "security-key" : "passkey"}
             status="added"
           />
-          {offered && (
-            <KeyStatusRow
-              name={copy.ready.backup}
-              detail={copy.ready.backupFree}
-              status="empty"
-              action={{
-                label: copy.ready.add,
-                onClick: onAdd,
-                disabled: busy,
-                testId: "signup-ready-backup",
-              }}
-            />
-          )}
+          <KeyStatusRow
+            name={copy.ready.backup}
+            detail={copy.ready.backupFree}
+            status="empty"
+            action={{
+              label: copy.ready.add,
+              onClick: onAdd,
+              disabled: busy,
+              testId: "signup-ready-backup",
+            }}
+          />
         </div>
       </SheetShell>
     </OnboardingCard>
