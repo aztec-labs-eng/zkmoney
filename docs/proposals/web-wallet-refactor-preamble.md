@@ -18,7 +18,7 @@ Stop, and report back without implementing, in each case the guidelines' [When t
 
 - A change would alter `flow` values, and the task does not approve it.
 - An invariant seems to block the refactor. Do not work around it.
-- You would leave part of the slice's scope as a new issue. Solve it in the slice, or report it. A new issue needs the deferral cap below.
+- You would leave part of the slice's scope as a new issue. Solve it in the slice, or report it. A slice opens a new issue only when it closes at least as many.
 
 ## Rules the guidelines do not state
 
@@ -72,7 +72,7 @@ Lint checks every source file in web-wallet, front-core and passkey-web: each pa
 | The wallet only throws `WalletError` with a code, and an error's message never reaches the UI | lint throw rule on all of `src/` in web-wallet, front-core and passkey-web; each existing throw carries a disable that names its owning issue. Lint on every file but tests in web-wallet, front-core and passkey-web reports each read of an error's `message` in a component or hook: a catch or rejection handler's parameter, a cast to an `Error` type, a new `…Error`, an `instanceof` check's subject, or a binding named `e`, `err`, `error`, `cause` or `exception` (`local/message-in-state`). Each existing case carries a disable that names its owning issue |
 | An error is never swallowed (`.catch(() => {})`, an empty `catch`) | lint |
 | A component holds no user-facing text: it imports its words from a `.copy.ts` file | lint on every component in web-wallet, front-core and passkey-web: JSX text, and `title`/`label`/`placeholder`/`aria-label`/`alt` literals (`local/view-copy`). The rule skips the components web-wallet's `copyBaseline` lists, which held text when the check arrived; the list names each one's owning issue and may only shrink. A listed component can gain new text that lint won't see, so review has to catch it |
-| Tests never assert copy text | `copyFreeTests` + `debt-check` |
+| Tests never assert copy text | lint on the tests each package lists (`copyFreeTests`): a literal with a space that a matcher takes, unless the matcher is negated, and a case-insensitive regex with a word in it (a run of three letters that starts after no `/`) that `toMatch`, `toHaveTextContent` or `stringMatching` takes, negated or not. `debt-check` checks each test line a slice adds for a matcher's string with a space |
 | Tests never mock the wallet's own modules, the design system or the router (`vi.mock`) | lint + `debt-check` |
 | Components never run their own timers or loops, a pace's polls included | lint on every file but tests in web-wallet, front-core and passkey-web: each `setTimeout`, `setInterval` or pace `every`/`after`/`wait` in a component, a `use*.ts` file or a file that defines a hook (`local/timer-in-view`). Each existing case carries a disable that names its owning issue |
 | The engine has no React and no event emitters, and it floats no promise | lint |
