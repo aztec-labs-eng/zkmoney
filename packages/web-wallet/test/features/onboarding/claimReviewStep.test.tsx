@@ -20,7 +20,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
 }))
-vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
+vi.mock("../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) => (
     <div>
       {onClose && <button aria-label="Close card" onClick={onClose} />}
@@ -28,15 +28,15 @@ vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/features/onboarding/steps/PaylinkSignupRows/PaylinkSignupRows", () => ({
+vi.mock("../../../src/ui/onboarding/steps/PaylinkSignupRows/PaylinkSignupRows", () => ({
   PaylinkSignupRows: ({ speed }: { speed?: React.ReactNode }) => <>{speed}</>,
 }))
-vi.mock("../../../src/features/onboarding/steps/SignupStepper", () => ({
+vi.mock("../../../src/ui/onboarding/steps/SignupStepper", () => ({
   SignupStepper: () => null,
 }))
 /** The hand-off's own leave, which a close while the claim runs must take. */
 const leave = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/features/operations/OperationHandOff", async () => {
+vi.mock("../../../src/ui/operations/OperationHandOff", async () => {
   const { useImperativeHandle } = await import("react")
   return {
     OperationHandOff: ({
@@ -57,7 +57,7 @@ vi.mock("../../../src/features/operations/OperationHandOff", async () => {
   }
 })
 
-const { ClaimReviewStep } = await import("../../../src/features/onboarding/steps/ClaimReviewStep")
+const { ClaimReviewStep } = await import("../../../src/ui/onboarding/steps/ClaimReviewStep")
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

@@ -6,7 +6,8 @@
 import { expect, it } from "vitest"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { SipaIntent, readForwardingTableRow } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
 import {
   feeTokenBridge,
   featureBridge,

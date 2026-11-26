@@ -378,19 +378,23 @@ test("a view or a file that defines a hook starts no timer or pace poll", async 
 
 test("a helper under ui/ or in a component's folder starts no timer", async () => {
   const code = "export const later = () => setTimeout(() => {}, 1)\n"
-  for (const file of ["src/ui/afterEvent.ts", "src/ui/flow/plan.ts", "src/features/Sheet/flow.ts"])
+  for (const file of [
+    "src/ui/afterEvent.ts",
+    "src/ui/flow/plan.ts",
+    "src/features/Sheet/flow.ts",
+    "src/features/Sheet/sheetFlow.ts",
+    "src/features/Sheet/sheetTransition.ts",
+  ])
     assert.equal(count(await lintAt(file, code), TIMER), 1, file)
 })
 
-test("engine code, a test and another object's every are no view timer", async () => {
+test("framework-free code, a test and another object's every are no view timer", async () => {
   for (const [file, code] of [
     ["src/ticks.ts", "export const tick = (pace: any) => pace.every(1, () => {})\n"],
     ["src/ticks.ts", "export const later = () => setTimeout(() => {}, 1)\n"],
     ["src/View.tsx", "export const View = (xs: any) => { xs.every(Boolean); return null }\n"],
     ["test/view.test.tsx", "setTimeout(() => {}, 1)\n"],
     ["src/View.test.tsx", "setTimeout(() => {}, 1)\n"],
-    ["src/features/Sheet/sheetFlow.ts", "export const later = () => setTimeout(() => {}, 1)\n"],
-    ["src/features/Sheet/sheetTransition.ts", "export const later = () => setTimeout(() => {}, 1)\n"],
   ])
     assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
 })
@@ -412,7 +416,7 @@ test("a view reads no error's message into state or onto the screen", async () =
   assert.equal(count(await lintAt("src/useError.ts", hook), MESSAGE), 1, hook)
 })
 
-test("copy fields, a returned message, a write, a check and engine code are no error message in a view", async () => {
+test("copy fields, a returned message, a write, a check and framework-free code are no error message in a view", async () => {
   for (const [file, code] of [
     ["src/View.tsx", "export const V = (notice: any) => <p>{notice.message}</p>\n"],
     ["src/View.tsx", "export function f(e: Error) {\n  return e.message\n}\n"],

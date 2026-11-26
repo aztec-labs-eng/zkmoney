@@ -9,8 +9,8 @@ vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
 import type { Session } from "@obsidion/front-core"
-import { SettingsScreen } from "../../src/ui/screens/SettingsScreen"
-import usageDataCopy from "../../src/ui/usageData.copy"
+import { SettingsScreen } from "../../src/ui/settings/SettingsScreen"
+import usageDataCopy from "../../src/ui/parts/usageData.copy"
 import { openTestSession } from "../support/session"
 import { closeTestSession, pageRoot } from "../support/page"
 

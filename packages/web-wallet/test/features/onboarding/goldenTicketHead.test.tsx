@@ -1,7 +1,7 @@
 /** Guards: the ticket intro hands the signup form back, and is saved as seen only after. */
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { GoldenTicketIntro } from "../../../src/features/onboarding/steps/GoldenTicketHead"
+import { GoldenTicketIntro } from "../../../src/ui/onboarding/steps/GoldenTicketHead"
 import { testCore, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 

@@ -4,7 +4,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { closeTestSession, pageRoot } from "../../support/page"
 
-vi.mock("../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", () => ({
+vi.mock("../../../src/ui/onboarding/OnboardingScreen/OnboardingScreen", () => ({
   OnboardingScreen: ({
     paylinkKit,
     ticketSignup,
@@ -18,9 +18,7 @@ vi.mock("../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", ()
   ),
 }))
 
-const { PaylinkOnboardingScreen } = await import(
-  "../../../src/features/paylink/PaylinkOnboardingScreen"
-)
+const { PaylinkOnboardingScreen } = await import("../../../src/ui/paylink/PaylinkOnboardingScreen")
 const { openTestSession } = await import("../../support/session")
 
 const wallet = { wallet: true, networkId: "0xrollup" }

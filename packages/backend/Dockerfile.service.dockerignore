@@ -27,6 +27,9 @@ packages/example-app
 # build context. The broader `**/test` exclusion would otherwise drop them.
 !vendor/oxide/l1-contracts/test
 !vendor/oxide/l1-contracts/test/**
+# The same for the mocks under packages/l1-contracts/solidity/test that its gen_abis.mjs reads.
+!packages/l1-contracts/solidity/test
+!packages/l1-contracts/solidity/test/**
 
 # Local state
 **/.env

@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
-# Compiles the vendored Oxide circuits and checks them against their L1 verifiers.
-# Invoked via `pnpm build:oxide-circuits`.
+# Compiles the Oxide refund circuits and the resolver circuit and checks them against their L1
+# verifiers. Invoked via `pnpm build:oxide-circuits`.
 #
-# For each circuit in vendor/oxide/noir-projects, the script does the same steps as Oxide's
+# The refund circuits are in vendor/oxide/noir-projects and the resolver circuit is in
+# packages/contracts/circuits. For each circuit, the script does the same steps as Oxide's
 # verifier build:
 #   1. `aztec-nargo compile` writes target/<circuit>.json. @oxide/refund-proof imports the
 #      refund circuits from there.
 #   2. `aztec-bb write_vk` writes the EVM-targeted Honk vk to target/keys/vk.
 #   3. `aztec-bb write_solidity_verifier` writes a Solidity verifier from the vk.
-#      The script compares it with the verifier in vendor/oxide/l1-contracts/src/ that the L1
-#      contracts use: OxidePortal for the refund proofs, the Resolver module for the resolver
-#      proofs. A difference fails the build.
+#      The script compares it with the verifier that the L1 contracts use: OxidePortal's in
+#      vendor/oxide/l1-contracts for the refund proofs, and the Resolver module's in
+#      packages/l1-contracts/solidity for the resolver proofs. A difference fails the build.
 set -euo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
-NOIR_PROJECTS="$REPO_ROOT/vendor/oxide/noir-projects"
-L1_CONTRACTS="$REPO_ROOT/vendor/oxide/l1-contracts"
 
-# circuit package : verifier path under vendor/oxide/l1-contracts : extra `write_solidity_verifier` flags.
+# circuit package dir : verifier path, both under the repository root : extra `write_solidity_verifier` flags.
 # The refund verifiers use --disable_zk. The resolver verifier keeps zk on.
 CIRCUITS=(
-  "frozen_notes_refund:src/generated/FrozenNotesRefundVerifier.sol:--disable_zk"
-  "frozen_deposits_refund:src/generated/FrozenDepositsRefundVerifier.sol:--disable_zk"
-  "unprocessed_deposit_refund:src/generated/UnprocessedDepositRefundVerifier.sol:--disable_zk"
-  "resolver_circuit:src/pinned/PinnedResolverVerifier.sol:"
+  "vendor/oxide/noir-projects/frozen_notes_refund:vendor/oxide/l1-contracts/src/generated/FrozenNotesRefundVerifier.sol:--disable_zk"
+  "vendor/oxide/noir-projects/frozen_deposits_refund:vendor/oxide/l1-contracts/src/generated/FrozenDepositsRefundVerifier.sol:--disable_zk"
+  "vendor/oxide/noir-projects/unprocessed_deposit_refund:vendor/oxide/l1-contracts/src/generated/UnprocessedDepositRefundVerifier.sol:--disable_zk"
+  "packages/contracts/circuits/resolver_circuit:packages/l1-contracts/solidity/src/pinned/PinnedResolverVerifier.sol:"
 )
 
 for tool in aztec-nargo aztec-bb jq; do
@@ -34,8 +33,9 @@ WORK_DIR=$(mktemp -d)
 trap 'rm -r "$WORK_DIR"' EXIT
 
 for entry in "${CIRCUITS[@]}"; do
-  IFS=: read -r name verifier extra_flags <<<"$entry"
-  dir="$NOIR_PROJECTS/$name"
+  IFS=: read -r package verifier extra_flags <<<"$entry"
+  dir="$REPO_ROOT/$package"
+  name=$(basename "$package")
 
   echo "==> aztec-nargo compile $name"
   (cd "$dir" && aztec-nargo compile --silence-warnings --package "$name")
@@ -51,8 +51,8 @@ for entry in "${CIRCUITS[@]}"; do
   # $extra_flags is empty or one flag, so it is not quoted.
   # shellcheck disable=SC2086
   aztec-bb write_solidity_verifier --scheme ultra_honk $extra_flags -k "$dir/target/keys/vk" -o "$generated"
-  if ! cmp -s "$generated" "$L1_CONTRACTS/$verifier"; then
-    echo "ERROR: the $name vk does not match vendor/oxide/l1-contracts/$verifier" >&2
+  if ! cmp -s "$generated" "$REPO_ROOT/$verifier"; then
+    echo "ERROR: the $name vk does not match $verifier" >&2
     exit 1
   fi
   echo "$name matches $verifier"

@@ -9,20 +9,20 @@ import {
   verifyWebAuthnUserOpSignature,
   RootKeyNotInstalledError,
 } from "@obsidion/sdk"
-import {
-  packU128LimbsToBytes32,
-  type AddPasskeyIntent,
-  type AuthKeyEntry,
-  type R1PublicKeyArg,
-  type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
+import { packU128LimbsToBytes32 } from "@obsidion/l1-contracts/entrypoint.js"
+import type { AddPasskeyIntent } from "@obsidion/l1-contracts/add_passkey_intent.js"
+import type {
+  AuthKeyEntry,
+  R1PublicKeyArg,
+  WebAuthnAuthArg,
+} from "@obsidion/l1-contracts/account.js"
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
   type AddPasskeySipa,
-} from "@oxide/oxide-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS } from "@oxide/oxide-client/record_update.js"
-import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
+} from "@obsidion/app-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {

@@ -31,7 +31,7 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { L1_CHAIN_ID, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SipaSelfResolver,

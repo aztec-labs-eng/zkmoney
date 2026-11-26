@@ -9,7 +9,7 @@ import {
   type ReportEnvironment,
 } from "../../../backend/zkmoney-api/test/support/reportButtonServer"
 
-vi.mock("../../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../../src/ui/parts/hooks", () => ({ writeClipboard: vi.fn() }))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({ title, onClick, isDisabled }: any) => (
     <button disabled={isDisabled} onClick={onClick}>

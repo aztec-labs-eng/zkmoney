@@ -226,7 +226,7 @@ const MESSAGE = "Keep the error's code and render its copy, instead of showing e
 const WALL_CLOCK =
   'Take the time from the `now` in deps or an argument, not Date.now (docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
-  "Keep ui/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
+  "Keep ui/parts/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
 const HOOK_JSX = "Return data from the hook and render it in a component: a hook never returns JSX."
 const BARREL =
@@ -253,12 +253,11 @@ function packageEntries(dir) {
 // A view is a component file or a file named for a hook.
 const isView = (file) => /\.tsx$/.test(file) || /(^|[\\/])use[A-Z]\w*\.ts$/.test(file)
 const isHookName = (id) => id?.type === "Identifier" && /^use[A-Z]/.test(id.name)
-// Presentational code: any file under a `ui/` folder, or in a component's folder but its screen
-// flow and Transition.
+// Presentational code: any file under a `ui/` folder or in a component's folder.
 const isPresentational = (context) => {
   const file = path.relative(context.cwd, context.filename)
   if (/(^|[\\/])ui[\\/]/.test(file)) return true
-  return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file) && !/(Flow|Transition)\.ts$/.test(file)
+  return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file)
 }
 const TIMERS = /^(setInterval|setTimeout)$/
 const POLLS = /^(every|after|wait)$/
@@ -399,7 +398,8 @@ const disableChecks = {
     return [...messages, ...found]
   },
 }
-const VIEW_COPY = "Move this text into the component's Foo.copy.ts and render it from there."
+const VIEW_COPY =
+  "Move this text into the feature's copy file in wallet-features, or into a part's or shell view's Foo.copy.ts, and render it from there."
 const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
 // JSX text, a copy attribute's literal, and words in a child or copy attribute's `{…}`, directly or
 // as a branch of `?:`, `&&`, `||` or `??`.
@@ -646,11 +646,11 @@ const local = {
         }
       },
     },
-    // Each import of the web wallet's session/ from a file under ui/, types included.
+    // Each import of the web wallet's session/ from a file under ui/parts/, types included.
     "ui-session": {
       meta: { type: "problem", schema: [], messages: { session: UI_SESSION } },
       create: (context) => {
-        if (!fromPackage(context).startsWith("src/ui/")) return {}
+        if (!fromPackage(context).startsWith("src/ui/parts/")) return {}
         const check = (node, source) => {
           const spec =
             source?.type === "TemplateLiteral" && source.expressions.length === 0
@@ -746,7 +746,7 @@ const local = {
  * @param {string} migrated.tsconfigRootDir the package directory (`import.meta.dirname`)
  * @param {string[]} [migrated.engine] framework-free code: no React, no event emitters, no floating promises
  * @param {string[]} [migrated.react] hooks and components
- * @param {string[]} [migrated.hooks] engine code that also holds hooks: it may import React, and React's hook rules cover it
+ * @param {string[]} [migrated.hooks] framework-free code that also holds hooks: it may import React, and React's hook rules cover it
  * @param {string[]} [migrated.views] components: also no user-facing text in their JSX (`local/view-copy`)
  * @param {string[]} [migrated.copyBaseline] components that still hold text of their own; may only shrink
  * @param {string[]} [migrated.tests] tests: no module mocks
@@ -890,12 +890,12 @@ export function migrated({
     ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
     ...exempting(engine, "no-restricted-imports", (storage) =>
       imports(
-        { group: ["react", "react-dom", "react/*"], message: "Keep React out of engine code, and move this into a hook or a view." },
+        { group: ["react", "react-dom", "react/*"], message: "Keep React out of framework-free code, and move this into a hook or a view." },
         EMITTER_IMPORTS,
         ...(storage ? [STORAGE_IMPORTS] : []),
       ),
     ),
-    // Engine code that holds hooks keeps every engine import ban but the one on React.
+    // Framework-free code that holds hooks keeps the engine list's import bans but the one on React.
     ...exempting(hooks, "no-restricted-imports", (storage) =>
       imports(EMITTER_IMPORTS, ...(storage ? [STORAGE_IMPORTS] : [])),
     ),

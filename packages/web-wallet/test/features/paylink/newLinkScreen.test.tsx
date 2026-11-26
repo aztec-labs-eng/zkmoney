@@ -17,13 +17,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 const allowanceGate = vi.hoisted(() => ({ reason: undefined as string | undefined }))
-vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
+vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: (enabled: boolean) => (enabled ? allowanceGate.reason : undefined),
   SponsoredActionNotice: ({ reason }: { reason?: string }) =>
     reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
 }))
-vi.mock("../../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
-vi.mock("../../../src/ui/PayModalChrome", () => ({
+vi.mock("../../../src/ui/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../../src/ui/parts/PayModalChrome", () => ({
   PayModalChrome: ({ onBack }: { onBack?: () => void }) =>
     onBack ? <button onClick={onBack}>Back</button> : null,
 }))
@@ -68,7 +68,7 @@ vi.mock("../../../../wallet-features/src/flows/paylink/useGoldenTicketOffer", ()
   useGoldenTicketOffer: () => ({ offer: ticket.offer, failed: false, retry: () => {} }),
 }))
 
-const { NewLinkScreen } = await import("../../../src/features/paylink/NewLinkScreen/NewLinkScreen")
+const { NewLinkScreen } = await import("../../../src/ui/paylink/NewLinkScreen/NewLinkScreen")
 const { openTestSession } = await import("../../support/session")
 
 declare global {

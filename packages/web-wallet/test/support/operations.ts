@@ -3,7 +3,7 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { testCore, testPage, openedTestSession } from "./page"
 import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
-import { notificationText } from "../../src/ui/notificationText"
+import { notificationText } from "../../src/ui/shell/notificationText"
 
 /** A `local` operation this page runs, as a flow's `runOperation` holds it; resolves to its end. */
 export async function startTabBoundOperation(
