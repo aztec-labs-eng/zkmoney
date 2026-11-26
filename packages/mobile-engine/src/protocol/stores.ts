@@ -1,6 +1,6 @@
 // The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
 import type { EngineActivity } from "./activity"
-import type { EngineContacts } from "./contacts"
+import type { EngineChats, EngineContacts } from "./contacts"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 
 /**
@@ -32,6 +32,7 @@ export interface BridgedStores {
   paymentRun: PaymentRun | undefined
   activity: EngineActivity
   contacts: EngineContacts
+  chats: EngineChats
 }
 
 export type StoreName = keyof BridgedStores
@@ -52,9 +53,9 @@ export interface StoreRequests {
 export interface BridgedActions {
   /**
    * wallet-features' `sendToContact`: sends the amount to the account `tag` names, and adds them to
-   * the contact book. It asks the app for one signature.
+   * the contact book. It asks the app for one signature. `requestId` names the request it pays.
    */
-  send: { params: Payment & TagQuery; result: Sent }
+  send: { params: Payment & TagQuery & { requestId?: string }; result: Sent }
   /**
    * wallet-features' `createSponsoredLink`: puts the amount in a link that whoever holds it can
    * claim. It asks for one signature.

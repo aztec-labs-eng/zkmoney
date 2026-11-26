@@ -124,6 +124,11 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "send",
     params: { amount: "5.50", tag: "bob", note: "lunch" },
   })
+  // A send that pays a contact's request carries its id, so the page settles that request.
+  assert.deepEqual(payRequest("send", { ...send, requestId: "r1" }, { ...BOB, typed }, BALANCE), {
+    method: "send",
+    params: { amount: "5.50", tag: "bob", note: "lunch", requestId: "r1" },
+  })
   assert.deepEqual(payRequest("send", form({ amount: "3", target: "link" }), IDLE, BALANCE), {
     method: "createPaylink",
     params: { amount: "3.00" },

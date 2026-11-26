@@ -56,7 +56,15 @@ import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
-export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
+/** Whom the sheet pays: someone's tag, with the request a send to them pays, or a paylink. */
+export type PayTo = { kind: "tag"; tag: string; request?: PaidRequest } | { kind: "link" }
+
+/** A contact's request, which the sheet opens with. */
+export interface PaidRequest {
+  id: string
+  amount: string
+  note?: string
+}
 
 interface Props {
   engine: EngineClient
@@ -109,8 +117,9 @@ export function PaySheet({
   const working = askedAt !== undefined && !replied
   /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
   const attempt = useRef(0)
-  const [amount, setAmount] = useState("")
-  const [note, setNote] = useState("")
+  const asked = to.kind === "tag" ? to.request : undefined
+  const [amount, setAmount] = useState(asked?.amount ?? "")
+  const [note, setNote] = useState(asked?.note ?? "")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
   /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
@@ -138,7 +147,13 @@ export function PaySheet({
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
   const request = payRequest(
     "send",
-    { amount, note, target: to.kind, tag: toTag ? to.tag : "" },
+    {
+      amount,
+      note,
+      target: to.kind,
+      tag: toTag ? to.tag : "",
+      ...(asked && { requestId: asked.id }),
+    },
     tag,
     balance,
   )
@@ -288,16 +303,19 @@ export function PaySheet({
         label={copy.amount}
         value={amount}
         onChangeText={(text) => setAmount(amountText(text))}
-        autoFocus
+        autoFocus={!asked}
+        editable={!asked}
         note={fill(copy.available, {
           amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
         })}
         noteLabel={hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined}
         action={
-          balance && {
-            label: copy.max,
-            onPress: () => setAmount(maxAmount(balance.atomic, balance.decimals)),
-          }
+          asked || !balance
+            ? undefined
+            : {
+                label: copy.max,
+                onPress: () => setAmount(maxAmount(balance.atomic, balance.decimals)),
+              }
         }
         error={error}
       />

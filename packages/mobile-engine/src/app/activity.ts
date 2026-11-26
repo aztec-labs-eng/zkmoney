@@ -26,7 +26,8 @@ import {
   requestRow,
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
-import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
+import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
+import { chatLines, chatPeople } from "./chats"
 
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
@@ -38,39 +39,59 @@ export interface ActivityDeps {
   nodeUrl: string
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
+  /** The time, which ends a request that expires and moves a day's label. */
+  clock: ReadonlyStore<number>
 }
 
 export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
+  /** Each person's chat, which the web's contact page builds from the same feed. */
+  chats: ReadonlyStore<EngineChats>
 }
+
+const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
 
 /** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
   const { wallet, account } = deps
   const accountAddress = account.getAddress().toString()
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
+  const read = derived([deps.feed, deps.contacts.view] as const, (sources, book) => {
+    const { contacts, hydrated, failed } = selectContactDirectory(book)
+    const feed = selectFeed(sources, {
+      contacts: { rows: contacts, hydrated, failed },
+      registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
+      account: accountAddress,
+      activeNetworkId: wallet.networkId,
+    })
+    const items = activityItems(feed.items, (hash) => `${explorer}${hash}`, {
+      rows: sources.rows.records,
+      contacts,
+    })
+    return { sources, book: book.records, feed, items }
+  })
   const list = derived(
-    [deps.feed, deps.contacts.view] as const,
-    (sources, book): EngineActivity => {
-      const { contacts, hydrated, failed } = selectContactDirectory(book)
-      const feed = selectFeed(sources, {
-        contacts: { rows: contacts, hydrated, failed },
-        registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
-        account: accountAddress,
-        activeNetworkId: wallet.networkId,
-      })
+    [read],
+    ({ feed, items }): EngineActivity => ({ items, complete: feed.hydrated }),
+    sameJson,
+  )
+  // ponytail: every chat is built again on each change and clock tick; build only the open
+  // contact page's if a long history makes that slow.
+  const chats = derived(
+    [read, deps.clock] as const,
+    ({ sources, book, feed, items }, now): EngineChats => {
+      const people = chatPeople(book, items, sources.requests)
       return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`, {
-          rows: sources.rows.records,
-          contacts,
-        }),
-        complete: feed.hydrated,
+        byTag: Object.fromEntries(
+          [...people].map(([tag, person]) => [tag, chatLines(feed, sources.requests, person, now)]),
+        ),
+        complete: feed.hydrated && sources.requestsLoaded !== false,
       }
     },
-    (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    sameJson,
   )
 
-  return { list }
+  return { list, chats }
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)

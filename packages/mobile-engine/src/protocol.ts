@@ -40,6 +40,9 @@ export type * from "./protocol/stores"
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
  * place of the figures and names the app worded itself. Version 7 lists the requests the account
  * sent its contacts beside its request links, told apart by `link`, and takes `requestFromContact`.
+ * Its `chats` Store holds each person's chat as the web's contact page builds it, requests both
+ * ways included, which `declineRequest`, `cancelRequest`, `remindRequest` and a `send` with its
+ * `requestId` answer.
  */
 export type ProtocolVersion = 7
 

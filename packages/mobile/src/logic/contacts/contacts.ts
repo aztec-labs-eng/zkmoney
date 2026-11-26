@@ -7,7 +7,6 @@ import type {
 import { rowView } from "../activity/activity.ts"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
-import { clock, dayLabel } from "../time/time.ts"
 import { copy } from "./contacts.copy.ts"
 
 /** Someone a contact page shows: a contact, or a tag a search found that the book lacks. */
@@ -124,46 +123,4 @@ export function personOf(contacts: EngineContacts | undefined, person: Person) {
     saved: !!contact && !contact.autoAdded,
     address: contact?.address ?? person.address,
   }
-}
-
-type Transfer = Extract<ActivityItem, { kind: "transfer" }>
-
-/** A transfer as a contact's chat shows it. */
-export interface ChatLine {
-  item: Transfer
-  /** The label over the day's bubbles. */
-  day: string
-  side: "left" | "right"
-  state: "done" | "pending" | "failed"
-  label: string
-  amount: string
-  time: string
-  memo?: string
-}
-
-/** The transfers with someone, oldest first: those to or from their tag or their account. */
-export function chatOf(items: readonly ActivityItem[], person: Person, now: number): ChatLine[] {
-  const address = person.address?.toLowerCase()
-  const withThem = (item: ActivityItem): item is Transfer =>
-    item.kind === "transfer" &&
-    (item.counterparty.tag === person.tag ||
-      (!!address && item.counterparty.address?.toLowerCase() === address))
-  return items
-    .filter(withThem)
-    .sort((a, b) => a.ts - b.ts)
-    .map((item) => {
-      const state = item.state === "failed" ? "failed" : item.pending ? "pending" : "done"
-      const side = item.direction === "out" ? "right" : "left"
-      const done = side === "right" ? copy.chat.sent : copy.chat.received
-      return {
-        item,
-        day: dayLabel(item.ts, now),
-        side,
-        state,
-        label: state === "done" ? done : copy.chat[state],
-        amount: item.amount,
-        time: state === "done" ? clock(item.ts) : copy.chat[state],
-        ...(item.note && { memo: item.note }),
-      }
-    })
 }

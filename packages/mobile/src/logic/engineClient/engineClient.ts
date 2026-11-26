@@ -3,6 +3,7 @@ import type {
   CreatingMethod,
   EngineAccount,
   EngineActivity,
+  EngineChats,
   EngineContacts,
   EngineMethod,
   EngineReply,
@@ -25,13 +26,15 @@ export interface WalletAccount extends EngineAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** Absent until the page lists it. */
+  chats?: EngineChats
 }
 
 /** The page's state, as the screens read it. */
 export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
 
 /** The Stores the client folds into the account. */
-const FOLDED: readonly StoreName[] = ["activity", "contacts"]
+const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats"]
 
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
@@ -268,12 +271,14 @@ export function createEngineClient(native: EngineNative): EngineClient {
     if (!state?.account) return state
     const activity = value("activity")
     const contacts = value("contacts")
+    const chats = value("chats")
     return {
       ...state,
       account: {
         ...state.account,
         ...(activity && { activity }),
         ...(contacts && { contacts }),
+        ...(chats && { chats }),
       },
     }
   }

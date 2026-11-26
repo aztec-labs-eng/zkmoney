@@ -22,6 +22,11 @@ import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import {
+  cancelRequestById,
+  declineRequestById,
+  remindRequestById,
+} from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
@@ -192,6 +197,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       network,
       nodeUrl: ctx.nodeUrl,
       contacts: book,
+      clock: ctx.page.wallClock,
     })
     const contacts = openContacts({
       book,
@@ -210,6 +216,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         tag,
         networkId: wallet.networkId,
       }),
+      requests: {
+        declineRequest: ({ id }) => declineRequestById(session, id),
+        cancelRequest: ({ id }) => cancelRequestById(session, id),
+        remindRequest: ({ id }) => remindRequestById(session, id, tag, mainToken),
+      },
       address: recipient.toString(),
       tag,
       readScan: async (text) =>

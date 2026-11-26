@@ -60,6 +60,12 @@ export interface OpenedAccount extends Payments {
   refresh(): Promise<void>
   activity: AccountActivity
   contacts: AccountContacts
+  /** Answers the open requests in a contact's chat. */
+  requests: {
+    [M in "declineRequest" | "cancelRequest" | "remindRequest"]: (
+      params: EngineRequests[M]["params"],
+    ) => Promise<EngineRequests[M]["result"]>
+  }
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<ScanReading>
   /** The account's Operations still running, this page's or an earlier page's. */
@@ -288,6 +294,7 @@ export function createEngine(deps: EngineDeps): Engine {
             paymentRun: deps.payment.run,
             activity: held.activity.list,
             contacts: held.contacts.list,
+            chats: held.activity.chats,
           },
           actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
         }
@@ -399,6 +406,9 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
+    declineRequest: async (request) => signedIn().requests.declineRequest(request),
+    cancelRequest: async (request) => signedIn().requests.cancelRequest(request),
+    remindRequest: async (request) => signedIn().requests.remindRequest(request),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     requestFromContact: async (request) => signedIn().requestFromContact(request),
     async savePrefs(changes) {

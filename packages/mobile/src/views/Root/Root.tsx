@@ -317,7 +317,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                 person={person}
                 onBack={() => setPerson(undefined)}
                 onRemoved={openContacts}
-                onSend={(tag) => pay({ kind: "tag", tag })}
+                onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
                 onOpen={setDetail}
               />
             )

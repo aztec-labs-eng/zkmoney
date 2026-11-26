@@ -291,6 +291,66 @@ test("adding a contact the wallet filed saves them", async () => {
   assert.equal(account().contacts!.all.find((c) => c.tag === filed.tag)?.autoAdded, undefined)
 })
 
+test("a chat's open requests are answered in memory: declined, reminded or cancelled", async () => {
+  const { client, account } = demo()
+  const chat = (tag: string) => account().chats!.byTag[tag]!
+  const open = (tag: string) => chat(tag).find((line) => line.request)?.request
+  const theirs = open("cleo-park")!
+  const ours = open("bo-marsh")!
+  assert.deepEqual([theirs.incoming, ours.incoming], [true, false])
+
+  assert.deepEqual(await client.request("remindRequest", { id: ours.id }), {
+    ok: true,
+    value: true,
+  })
+  assert.equal(open("bo-marsh")?.reminded, true)
+  assert.deepEqual(await client.request("declineRequest", { id: ours.id }), {
+    ok: true,
+    value: false,
+  })
+  assert.deepEqual(await client.request("cancelRequest", { id: ours.id }), {
+    ok: true,
+    value: true,
+  })
+  assert.equal(open("bo-marsh"), undefined)
+  assert.ok(!chat("bo-marsh").some((line) => line.id === ours.id))
+
+  assert.deepEqual(await client.request("declineRequest", { id: theirs.id }), {
+    ok: true,
+    value: true,
+  })
+  assert.equal(open("cleo-park"), undefined)
+  const declined = chat("cleo-park").find((line) => line.id === theirs.id)
+  assert.deepEqual([declined?.label, declined?.struck], [copy.chat.declined, true])
+})
+
+test("a request the user sends shows in their chat, open, on the user's side", async () => {
+  const { client, account } = demo()
+  await client.request("requestFromContact", { tag: "ada-lumen", amount: "12.00" })
+  const line = account().chats!.byTag["ada-lumen"]!.at(-1)!
+  assert.deepEqual(
+    [line.side, line.label, line.request?.incoming],
+    ["right", copy.chat.owesYou, false],
+  )
+})
+
+test("a send that pays a contact's request marks it paid", async () => {
+  const { client, tick, account } = demo()
+  const theirs = account().chats!.byTag["cleo-park"]!.find((line) => line.request)!.request!
+  const reply = client.requestSigned("send", {
+    tag: "cleo-park",
+    amount: theirs.amount,
+    requestId: theirs.id,
+  })
+  await tick(STEPS.length)
+  assert.ok((await reply).ok)
+  const paid = account().chats!.byTag["cleo-park"]!.find((line) => line.id === theirs.id)
+  assert.deepEqual(
+    [paid?.label, paid?.settled, paid?.request],
+    [copy.chat.youPaid, true, undefined],
+  )
+})
+
 test("Scan reads the demo's own links and names, and no other link", async () => {
   const { client } = demo()
   const read = async (text: string) => {

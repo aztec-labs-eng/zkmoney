@@ -69,21 +69,23 @@ test("subscribes again when another account opens, or a new page posts its accou
   assert.equal(asked.filter((a) => a.startsWith('storeSubscribe {"id":"operations"')).length, 2)
 })
 
-test("shows the account with the activity and contacts the page posts for it", () => {
+test("shows the account with the activity, contacts and chats the page posts for it", () => {
   const { native, asked, post } = fakeNative()
   const client = createEngineClient(native)
   assert.deepEqual(asked, [])
   post("onState", { state: JSON.stringify(signedIn("0x1")) })
   assert.deepEqual(asked.sort(), [
     'storeSubscribe {"id":"activity","store":"activity"}',
+    'storeSubscribe {"id":"chats","store":"chats"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
   ])
   assert.deepEqual(client.getState()?.account, { address: "0x1", tag: "ana" })
   const activity = { items: [], complete: true }
   const contacts = { all: [], recent: [], complete: true }
-  post("onStores", { values: JSON.stringify({ activity, contacts }) })
+  const chats = { byTag: {}, complete: true }
+  post("onStores", { values: JSON.stringify({ activity, contacts, chats }) })
   const shown = client.getState()
-  assert.deepEqual(shown?.account, { address: "0x1", tag: "ana", activity, contacts })
+  assert.deepEqual(shown?.account, { address: "0x1", tag: "ana", activity, contacts, chats })
   assert.equal(client.getState(), shown)
   post("onState", { state: JSON.stringify(signedIn("0x2")) })
   assert.deepEqual(client.getState()?.account, { address: "0x2", tag: "ana" })
@@ -106,6 +108,7 @@ test("asks again with the next state for a Store whose subscribe failed", async 
   post("onState", { state: JSON.stringify(signedIn("0x1")) })
   assert.deepEqual(asked.sort(), [
     'storeSubscribe {"id":"activity","store":"activity"}',
+    'storeSubscribe {"id":"chats","store":"chats"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
   ])
 })

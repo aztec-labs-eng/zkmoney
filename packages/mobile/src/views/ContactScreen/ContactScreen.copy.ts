@@ -11,7 +11,11 @@ export const copy = {
     addFailed: "Couldn't add this contact. Try again.",
     aliasIsAddress: "Use a name, not an address.",
     aliasTaken: "Another contact already has this name.",
+    declineFailed: "Couldn't decline this request. Try again.",
+    cancelFailed: "Couldn't cancel this request. Try again.",
   },
+  /** The Alert before an open request is cancelled, under the web's "Cancel request?". */
+  cancelConfirm: { keep: "Keep" },
   empty: { title: "No transactions yet", body: "Send or request money" },
   requestForm: {
     title: "Request from @{tag}",

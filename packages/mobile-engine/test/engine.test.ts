@@ -60,7 +60,10 @@ const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
-const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({ list })
+const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
+  list,
+  chats: memoryStore({ byTag: {}, complete: true }).readonly,
+})
 
 /** The Session's payments, each made at once unless `over` says otherwise. */
 const bridged = (
@@ -93,6 +96,11 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     addContact: () => Promise.resolve("added"),
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
+  },
+  requests: {
+    declineRequest: () => Promise.resolve(true),
+    cancelRequest: () => Promise.resolve(true),
+    remindRequest: () => Promise.resolve(true),
   },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
   refresh: () => Promise.resolve(),

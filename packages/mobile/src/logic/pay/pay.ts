@@ -18,6 +18,8 @@ export interface PayForm {
   target: PayTarget
   tag: string
   note: string
+  /** The request a send to `tag` pays. */
+  requestId?: string
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -111,7 +113,10 @@ export function payRequest(
   if (form.target === "link") return { method: "createPaylink", params: payment }
   // Only the tag the lookup found, and only while its text is the one on screen.
   return tag.status === "payable" && tag.typed === form.tag.trim()
-    ? { method: "send", params: { ...payment, tag: tag.tag } }
+    ? {
+        method: "send",
+        params: { ...payment, tag: tag.tag, ...(form.requestId && { requestId: form.requestId }) },
+      }
     : undefined
 }
 

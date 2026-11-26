@@ -1,11 +1,14 @@
 import type {
   ActivityItem,
+  ChatLine,
+  EngineChats,
   EngineContact,
   SignedInAccount,
   TxState,
 } from "@obsidion/mobile-engine/protocol"
 import { exactDollars } from "../amount/amount.ts"
 import { PROTOCOL, type WalletState } from "../engineClient/engineClient.ts"
+import { clock, dayLabel } from "../time/time.ts"
 import { copy } from "./demo.copy.ts"
 
 /** The token's decimals, as on every network. */
@@ -155,6 +158,129 @@ export function recentTags(
   return [...new Set(tags)]
 }
 
+/** A request in the demo's chats: one a contact sent the user, or one the user sent them. */
+export interface DemoAsk {
+  id: string
+  tag: string
+  ts: number
+  /** Decimal dollars, as an amount field reads them: "18.00". */
+  amount: string
+  note?: string
+  /** The contact asked the user; else the user asked them. */
+  incoming: boolean
+  status: "open" | "paid" | "declined"
+  reminded: boolean
+}
+
+/** The sample requests at `now`: one a contact sent the user, and one the user sent. */
+export function demoAsks(now: number): DemoAsk[] {
+  return [
+    {
+      id: "demo-ask-1",
+      tag: "cleo-park",
+      ts: now - 2 * HOUR_MS,
+      amount: "18.00",
+      note: copy.notes.tickets,
+      incoming: true,
+      status: "open",
+      reminded: false,
+    },
+    {
+      id: "demo-ask-2",
+      tag: "bo-marsh",
+      ts: now - DAY_MS,
+      amount: "9.50",
+      note: copy.notes.books,
+      incoming: false,
+      status: "open",
+      reminded: false,
+    },
+  ]
+}
+
+/**
+ * The demo's chats, which the page builds with the web's contact chat: each person's transfers and
+ * requests, oldest first. The demo has no page, so it draws its own sample bubbles.
+ */
+export function demoChats(
+  items: readonly ActivityItem[],
+  asks: readonly DemoAsk[],
+  now: number,
+): EngineChats {
+  const lines: [number, string, ChatLine][] = []
+  for (const item of items) {
+    if (item.kind !== "transfer" || !item.counterparty.tag) continue
+    const right = item.direction === "out"
+    const state = item.state === "failed" ? "failed" : item.pending ? "pending" : "done"
+    const failed = state === "failed"
+    lines.push([
+      item.ts,
+      item.counterparty.tag,
+      {
+        id: item.id,
+        day: dayLabel(item.ts, now),
+        time: state === "done" ? clock(item.ts) : copy.chat[state],
+        amount: item.amount,
+        ...(item.note && { memo: item.note }),
+        side: right ? "right" : "left",
+        label: state === "done" ? (right ? copy.chat.sent : copy.chat.received) : copy.chat[state],
+        icon: failed
+          ? "reply-slash"
+          : state === "pending"
+          ? "clock-outline"
+          : right
+          ? "forward"
+          : "reply",
+        error: failed,
+        struck: failed,
+        tick: failed ? "none" : state === "pending" ? "sent" : "mined",
+        settled: false,
+        activity: item.id,
+      },
+    ])
+  }
+  for (const ask of asks) {
+    const open = ask.status === "open"
+    const declined = ask.status === "declined"
+    lines.push([
+      ask.ts,
+      ask.tag,
+      {
+        id: ask.id,
+        day: dayLabel(ask.ts, now),
+        time: clock(ask.ts),
+        amount: exactDollars(String(atomicOf(ask.amount)), DECIMALS),
+        ...(ask.note && { memo: ask.note }),
+        side: open && !ask.incoming ? "right" : "left",
+        label: open
+          ? ask.incoming
+            ? copy.chat.youOwe
+            : copy.chat.owesYou
+          : declined
+          ? copy.chat.declined
+          : copy.chat.youPaid,
+        icon: open ? "clock" : declined ? "reply-slash" : "check",
+        error: declined,
+        struck: declined,
+        tick: "none",
+        settled: ask.status === "paid",
+        ...(open && {
+          request: {
+            id: ask.id,
+            incoming: ask.incoming,
+            amount: ask.amount,
+            ...(ask.note && { note: ask.note }),
+            reminded: ask.reminded,
+          },
+        }),
+      },
+    ])
+  }
+  const byTag: Record<string, ChatLine[]> = {}
+  for (const [, tag, line] of lines.sort((a, b) => a[0] - b[0])) (byTag[tag] ??= []).push(line)
+  return { byTag, complete: true }
+}
+
 /**
  * The page's state for the demo account at `now`: open, read and complete, typed as the bridge
  * types it, so a change to the bridge fails this file's typecheck until the demo follows.
@@ -187,6 +313,7 @@ export function demoState(now: number): WalletState {
       },
       activity: { items, complete: true },
       contacts: { all, recent: recentTags(items, all), complete: true },
+      chats: demoChats(items, demoAsks(now), now),
     },
     prefs: { hideBalances: false },
   }
