@@ -3,9 +3,11 @@ import { test } from 'node:test';
 
 import type { OxideBridge, OxideDeployment } from '../bridge/bridges_file.js';
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
+import { entryUnit } from '../composer/compose_deployment.js';
 import { environmentChain } from '../lib/environment.js';
 import { type CatalogRef, catalogPath, catalogPrefix, sha256 } from '../lib/s3_catalog_store.js';
-import { parseRecord } from '../lib/unit_record.js';
+import { type Candidate, type Dependency, type UnitSpec, buildRecord, parseRecord } from '../lib/unit_record.js';
+import { operatorUnit } from '../resolver/operator.js';
 import {
   type Chain,
   type RecordsBucket,
@@ -214,6 +216,106 @@ test("convert refuses when the NameRegistry links another controller or resolver
   requireRegistryLinks(accounts, nameCore, links(address('4'), address('5')));
   assert.throws(() => requireRegistryLinks(accounts, nameCore, links(address('6'), address('5'))), /registrationController/);
   assert.throws(() => requireRegistryLinks(accounts, nameCore, links(address('4'), address('6'))), /resolver/);
+});
+
+test("convert gives each resolver operator and app entry that names a replaced bridge a revision naming the new one", () => {
+  const { exported, deployment, ref: bridge } = oxideBridge();
+  // Oxide kept each Terraform plan, a zip archive, beside the operator's revisions under the name plan.json.
+  const planBytes = Buffer.from('PK\u0003\u0004tfplan');
+  const plan = {
+    path: catalogPath(environment, `deployments/resolver-operator/rop-v1/plans/foundation-ensure/${sha256(planBytes)}/plan.json`),
+    sha256: sha256(planBytes),
+  };
+  exported.objects[plan.path] = { sha256: plan.sha256, base64: planBytes.toString('base64') };
+  const revision = (directory: string, digit: string): CatalogRef => ({
+    path: catalogPath(environment, `deployments/${directory}/${digit.repeat(64)}.json`),
+    sha256: digit.repeat(64),
+  });
+  const upstream = (kind: Dependency['kind'], directory: string, digit: string, pin: Dependency['pin']): Dependency => ({
+    kind,
+    id: directory.split('/')[1]!,
+    anchorSha256: digit.repeat(64),
+    pin,
+    ref: revision(directory, digit),
+  });
+  const oxideBridgeDependency = (pin: Dependency['pin']): Dependency => ({
+    kind: 'bridge',
+    id: 'brg-dai-v1',
+    anchorSha256: 'a'.repeat(64),
+    pin,
+    ref: bridge,
+  });
+  const cases: { spec: UnitSpec<unknown>; directory: string; role: string; candidate: Candidate<unknown> }[] = [
+    {
+      spec: operatorUnit as UnitSpec<unknown>,
+      directory: 'deployments/resolver-operator/rop-v1',
+      role: 'bridge',
+      candidate: {
+        stage: 'deployed',
+        requires: {
+          accounts: upstream('accounts', 'accounts/acc-v1', '4', 'identity'),
+          nameCore: upstream('nameCore', 'name-core/nc-v1', '5', 'exact'),
+          bridge: oxideBridgeDependency('identity'),
+          channel: upstream('channel', 'channel/chn-v1', '6', 'identity'),
+        },
+        operator: address('3'),
+        plans: { foundation: plan },
+        entry: {
+          publicKey: { x: '1', y: '2' },
+          l2Address: bytes32('3'),
+          url: 'https://rop-v1.example/{sender}/{data}.json',
+          oxidePortal: portal,
+        },
+      },
+    },
+    {
+      spec: entryUnit as UnitSpec<unknown>,
+      directory: 'deployments/entry/dep-v1',
+      role: 'bridge:dai',
+      candidate: {
+        stage: 'composed',
+        requires: {
+          'bridge:dai': oxideBridgeDependency('exact'),
+          accounts: upstream('accounts', 'accounts/acc-v1', '4', 'exact'),
+          forwardingTable: upstream('forwardingTable', 'forwarding-table/ftb-v1', '7', 'exact'),
+          fleet: upstream('fleet', 'fleet/flt-v1', '8', 'exact'),
+        },
+        entry: {
+          deploymentId: 'dep-v1',
+          deploymentType: 'oxide-app',
+          deployedAt: '2026-11-06T11:40:06.695Z',
+          updatedAt: '2026-11-25T09:58:51.106Z',
+          gitSha: 'c'.repeat(40),
+          warnings: [],
+          ensDomain: 'oxidestaging.eth',
+          ensNode: bytes32('e'),
+          bridges: [{ bridgeId: 'brg-dai-v1', key: 'dai', portal }],
+        },
+      },
+    },
+  ];
+  const oxide = cases.map(({ spec, directory, candidate }) => {
+    const value = buildRecord(spec, environment, directory.split('/')[2]!, candidate, null);
+    const bytes = encode(value);
+    const ref = { path: catalogPath(environment, `${directory}/${sha256(bytes)}.json`), sha256: sha256(bytes) };
+    exported.pointers[directory] = ref;
+    exported.objects[ref.path] = { sha256: ref.sha256, base64: bytes.toString('base64') };
+    return { ref, value };
+  });
+  const converted = convertRecords(exported, deployment, bridgesFile, liveChain());
+  const readBack = (ref: CatalogRef): Json => JSON.parse(Buffer.from(converted.objects[ref.path]!.base64, 'base64').toString());
+  const newBridge = converted.pointers['deployments/bridge/brg-dai-v1']!;
+  for (const [index, { spec, directory, role, candidate }] of cases.entries()) {
+    const pointer = converted.pointers[directory]!;
+    assert.notEqual(pointer.path, oxide[index]!.ref.path);
+    const value = parseRecord(spec, readBack(pointer), environment, pointer);
+    assert.deepEqual(value.previous, oxide[index]!.ref);
+    assert.deepEqual(value.requires[role]!.ref, newBridge);
+    assert.equal(value.requires[role]!.anchorSha256, readBack(newBridge).anchorSha256);
+    assert.equal(value.anchorSha256, oxide[index]!.value.anchorSha256);
+    assert.deepEqual(readBack(pointer).entry, candidate.entry);
+  }
+  assert.equal(converted.objects[plan.path]?.sha256, plan.sha256);
 });
 
 function memoryBucket(existing: Record<string, Buffer> = {}, appearing: string[] = []) {

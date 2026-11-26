@@ -5,6 +5,7 @@ import path from 'node:path';
 import { type BridgeBody, bridgeUnit } from '../bridge/bridge_receipt.js';
 import { type OxideBridge, type OxideDeployment, oxideDeployment } from '../bridge/bridges_file.js';
 import { channelUnit } from '../channel/channel_record.js';
+import { type Entry, entryUnit, isApp } from '../composer/compose_deployment.js';
 import { rootBridgesFile, rootSelection } from '../deployment/prepare_root_inputs.js';
 import { featureUnit } from '../feature/feature_record.js';
 import { forwardingTableUnit } from '../forwarding_table/forwarding_table.js';
@@ -20,9 +21,11 @@ import { deploymentProof, parseOwnerCalls } from '../lib/unit_result.js';
 import { accountsUnit } from '../names/accounts.js';
 import { liveCall, liveCodeHash } from '../names/common.js';
 import { nameCoreUnit } from '../names/name_core.js';
+import { operatorUnit } from '../resolver/operator.js';
 
 // Adopting Oxide's unit records at a deploy target's switch-over (iac/oxide-periphery/README.md). Oxide's records
-// bucket holds the records of the units that zk.money's root takes over. An operator exports them with Oxide's
+// bucket holds the records of the units that zk.money's root takes over, and of the resolver operators and app entries
+// whose history zk.money's operator and compose jobs continue. An operator exports them with Oxide's
 // credentials, converts them offline into zk.money's record format, and imports them into the periphery's records
 // bucket with zk.money's credentials. No step runs in CI, and no step writes to a bucket of Oxide's.
 
@@ -42,8 +45,9 @@ export type RecordsBundle = {
 const exportFormat = 'zkmoney-oxide-records-export-v1';
 const importFormat = 'zkmoney-oxide-records-import-v1';
 
-// The units of Oxide's that zk.money does not take over. Export does not follow references into them.
-const oxideUnits = ['deployments/bridge-factory/', 'deployments/host/'];
+// The units of Oxide's that zk.money does not take over: bridge factories, TEE hosts, and the relayer fleets that app
+// entries name. Export does not follow references into them.
+const oxideUnits = ['deployments/bridge-factory/', 'deployments/host/', 'deployments/fleet/'];
 
 const specs: Partial<Record<UnitKind, UnitSpec<unknown>>> = {
   bridge: bridgeUnit as UnitSpec<unknown>,
@@ -52,6 +56,8 @@ const specs: Partial<Record<UnitKind, UnitSpec<unknown>>> = {
   nameCore: nameCoreUnit as UnitSpec<unknown>,
   forwardingTable: forwardingTableUnit as UnitSpec<unknown>,
   feature: featureUnit as UnitSpec<unknown>,
+  operator: operatorUnit as UnitSpec<unknown>,
+  entry: entryUnit as UnitSpec<unknown>,
 };
 // The unit kind and ID of a unit directory or of a revision in it, which zk.money may take over.
 function unitOf(environment: string, key: string): { kind: UnitKind; id: string } | undefined {
@@ -74,6 +80,12 @@ export function catalogRefs(value: unknown, environment: string): CatalogRef[] {
     return [parseCatalogRef(item, environment)];
   }
   return Object.values(item).flatMap(nested => catalogRefs(nested, environment));
+}
+
+// Whether an object is a JSON record whose catalog references export follows. A plan kept beside a unit's revisions
+// is evidence in its own format: Oxide stored Terraform's binary plans as plans/<stage>/<sha256>/plan.json.
+function holdsRefs(key: string): boolean {
+  return key.endsWith('.json') && !key.includes('/plans/');
 }
 
 function encode(value: unknown): Buffer {
@@ -117,9 +129,10 @@ function selectedDirectories(selection: ReturnType<typeof rootSelection>): strin
 }
 
 // export_oxide_records SELECTION_JSON OXIDE_RECORDS_BUCKET OXIDE_REGION OUTPUT_FILE, with Oxide's read-only
-// credentials. SELECTION_JSON is the root selection of the switch-over's dispatch inputs. It reads each selected
-// unit's and every name-core's current revision, and every catalog object that they reference, history included,
-// except Oxide's own units. It writes OUTPUT_FILE readable by its owner only.
+// credentials. SELECTION_JSON is the root selection of the switch-over's dispatch inputs. It reads the current revision
+// of each selected unit, of every name-core and resolver operator, and of every app deployment's entry, so that the
+// operator and the entry continue their history. It reads every catalog object that they reference, history
+// included, except Oxide's own units. It writes OUTPUT_FILE readable by its owner only.
 export function exportOxideRecords(args: string[]): void {
   const [selectionFile, bucket, region, output, ...extra] = args;
   requireValue(
@@ -148,23 +161,52 @@ export function exportOxideRecords(args: string[]): void {
     }
     return readFileSync(file);
   };
-  try {
-    const listing = s3(['list-objects-v2', '--bucket', bucket, '--prefix', `${prefix}deployments/name-core/`]);
-    requireValue(listing.status === 0, `cannot list Oxide's name-cores: ${listing.stderr.trim()}`);
+  // The unit directories below `directory` that have a current revision.
+  const currentDirectories = (directory: string): string[] => {
+    const listing = s3(['list-objects-v2', '--bucket', bucket, '--prefix', `${prefix}${directory}/`]);
+    requireValue(listing.status === 0, `cannot list Oxide's ${directory}: ${listing.stderr.trim()}`);
     const contents = (record(parseJson(listing.stdout || '{}', 'listing'), 'listing').Contents ?? []) as Json[];
-    const coreDirectories = contents
-      .map(item => /^(deployments\/name-core\/[a-z0-9-]+)\/current\.json$/.exec(String(item.Key).slice(prefix.length))?.[1])
-      .filter((directory): directory is string => directory !== undefined);
-    const directories = [...new Set([...selectedDirectories(parsed), ...coreDirectories])].sort();
+    const pattern = new RegExp(`^(${directory}/[a-z0-9-]+)/current\\.json$`);
+    return contents
+      .map(item => pattern.exec(String(item.Key).slice(prefix.length))?.[1])
+      .filter((found): found is string => found !== undefined);
+  };
+  try {
     const bundle: RecordsBundle = { format: exportFormat, environment, catalogPrefix: prefix, selection, pointers: {}, objects: {} };
     const queue: CatalogRef[] = [];
-    for (const directory of directories) {
+    const fetch = (ref: CatalogRef): Buffer => {
+      const bytes = get(ref.path);
+      requireValue(bytes && sha256(bytes) === ref.sha256, `Oxide's catalog lacks ${ref.path} or it differs from its SHA-256`);
+      return bytes;
+    };
+    // Keeps one catalog object, and queues the references it holds.
+    const keep = (ref: CatalogRef, bytes: Buffer) => {
+      bundle.objects[ref.path] = { sha256: ref.sha256, base64: bytes.toString('base64') };
+      if (holdsRefs(ref.path)) queue.push(...catalogRefs(parseJson(bytes, ref.path), environment));
+    };
+    const current = (directory: string): CatalogRef => {
       const bytes = get(catalogPath(environment, `${directory}/current.json`));
       requireValue(bytes, `Oxide's records have no current revision of ${directory}`);
-      const ref = parseCatalogRef(parseJson(bytes, `${directory}/current.json`), environment, `${directory}/`);
+      return parseCatalogRef(parseJson(bytes, `${directory}/current.json`), environment, `${directory}/`);
+    };
+    const directories = [
+      ...new Set([
+        ...selectedDirectories(parsed),
+        ...currentDirectories('deployments/name-core'),
+        ...currentDirectories('deployments/resolver-operator'),
+      ]),
+    ].sort();
+    for (const directory of directories) bundle.pointers[directory] = current(directory);
+    // Oxide also writes bridge deployments' entries; zk.money composes only the apps.
+    for (const directory of currentDirectories('deployments/entry')) {
+      const ref = current(directory);
+      const bytes = fetch(ref);
+      const value = record(parseJson(bytes, ref.path), ref.path);
+      if (!isApp(record(value.entry, `${directory} entry`) as unknown as Entry)) continue;
       bundle.pointers[directory] = ref;
-      queue.push(ref);
+      keep(ref, bytes);
     }
+    queue.push(...Object.values(bundle.pointers));
     const skipped = new Set<string>();
     while (queue.length > 0) {
       const ref = queue.shift()!;
@@ -173,10 +215,7 @@ export function exportOxideRecords(args: string[]): void {
         skipped.add(ref.path);
         continue;
       }
-      const bytes = get(ref.path);
-      requireValue(bytes && sha256(bytes) === ref.sha256, `Oxide's catalog lacks ${ref.path} or it differs from its SHA-256`);
-      bundle.objects[ref.path] = { sha256: ref.sha256, base64: bytes.toString('base64') };
-      if (ref.path.endsWith('.json')) queue.push(...catalogRefs(parseJson(bytes, ref.path), environment));
+      keep(ref, fetch(ref));
     }
     writeBundle(output, bundle);
     console.log(
@@ -436,7 +475,7 @@ export function convertRecords(
   const unresolvedHistory = [
     ...new Set(
       Object.entries(out.objects)
-        .filter(([key]) => key.endsWith('.json'))
+        .filter(([key]) => holdsRefs(key))
         .flatMap(([key, object]) => catalogRefs(parseJson(Buffer.from(object.base64, 'base64'), key), environment))
         .filter(ref => !out.objects[ref.path])
         .map(ref => ref.path),
