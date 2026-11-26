@@ -144,6 +144,13 @@ export function unitDirectory(kind: UnitKind, id: string): string {
   return `deployments/${directories[kind]}/${parseUnitId(kind, id)}`;
 }
 
+// The unit of a catalog key relative to the environment's prefix: a unit's directory, or a revision in it.
+export function unitOfKey(relative: string): { kind: UnitKind; id: string } | undefined {
+  const match = /^deployments\/([a-z-]+)\/([a-z0-9-]+)(?:\/[a-f0-9]{64}\.json)?$/.exec(relative);
+  const kind = match ? (Object.keys(directories) as UnitKind[]).find(item => directories[item] === match[1]) : undefined;
+  return kind ? { kind, id: match![2]! } : undefined;
+}
+
 // A reference to one revision of a unit of this kind: deployments/<directory>/<id>/<sha256>.json and nothing deeper,
 // so plans, images and other records kept beside a unit's revisions never pass for one.
 export function parseRevisionRef(
