@@ -916,6 +916,8 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
         reopen = { openOn: failure.openOn, reopened: failure.reopened }
         void createAccountStep()
       }
+      // A phone's closed prompt goes back to the button it opened from, which for a draft is Home's.
+      else if (draftTag) closeToInvite()
     } finally {
       if (ran === op) dispatch({ type: "opEnded" })
     }
@@ -1353,6 +1355,23 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
   const closeToInvite = () => {
     markAttempts("userCancelled")
     steerToInvite()
+  }
+
+  /** A refusal card's way back to the creation sheet, opened on `openOn`, after another try. */
+  const backToSheet = async (openOn?: SignUpChoice) => {
+    if (latest().ticketHeld) return
+    const refused = s().modalRefusal
+    const shown = op
+    if (
+      refused?.ticketAttemptId &&
+      (!(await restartTicketAttempt(refused.ticketAttemptId)) ||
+        shown !== op ||
+        shown.signal.aborted)
+    )
+      return
+    unheld = undefined
+    reopen = openOn ? { openOn } : undefined
+    void createAccountStep()
   }
 
   /** A refused name goes back to the field with the reason, keys still in hand. */
@@ -1946,21 +1965,15 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     enterDepositLater,
     enterPastClaim,
     logOut: () => signOutTo(),
-    /** A refusal card's way back to the creation sheet, opened on `openOn`, after another try. */
-    backToSheet: onTap(async (openOn?: SignUpChoice) => {
-      if (latest().ticketHeld) return
-      const refused = s().modalRefusal
-      const shown = op
-      if (
-        refused?.ticketAttemptId &&
-        (!(await restartTicketAttempt(refused.ticketAttemptId)) ||
-          shown !== op ||
-          shown.signal.aborted)
-      )
-        return
-      unheld = undefined
-      reopen = openOn ? { openOn } : undefined
-      void createAccountStep()
+    backToSheet: onTap(backToSheet),
+    /**
+     * A refusal card's one way on: a laptop's picker again. A phone has no picker, so it goes back
+     * to the button its prompt opened from: Home's for a draft, else the terms sheet's.
+     */
+    backFromRefusal: onTap((openOn?: SignUpChoice) => {
+      if (currentDevicePosture() === "laptop") return void backToSheet(openOn)
+      if (draftTag) return closeToInvite()
+      dispatch({ type: "to", step: "terms" })
     }),
     continueSignup: onTap(continueSignup),
     leaveTerms: onTap(leaveTerms),

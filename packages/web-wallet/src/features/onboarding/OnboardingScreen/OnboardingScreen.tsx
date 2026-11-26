@@ -569,7 +569,7 @@ export function OnboardingScreen({
   const refusalToPicker = step === "create" && !!modalRefusal && !inAppRefusal && !fromPaylink
   // A phone-only refusal opens the picker on the phone, this computer a pick away.
   const chooseAgain = () =>
-    flow.backToSheet(modalRefusal && leadsWithPhone(modalRefusal) ? "phone" : undefined)
+    flow.backFromRefusal(modalRefusal && leadsWithPhone(modalRefusal) ? "phone" : undefined)
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
@@ -1251,7 +1251,6 @@ export function OnboardingScreen({
           notice={step === "invite" ? inviteNotice : undefined}
           onCreate={() => void flow.createDrawnWallet()}
           onLogIn={flow.logIn}
-          onCancel={flow.cancelUnlock}
         />
       ) : (
         <InvitationStep
