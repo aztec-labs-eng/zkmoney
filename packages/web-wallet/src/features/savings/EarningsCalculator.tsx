@@ -247,6 +247,7 @@ export function EarningsCalculator({
           ariaLabel={fmt(horizon === 1 ? copy.chartMonths : copy.chartYears, {
             years: years(horizon),
           })}
+          formatValue={money}
           formatTick={phone ? undefined : tick}
           size={phone ? "sm" : "md"}
         />

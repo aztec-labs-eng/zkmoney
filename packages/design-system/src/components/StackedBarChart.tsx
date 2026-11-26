@@ -14,8 +14,10 @@ export interface StackedBar {
 export interface StackedBarChartProps {
   series: readonly StackedBarSeries[]
   bars: readonly StackedBar[]
-  /** What the chart shows, read out in place of the bars. */
+  /** What the chart shows: the caption of the table screen readers get in place of the bars. */
   ariaLabel: string
+  /** Formats a bar's values for that table, as "$1,200". */
+  formatValue: (value: number) => string
   /** Formats the value axis' ticks; without it the chart has no value axis, as on a phone. */
   formatTick?: (value: number) => string
   /** "sm" is the shorter plot a phone uses. */
@@ -41,6 +43,7 @@ export function StackedBarChart({
   series,
   bars,
   ariaLabel,
+  formatValue,
   formatTick,
   size = "md",
 }: StackedBarChartProps) {
@@ -51,7 +54,7 @@ export function StackedBarChart({
   const last = bars[bars.length - 1]
   return (
     <div className={`zkm-bar-chart zkm-bar-chart--${size}`}>
-      <ul className="zkm-bar-chart__legend">
+      <ul className="zkm-bar-chart__legend" aria-hidden>
         {series.map((s) => (
           <li key={s.label} className="zkm-bar-chart__key">
             <i className="zkm-bar-chart__swatch" data-tone={s.tone} aria-hidden />
@@ -59,7 +62,30 @@ export function StackedBarChart({
           </li>
         ))}
       </ul>
-      <div className="zkm-bar-chart__plot">
+      <table className="zkm-bar-chart__table">
+        <caption>{ariaLabel}</caption>
+        <thead>
+          <tr>
+            <td />
+            {series.map((s) => (
+              <th key={s.label} scope="col">
+                {s.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {bars.map((bar) => (
+            <tr key={bar.label}>
+              <th scope="row">{bar.label}</th>
+              {series.map((s, i) => (
+                <td key={s.label}>{formatValue(bar.values[i] ?? 0)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="zkm-bar-chart__plot" aria-hidden>
         {formatTick && (
           <span className="zkm-bar-chart__axis" aria-hidden>
             {[...ticks].reverse().map((tick) => (
@@ -67,7 +93,7 @@ export function StackedBarChart({
             ))}
           </span>
         )}
-        <div className="zkm-bar-chart__bars" role="img" aria-label={ariaLabel}>
+        <div className="zkm-bar-chart__bars">
           {bars.map((bar) => (
             <span key={bar.label} className="zkm-bar-chart__bar">
               {[...bar.values.keys()]

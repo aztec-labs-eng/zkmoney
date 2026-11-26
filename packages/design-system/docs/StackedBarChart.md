@@ -15,4 +15,6 @@ on a phone, where the frame draws none. The first and the last bar's labels sit 
 share the width with 8px between them: the caller decides how many fit, grouping steps when they do
 not.
 
-The plot is one `role="img"` named by `ariaLabel`; say what the bars show there.
+Screen readers get a visually hidden table in place of the plot: `ariaLabel` is its caption, so say
+what the bars show there, and each bar is a row of its values in `formatValue`'s format, one column
+per series. The legend, the plot and the labels under it are hidden from them.

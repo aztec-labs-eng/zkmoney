@@ -17,6 +17,7 @@ const meta = {
     ],
     bars: years,
     ariaLabel: "Balance by year over 10 years",
+    formatValue: (n: number) => `$${Math.round(n).toLocaleString("en-US")}`,
     formatTick: (n: number) => (n === 0 ? "$0" : `$${n / 1000}k`),
   },
   decorators: [(Story) => <div style={{ width: 386, maxWidth: "100%" }}>{Story()}</div>],

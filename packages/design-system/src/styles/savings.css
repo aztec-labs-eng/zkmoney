@@ -102,6 +102,15 @@
 .zkm-bar-chart--sm {
   --bar-chart-plot: 200px;
 }
+/* The figures for screen readers: the plot, legend and labels are hidden from them. */
+.zkm-bar-chart__table {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .zkm-bar-chart__legend {
   display: flex;
   flex-wrap: wrap;
