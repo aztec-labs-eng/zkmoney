@@ -61,6 +61,11 @@ test("search asks the registry only for a tag nobody in the book has, and says w
     ["cleo", found("cleo"), { kind: "add-offer", tag: "cleo", address: "0xc1" }],
     ["cleop", found("cleo"), { kind: "looking-up" }],
     ["dan", { status: "unknown", tag: "dan", typed: "dan" }, { kind: "not-found" }],
+    [
+      "eve",
+      { status: "notUpgraded", tag: "eve", typed: "eve" },
+      { kind: "not-upgraded", tag: "eve" },
+    ],
     ["!!", { status: "invalid" }, { kind: "not-found" }],
     [
       "dan",

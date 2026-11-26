@@ -16,6 +16,6 @@ export const Title: Story = { args: { variant: "title", children: "Send via payl
 
 export const Secondary: Story = { args: { tone: "secondary" } }
 
-export const Failure: Story = { args: { tone: "bad", children: "Balance not enough" } }
+export const Failure: Story = { args: { tone: "bad", children: "Not enough available" } }
 
 export const Centered: Story = { args: { variant: "caption", align: "center" } }

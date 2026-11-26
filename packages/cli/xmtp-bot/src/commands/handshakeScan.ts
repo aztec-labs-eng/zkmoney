@@ -1,5 +1,5 @@
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import { createContacts } from "@obsidion/front-core/dist/engine/contacts.js"
+import { createContacts } from "@obsidion/front-core/headless"
 
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"

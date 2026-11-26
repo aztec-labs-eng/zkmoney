@@ -9,7 +9,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { NodeInfo } from "@aztec-labs/stdlib/contract"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { L1IdentityUnavailableError, PortalIdentityMismatchError } from "@obsidion/sdk"
-import { within } from "../engine/runtime"
+import { within } from "../engine/runtime/runtime"
 
 export { L1IdentityUnavailableError, PortalIdentityMismatchError }
 

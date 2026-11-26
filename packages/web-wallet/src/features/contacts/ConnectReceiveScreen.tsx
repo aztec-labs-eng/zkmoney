@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import {
-  decodeInline,
-  type Contact,
-} from "@obsidion/front-core"
+import { accountContacts, decodeInline, type Contact } from "@obsidion/front-core"
 import {
   GradientInitialAvatar,
   GradientText,
@@ -15,19 +12,17 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { Modal } from "../../ui/Modal"
 import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
-import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import { ContactsScreen } from "./ContactsScreen/ContactsScreen"
 import {
   confirmConnect,
   previewConnect,
-  stashInboundConnect,
   stashToPayload,
-  takeConnectStash,
   type ConnectPreview,
-} from "./connectReceive"
+} from "@obsidion/wallet-features/flows/contacts/connectReceive"
+import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
-import { verifyTag } from "./registryResolution"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 
 type ViewState =
   | { kind: "loading" }
@@ -51,19 +46,21 @@ export function ConnectReceiveScreen() {
   const consumed = useRef(false)
   const mounted = useRef(false)
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (consumed.current) return
     consumed.current = true
     // In-app navigations reach here without passing the App-mount capture — stash-and-strip again
     // (no-op when the fragment is already gone), then consume.
-    stashInboundConnect()
+    stashInboundConnect(window.location, window.history, tabStash)
     const stash = takeConnectStash(tabStash)
     if (!stash) {
       navigate("/contacts", { replace: true })
@@ -90,6 +87,7 @@ export function ConnectReceiveScreen() {
         })
         setState({ kind: "error", message: "Couldn't read this code" })
       })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
   }, [navigate, own])
 
   const dismiss = () => navigate("/contacts", { replace: true })
@@ -99,7 +97,9 @@ export function ConnectReceiveScreen() {
     const sender = getXmtpSender()
     const result = await confirmConnect(preview, {
       addOrMergeContact: (entry) => accountContacts(session).addOrMergeContact(entry),
-      sendConnectBack: sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined,
+      sendConnectBack: sender
+        ? (peer, content) => sender.sendConnectBack(peer, content)
+        : undefined,
       connectBackVersion: CONNECT_BACK_VERSION,
       ownTag: own.get().value?.handle,
     })
@@ -151,7 +151,11 @@ export function ConnectReceiveScreen() {
           <Modal variant="create" label="Add contact" onClose={adding ? undefined : dismiss}>
             <div className="ww-create-modal__body">
               <div className="ww-create-modal__head">
-                <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={64} />
+                <GradientInitialAvatar
+                  name={avatarKey}
+                  colors={avatarColors(avatarKey)}
+                  size={64}
+                />
                 <div className="ww-share-modal__title">
                   <GradientText size={24} weight={700} className="ww-connect__identity">
                     {handle}

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
 import { useContactDirectory } from "../../session/contacts"
+import { useSession } from "../../session/session"
 import {
   ContactRow,
   GradientSpinner,
@@ -13,9 +14,9 @@ import {
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
-import { filterContacts } from "./contactsView"
-import { useInlineContactSearch } from "./useInlineContactSearch"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
 
 /**
  * Top-bar @tag search: the Contacts search (local filter + inline registry resolution) in a pill
@@ -43,7 +44,7 @@ export function TagSearchBar({
   const [focused, setFocused] = useState(false)
   const resultId = useId()
   const root = useRef<HTMLDivElement>(null)
-  const inline = useInlineContactSearch(contacts, query)
+  const inline = useInlineContactSearch(useSession(), contacts, query)
 
   const dismiss = () => {
     inline.cancel()
@@ -52,7 +53,7 @@ export function TagSearchBar({
   const dismissRef = useRef(dismiss)
   dismissRef.current = dismiss
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) dismissRef.current()
@@ -61,7 +62,7 @@ export function TagSearchBar({
     return () => document.removeEventListener("pointerdown", onDown)
   }, [])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     const state = location.state as Record<string, unknown> | null
     const seed = typeof state?.searchTag === "string" ? state.searchTag : undefined

@@ -5,13 +5,10 @@
  */
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
-import type { Contact, RecordSet } from "@obsidion/front-core"
-import {
-  etherfiRoutes,
-  saveEtherfiAddress,
-  savedEtherfiAddress,
-} from "../../../src/features/withdraw/etherfi"
-import type { BridgeOutChain } from "../../../src/features/withdraw/bridgeOutQuote"
+import { savedEtherfiAddress, type Contact, type RecordSet } from "@obsidion/front-core"
+import { etherfiRoutes } from "@obsidion/wallet-features/withdraw/etherfi"
+import { saveEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
+import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { testContacts } from "../../support/contacts"
 
 const SAVED = getAddress(`0x${"aa".repeat(20)}`)
@@ -42,7 +39,7 @@ describe("etherfiRoutes", () => {
   const route = (chainId: number, name: string): BridgeOutChain => ({
     provider: "across",
     l2Token: `0x${"0b".repeat(32)}`,
-    chain: { chainId, name, etaMinutes: 3, rpcUrl: `https://${name}.example`, in: [] },
+    chain: { chainId, name, etaMinutes: 3 },
     tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
   })
 

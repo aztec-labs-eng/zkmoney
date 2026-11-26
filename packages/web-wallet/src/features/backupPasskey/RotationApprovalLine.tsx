@@ -1,11 +1,13 @@
 import { useState } from "react"
+import { approvalWaiting } from "@obsidion/front-core"
 import { PasskeysSheet } from "../../ui/PasskeysSheet/PasskeysSheet"
-import { moveCopy } from "./backupPasskeyCopy"
-import { approvalWaiting, useRotationDrives } from "./rotationDrive"
+import { moveCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { useRotationDrives } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
+import { useSession } from "../../session/session"
 
 /** Home's line while a rotation's move waits for the user's tap; the tap itself is in Settings. */
 export function RotationApprovalLine() {
-  const waiting = approvalWaiting(useRotationDrives())
+  const waiting = approvalWaiting(useRotationDrives(useSession()))
   const [sheet, setSheet] = useState(false)
   return (
     <>

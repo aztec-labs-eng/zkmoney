@@ -1,76 +1,160 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
-import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { color, QuickAction, space, Text, type } from "@obsidion/mobile-ds"
-import { dollars } from "../../logic/amount/amount"
+import type { ReactNode } from "react"
+import { Pressable, StyleSheet, View } from "react-native"
+import {
+  BalanceSkeleton,
+  Button,
+  CrossFade,
+  GlyphShimmer,
+  Icon,
+  opacity,
+  size,
+  space,
+  Text,
+  type,
+  usePalette,
+} from "@obsidion/mobile-ds"
+import { dollars, splitCents } from "../../logic/amount/amount"
+import type { PaymentRow } from "../../logic/payment/payment"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 
 interface Props {
-  account: EngineAccount
+  /** Absent on the way in: the page draws from a launch's first frame, before the account opens. */
+  account?: EngineAccount
+  /** The figure shows as dots, as the web wallet's eye hides it. */
+  hidden: boolean
+  onHide(hidden: boolean): void
+  /** What the way in or a payment says, under Receive and Send. */
+  notice?: ReactNode
+  /** Receive opens once the account does. */
+  receive: boolean
+  /** Send waits for the balance. */
+  send: boolean
+  /** The row of a payment Wallet carries, until the page lists its transfer. */
+  payment?: PaymentRow
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
   onViewAll(): void
 }
 
-/** The home page: the balance, the quick actions the app has, and the newest activity. */
-export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Props) {
-  const { balance } = account
+/**
+ * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
+ * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
+ * wallet's does, hidden or not.
+ */
+export function HomeScreen({
+  account,
+  hidden,
+  onHide,
+  notice,
+  receive,
+  send,
+  payment,
+  onReceive,
+  onSend,
+  onOpen,
+  onViewAll,
+}: Props) {
+  const { color } = usePalette()
+  const balance = account?.balance
   const figure = balance && dollars(balance.atomic, balance.decimals)
-  const incomplete = balance && !balance.complete
+  const parts = figure && splitCents(figure)
+  const incomplete = !!balance && !balance.complete
   return (
     <>
-      <View
-        style={styles.balance}
-        accessible
-        accessibilityLabel={[
-          copy.balance,
-          figure ?? copy.balanceLoading,
-          incomplete && copy.incomplete,
-        ]
-          .filter(Boolean)
-          .join(", ")}
-        accessibilityState={{ busy: !balance?.complete }}
-      >
-        <Text variant="label" tone="secondary">
-          {copy.balance}
-        </Text>
-        {/* One height for the spinner and the figure, so the page keeps it when the figure arrives. */}
-        <View style={styles.figureBox}>
-          {figure ? (
-            <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
-              {figure}
-            </Text>
+      <View style={styles.balance}>
+        <View style={styles.label}>
+          <Text variant="stage">{copy.wallet}</Text>
+          <Text variant="stage" tone="secondary">
+            {copy.currency}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? copy.show : copy.hide}
+            hitSlop={space[12]}
+            onPress={() => onHide(!hidden)}
+            style={({ pressed }) => pressed && styles.pressed}
+          >
+            <Icon
+              name={hidden ? "eye-off" : "eye"}
+              size={size.balanceEye}
+              color={color.textSecondary}
+            />
+          </Pressable>
+        </View>
+        {/* One height for the skeleton and the figure, so the page keeps it when the figure arrives. */}
+        <View
+          style={styles.figureBox}
+          accessible
+          accessibilityLabel={`${copy.balance}, ${
+            hidden ? copy.hiddenSpoken : figure ?? copy.balanceLoading
+          }`}
+          accessibilityState={{ busy: !balance?.complete }}
+        >
+          {hidden ? (
+            <GlyphShimmer active={incomplete}>
+              <Text variant="heroFit" numberOfLines={1}>
+                {copy.hidden}
+              </Text>
+            </GlyphShimmer>
           ) : (
-            <ActivityIndicator color={color.textPrimary} />
+            <CrossFade ready={!!parts} placeholder={<BalanceSkeleton />}>
+              {parts && (
+                <GlyphShimmer active={incomplete}>
+                  <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
+                    {parts.whole}
+                    <Text variant="cents" tone="secondary">
+                      {parts.cents}
+                    </Text>
+                  </Text>
+                </GlyphShimmer>
+              )}
+            </CrossFade>
           )}
         </View>
-        {incomplete && (
-          <View style={styles.incomplete}>
-            <ActivityIndicator size="small" color={color.textSecondary} />
-            <Text tone="secondary" style={styles.incompleteLabel}>
-              {copy.incomplete}
-            </Text>
-          </View>
-        )}
       </View>
       <View style={styles.actions}>
-        <QuickAction icon="arrow-down" label={copy.receive} onPress={onReceive} />
-        <QuickAction icon="send" label={copy.send} onPress={onSend} />
+        <View style={styles.action}>
+          <Button
+            icon="arrow-down-left-bold"
+            title={copy.receive}
+            isDisabled={!receive}
+            onPress={onReceive}
+          />
+        </View>
+        <View style={styles.action}>
+          <Button
+            buttonStyle="secondary"
+            icon="arrow-up-right-bold"
+            title={copy.send}
+            isDisabled={!send}
+            onPress={onSend}
+          />
+        </View>
       </View>
-      <HomeTransactions activity={account.activity} onOpen={onOpen} onViewAll={onViewAll} />
+      {notice}
+      <HomeTransactions
+        activity={account?.activity}
+        payment={payment}
+        onOpen={onOpen}
+        onViewAll={onViewAll}
+      />
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  balance: { gap: space[8], marginTop: space[16] },
+  balance: { alignItems: "center", gap: space[12], paddingTop: space[8] },
+  label: { flexDirection: "row", alignItems: "center", gap: space[6] },
+  pressed: { opacity: opacity.pressed },
   figureBox: {
     minHeight: type.hero.lineHeight,
     justifyContent: "center",
-    alignItems: "flex-start",
+    alignItems: "center",
   },
-  incomplete: { flexDirection: "row", alignItems: "center", gap: space[8] },
-  incompleteLabel: { flexShrink: 1 },
-  actions: { flexDirection: "row", gap: space[24] },
+  actions: { flexDirection: "row", gap: space[16] },
+  action: { flex: 1 },
 })

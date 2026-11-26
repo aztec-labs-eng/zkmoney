@@ -18,13 +18,15 @@ import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  requestAmountBucket,
   decodeRequestInline,
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useStore,
   serviceStatus,
+  loadDepositTokens,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
@@ -36,29 +38,38 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
+import { fireEvent, reportLanding } from "../../lib/analytics"
 import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
-import { resolveTagForCommit } from "../contacts/registryResolution"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
+import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { resolveAccountlessRequest } from "./accountlessRequest"
-import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
-import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
-import type { RequesterMismatch } from "./accountlessRequestErrors"
+import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import type {
+  AccountlessResolveResult,
+  TagWarning,
+} from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import {
+  RequestDecimalsMismatchError,
+  RequesterNotUpgradedError,
+} from "@obsidion/wallet-features/requests/accountlessRequestErrors"
+import type { RequesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
-import { loadDepositTokens } from "../sipa/loadDepositFacts"
-import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
-import { fireRequestOpened } from "./requestOpened"
-import { resolveShortRequest } from "./shortRequestLink"
-import { useShortLinkLookup } from "../shortLinks"
-import type { PayStart } from "./payStart"
+import {
+  requestAmountDisplay,
+  validateRequestPacket,
+  type RequestLinkProblem,
+} from "@obsidion/wallet-features/flows/requests/requestLink"
+import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
+import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
+import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
-import copy from "./RequestLandingScreen.copy"
+import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { useOpened } from "../../ui/useScreenFlow"
 
@@ -140,6 +151,8 @@ export function RequestLandingScreen(props: {
   chainIdentity?: ChainIdentity
   /** The request the page opens on, with its pay sheet open, in place of the link's. */
   start?: PayStart
+  /** What resolves an accountless request's payee, token and amount; tests replace it. */
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
@@ -179,10 +192,12 @@ function FullRequestLanding({
   node,
   chainIdentity,
   start,
+  resolveRequest,
 }: {
   node: AztecNode
   chainIdentity?: ChainIdentity
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const location = useLocation()
   const { tag: pathTag } = useParams()
@@ -221,10 +236,10 @@ function FullRequestLanding({
   if (!packet) {
     return (
       <div className="ww-flow" data-testid="request-unreadable">
-        <ScreenNavBar title="Payment request" />
+        <ScreenNavBar title={copy.title} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            This payment-request link could not be read.
+            {copy.unreadable}
           </div>
         </Card>
       </div>
@@ -250,6 +265,7 @@ function FullRequestLanding({
       signedIn={hasIdentity && !own}
       own={own}
       start={start}
+      resolveRequest={resolveRequest}
     />
   )
 }
@@ -274,7 +290,7 @@ function SignedInRequest({
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -282,18 +298,16 @@ function SignedInRequest({
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(config, node, chainIdentity),
           chain.oxideTuple.read(),
-          standing
-            ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
-            : null,
+          standing ? standingProblem(resolveTagForCommit({ chain }, packet.requesterTag)) : null,
         ])
         if (cancelled) return
         const found = standing
           ? payeeProblem
-          : validateRequestPacket(packet, {
-              rollupAddress,
-              l2Token: tuple.l2Token,
-              requireTokenAddress: false,
-            })
+          : validateRequestPacket(
+              packet,
+              { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: false },
+              Date.now(),
+            )
         if (cancelled) return
         if (found) {
           setProblem(found)
@@ -317,12 +331,13 @@ function SignedInRequest({
         })
       } catch (e) {
         console.error("Payment request failed to open", e)
-        if (!cancelled) setError("Couldn't open this request. Check your connection and reload.")
+        if (!cancelled) setError(copy.openFailed)
       }
     })()
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [packet, standing, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
@@ -351,9 +366,11 @@ function PaySummary({ packet }: { packet: RequestInlinePacket }) {
         <Icon name="arrow-down" size={32} color="#fff" />
       </span>
       <div className="ww-paylink-summary">
-        <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
+        <span className="ww-paylink-summary__label">
+          {fmt(copy.payTag, { tag: packet.requesterTag })}
+        </span>
         <span className="ww-paylink-summary__amount">
-          {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+          {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
         </span>
         {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
       </div>
@@ -379,6 +396,7 @@ function AccountlessRequest({
   signedIn = false,
   own = false,
   start,
+  resolveRequest = resolveAccountlessRequest,
 }: {
   packet: RequestInlinePacket
   standing: boolean
@@ -387,6 +405,7 @@ function AccountlessRequest({
   chainIdentity?: ChainIdentity
   signedIn?: boolean
   start?: PayStart
+  resolveRequest?: typeof resolveAccountlessRequest
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
@@ -396,7 +415,7 @@ function AccountlessRequest({
   const back = useBack("/")
   const { copied, share } = useLinkSharing(
     `${window.location.origin}${here}`,
-    `Pay @${packet.requesterTag}`,
+    fmt(copy.shareTitle, { tag: packet.requesterTag }),
   )
   const [signup, setSignup] = useState(false)
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
@@ -422,10 +441,17 @@ function AccountlessRequest({
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useOpened(() => {
     if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
-    if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
+    if (!own)
+      fireRequestOpened(
+        page.platform.telemetry,
+        source,
+        packet.requestId,
+        requestAmountBucket(amount),
+        packet.requesterTag,
+      )
   })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
       const stub = page.loaders.accountlessRequest
@@ -443,7 +469,7 @@ function AccountlessRequest({
           const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
             Promise.all([tupleRead, loadDepositTokens(page)]).then(([tuple, accepted]) =>
-              resolveAccountlessRequest(packet, {
+              resolveRequest(packet, {
                 tuple,
                 publicClient,
                 resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
@@ -452,6 +478,7 @@ function AccountlessRequest({
               }),
             )
           const early = standing ? resolve() : undefined
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
             rollupAddressOf(config, node, chainIdentity),
@@ -460,11 +487,11 @@ function AccountlessRequest({
           ])
           const problem = standing
             ? payeeProblem
-            : validateRequestPacket(packet, {
-                rollupAddress,
-                l2Token: tuple.l2Token,
-                requireTokenAddress: true,
-              })
+            : validateRequestPacket(
+                packet,
+                { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: true },
+                Date.now(),
+              )
           if (problem) return { kind: "problem", problem }
           return { kind: "resolved", result: await (early ?? resolve()) }
         } catch (e) {
@@ -499,7 +526,8 @@ function AccountlessRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, attempt, config, chain])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
+  }, [packet, standing, attempt, config, chain, resolveRequest])
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
@@ -525,19 +553,21 @@ function AccountlessRequest({
             <Icon name="arrow-down" size={32} color="#fff" />
           </span>
           <div className="ww-paylink-summary">
-            <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
+            <span className="ww-paylink-summary__label">
+              {fmt(copy.payTag, { tag: packet.requesterTag })}
+            </span>
             <span className="ww-paylink-summary__amount">
-              {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+              {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
             </span>
           </div>
-          <p className="ww-paylink-summary__caption">Pay with zk.money</p>
+          <p className="ww-paylink-summary__caption">{copy.payWithZkMoney}</p>
           <div className="ww-claim-modal__actions">
             <PrimaryGradientButton
-              title="Log in"
+              title={copy.logIn}
               onClick={() => navigate("/enter", { state: { next: here } })}
             />
             <PrimaryGradientButton
-              title="Create account"
+              title={copy.createAccount}
               buttonStyle="dark"
               onClick={startSignup}
             />
@@ -548,7 +578,7 @@ function AccountlessRequest({
               className="zkm-btn-reset ww-invite__link"
               onClick={() => setReceiving(false)}
             >
-              Back to payment options
+              {copy.backToOptions}
             </button>
           </p>
         </div>
@@ -557,9 +587,9 @@ function AccountlessRequest({
   }
 
   const externalCaption = () => {
-    if (state.kind === "error") return "Couldn't prepare a payment address."
-    if (!result) return "Preparing a payment address…"
-    if (result.deployment === "expired") return "This link has expired."
+    if (state.kind === "error") return copy.prepareFailed
+    if (!result) return copy.preparing
+    if (result.deployment === "expired") return copy.linkExpired
     return signedIn ? copy.publicPayment : copy.feePublicPayment
   }
 
@@ -568,7 +598,7 @@ function AccountlessRequest({
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">
-            <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+            <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
           </span>
         )}
         <PaySummary packet={packet} />
@@ -601,14 +631,14 @@ function AccountlessRequest({
                   }}
                 >
                   <span className="ww-paymethod__flag">
-                    <span>Free</span>
+                    <span>{copy.free}</span>
                   </span>
                   <span className="ww-deposit__connect-icon">
                     <Icon name="lock-shield" size={24} color="#fff" />
                   </span>
                   <span className="ww-deposit__connect-text">
-                    <b>Pay with zk.money</b>
-                    <span>No fee. Your payment stays private.</span>
+                    <b>{copy.payWithZkMoney}</b>
+                    <span>{copy.noFee}</span>
                   </span>
                   <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                 </button>
@@ -642,18 +672,19 @@ function AccountlessRequest({
                   {state.final}
                 </p>
               ) : (
-                <PrimaryGradientButton title="Try again" onClick={() => setAttempt((n) => n + 1)} />
+                <PrimaryGradientButton
+                  title={copy.tryAgain}
+                  onClick={() => setAttempt((n) => n + 1)}
+                />
               ))}
           </>
         )}
 
         {refused ? null : own ? (
           <>
-            <p className="ww-invite-modal-foot">
-              This is a preview of your pay page. Share it to get paid.
-            </p>
+            <p className="ww-invite-modal-foot">{copy.ownPreview}</p>
             <PrimaryGradientButton
-              title={copied ? "Copied" : "Share link"}
+              title={copied ? copy.copied : copy.shareLink}
               leadingIcon="share"
               buttonStyle="dark"
               onClick={() => void share()}
@@ -668,18 +699,18 @@ function AccountlessRequest({
               className="zkm-btn-reset ww-invite__link"
               onClick={() => navigate({ pathname, hash }, { replace: true })}
             >
-              Pay with zk.money instead
+              {copy.payWithZkMoneyInstead}
             </button>
           </p>
         ) : (
           <p className="ww-invite-modal-foot">
-            Already have zk.money?{" "}
+            {copy.alreadyHaveAccount}{" "}
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
               onClick={() => navigate("/enter", { state: { next: here } })}
             >
-              Log in
+              {copy.logIn}
             </button>
           </p>
         )}

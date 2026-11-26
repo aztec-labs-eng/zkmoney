@@ -11,6 +11,7 @@ import {
   memoryStore,
   queries,
   type BackupRotationRecord,
+  fasterOffers,
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -68,28 +69,23 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 }))
 
 import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
-import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import {
   holdCopy,
   panelCopy,
   recoveryCopy,
-} from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
-import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
+import type { BackupActions } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
-import {
-  etaLabel,
-  type WithdrawalSpeed,
-} from "../../../src/features/withdraw/WithdrawalSpeedPicker"
-import speedCopy from "../../../src/features/withdraw/WithdrawalSpeedPicker.copy"
-import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
+import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
-import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
-import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
-import { closeSession } from "../../../src/session/session"
+import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+import { closeSession, openedSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { balancesOf } from "../../support/balances"
 import {
@@ -201,9 +197,12 @@ async function until(found: () => boolean, cap = 40) {
 
 const untilText = (line: string) => until(() => text().includes(line))
 
+/** The open session's rotation driver, which the wallet's mount starts. */
+const sessionDriver = () => openedSession.get()!.rotationDriver
+
 /** The session's driver over the test's store, as the wallet's mount starts it. */
 function drive(made: Made, pollMs: number) {
-  getRotationDriver().start({
+  sessionDriver().start({
     store: made.store,
     deps: async () => made.deps,
     owns: () => true,
@@ -297,7 +296,7 @@ const approveMove = () =>
 const retryMove = () => container.querySelector('[data-testid="backup-move-retry"]')
 
 afterEach(async () => {
-  getRotationDriver().stop()
+  openedSession.get()?.rotationDriver.stop()
   await act(async () => root.unmount())
   container.remove()
   closeSession()
@@ -540,14 +539,13 @@ describe("BackupPasskeyScreens", () => {
       }),
     )
     let built!: (deps: BackupFlowDeps) => void
-    getRotationDriver().start({
+    openTestSession().rotationDriver.start({
       store: made.store,
       deps: () => new Promise((resolve) => (built = resolve)),
       owns: () => true,
       pollMs: NO_POLL,
       pace: createPace(),
     })
-    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -561,7 +559,7 @@ describe("BackupPasskeyScreens", () => {
     await flush(5)
     expect(retryMove()).toBeNull()
     made.world.receipts.set(first, receipt(TxStatus.PROPOSED))
-    getRotationDriver().check(OWNER)
+    sessionDriver().check(OWNER)
     await until(() => retryMove() !== null)
     expect(retryMove()).not.toBeNull()
     expect(made.deps.move.send).not.toHaveBeenCalled()
@@ -577,20 +575,19 @@ describe("BackupPasskeyScreens", () => {
     )
     await act(async () => approveMove()!.click())
     await flush(3)
-    expect(getRotationDriver().drive(OWNER)?.approving).toBe(true)
+    expect(sessionDriver().drive(OWNER)?.approving).toBe(true)
     await act(async () => root.unmount())
     root = createRoot(container)
     read()
     await flush(5)
     expect(made.deps.move.send).not.toHaveBeenCalled()
-    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
+    expect(sessionDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
     expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
   })
 
   it("shows Checking… and reads nothing until the session's driver runs", async () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord({ phase: "published" }))
-    getRotationDriver().stop()
     openSession(made)
     container = document.createElement("div")
     document.body.appendChild(container)

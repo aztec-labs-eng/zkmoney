@@ -1,32 +1,44 @@
-import { StyleSheet, View } from "react-native"
+import { View } from "react-native"
 import { statusTones, type StatusTone } from "../core/src/components"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 import { Text } from "./Text"
-import { badge, radius, shadow, size, space } from "./tokens"
+import { radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export type BadgeTone = StatusTone
 
-/** The web design system's `StatusBadge`: the tiny capsule under a row's amount. */
-export function StatusBadge({ label, tone }: { label: string; tone: BadgeTone }) {
-  const { text, fill } = badge[tone]
+/** A status in a small capsule, its word in the status's color, after an icon when it has one. */
+export function StatusBadge({
+  label,
+  tone,
+  icon,
+}: {
+  label: string
+  tone: BadgeTone
+  icon?: IconName
+}) {
+  const styles = useStyles()
+  const { badge } = usePalette()
+  const ink = badge[tone]
   return (
-    <View style={[styles.badge, { backgroundColor: fill }]}>
-      <Text variant="fine" style={{ color: text }}>
+    <View style={styles.badge}>
+      {icon && <Icon name={icon} size={size.badgeLeadIcon} color={ink} />}
+      <Text variant="captionMed" style={{ color: ink }}>
         {label}
       </Text>
-      {statusTones[tone].clock && <Icon name="clock" size={size.badgeIcon} color={text} />}
+      {statusTones[tone].clock && <Icon name="clock" size={size.badgeIcon} color={ink} />}
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   badge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space[4],
-    paddingVertical: space[2],
-    paddingHorizontal: space[8],
+    gap: space[6],
+    paddingVertical: space[4],
+    paddingHorizontal: space[10],
     borderRadius: radius.full,
-    boxShadow: shadow.badge,
+    backgroundColor: color.control,
   },
-})
+}))

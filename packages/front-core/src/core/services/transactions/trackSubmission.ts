@@ -3,26 +3,14 @@ import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Hex } from "viem"
 import { isRevertedInclusion, type ReorgTxReceiptLike } from "../chain/receiptTypes"
-import type { ProvingProgress } from "../../../engine/prover"
-import type { ReadonlyStore } from "../../../engine/store"
+import type { ProvingProgress } from "../../../engine/runtime/prover"
+import type { ReadonlyStore } from "../../../engine/store/store"
 
 /** Only node receipt evidence, never a computed hash or a transport error, determines failure. */
 export function isFailedSubmission(
   receipt: Pick<ReorgTxReceiptLike, "status" | "executionResult">,
 ): boolean {
   return receipt.status === TxStatus.DROPPED || isRevertedInclusion(receipt)
-}
-
-/**
- * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
- * transport error so callers report the row as pending and let the chain settle it; reporting a
- * failure here is what invites a second payment.
- */
-export class TxInFlightError extends Error {
-  constructor(readonly txHash: string, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
-    this.name = "TxInFlightError"
-  }
 }
 
 /**
@@ -88,6 +76,7 @@ export function trackSubmission(
       if (!txHash) return null
       try {
         if (isFailedSubmission(await node.getTxReceipt(TxHash.fromString(txHash)))) return null
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       } catch {
         // No receipt is not evidence of failure.
       }

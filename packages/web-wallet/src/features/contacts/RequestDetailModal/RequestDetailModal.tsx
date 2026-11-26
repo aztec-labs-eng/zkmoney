@@ -14,10 +14,11 @@ import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
-import { cancelRequestById } from "../requestActions"
-import { REMIND_TITLE, type RemindState } from "../useRemind"
+import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import styles from "./RequestDetailModal.module.css"
-import copy from "./RequestDetailModal.copy"
+import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 
 const STATUS_VIEW: Record<
@@ -103,7 +104,7 @@ export function RequestDetailModal({
   const [busy, setBusy] = useState(false)
   const session = useSession()
   const { requests } = session
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     let open = true
     // Loads once per open — the modal owns the row for its lifetime.
@@ -119,13 +120,13 @@ export function RequestDetailModal({
     return () => {
       open = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
   }, [requestId])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (step !== "cancelled") return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1943
     const t = setTimeout(onClose, 1600)
     return () => clearTimeout(t)
   }, [step, onClose])
@@ -229,7 +230,7 @@ export function RequestDetailModal({
               onClick={() => setStep("confirm")}
             />
             <PrimaryGradientButton
-              title={REMIND_TITLE[remind]}
+              title={remindCopy[remind]}
               isLoading={remind === "sending"}
               isDisabled={remind === "sent"}
               onClick={onRemind}

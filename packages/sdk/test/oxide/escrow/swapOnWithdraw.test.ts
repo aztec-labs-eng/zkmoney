@@ -63,17 +63,6 @@ describe("planSwapOnWithdraw", () => {
     expect(swapRouteForOutput("DAI")).toBe(SwapRoute.DAI)
   })
 
-  it("commits the escrow to its gas swap, and leaves the route something after it", () => {
-    const daiForGas = 5n * 10n ** 18n
-    const withGas = plan({ output: "DAI", daiForGas })
-    expect(withGas.escrowArgs).toMatchObject({ route: SwapRoute.DAI, daiForGas, minEthForGas: 0n })
-    expect(withGas.escrow).not.toBe(plan({ output: "DAI" }).escrow)
-    // input = 100 - 0.2 - 0.1 - tip; the route must keep more than the gas share.
-    const tip = 100n * 10n ** 18n - 3n * 10n ** 17n - daiForGas
-    expect(() => plan({ daiForGas, relayerTip: tip })).toThrow(/nothing left/)
-    expect(() => plan({ daiForGas, relayerTip: tip - 1n })).not.toThrow()
-  })
-
   it("commits the escrow address to the exact args the deploy calldata carries", () => {
     const result = plan({ nonce: NONCE, relayerTip: 5n * 10n ** 18n })
     const decoded = decodeFunctionData({

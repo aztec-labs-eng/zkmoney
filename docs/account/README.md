@@ -334,7 +334,7 @@ an envelope that does not open is refused ("This passkey can't open the wallet o
 another one.") and the browser keeps nothing. Either way the wallet derives one address per
 candidate with `deriveAccountAddress` bound to the settled set, probes the anchors, resolves the
 identity on L1, and adopts exactly one candidate (`settleRecovery` and `enterWithPasskey` in
-[`oxideOnboarding.ts`](../../packages/web-wallet/src/features/onboarding/oxideOnboarding.ts);
+[`oxideOnboarding.ts`](../../packages/wallet-features/src/flows/onboarding/oxideOnboarding.ts);
 `adoptAccountPasskey`, `beginRecovery` and `settle` in
 [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts);
 the selection in

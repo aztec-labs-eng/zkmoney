@@ -18,12 +18,18 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
-  useStore,
   type AddressRoute,
   type RequestInlinePacket,
   type RequiredCredit,
   valueOf,
+  settlementToken,
+  type DepositTokenOption,
+  capacityHold,
+  targetEligibility,
+  type CapacityTarget,
+  bridgePaymentHold,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../../ui/Modal"
@@ -36,8 +42,8 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeRoutes } from "../deposit/bridgeChains"
-import { acrossBridge } from "../../session/walletChains"
+import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -45,50 +51,39 @@ import {
   type DepositOrigin,
 } from "../deposit/DepositFlow/DepositFlow"
 import {
-  settlementToken,
-  useDepositTokens,
-  type DepositTokenOption,
-} from "../sipa/loadDepositFacts"
-import testIcon from "../../assets/deposit/ethereum.webp"
-import {
   OneTimeAddressPoints,
   oneTimeAddressPoints,
   OneTimeAddressWarning,
 } from "../deposit/OneTimeAddressWarning"
 import { AddressLimits, AddressLimitsDetail, tokenAmountLabel } from "../deposit/AddressLimits"
 import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
+import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
+import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
-  capacityHold,
-  targetEligibility,
-  useTargetCapacity,
-  type CapacityTarget,
-} from "../deposit/targetCapacity"
-import { fundingCapacityView } from "../deposit/fundingCapacity"
-import { formatPublicLimit } from "../limits/publicLimit"
-import type { AccountlessResolveResult } from "./accountlessRequest"
-import { requestAmountDisplay } from "./requestLink"
-import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
-import { bridgePaymentHold } from "./bridgePaymentHold"
-import { useRowTxAmountCap } from "../token/useTxAmountCap"
-import type { PayStart } from "./payStart"
-import { openPayFlow } from "./payFlow"
-import { payFixedAmounts } from "./payTransition"
-import payCopy from "./ExternalWalletPayModal.copy"
-import chainsCopy from "../../ui/chains.copy"
+  clearPayment,
+  holdPayment,
+  paymentHeld,
+} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
+import { openPayFlow } from "@obsidion/wallet-features/flows/requests/payFlow"
+import { payFixedAmounts } from "@obsidion/wallet-features/flows/requests/payTransition"
+import payCopy from "@obsidion/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
-  public: `Over the ${formatPublicLimit()} limit. Ask the requester for a new request with a smaller amount.`,
-  protocol:
-    "Over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
-  // The capacity line says why; this says what it holds.
-  capacity: "Copy and scan are paused until this payment fits current capacity.",
-  ceiling: "Ask the requester for a new request with a smaller amount.",
+  ...payCopy.overLimit,
+  public: fmt(payCopy.overLimit.public, { limit: formatPublicLimit() }),
 }
 
 export function ExternalWalletPayModal({
@@ -109,11 +104,12 @@ export function ExternalWalletPayModal({
   /** Where the sheets open on their first showing. */
   start?: PayStart
 }) {
-  const depositTokens = useDepositTokens()
+  const session = useSession()
+  const depositTokens = useDepositTokens(session)
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
-  const txAmountCap = useRowTxAmountCap(rowToken)
-  const { page } = useSession()
+  const txAmountCap = useRowTxAmountCap(session, rowToken)
+  const { page } = session
   const { config } = page
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
@@ -145,7 +141,6 @@ export function ExternalWalletPayModal({
     address: result.token,
     symbol: displayTokenSymbol(packet.tokenSymbol ?? WALLET_TOKEN_SYMBOL),
     decimals: result.decimals,
-    icon: testIcon,
     settlesIn: result.token,
     swapped: false,
   }
@@ -182,7 +177,7 @@ export function ExternalWalletPayModal({
   const expired = result.deployment === "expired"
   const target: CapacityTarget =
     result.deployment === "active" ? { kind: "active", token: rowToken } : { kind: "unproven" }
-  const capacity = useTargetCapacity(target)
+  const capacity = useTargetCapacity(session, target)
   const required: RequiredCredit =
     fixed && capacity.store
       ? {
@@ -192,7 +187,7 @@ export function ExternalWalletPayModal({
           decimals,
         }
       : { status: "unknown" }
-  const eligibility = targetEligibility(capacity, required)
+  const eligibility = targetEligibility(capacity, required, Date.now())
   const capacityView = fundingCapacityView({
     eligibility,
     mode: fixed ? "fixed" : "address",
@@ -210,7 +205,7 @@ export function ExternalWalletPayModal({
     fitsNow !== undefined && maxSend !== undefined && fitsNow < maxSend
       ? tokenAmountLabel(fitsNow, decimals, token.symbol)
       : undefined
-  const capacityDetail = fitsLabel && `To fit current capacity, send at most ${fitsLabel}.`
+  const capacityDetail = fitsLabel && fmt(payCopy.capacityDetail, { amount: fitsLabel })
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
@@ -277,17 +272,19 @@ export function ExternalWalletPayModal({
 
   const summary = (
     <div className="ww-paylink-summary">
-      <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
+      <span className="ww-paylink-summary__label">
+        {fmt(payCopy.summaryLabel, { tag: packet.requesterTag })}
+      </span>
       <span
         className={`ww-paylink-summary__amount${
           amountDisplay ? "" : " ww-paylink-summary__amount--open"
         }`}
       >
-        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : payCopy.anyAmount}
       </span>
       {total && (
         <span className="ww-paylink-summary__note" data-testid="request-fee">
-          Includes a {tokenFigure(fee, token.symbol)} deposit fee
+          {fmt(payCopy.feeIncluded, { fee: tokenFigure(fee, token.symbol) })}
         </span>
       )}
       {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
@@ -297,17 +294,16 @@ export function ExternalWalletPayModal({
   // Why nothing more can be paid here; it replaces the first step's fields.
   const status: ReactNode = expired ? (
     <p className="ww-limit-reason" role="alert" data-testid="request-expired">
-      This link has expired. Ask @{packet.requesterTag} for a new one.
+      {fmt(payCopy.expired, { tag: packet.requesterTag })}
     </p>
   ) : sent ? (
     <p className="ww-deposit__note" role="status" data-testid="request-sent">
-      Payment sent. @{packet.requesterTag} receives it once Ethereum confirms it.
+      {fmt(payCopy.sent, { tag: packet.requesterTag })}
     </p>
   ) : unresolved ? (
     <div className="ww-deposit__stealth" data-testid="request-unresolved">
       <p className="ww-limit-reason" role="status">
-        A payment to this address may already be on its way. Check your wallet&apos;s activity
-        before you pay again.
+        {payCopy.unresolved}
       </p>
       <PrimaryGradientButton
         title={payCopy.payAgain}
@@ -331,12 +327,12 @@ export function ExternalWalletPayModal({
       <div className="ww-deposit-warning__back">
         <TopNavIconButton
           icon="chevron-left"
-          ariaLabel="Back"
+          ariaLabel={payCopy.back}
           onClick={() => flow.dispatch({ type: "closed" })}
         />
       </div>
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+        <TopNavIconButton icon="x" ariaLabel={payCopy.close} onClick={close} />
       </div>
       {nav.crumb(false)}
       {summary}
@@ -373,7 +369,7 @@ export function ExternalWalletPayModal({
             disabled={!!over}
             onClick={showQr}
           >
-            Show <Icon name="qr-code" size={24} />
+            {payCopy.show} <Icon name="qr-code" size={24} />
           </button>
           <button
             type="button"
@@ -381,7 +377,7 @@ export function ExternalWalletPayModal({
             disabled={!!over}
             onClick={copyAddress}
           >
-            {copied ? "Copied" : "Copy"}
+            {copied ? payCopy.copied : payCopy.copy}
           </button>
         </div>
 
@@ -391,8 +387,7 @@ export function ExternalWalletPayModal({
           </p>
         ) : !total ? (
           <p className="ww-deposit__note">
-            Send more than {tokenFigure(fee, token.symbol)}. That much is kept as the deposit fee.
-            Anything at or below it is lost.
+            {fmt(payCopy.minimum, { fee: tokenFigure(fee, token.symbol) })}
           </p>
         ) : (
           result.feeAtomic >= packet.amountAtomic && (
@@ -408,7 +403,7 @@ export function ExternalWalletPayModal({
           aria-expanded={infoOpen}
           onClick={() => setInfoOpen((o) => !o)}
         >
-          Important information
+          {payCopy.importantInfo}
           <Icon name={infoOpen ? "chevron-up" : "chevron-down"} size={16} />
         </button>
         {infoOpen && <OneTimeAddressPoints points={points} />}
@@ -441,7 +436,9 @@ export function ExternalWalletPayModal({
             onSent={() => flow.dispatch({ type: "sent" })}
             onSendFailed={() => flow.dispatch({ type: "sendFailed" })}
             onSendUnresolved={() => flow.dispatch({ type: "sendUnresolved" })}
-            onApproving={(submission) => holdPayment(database, config.network, payee, submission)}
+            onApproving={(submission) =>
+              holdPayment(database, config.network, payee, submission, page.now())
+            }
             onNotApproved={(submission) =>
               void bestEffort("unknown", clearPayment(database, config.network, payee, submission))
             }
@@ -471,7 +468,10 @@ export function ExternalWalletPayModal({
             start={opening?.bridge}
             onSent={(originTxHash) => {
               // Kept until the payer chooses to pay again: the bridge may still be filling.
-              void bestEffort("unknown", holdPayment(database, config.network, payee, originTxHash))
+              void bestEffort(
+                "unknown",
+                holdPayment(database, config.network, payee, originTxHash, page.now()),
+              )
               flow.dispatch({ type: "sent" })
             }}
             origin={nav.origin}
@@ -533,7 +533,7 @@ export function ExternalWalletPayModal({
 
       {qr && !expired && (
         <DepositQrSheet
-          title="Payment address"
+          title={payCopy.paymentAddress}
           address={result.sipaAddress}
           paymentUri={result.paymentUri}
           copied={copied}

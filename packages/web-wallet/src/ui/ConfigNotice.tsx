@@ -1,6 +1,9 @@
 import { Icon } from "@obsidion/web-ds"
 import { useState } from "react"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import {
+  useLeavingLosesTransaction,
+  type OpenSession,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
 import { formatUtcDate } from "../lib/date"
 import { reloadPage } from "../platform/storage/walletStorage"
 import "./configNotice.css"
@@ -51,6 +54,8 @@ export interface BakedProfileNoticeProps {
   /** The host's settings page, offered in place of Reload on a forced boot. */
   settingsPath?: string
   reload?: () => void
+  /** The open session, whose running transaction a reload would end. */
+  session: OpenSession
 }
 
 /**
@@ -63,9 +68,10 @@ export function BakedProfileNotice({
   expired = false,
   settingsPath,
   reload = () => void reloadPage(),
+  session,
 }: BakedProfileNoticeProps) {
   // A reload would end a running proof.
-  const losesTransaction = useLeavingLosesTransaction()
+  const losesTransaction = useLeavingLosesTransaction(session)
   const date = formatUtcDate(publishedAt)
   const action = forced ? (
     settingsPath && (

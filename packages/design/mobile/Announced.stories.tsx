@@ -4,7 +4,7 @@ import { Announced } from "./Announced"
 const meta = {
   title: "Status & Feedback/Announced",
   component: Announced,
-  args: { children: "Balance not enough", variant: "caption", tone: "bad" },
+  args: { children: "Not enough available", variant: "caption", tone: "bad" },
 } satisfies Meta<typeof Announced>
 
 export default meta

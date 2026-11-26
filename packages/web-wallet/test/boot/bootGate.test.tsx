@@ -12,26 +12,27 @@ import { ACTIVE_TAB_LOCK } from "../../src/platform/storage/activeTabLifecycle"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { FakeLocks } from "../support/fakeLocks"
 
-const h = vi.hoisted(() => ({
-  app: vi.fn(),
-  store: { close: vi.fn(async () => {}) },
-  createPxeStore: vi.fn(),
-  nodeRollup: "",
-  profileRollup: "",
-  nodeDigest: undefined as string | undefined,
-  readPortal: vi.fn(),
-  reload: vi.fn(async () => {}),
-}))
+const h = vi.hoisted(() => {
+  const createPxeStore = vi.fn()
+  return {
+    app: vi.fn(),
+    store: { close: vi.fn(async () => {}) },
+    createPxeStore,
+    opfs: { createPxeStore, opfsAvailable: async () => false },
+    nodeRollup: "",
+    profileRollup: "",
+    nodeDigest: undefined as string | undefined,
+    readPortal: vi.fn(),
+    reload: vi.fn(async () => {}),
+  }
+})
 vi.mock("../../src/App", () => ({
   App: (props: unknown) => {
     h.app(props)
     return <div>Wallet ready</div>
   },
 }))
-vi.mock("../../src/platform/storage/createPxeStore", () => ({
-  createPxeStore: h.createPxeStore,
-  opfsAvailable: async () => false,
-}))
+vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createNode: () => ({

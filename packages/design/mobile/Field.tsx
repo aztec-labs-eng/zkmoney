@@ -1,55 +1,78 @@
 import { useState, type ReactNode } from "react"
-import { Text as NativeText, StyleSheet, TextInput, View, type TextInputProps } from "react-native"
+import { Text as NativeText, TextInput, View, type TextInputProps } from "react-native"
 import { Announced } from "./Announced"
 import { Text } from "./Text"
-import { color, radius, size, space, type } from "./tokens"
+import { radius, size, space, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface FieldProps
   extends Pick<
     TextInputProps,
-    "value" | "onChangeText" | "onSubmitEditing" | "placeholder" | "keyboardType" | "autoFocus"
+    | "value"
+    | "onChangeText"
+    | "onSubmitEditing"
+    | "placeholder"
+    | "keyboardType"
+    | "autoFocus"
+    | "autoCapitalize"
   > {
   label: string
-  /** Beside the label, at the other end: "Available: $12.00", "Optional". */
+  /** Beside the label, at the other end: "Available: $12.00". */
   aside?: ReactNode
-  /** Inside the box, after the text: MAX, a currency pill. */
+  /** Inside the box, after the text: a currency pill. */
   trailing?: ReactNode
   /** Inside the box, before the text: a currency sign. */
   leading?: string
-  /** The request page's large amount. */
-  large?: boolean
+  /** A capsule with no label over it, such as the message under an amount; VoiceOver still reads the label. */
+  pill?: boolean
   error?: string
   autoCorrect?: boolean
 }
 
-/** The web design system's `TextField`. */
+/**
+ * Keyboards with no return key. Over one, iOS puts a bar with a Done button when the field sets a
+ * return key type.
+ */
+const NUMBER_PADS = new Set<TextInputProps["keyboardType"]>([
+  "number-pad",
+  "decimal-pad",
+  "numeric",
+  "phone-pad",
+  "ascii-capable-number-pad",
+])
+
+/** A text field: its label over a tile, which a rim marks while it has focus. */
 export function Field({
   label,
   aside,
   trailing,
   leading,
-  large,
+  pill,
   error,
   autoCorrect = false,
   ...input
 }: FieldProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const [focused, setFocused] = useState(false)
   return (
     <View style={styles.field}>
-      <View style={styles.head}>
-        {/* VoiceOver reads the label once, as the input's own. */}
-        <Text variant="field" accessibilityElementsHidden importantForAccessibility="no">
-          {label}
-        </Text>
-        {aside}
-      </View>
+      {!pill && (
+        <View style={styles.head}>
+          {/* VoiceOver reads the label once, as the input's own. */}
+          <Text
+            variant="field"
+            tone="secondary"
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          >
+            {label}
+          </Text>
+          {aside}
+        </View>
+      )}
       <View
-        style={[
-          styles.box,
-          large && styles.boxLarge,
-          focused && styles.focus,
-          !!error && styles.error,
-        ]}
+        style={[styles.box, pill && styles.pill, focused && styles.focus, !!error && styles.error]}
       >
         {leading && (
           <NativeText
@@ -64,12 +87,12 @@ export function Field({
           {...input}
           accessibilityLabel={label}
           autoCorrect={autoCorrect}
-          returnKeyType="done"
+          returnKeyType={NUMBER_PADS.has(input.keyboardType) ? undefined : "done"}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          placeholderTextColor={color.textMuted}
+          placeholderTextColor={color.textSecondary}
           selectionColor={color.fieldFocus}
-          style={[styles.input, large && styles.inputLarge]}
+          style={styles.input}
         />
         {trailing}
       </View>
@@ -82,33 +105,26 @@ export function Field({
   )
 }
 
-const LARGE = { fontFamily: type.title.fontFamily, fontSize: 26 }
+// No line height on either: iOS sets a typed line low in a box sized for one.
+const INPUT = { fontFamily: type.input.fontFamily, fontSize: type.input.fontSize }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   field: { gap: space[8] },
   head: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
   box: {
     minHeight: size.field,
     flexDirection: "row",
     alignItems: "center",
-    gap: space[8],
-    paddingHorizontal: space[16],
+    gap: space[4],
+    paddingHorizontal: space[12],
     borderRadius: radius[12],
     borderWidth: 1,
-    borderColor: color.fieldRim,
-    backgroundColor: color.field,
+    borderColor: color.tile,
+    backgroundColor: color.tile,
   },
-  boxLarge: { minHeight: size.fieldLarge },
+  pill: { borderRadius: radius.full, paddingHorizontal: space[20] },
   focus: { borderColor: color.fieldFocus },
   error: { borderColor: color.bad },
-  // No line height on either: iOS sets a typed line low in a box sized for one.
-  leading: { ...LARGE, color: color.textSecondary },
-  input: {
-    flex: 1,
-    paddingVertical: space[12],
-    fontFamily: type.input.fontFamily,
-    fontSize: type.input.fontSize,
-    color: color.textPrimary,
-  },
-  inputLarge: LARGE,
-})
+  leading: { ...INPUT, color: color.textSecondary },
+  input: { ...INPUT, flex: 1, paddingVertical: space[12], color: color.textPrimary },
+}))

@@ -11,6 +11,9 @@ import {
   type BackupRotationRecord,
   type OxideIdentityDeps,
   type RecordSet,
+  type Session,
+  rotationView,
+  savedRotations,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
@@ -21,11 +24,13 @@ import {
   catchUpMovedAccount,
   movedAccountCatchUp,
   type CatchUpDeps,
-} from "../../src/app/movedAccountCatchUp"
-import { isGateCancelled } from "../../src/features/identity/ceremonyGate"
-import { isCommittedFailure } from "../../src/features/identity/passkeyAccount"
+} from "@obsidion/wallet-features/flows/identity/movedAccountCatchUp"
+import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { isCommittedFailure } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
-import type { OnboardingKeys } from "../../src/session/account"
+import { signInDeps } from "../../src/app/signInDeps"
+import { signedInAccount } from "../../src/session/session"
+import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"
 import { signedRecord, storedRotation } from "../support/backupAdd"
 import { setIdentity } from "../support/identity"
@@ -96,10 +101,26 @@ const generations = (): OxideIdentityDeps => ({
   ],
 })
 
-const deps: CatchUpDeps = {
-  sessionKeys: async () => h.unlocked as OnboardingKeys | undefined,
-  generations: h.generations,
-  readAuthKeys: (_page, account) => h.authKeys(account),
+/** The session the web runs the catch-up over. */
+type WebCatchUpSession = Pick<
+  Session,
+  | "auth"
+  | "device"
+  | "database"
+  | "namespace"
+  | "page"
+  | "identity"
+  | "backupRotations"
+  | "accountRecord"
+  | "sessionLock"
+>
+
+/** The web's adapters, with the chain reads and the page's writes faked. */
+const deps: CatchUpDeps<WebCatchUpSession> = {
+  savedRotations: (session) => savedRotations(rotationView(session).get()),
+  stillCommitted,
+  signInDeps,
+  applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
   saveIdentity: h.saveIdentity,
   reload: h.reload,
 }
@@ -128,11 +149,16 @@ const listing = (keys: string[], authKeyCount = keys.length) => ({
   })),
   authKeyCount,
 })
-const sessionKeys = () => ({
-  account: accountAt(OLD),
+/** The session's master secret and its signer over `passkeys`, whose key is the record's root. */
+const sessionKeys = (passkeys: readonly string[] = [ROOT]) => ({
   secretKey: msk,
-  authProvider: {} as AlphaAuthProvider,
-  pubkeyHex: `0x${ROOT}`,
+  authProvider: {
+    getPubkeys: async () => [
+      Buffer.from(ROOT.slice(0, 64), "hex"),
+      Buffer.from(ROOT.slice(64), "hex"),
+    ],
+    passkeys,
+  } as unknown as AlphaAuthProvider,
 })
 const oldRecord = () => ({
   credentialId: "cred",
@@ -161,6 +187,7 @@ const pendingReroot = () =>
 
 const fakeAuth = () => ({
   rpId: "localhost",
+  sessionKeys: async () => h.unlocked as ReturnType<typeof sessionKeys> | undefined,
   accountRecord: async (address: string) =>
     (h.record as { l2Address?: string } | undefined)?.l2Address === address ? h.record : undefined,
   providerFor: h.providerFor,
@@ -192,6 +219,8 @@ async function open(state: Rotations = []) {
   session = openTestSession({
     auth: fakeAuth(),
     backupRotations: { view: rotations.readonly },
+    oxideGenerations: h.generations,
+    readAuthKeys: h.authKeys,
   })
   snapshot = await giveAccountRecord(accountSaved(OLD), session)
   await setIdentity({ address: OLD, handle: "alice" })
@@ -202,7 +231,7 @@ const run = (signal = new AbortController().signal) =>
 
 /** The session on the two-key account with its record rewritten under it. */
 const switchedToNew = () => {
-  h.unlocked = { ...sessionKeys(), account: accountAt(NEW) }
+  h.unlocked = sessionKeys([ROOT, BACKUP])
   h.record = { ...oldRecord(), l2Address: NEW, passkeySet: [ROOT, BACKUP] }
 }
 
@@ -342,7 +371,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.reload).not.toHaveBeenCalled()
     // The next run finds the session on the two-key account and its record, snapshot and identity
     // row still naming the one before.
-    h.unlocked = { ...sessionKeys(), account: accountAt(NEW) }
+    h.unlocked = sessionKeys([ROOT, BACKUP])
     await run()
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
     expect(h.recordRecoveryMetadata).toHaveBeenCalledTimes(2)

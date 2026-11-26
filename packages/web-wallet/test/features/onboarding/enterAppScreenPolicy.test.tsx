@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../support/fakeReads"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -16,7 +15,6 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   enterWithPasskey: vi.fn(),
   /** The payment link waiting in this browser, if any. */
-  claimStash: undefined as string | undefined,
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveIdentity: vi.fn(),
@@ -39,46 +37,47 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => {
-  const core = await importOriginal<typeof import("@obsidion/front-core")>()
-  return { ...core, openContractService: () => core.fixed("contractService", {}) }
-})
-vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
+vi.mock("../../../../wallet-features/src/flows/onboarding/oxideOnboarding", async () => ({
+  enterWithPasskey: h.enterWithPasskey,
+  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
+  PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
+    name = "PasskeySetUnreadError"
+  },
+}))
+vi.mock("../../../../wallet-features/src/flows/onboarding/tagClaim", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
-    enterWithPasskey: h.enterWithPasskey,
     confirmTag: h.confirmTag,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
-    // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-    PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
-      name = "PasskeySetUnreadError"
-    },
   }
 })
-vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
-  lookupPasskeyByTag: h.lookup,
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveSignInTag: vi.fn(),
-  resolveSignInTagForCommit: vi.fn(),
-}))
-vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
-  reservedNameHashes: h.reservedNameHashes,
-  boundNameGrantOwner: h.boundNameGrantOwner,
-}))
+vi.mock(
+  "../../../../wallet-features/src/flows/onboarding/findPasskeyByTag",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/onboarding/findPasskeyByTag")
+    >()),
+    lookupPasskeyByTag: h.lookup,
+  }),
+)
+vi.mock(
+  "../../../../front-core/src/engine/registration/recoveryProbes",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    reservedNameHashes: h.reservedNameHashes,
+    boundNameGrantOwner: h.boundNameGrantOwner,
+  }),
+)
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   saveIdentity: h.saveIdentity,
 }))
-vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
-vi.mock("../../../src/features/paylink/linkIdentity", () => ({
-  linkIdentity: (f: string) => `id:${f}`,
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
+  decodeLink: vi.fn(),
 }))
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
@@ -225,7 +224,9 @@ async function openPage() {
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
   const { defaultConfig } = await import("../../support/page")
-  const { openContractService } = await import("@obsidion/front-core")
+  const { fixed } = await import("@obsidion/front-core")
+  const { assignReads } = await import("../../support/fakeReads")
+  const { pxeBoot } = await import("../../../src/platform/wallet")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const auth = {
@@ -234,15 +235,15 @@ async function openPage() {
     recordsStale: () => h.recordsStale === true,
   }
   // The session of the account the device names, as boot opens it; its account tasks left out.
-  // The suite's stand-in contract service (the front-core mock above), as the page would build it.
+  // A stand-in contract service, built here so the page and the engine share one front-core.
   const page = sessionPage(auth, {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
-    contractService: openContractService({} as never),
+    contractService: fixed("contractService", {} as never),
   })
-  page.openWallet({} as never, target, async () => ({ wallet: true, node: {} } as never))
+  page.openWallet(pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never)))
   page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
-  assignReads(page.chain, { oxideTuple: h.getOxideTuple })
+  assignReads(page.chain, { oxideTuple: h.getOxideTuple, resolveTag: vi.fn() })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),
@@ -313,7 +314,6 @@ beforeEach(() => {
   h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.confirmTag.mockReset()
   h.typedTag = undefined
-  h.claimStash = undefined
   h.recordsStale = false
   h.reach = "unknown"
   h.accountServiceTestMode = false

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
+import { action } from "storybook/actions"
 import { Avatar } from "./Avatar"
 import { size } from "./tokens"
 
@@ -17,5 +18,10 @@ export const Other: Story = { args: { name: "Bo" } }
 
 export const Large: Story = { args: { name: "@alice", size: size.resultMark } }
 
-/** A renamed contact keeps their tag's colors. */
-export const Renamed: Story = { args: { name: "Ada Lovelace", colorKey: "ada" } }
+/** A renamed contact shows their new name's initial. */
+export const Renamed: Story = { args: { name: "Ada Lovelace" } }
+
+/** The top bar's menu button, on the account's own initial. */
+export const Button: Story = {
+  args: { name: "@maya", size: size.iconButton, label: "Open menu", onPress: action("press") },
+}

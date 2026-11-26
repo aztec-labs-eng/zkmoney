@@ -2,7 +2,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
-import copy from "./OwnTagSheet.copy"
+import copy from "@obsidion/wallet-features/onboarding/OwnTagSheet/OwnTagSheet.copy"
 import styles from "./OwnTagSheet.module.css"
 
 /** The own-tag pick, before or after the passkey. What is typed is kept for the tab. */

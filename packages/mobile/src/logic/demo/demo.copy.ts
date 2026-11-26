@@ -1,0 +1,28 @@
+/** The demo's words, and the name and link host it shows, which never reach a real account. */
+export const copy = {
+  /** The demo account's name: made up, and held by nobody on mainnet or staging. */
+  tag: "demo-account",
+  /** Settings' Network row. */
+  network: "Demo",
+  /**
+   * Where demo links point: nowhere. `.invalid` never resolves (RFC 6761), and no wallet reads a
+   * link on it, so a demo link can't be paid or claimed.
+   */
+  linkOrigin: "https://demo.invalid",
+  /** The sample contacts the user renamed, by @tag. */
+  names: {
+    "ada-lumen": "Ada",
+    "francesca-montgomery": "Francesca Montgomery-Whitfield",
+  } as Record<string, string>,
+  /** The notes the sample payments carry. */
+  notes: {
+    dinner: "Dinner at Lupa 🍝",
+    lunch: "Lunch",
+    rent: "Rent, December",
+    coffee: "Coffee's on me",
+    tickets: "Concert tickets",
+    birthday: "Happy birthday!",
+    books: "Book club",
+    plants: "For the plants",
+  },
+}

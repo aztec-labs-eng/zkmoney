@@ -5,20 +5,18 @@ import {
   checkSpentViaPaylinkService,
   createCatchUp,
   createClock,
-  createContactsByL2,
-  createPaylinks,
   createTagForwardResolver,
   createTransferEventSource,
-  createTransfers,
   depositAmounts,
   depositPhaseCopy,
   derived,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
+  mergedRows,
   l2ExplorerTxEffectsBase,
-  memoryStore,
   normalizeTag,
+  operationRows,
   rebuildPaylinks,
   selectContactDirectory,
   selectFeed,
@@ -27,17 +25,20 @@ import {
   validateAddress,
   type Contacts,
   type Database,
+  type Paylinks,
   type FeedItem,
   type FeedSources,
-  type OperationRecord,
+  type Operations,
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
   type SipaDeposits,
   type TokenTransaction,
   type Transaction,
+  type Transfers,
   type TransferScanPass,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
+import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import {
   PaylinkService,
   type ContractService,
@@ -52,9 +53,11 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no operations, requests, withdrawals or moves. */
-const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> => ({
-  operations: { records: [], loaded: true, failed: false },
+/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
+const none = (): Omit<
+  FeedSources,
+  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
+> => ({
   requests: [],
   requestsLoaded: true,
   withdrawals: { records: [], hydrated: true },
@@ -70,6 +73,10 @@ const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" 
 export interface ActivityDeps {
   /** The account's own part of the wallet store. */
   db: Database
+  /** The Session's stores of the account's transfers, links and operations. */
+  transfers: Transfers
+  links: Paylinks
+  operations: Pick<Operations, "view" | "apply">
   now: () => number
   wallet: ObsidionWallet
   account: ObsidionAccount
@@ -103,8 +110,7 @@ export interface AccountActivity {
 export function openActivity(deps: ActivityDeps): AccountActivity {
   const { wallet, account, token, contracts, info } = deps
   const accountAddress = account.getAddress().toString()
-  const transfers = createTransfers({ db: deps.db, now: deps.now })
-  const links = createPaylinks({ db: deps.db, transfers })
+  const { transfers, links } = deps
   const catchUp = createCatchUp()
   const source = createTransferEventSource({
     wallet,
@@ -120,28 +126,32 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     contacts: createContactsByL2(deps.contacts),
     token: info,
     catchUp,
+    operations: deps.operations,
   })
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = none()
-  const noOperations = {
-    view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
-  }
 
-  const transactions = transfers.where("time", { reverse: true })
+  // This device's own sends are their Operations, which the scanner settles and files no row for.
+  const transactions = mergedRows([
+    transfers.where("time", { reverse: true }),
+    derived([deps.operations.view], (ops) => operationRows(ops)),
+  ])
   const sources = derived(
     [
       transactions,
       links.view,
       deps.deposits.view,
+      deps.operations.view,
       catchUp.status,
       createClock(CLOCK_MS, deps.now),
     ] as const,
-    (rows, links, deposits, catchingUp, now): FeedSources => ({
+    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
       ...empty,
       rows,
       links,
       deposits,
+      operations,
       catchingUp,
       now,
     }),
@@ -194,7 +204,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         {
           checkSpent: checkSpentViaPaylinkService(paylinks),
           links,
-          operations: noOperations,
+          operations: deps.operations,
           transfers,
         },
         wallet.networkId,

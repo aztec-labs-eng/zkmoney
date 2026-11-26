@@ -8,7 +8,8 @@ import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { WalletError, stageIdentity, useStore } from "@obsidion/front-core"
+import { WalletError, stageIdentity } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
@@ -22,7 +23,7 @@ import { accountsOfSession, activeNamespace, sessionLoaded } from "../session/se
 import type { Page, PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
-import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
+import { createPxeStore, opfsAvailable } from "@obsidion/front-core/opfs"
 import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
 import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
@@ -32,7 +33,7 @@ import {
   openWalletStore,
   reloadPage,
 } from "../platform/storage/walletStorage"
-import { createWallet } from "../platform/wallet"
+import { createWallet, pxeBoot } from "../platform/wallet"
 import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
@@ -158,7 +159,9 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover))
+      page.openWallet(
+        pxeBoot(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover)),
+      )
       bindWalletAuth(page.auth, page.wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
@@ -184,7 +187,10 @@ export function claimActiveTab(page: Page): void {
 export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
   // waits on the other-tab screen.
-  useState(() => boot.page.signup.stashInbound())
+  useState(() => {
+    const bare = boot.page.signup.stashInbound(new URL(window.location.href))
+    if (bare) window.history.replaceState(window.history.state, "", bare)
+  })
   return isDemoMode() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
 }
 
@@ -293,7 +299,7 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
   const { config, activeTab } = page
   const shown = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (shown.current) return
     shown.current = true
@@ -307,6 +313,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
         onRetry={() => void reloadPage()}
         walletOpen={false}
         config={config}
+        session={null}
       />
       <ErrorModalHost network={config.network} />
     </>

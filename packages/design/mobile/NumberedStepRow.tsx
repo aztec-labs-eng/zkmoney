@@ -1,6 +1,7 @@
-import { StyleSheet, View } from "react-native"
+import { View } from "react-native"
 import { Text } from "./Text"
-import { gradient, radius, space, type } from "./tokens"
+import { radius, space, type } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** One step of a how-to: its number on a gradient dot, a title and a line. */
 export function NumberedStepRow({
@@ -12,6 +13,7 @@ export function NumberedStepRow({
   title: string
   body: string
 }) {
+  const styles = useStyles()
   return (
     <View style={styles.step}>
       <View style={styles.bullet}>
@@ -29,7 +31,7 @@ export function NumberedStepRow({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ gradient }) => ({
   step: { flexDirection: "row", alignItems: "flex-start", gap: space[12] },
   bullet: {
     width: 24,
@@ -41,4 +43,4 @@ const styles = StyleSheet.create({
   },
   number: { fontFamily: type.heading.fontFamily },
   text: { flex: 1, gap: space[2] },
-})
+}))

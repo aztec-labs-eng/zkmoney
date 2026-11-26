@@ -1,7 +1,7 @@
 /** An in-memory fake of `OriginChain`; `fakeOriginChain.l1.test.ts` holds it to the real reader. */
 import { vi } from "vitest"
 import type { Address, Hex } from "viem"
-import type { OriginChain } from "../../src/engine/bridgeInTracker"
+import type { OriginChain } from "../../src/engine/deposits/bridgeInTracker"
 
 export const CANCEL = `0x${"cc".repeat(32)}` as Hex
 export const DEPOSITOR = `0x${"a1".repeat(20)}` as Address

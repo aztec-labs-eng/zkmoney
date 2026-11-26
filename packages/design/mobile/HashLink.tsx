@@ -2,7 +2,8 @@ import { Pressable, StyleSheet } from "react-native"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, size, space } from "./tokens"
+import { size, space } from "./tokens"
+import { usePalette } from "./theme"
 
 const SHOWN = 12
 
@@ -20,6 +21,7 @@ export interface HashLinkProps {
 
 /** A transaction's hash, shortened in the middle, that opens it in the explorer. */
 export function HashLink({ hash, onPress }: HashLinkProps) {
+  const { color } = usePalette()
   return (
     <Pressable
       accessibilityRole="link"

@@ -124,7 +124,7 @@ const ENDPOINTS: SandboxEndpoints = {
   l1RpcUrl: "http://localhost:8545",
   accountServiceUrl: "http://localhost:5060",
   zkmoneyApiUrl: "http://localhost:5090",
-  paylinkDomain: "https://paylink.zk.money",
+  paylinkDomain: "http://localhost:5173",
   oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
 }
 
@@ -438,7 +438,7 @@ describe("sandbox endpoints", () => {
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5160",
       zkmoneyApiUrl: "http://localhost:5090",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://localhost:5173",
       oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
     })
     expect(sandboxEndpoints({}, join(dir, "absent")).accountServiceUrl).toBe(

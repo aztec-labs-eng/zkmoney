@@ -1,6 +1,4 @@
 ---
 category: Avatars
 ---
-A person's disc: the first letter of their name, after a leading @, uppercased on a 135° gradient. The web design system's `GradientInitialAvatar` without its ring. `size` defaults to a list row's 44 points, and the letter takes 42% of it.
-
-`avatarColors(name)`, design-core's, picks the gradient from its pairs with the web's hash, so a name wears the same colors on the web and in the app. `colorKey` picks it from something else, as a contact keeps their tag's colors under any name the user gives them.
+A person's disc: the first letter of their name, after a leading @, uppercased on the control fill. `size` defaults to a list row's 40 points, and the letter takes 37.5% of it. With `onPress` it is a button, which `label` names for VoiceOver: the top bar's menu button is the account's avatar.

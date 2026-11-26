@@ -7,15 +7,17 @@ import {
   transferPages,
   bestEffort,
   formatDateLabel,
+  mergedRows,
   savingsCsv,
   selectActivity,
-  useStore,
   type ActivityCsvToken,
   type ActivityFilter,
   type TransferPages,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
@@ -27,7 +29,6 @@ import {
 } from "../../activity/ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/ActivityRow"
 import { PageEnd, pagedItems } from "../../activity/pagedRows/pagedRows"
-import { mergedRows } from "../../activity/feedSources"
 import { ActivityListSkeleton } from "../../Skeletons"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"

@@ -1,9 +1,9 @@
 import { Pressable, StyleSheet, View } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { font, space } from "./tokens"
+import { space } from "./tokens"
 
-/** A switch between views of one list, in words: Home's "Transactions | Pending". */
+/** A switch between views of one list, in words, as a section's title: Home's "Transactions | Pending". */
 export function TextTabs<K extends string>({
   items,
   value,
@@ -25,7 +25,7 @@ export function TextTabs<K extends string>({
             onPress={() => onChange(item.key)}
             style={({ pressed }) => pressed && pressable.pressed}
           >
-            <Text variant="lead" tone={on ? "primary" : "secondary"} style={on && styles.on}>
+            <Text variant="section" tone={on ? "primary" : "secondary"}>
               {item.label}
             </Text>
           </Pressable>
@@ -37,5 +37,4 @@ export function TextTabs<K extends string>({
 
 const styles = StyleSheet.create({
   tabs: { flexDirection: "row", gap: space[20] },
-  on: { fontFamily: font.semiBold },
 })

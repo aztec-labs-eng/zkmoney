@@ -3,8 +3,8 @@ import {
   memoryBackend,
   openDatabase,
   type AccountEvent,
+  type Session,
 } from "@obsidion/front-core"
-import type { Session } from "../../src/session/session"
 import { openTestSession } from "./session"
 
 /** Gives the session an account record over a database of its own, after `event` when given. */

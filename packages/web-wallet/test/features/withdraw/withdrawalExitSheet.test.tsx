@@ -26,7 +26,12 @@ const l1 = vi.hoisted(() => ({
   switchNetwork: vi.fn(),
 }))
 
-vi.mock("../../../src/features/withdraw/selfFinalize", () => ({ selfFinalize: h.selfFinalize }))
+vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/selfFinalize")
+  >()),
+  selfFinalize: h.selfFinalize,
+}))
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -366,5 +371,26 @@ describe("WithdrawalExitModal", () => {
       expect.objectContaining({ node: {}, signer }),
       expect.objectContaining({ tuple }),
     )
+  })
+
+  it("finalizes a link's burn from the request its record kept, with no account, as a visitor does", async () => {
+    closeSession()
+    openTestSession({
+      config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
+      wallet: { node: {} },
+      teeSigner: {},
+    })
+    const link = {
+      ...record,
+      source: "paylink",
+      finalizationRequest: `0x${"ab".repeat(80)}`,
+    } as WithdrawalRecord
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<WithdrawalExitModal record={link} onClose={vi.fn()} />)
+    })
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(h.selfFinalize).toHaveBeenCalledWith(link, { node: {}, signer: {} }, expect.anything())
   })
 })

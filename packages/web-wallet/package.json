@@ -37,6 +37,7 @@
     "test:ticket-layout": "node --test test/browser/ticketTagStep.browser.mjs",
     "test:active-tab": "node --test --test-concurrency=1 test/browser/activeTab.browser.mjs",
     "test:shell-header": "node --test --test-concurrency=1 test/browser/shellHeader.browser.mjs",
+    "test:sheet-scroll-lock": "node --test --test-concurrency=1 test/browser/sheetScrollLock.browser.mjs",
     "test:reports": "vitest run --config vitest.reports.config.ts",
     "test:passkey-rp-browser": "node test/browser/passkeyRp.browser.mjs"
   },
@@ -58,6 +59,7 @@
     "@obsidion/generation-v5": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@obsidion/wallet-features": "workspace:*",
     "@obsidion/web-ds": "workspace:*",
     "@rainbow-me/rainbowkit": "^2.2.11",
     "@sentry/browser": "11.11.0",

@@ -7,7 +7,16 @@ import { act, createElement } from "react"
 import { testCore, testPage, defaultConfig } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  WalletError,
+  type PendingRegistrationRecord,
+  acknowledgeLostRegistration,
+  closeRegistration,
+  isLogoutBlockedByRegistration,
+  isTagPresentationPending,
+  lostRegistrationNotice,
+  registrationRecordForSipa,
+} from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { setIdentity } from "../../support/identity"
 import {
@@ -15,26 +24,19 @@ import {
   closeSession,
   followSavedSession,
   switchSession,
+  useSession,
 } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import {
-  abandonPendingRegistration,
-  acknowledgeLostRegistration,
-  closeRegistration,
-  isLogoutBlockedByRegistration,
-  isTagPresentationPending,
-  lostRegistrationNotice,
-  registrationRecordForSipa,
-  registrationScheduleForSipa,
-  useTagPresentationPending,
-} from "../../../src/features/registration/webRegistration"
+import { abandonPendingRegistration } from "@obsidion/wallet-features/flows/registration/abandonRegistration"
+import { registrationScheduleForSipa } from "@obsidion/wallet-features/flows/registration/registrationDetection"
+import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import {
   openRegistration,
   registrationCustody,
   registrationTagConfirmed,
-} from "../../../src/features/registration/openRegistration"
-import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
+} from "@obsidion/wallet-features/flows/registration/openRegistration"
+import { useOwedRegistration } from "@obsidion/wallet-features/flows/registration/useOwedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
@@ -122,7 +124,7 @@ describe("a view over the registrations", () => {
     let pending: boolean | undefined
     const root = createRoot(document.createElement("div"))
     const Probe = () => {
-      pending = useTagPresentationPending()
+      pending = useTagPresentationPending(useSession())
       return null
     }
     await act(async () => root.render(createElement(Probe)))
@@ -396,7 +398,7 @@ describe("openRegistration and custody", () => {
     let owed: ReturnType<typeof useOwedRegistration> = null
     const root = createRoot(document.createElement("div"))
     const Probe = () => {
-      owed = useOwedRegistration()
+      owed = useOwedRegistration(useSession())
       return null
     }
     await act(async () => root.render(createElement(Probe)))

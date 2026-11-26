@@ -16,10 +16,16 @@ function Bar({ scrolled }: { scrolled: boolean }) {
         focused={focused}
         onFocusChange={setFocused}
         label="Search"
-        placeholder="tag"
-        suffix=".zk.money"
+        placeholder="Search"
       />
-      <RoundButton big icon="menu" iconSize={30} label="Open menu" onPress={action("menu")} />
+      <RoundButton
+        big
+        tone="brand"
+        icon="person"
+        iconSize={24}
+        label="Open menu"
+        onPress={action("menu")}
+      />
     </TopBar>
   )
 }

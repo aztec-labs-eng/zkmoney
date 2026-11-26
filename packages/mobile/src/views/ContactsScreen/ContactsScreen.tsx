@@ -1,16 +1,16 @@
 import type { EngineAccount, EngineContact } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
-import { Card, EmptyState, GroupLabel, layer, ScreenHeader, space } from "@obsidion/mobile-ds"
+import { EmptyState, layer, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
+import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 import { recentOf, type Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { TagSearch } from "../TagSearch/TagSearch"
-import { copy } from "./ContactsScreen.copy"
 
 /** How many recent contacts the page lists, as the web's. */
 const RECENT = 3
 
-/** The web's phone Contacts: its own head and search, then the recent and all contacts. */
+/** Contacts: its own head and search, then the recent and all contacts. */
 export function ContactsScreen({
   engine,
   account,
@@ -54,16 +54,16 @@ function Group({
 }) {
   return (
     <View style={styles.section}>
-      <GroupLabel>{label}</GroupLabel>
-      <Card tone="surface" padding={space[12]} style={styles.group}>
-        {contacts.map((contact) => (
-          <ContactItem
-            key={contact.tag}
-            contact={contact}
-            onPress={() => onOpen({ tag: contact.tag })}
-          />
-        ))}
-      </Card>
+      <Text variant="section" accessibilityRole="header" style={styles.label}>
+        {label}
+      </Text>
+      {contacts.map((contact) => (
+        <ContactItem
+          key={contact.tag}
+          contact={contact}
+          onPress={() => onOpen({ tag: contact.tag })}
+        />
+      ))}
     </View>
   )
 }
@@ -71,6 +71,6 @@ function Group({
 const styles = StyleSheet.create({
   // The results open over the groups below.
   search: { flexDirection: "row", zIndex: layer.raised },
-  section: { gap: space[8] },
-  group: { gap: space[16] },
+  section: { gap: space[4] },
+  label: { marginBottom: space[8] },
 })

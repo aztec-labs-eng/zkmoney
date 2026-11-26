@@ -5,13 +5,21 @@
  * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
-import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
+import type {
+  AccountRequests,
+  EngineBalance,
+  EngineSignIn,
+  SignedInAccount,
+} from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
+import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
@@ -19,12 +27,18 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/prefs"
+export type * from "./protocol/scan"
+export type * from "./protocol/stores"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
- * another. Raise it for a change an app built before it would misread.
+ * another. Raise it for a change an app built before it would misread, or for a field an app built
+ * after it waits on, as version 2's `payment`. Version 3's sign-in waits at `needsTag` for a tag
+ * that an app built before it never sends. Version 4 drops the account's `payment`, which the app
+ * now reads from the `paymentRun` and `operations` Stores, and a payment replies once in a block.
  */
-export type ProtocolVersion = 1
+export type ProtocolVersion = 4
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -34,9 +48,13 @@ export interface EngineFailure {
   refusal?: { name: string; message: string }
   /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
   passkeyWritten?: true
+  /** A request to the network got no answer: the phone is offline, or the network too slow. */
+  unreachable?: true
 }
 
 export interface EngineAccount extends SignedInAccount {
+  /** When the account opened, in ms since the epoch, by the phone's clock. */
+  openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
   /** Absent until the page lists it. */
@@ -64,10 +82,14 @@ export interface EngineState {
   rollupAddress?: string
   /** What named that rollup: L1, or the node alone when L1 gave no identity. */
   identity?: "l1" | "node"
+  /** The sign-in that runs, until its account opens. */
+  signIn?: EngineSignIn
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
   /** Absent while nothing runs that iOS would pause with the app. */
   busy?: EngineBusy
+  /** The phone's settings. Absent from a page older than them. */
+  prefs?: EnginePrefs
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
@@ -75,9 +97,16 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
-    PasskeyCreationRequests {}
+    PasskeyCreationRequests,
+    PrefsRequests,
+    ScanRequests,
+    StoreRequests,
+    BridgedActions {}
 
 export type EngineMethod = keyof EngineRequests
+
+/** The requests the bridge answers from the signed-in Session's actions. */
+export type BridgedMethod = keyof BridgedActions
 
 /** The requests that ask the app for a passkey's signature (`signedRequests`). */
 export type SignedRequests = typeof signedRequests

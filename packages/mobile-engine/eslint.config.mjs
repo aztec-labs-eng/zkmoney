@@ -5,5 +5,6 @@ export default migrated({
   debt: true,
   engine: ["src/**/*.ts"],
   tests: ["test/**/*.ts"],
+  platformStorage: ["src/platform/prefs.ts"],
   copyFreeTests: true,
 })

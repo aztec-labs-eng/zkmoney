@@ -1,62 +1,49 @@
 import { Image, StyleSheet, useWindowDimensions, View } from "react-native"
+import type { Theme } from "../core/src/tokens"
+import { useBackground, useTheme } from "./theme"
+import type { Background } from "./tokens"
 
-/** The shell's glow: shell.css's `.ww-shell__glow`, a 1280-point field cropped centered. */
-const SHELL_GLOW = {
-  width: 1280,
-  height: 749,
-  art: { left: -506, top: 71.4, width: 2374, height: 1322.6 },
+/** Each grain's tile, 128 points square, in each theme. Each has a file for each of the phones' scales. */
+const GRAINS: Readonly<Record<Exclude<Background, "flat">, Readonly<Record<Theme, number>>>> = {
+  film: {
+    dark: require("./assets/backgrounds/film-dark.png"),
+    light: require("./assets/backgrounds/film-light.png"),
+  },
+  fine: {
+    dark: require("./assets/backgrounds/fine-dark.png"),
+    light: require("./assets/backgrounds/fine-light.png"),
+  },
 }
 
-/** The landing's field: `.ww-invite__gradient--landing`, placed as shares of the screen. */
-const LANDING_GLOW = { left: -0.395, top: 0.186, width: 1.855, height: 1.59 }
-
-/** The background glow of the shell's pages, or of the landing and sign-in. */
-export function Backdrop({ kind }: { kind: "shell" | "landing" }) {
+/**
+ * The page's grain under Film or Fine, tiled from its container's top left across a screen's size.
+ * Its container starts at the screen's top left, so the grain stays still as a page scrolls over it
+ * and lines up under the top bar's fill. On the flat page it draws nothing. `background` draws
+ * another background than the one on screen, as a story does.
+ */
+export function Backdrop({ background: shown }: { background?: Background }) {
+  const theme = useTheme()
+  const current = useBackground()
   const { width, height } = useWindowDimensions()
-  if (kind === "landing") {
-    return (
-      <Image
-        source={require("./assets/landing-glow.webp")}
-        resizeMode="stretch"
-        style={{
-          position: "absolute",
-          opacity: 0.5,
-          left: width * LANDING_GLOW.left,
-          top: height * LANDING_GLOW.top,
-          width: width * LANDING_GLOW.width,
-          height: height * LANDING_GLOW.height,
-        }}
-      />
-    )
-  }
+  const background = shown ?? current
+  if (background === "flat") return null
   return (
     <View
       pointerEvents="none"
-      style={[
-        styles.glow,
-        {
-          left: (width - SHELL_GLOW.width) / 2,
-          width: SHELL_GLOW.width,
-          height: SHELL_GLOW.height,
-        },
-      ]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.backdrop, { width, height }]}
     >
       <Image
-        source={require("./assets/glow.webp")}
-        resizeMode="stretch"
-        style={[styles.glowArt, SHELL_GLOW.art]}
+        source={GRAINS[background][theme]}
+        resizeMode="repeat"
+        fadeDuration={0}
+        style={{ width, height }}
       />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  glow: {
-    position: "absolute",
-    top: 0,
-    overflow: "hidden",
-    opacity: 0.5,
-    transform: [{ scaleY: -1 }],
-  },
-  glowArt: { position: "absolute" },
+  backdrop: { position: "absolute", top: 0, left: 0 },
 })

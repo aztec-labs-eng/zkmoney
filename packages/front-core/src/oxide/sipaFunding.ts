@@ -92,11 +92,13 @@ export async function readSipaFunding(
     balances?: ReadonlyMap<string, bigint>
   },
 ): Promise<SipaFunding> {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!params.routes.length) throw new Error("A SIPA funding read needs at least one token")
   const decided = params.decided ?? true
   const read = async (route: SipaFundingRoute) => {
     const settlesIn = route.settlesIn ?? route.token
     const shift = settlesIn.decimals - route.token.decimals
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (shift < 0) throw new Error(`${route.token.symbol} swaps into a token of fewer decimals`)
     const status = await readSipaFundingStatus(publicClient as never, {
       sipa: params.sipa as never,

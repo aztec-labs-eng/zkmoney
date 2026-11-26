@@ -1,8 +1,12 @@
 import { useState } from "react"
-import { OnboardingScreen, type OnboardingScreenProps } from "../onboarding/OnboardingScreen/OnboardingScreen"
-import { pendingTicketRegistration } from "./ticketContinuation"
-import { usePaylinkKit } from "./usePaylinkDeps"
-import { useStartAssets, useSession } from "../../session/session"
+import { useStartAssets } from "@obsidion/front-core/react"
+import {
+  OnboardingScreen,
+  type OnboardingScreenProps,
+} from "../onboarding/OnboardingScreen/OnboardingScreen"
+import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { usePaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { useSession } from "../../session/session"
 
 /**
  * The signup wizard with the paylink services a ticket-funded signup claims its link with. For a
@@ -10,7 +14,7 @@ import { useStartAssets, useSession } from "../../session/session"
  * wizard runs without them.
  */
 export function PaylinkOnboardingScreen(props: Omit<OnboardingScreenProps, "paylinkKit">) {
-  const kit = usePaylinkKit()
+  const kit = usePaylinkKit(useSession())
   return <OnboardingScreen {...props} paylinkKit={kit} />
 }
 
@@ -23,6 +27,6 @@ export function PaylinkOnboardingScreen(props: Omit<OnboardingScreenProps, "payl
 export function ClaimRoute() {
   const session = useSession()
   const [ticketFunded] = useState(() => pendingTicketRegistration(session))
-  useStartAssets(ticketFunded)
+  useStartAssets(session, ticketFunded)
   return ticketFunded ? <PaylinkOnboardingScreen /> : <OnboardingScreen />
 }

@@ -31,7 +31,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 internal const val TAG = "WalletEngine"
@@ -48,6 +50,8 @@ internal class EngineHost(activity: Activity) {
     private const val BRIDGE = "zkmEngine"
     /** The object the web view puts on the page's `window`, under which the page's handlers post. */
     private const val CHANNEL = "zkmEngineAndroid"
+    /** How long a sign-in's answer waits for the page to load. */
+    private const val LOAD_LIMIT_MS = 120_000L
 
     /** Whether this phone's web view has what the host needs. */
     fun supported(): Boolean =
@@ -108,9 +112,13 @@ internal class EngineHost(activity: Activity) {
 
   /** Hears each state the page posts, and null when the page's process ends. */
   var onState: (String?) -> Unit = {}
+  /** Hears each batch of Store values the app subscribed to, as JSON text. */
+  var onStores: (String) -> Unit = {}
   /** The last state the page posted, for an app that starts listening after it. */
   var state: String? = null
     private set
+  /** The page has put its entry on `window` since it last loaded: it posts its first state right after. */
+  private var entered = false
   /** Signs the payments the page sends. */
   val signer = PaymentSigner()
   /** Creates the passkey a sign-up asks for. */
@@ -163,6 +171,15 @@ internal class EngineHost(activity: Activity) {
     if (web.parent === content) return
     (web.parent as? ViewGroup)?.removeView(web)
     content.addView(web, 0, FrameLayout.LayoutParams(1, 1))
+  }
+
+  /**
+   * Returns once the page can take a request, or throws after two minutes. A sign-in may be asked
+   * while the page still loads, and the passkey's answer waits here for it.
+   */
+  suspend fun untilLoaded() {
+    withTimeoutOrNull(LOAD_LIMIT_MS) { while (!entered) delay(250) } ?: throw EngineException(
+      "WalletEnginePageNotLoaded", "The wallet page did not load in time to take the passkey's answer.")
   }
 
   /** The page's reply to `method`, as JSON. Throws while the page has no entry on `window`. */
@@ -233,9 +250,14 @@ internal class EngineHost(activity: Activity) {
     val text = message?.opt("body") as? String
     when {
       kind == "state" && text != null -> {
+        entered = true
         state = text
         onState(text)
         lifecycle.pagePosted()
+        answer(null, null)
+      }
+      kind == "stores" && text != null -> {
+        onStores(text)
         answer(null, null)
       }
       kind == "work" && text == "start" -> {
@@ -319,6 +341,7 @@ internal class EngineHost(activity: Activity) {
    * process died.
    */
   private fun loaded() {
+    entered = false
     signer.credential = null
     lifecycle.pageReplaced()
     for (reply in replies.values) reply.completeExceptionally(notLoaded())

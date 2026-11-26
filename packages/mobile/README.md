@@ -222,7 +222,7 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
 
-Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares. Such a build cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)). A build from EAS signs with the keystore EAS holds ([Release a staging build](#release-a-staging-build)).
+Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
 
 The sandbox's services listen on `localhost`, which an emulator or a phone does not reach. `adb reverse` forwards each port the page and Metro use:
 
@@ -244,15 +244,67 @@ The native module's JVM unit tests, such as the signing policy's, need no phone.
 ./gradlew :wallet-engine:testDebugUnitTest
 ```
 
+### Release it on Google Play
+
+Google Play takes an Android App Bundle (AAB) signed with the app's upload key. For the staging build, that key is the team's staging key, which is also the key Play signs the app with on each phone ([why](../../docs/mobile/android.md#google-play)).
+
+1. Build the page for staging and the prover's Android libraries, and copy both into the app, as above.
+2. Generate `android/` anew. Its `versionCode` is the minute of this prebuild, and Play refuses a versionCode it already has, so each upload needs its own prebuild:
+
+   ```sh
+   pnpm exec expo prebuild --platform android --clean
+   ```
+
+3. Name the key, in the shell that builds. A release build signs with it once all four settings are set. With none of them set, it signs with the debug key. With only some, Gradle stops and names the missing ones.
+
+   ```sh
+   export ZKM_RELEASE_STORE_FILE="$HOME/zkmoney-keys/zkmoney-staging.jks" ZKM_RELEASE_KEY_ALIAS=staging
+   printf 'Keystore password: '; read -rs ZKM_RELEASE_STORE_PASSWORD; echo
+   printf 'Key password: '; read -rs ZKM_RELEASE_KEY_PASSWORD; echo
+   export ZKM_RELEASE_STORE_PASSWORD ZKM_RELEASE_KEY_PASSWORD
+   ```
+
+   Give the store file as an absolute path: Gradle reads a relative one from `android/app`, and expands no `~`. Gradle properties of the same names work too, such as in `~/.gradle/gradle.properties`. But that file keeps the passwords in plain text and applies to every build on the computer, so a store build (`APP_VARIANT=store`) would sign with the staging key too. The store build needs its own upload key.
+
+4. Build the bundle:
+
+   ```sh
+   cd android && ./gradlew bundleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+   ```
+
+   The bundle is `android/app/build/outputs/bundle/release/app-release.aab`.
+
+5. Check the key that signed it. The SHA-256 must be the staging key's, `FA:AA:FD:87:…:CA:D6`, which `iac/apex/environment.tf` lists for `money.zk.mobile.staging`:
+
+   ```sh
+   keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | grep SHA256
+   ```
+
+6. Upload it to the internal testing track in Play Console. Before a new app's first upload, set its app signing key to the staging key: on the Play app signing page, choose Change key, and give Play a copy of the staging key with Google's PEPK tool, as the page says. Play's default is a key Google generates, and it allows the change only until a release reaches open testing or production.
+
+When the key is on another computer than the build, build without it, then sign the bundle where the key is. Remove the debug key's signature first, so that the bundle has one signer:
+
+```sh
+zip -d app-release.aab 'META-INF/*'
+jarsigner -keystore ~/zkmoney-keys/zkmoney-staging.jks -signedjar zk-money-staging.aab app-release.aab staging
+keytool -printcert -jarfile zk-money-staging.aab | grep SHA256
+```
+
 ## Send and request
 
-Send and Receive on the home page open the Send and Requests pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
+Send and Receive on the Wallet page open the Send and Receive pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
 
 A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
 
 ```sh
 VITE_LINK_ORIGIN=http://localhost:5173 pnpm build
 ```
+
+## Try the demo
+
+The demo is a sample account in the app's memory, for App Review and for walking the screens without an account ([how it works](../../docs/mobile/README.md#the-demo)). On the way-in sheet, press and hold the title for 2 seconds until the phone taps, then let go: "Money that moves privately" on a first run, "Welcome back, @tag", "No wallet for this passkey", or "No zk.money passkey on this phone". Leave the demo from the menu.
+
+It runs on every build and network, the store build included, with no passkey and no funds. Payments to @unlucky-lou fail on purpose.
 
 ## Sign in on a sandbox build
 
@@ -274,8 +326,9 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 ## Working on it
 
 - `ios/` and `android/` are generated by `expo prebuild` and are not committed. Native code lives in `modules/wallet-engine`, and native settings in `app.config.ts`.
-- EAS numbers the release builds ([build numbers](../../docs/mobile/README.md#releasing-the-app)). A local build carries build number 1 and never goes to a store.
+- An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)). An upload to Google Play needs a new `versionCode` in the same way, from `pnpm exec expo prebuild --platform android --clean`. An EAS build runs its own prebuild, so it needs neither ([Release a build on EAS](#release-a-build-on-eas)).
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
+- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`. After changing it, run `pnpm brand:render` and commit the images it writes ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)).
 - `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.
 - `pnpm test:swift` runs the XCTests in `modules/wallet-engine/ios/Tests`, which cover the native module's Foundation-only logic. It uses `swift test` where Swift is installed, as on a Mac with Xcode, and Docker's `swift:6.0-noble` image elsewhere. A test file's sources are listed in `scripts/test-swift.mjs`.

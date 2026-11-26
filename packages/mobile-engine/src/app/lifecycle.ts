@@ -2,7 +2,7 @@
 // for (docs/mobile/README.md, "Leaving the app").
 import type { Pace } from "@obsidion/core/cadence"
 import { bestEffortSync } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { AppEvent, BusyWork, EngineBusy } from "../protocol"
 
 export interface Lifecycle {

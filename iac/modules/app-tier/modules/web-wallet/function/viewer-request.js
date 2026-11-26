@@ -106,7 +106,7 @@ async function handler(event) {
     (request.method === 'GET' || request.method === 'HEAD')) {
     return robotsTxt(request);
   }
-  // Apple's CDN fetches the AASA without a credential, so it answers before the gate.
+  // Apple's CDN and Android's verifier fetch these without a credential, so they answer before the gate.
   const document = host === WALLET_HOSTNAME && WELL_KNOWN[uri];
   if (document && (request.method === 'GET' || request.method === 'HEAD')) {
     return wellKnown(request, document);

@@ -15,7 +15,6 @@ import {
   depositDetailId,
   isSettledSipaPhase,
   upgradeRunValue,
-  useEnsName,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
   type BridgeInRecord,
@@ -25,19 +24,21 @@ import {
   type WithdrawalRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
+import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { REMIND_TITLE } from "../../../features/contacts/useRemind"
-import { contactDisplayName } from "../../../features/contacts/contactsView"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
+import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
-import { paylinkRowShareUrl } from "../../../features/shortLinks"
-import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
-import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
+import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,
   withdrawalSent,
-} from "../../../features/withdraw/oldVersionWithdrawals"
+} from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useL1Links } from "../../detailRows"
 import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../format"
 import { usePhoneLayout } from "../../usePhoneLayout"
@@ -97,7 +98,7 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
             onClick: () => host.open({ kind: "cancelRequest", id: request.id }),
           },
           {
-            title: REMIND_TITLE[remind],
+            title: remindCopy[remind],
             actionStyle: gradient,
             isLoading: remind === "sending",
             isDisabled: remind === "sent",
@@ -190,7 +191,7 @@ function TxRow({ item }: { item: RowItem }) {
                     actionStyle: gradient,
                     onClick: () =>
                       host.shareLink(
-                        paylinkRowShareUrl(row.paylink!, host.network),
+                        paylinkRowShareUrl(host.links, row.paylink!, host.network),
                         fmt(copy.shareText, { amount: figure }),
                       ),
                   }
@@ -198,7 +199,10 @@ function TxRow({ item }: { item: RowItem }) {
                     title: host.copiedLinkId === row.id ? copy.action.copied : copy.action.copyLink,
                     actionStyle: gradient,
                     onClick: () =>
-                      host.copyLink(row.id, paylinkRowShareUrl(row.paylink!, host.network)),
+                      host.copyLink(
+                        row.id,
+                        paylinkRowShareUrl(host.links, row.paylink!, host.network),
+                      ),
                   },
             ]
           : []),
@@ -422,8 +426,9 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
 function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> }) {
   const { l1TxUrl } = useL1Links()
   const host = useActivityHost()
+  const { page } = useSession()
   const { record } = item
-  const stuck = oldVersionRefundOffer(record)
+  const stuck = oldVersionRefundOffer(record, page.now())
   const hash = record.refunds.at(-1)?.l1TxHash
   const url = hash && l1TxUrl(hash)
   return (

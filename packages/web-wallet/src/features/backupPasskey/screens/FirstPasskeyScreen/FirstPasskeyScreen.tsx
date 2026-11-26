@@ -1,10 +1,14 @@
 import { ChecklistRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { fmt } from "../../../../lib/fmt"
+import { useSession } from "../../../../session/session"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
-import { reportBlockAction } from "../../backupFunnel"
-import { keyName, type BackupScreenProps } from "../../backupScreen"
-import copy from "./FirstPasskeyScreen.copy"
+import { reportBlockAction } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import {
+  keyName,
+  type BackupScreenProps,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
 
 /**
  * B4, signed in with the backup: entered from A1's button, or raised over the step only the first
@@ -13,6 +17,7 @@ import copy from "./FirstPasskeyScreen.copy"
  * today's line.
  */
 export function FirstPasskeyScreen({ screen, actions }: BackupScreenProps<"firstPasskey">) {
+  const { telemetry } = useSession().page.platform
   if (!backupPasskeySettingsEnabled) return <BackupStandIn screen={screen} actions={actions} />
   const { keys } = screen
   const signingName = keyName(keys.find((key) => key.signsHere))
@@ -28,7 +33,7 @@ export function FirstPasskeyScreen({ screen, actions }: BackupScreenProps<"first
       primary={{
         label: copy.signOut,
         onClick: () => {
-          reportBlockAction("firstPasskey", "signOut")
+          reportBlockAction(telemetry, "firstPasskey", "signOut")
           actions.act?.("signOut")
         },
         testId: "backup-first-passkey-sign-out",

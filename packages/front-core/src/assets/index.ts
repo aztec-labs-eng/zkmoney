@@ -47,3 +47,5 @@ export {
   aztecRandomLogo,
   nukePXEImage,
 }
+
+export * from "./assetConstants"

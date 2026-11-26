@@ -1,30 +1,36 @@
-import { Pressable, StyleSheet } from "react-native"
+import { Pressable } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
-import { color, opacity, radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface RoundButtonProps {
   icon: IconName
   label: string
   iconSize?: number
-  /** The top bar's 50-point size, ringed. */
+  /** The top bar's 40-point square. */
   big?: boolean
-  /** The diameter, in place of the 40 points or `big`'s 50. */
+  /** The diameter, in place of the 44 points or `big`'s 40. */
   size?: number
+  /** `brand` sits on the action gradient, as the menu's button does. */
+  tone?: "tile" | "brand"
   disabled?: boolean
   onPress(): void
 }
 
-/** A round glass button with an icon: the web's `GlassCircleButton`, and the top bar's icon button. */
+/** A round tile with an icon, such as a page's back; `big` is the top bar's square one. */
 export function RoundButton({
   icon,
   label,
-  iconSize = 16,
+  iconSize = 20,
   big,
   size: diameter = big ? size.iconButton : size.glassCircle,
+  tone = "tile",
   disabled,
   onPress,
 }: RoundButtonProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   return (
     <Pressable
       accessibilityRole="button"
@@ -36,23 +42,29 @@ export function RoundButton({
       style={({ pressed }) => [
         styles.round,
         { width: diameter, height: diameter },
-        big && styles.ring,
+        big && styles.square,
+        tone === "brand" && styles.brand,
         disabled && styles.off,
         pressed && pressable.pressed,
       ]}
     >
-      <Icon name={icon} size={iconSize} color={color.white} />
+      <Icon
+        name={icon}
+        size={iconSize}
+        color={tone === "brand" ? color.white : color.textPrimary}
+      />
     </Pressable>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   round: {
     borderRadius: radius.full,
-    backgroundColor: color.glass,
+    backgroundColor: color.tile,
     alignItems: "center",
     justifyContent: "center",
   },
-  ring: { borderWidth: 1, borderColor: color.glassRim },
+  square: { borderRadius: radius[12] },
+  brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
   off: { opacity: opacity.off },
-})
+}))

@@ -1,4 +1,4 @@
 ---
 category: Navigation
 ---
-A page's head: a round back button at the start and the page's title, held at the center by a spacer the button's width at the end. The New request page uses it.
+A page's head: a round back button, then the page's title beside it. The Receive and Contacts pages use it. With `closes`, a close button takes the back button's place, for a page that opens over the others, such as the scanner.

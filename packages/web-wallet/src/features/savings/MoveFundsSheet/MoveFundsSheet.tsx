@@ -5,15 +5,14 @@ import {
   assetUsd,
   bestEffort,
   holdingUsd,
-  savingsPaybackYears,
   savingsVaultSwapGain,
   UNREAD,
-  useStore,
   type MoveQuote,
   type SavingsDirection,
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -24,7 +23,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
-import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
+import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import {
@@ -45,42 +44,45 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
-import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
+import {
+  useCurrentOperation,
+  useUserFlowActive,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
-import { mainTransferAsset } from "../../withdraw/withdrawAssets"
-import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
+import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
+import { LimitNotice } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
   sharesBurnMax,
   withdrawalLimitProblem,
   withdrawalMaxAtomic,
-} from "../../limits/withdrawalLimit"
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
-import { moveOperationId } from "../movesSession"
-import { holdingRow, type HoldingRowView } from "../holdingRows"
+import { moveOperationId } from "@obsidion/wallet-features/flows/savings/movesSession"
+import {
+  holdingRow,
+  type HoldingRowView,
+  moveInLine,
+  moveLine,
+  moveLines,
+  type SavingsPosition,
+} from "@obsidion/front-core"
+import type { HoldingWords } from "../../../config/env"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
-import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
-import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
-import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../session/session"
+import { moveNowEta } from "@obsidion/front-core"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
+import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useSession, openedSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
-import copy from "./MoveFundsSheet.copy"
+import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 const QUOTE_DEBOUNCE_MS = 400
-
-/** A payback time in the unit that fits: days under two months, months under two years, else years. */
-function paybackLabel(years: number): string {
-  const unit = (count: number, word: "day" | "month" | "year") =>
-    fmt(copy.payback[count === 1 ? word : (`${word}s` as const)], { count })
-  if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
-  if (years < 2) return unit(Math.round(years * 12), "month")
-  return unit(Math.round(years), "year")
-}
-
-/** The sheet says how long a move in takes to earn back its fee, and warns past a year. */
-const PAYBACK_WARNING_YEARS = 1
 
 /** What the confirm step says a move takes while the live timing has not loaded. */
 const FALLBACK_ESTIMATE = copy.fallbackEstimate
@@ -134,7 +136,7 @@ const NO_TARGETS: readonly string[] = []
 const MAIN = "main"
 
 /** A vault by the profile's name for it, else its asset's. */
-const vaultName = (vault: HoldingRowView | undefined) =>
+const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
   vault?.words?.rateName ??
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
@@ -171,8 +173,8 @@ export function MoveFundsSheet({
   holdingId?: string
   onClose: () => void
 }) {
-  const txAmountCap = useTxAmountCap()
   const session = useSession()
+  const txAmountCap = useTxAmountCap(session)
   const savings = useStore(session.savingsLine)
   // Lines the profile no longer lists only let their shares leave.
   const exitOnly = !moveInLine(savings) && savings.lines.length > 0
@@ -213,7 +215,7 @@ export function MoveFundsSheet({
   )
   const wallet = useStore(session.balances.view)
   const [maxed, setMaxed] = useState(false)
-  const [phase, setPhase] = useState<"amount" | "vault" | "confirm" | "working">("amount")
+  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   /** Which asset chip's choices are open. The From and To labels stay labels. */
   const [menu, setMenu] = useState<"from" | "to">()
   const [priced, setPriced] = useState<{
@@ -237,10 +239,10 @@ export function MoveFundsSheet({
     records.some((r) => r.operationId === running?.operationId),
   )
   const outcome = useProvingOutcome("savings")
-  const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busy = useUserFlowActive(useSession())
+  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
 
   const from = direction === "in" ? copy.main : copy.savings
   const intoSymbol = intoRow?.symbol
@@ -298,7 +300,7 @@ export function MoveFundsSheet({
       ? ""
       : `${line?.id}:${intoFigures?.line.id ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
       !key ||
@@ -344,7 +346,7 @@ export function MoveFundsSheet({
       }
       throw new WalletError("savings.feeUnsettled")
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const timer = setTimeout(() => {
       priceMove()
         .then(
@@ -416,41 +418,23 @@ export function MoveFundsSheet({
     ? { text: shown }
     : undefined
   const rate = row?.rate
-  const payback =
-    direction === "in" && quoted && rate !== undefined
-      ? savingsPaybackYears(quoted.net, quoted.fee, rate)
-      : undefined
-  const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const intoRate = intoRow?.rate
   const gain =
     quoted && rate !== undefined && intoRate !== undefined
-      ? savingsVaultSwapGain(quoted.net, quoted.fee, rate, intoRate)
+      ? savingsVaultSwapGain(quoted.net, rate, intoRate)
       : undefined
   // A swap names both rates: what it gains, or that the vault it lands in earns less.
   const rateNote =
     !quoted || rate === undefined || intoRate === undefined
       ? undefined
-      : !gain
+      : gain === undefined
       ? fmt(copy.switchNote.lower, { from: apyPercent(rate), to: apyPercent(intoRate) })
-      : Number.isFinite(gain.paybackYears)
-      ? fmt(copy.switchNote.higher, {
+      : fmt(copy.switchNote.higher, {
           from: apyPercent(rate),
           to: apyPercent(intoRate),
           amount: usdAtomicFloor(quoted.net),
-          gain: usdAtomic(gain.yearly),
-          fee: usdAtomic(quoted.fee),
-          time: paybackLabel(gain.paybackYears),
+          gain: usdAtomic(gain),
         })
-      : undefined
-  const paybackLine =
-    payback !== undefined && Number.isFinite(payback) && rate !== undefined && quoted?.fee
-      ? fmt(slowPayback ? copy.payback.slow : copy.payback.line, {
-          apy: apyPercent(rate),
-          amount: usdAtomic(quoted.net),
-          time: paybackLabel(payback),
-          fee: usdAtomic(quoted.fee),
-        })
-      : undefined
   // Names a vault under Savings' side of the review; a swap heads each side with its vault.
   const vaultFact = (vault: typeof row) => {
     const vaultSwapping = intoRow !== undefined
@@ -566,21 +550,18 @@ export function MoveFundsSheet({
     outcome.finish()
     onClose()
   }
-  const dismiss =
-    phase === "working" ? undefined : phase === "vault" ? () => setPhase("amount") : onClose
+  const dismiss = phase === "working" ? undefined : onClose
   // Out of a vault that can swap, the move picks where it lands.
   const routed = destinations.length > 0
   // The swap's amount step brings its own head.
   const widget = phase === "amount" && routed
-  const title =
-    phase === "vault" ? copy.title.vault : routed ? copy.title.route : copy.title[direction]
+  const title = routed ? copy.title.route : copy.title[direction]
   const pickSource = (id: string) => {
     setChosen(id)
     // A destination the new source cannot swap into is dropped, not kept for later.
     if (into && !session.vaultSwapTargets.get().get(id)?.includes(into)) setInto(undefined)
     setMaxed(false)
     setMenu(undefined)
-    setPhase("amount")
   }
   const pickDestination = (id: string) => {
     setInto(id === MAIN ? undefined : id)
@@ -597,8 +578,7 @@ export function MoveFundsSheet({
     testId: `move-change-${side}`,
     onPick: () => setMenu((open) => (open === side ? undefined : side)),
     onDismiss: () => setMenu(undefined),
-    menu:
-      menu === side ? <PickerList selected={selected} onPick={onPick} items={items} /> : undefined,
+    menu: menu === side ? { label: copy[side], items, selected, onPick } : undefined,
   })
   const toItems: PickerItem[] = [
     {
@@ -687,7 +667,9 @@ export function MoveFundsSheet({
             <>
               {limitLine}
               {protocolFee}
-              {rateNote && <Warning tone={gain ? "info" : "warning"} title={rateNote} />}
+              {rateNote && (
+                <Warning tone={gain === undefined ? "warning" : "info"} title={rateNote} />
+              )}
             </>
           }
           button={{
@@ -704,7 +686,7 @@ export function MoveFundsSheet({
       {phase === "amount" && !routed && (
         <>
           <div className="ww-fund__fields">
-            <MoveVault row={row} choices={choices} onChange={() => setPhase("vault")} />
+            <MoveVault row={row} choices={choices} onPick={pickSource} />
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{fmt(copy.amountFrom, { account: from })}</span>
               <span>
@@ -773,13 +755,9 @@ export function MoveFundsSheet({
                 <Spinner size={12} color="currentColor" /> {copy.gettingFee}
               </p>
             )}
-            {rateNote && <Warning tone={gain ? "info" : "warning"} title={rateNote} />}
-            {paybackLine &&
-              (slowPayback ? (
-                <Warning tone="warning" title={paybackLine} />
-              ) : (
-                <p className="ww-sheet__note">{paybackLine}</p>
-              ))}
+            {rateNote && (
+              <Warning tone={gain === undefined ? "warning" : "info"} title={rateNote} />
+            )}
           </div>
           <PrimaryGradientButton
             title={copy.review}
@@ -789,8 +767,6 @@ export function MoveFundsSheet({
           />
         </>
       )}
-
-      {phase === "vault" && <MoveVault row={row} choices={choices} onPick={pickSource} />}
 
       {phase === "confirm" && (
         <>

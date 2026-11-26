@@ -8,12 +8,17 @@ import { setIdentity } from "../../support/identity"
 import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
 
 const ONE_KEY = word(10)
-vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/openRegistration")>()),
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
-}))
-vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock(
+  "../../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => false,
+  }),
+)
+vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
 vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
@@ -26,12 +31,14 @@ vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
 }))
 
 const { ActionGate, ContactRoute } = await import("../../../src/App")
-const { useActionGuard } = await import("../../../src/features/actionGate")
+const { useActionGuard } = await import("@obsidion/wallet-features/flows/useActionGate")
 const { useBalanceMovingPause } = await import(
-  "../../../src/features/backupPasskey/balanceMovingPause"
+  "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 )
-const { setUpgradeStatus } = await import("../../../src/features/migration/migrationDialog")
-const { checkUpgradeLock } = await import("../../../src/features/migration/upgradeLock")
+const { setUpgradeStatus } = await import(
+  "@obsidion/wallet-features/flows/migration/upgradeStatus"
+)
+const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
 
 const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
@@ -39,7 +46,9 @@ const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
 const { openTestSession } = await import("../../support/session")
 const { defaultConfig } = await import("../../support/page")
-const { closeSession } = await import("../../../src/session/session")
+const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
+const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
+const { closeSession, useSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
@@ -47,8 +56,8 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock(defaultConfig, TWO_KEY)
-    await checkUpgradeLock(defaultConfig, ONE_KEY)
+    await checkUpgradeLock(lockPage, TWO_KEY)
+    await checkUpgradeLock(lockPage, ONE_KEY)
     localStorage.clear()
     rotations = testRotations()
     openTestSession({ backupRotations: rotations })
@@ -127,7 +136,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await save(moving())
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
-      guard = useActionGuard()
+      guard = useActionGuard(useSession(), false)
       return null
     }
     await render(<Probe />)
@@ -150,7 +159,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await setIdentity({ address: ONE_KEY, handle: "taga" })
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
-      guard = useActionGuard()
+      guard = useActionGuard(useSession(), false)
       return null
     }
     await render(<Probe />)
@@ -171,7 +180,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await save(moving())
     let pause!: ReturnType<typeof useBalanceMovingPause>
     function Probe() {
-      pause = useBalanceMovingPause()
+      pause = useBalanceMovingPause(useSession())
       return null
     }
     await render(<Probe />)

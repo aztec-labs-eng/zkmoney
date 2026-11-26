@@ -7,7 +7,7 @@ import { setIdentity } from "../../../support/identity"
 import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
 
 const useSponsoredRailPending = vi.fn()
-vi.mock("../../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock("../../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending,
 }))
 vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
@@ -17,11 +17,12 @@ vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
-const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
-  "../../../../src/features/migration/migrationDialog"
+const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { migrationDialogReason, useMigrationDialogRequest } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
 const { checkUpgradeLock, markCreatedHere } = await import(
-  "../../../../src/features/migration/upgradeLock"
+  "@obsidion/wallet-features/flows/migration/upgradeLock"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
@@ -29,6 +30,8 @@ const { activeNamespace, closeSession, switchSession } = await import(
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
 const { testPage, testCore, defaultConfig } = await import("../../../support/page")
+const { platformStorage } = await import("../../../../src/platform/storage/platformStorage")
+const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
 beforeEach(
   () =>
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).registrations
@@ -42,8 +45,8 @@ describe("gates on the wallet's flows", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock(defaultConfig, "0xabc")
-    await checkUpgradeLock(defaultConfig, "0xdef")
+    await checkUpgradeLock(lockPage, "0xabc")
+    await checkUpgradeLock(lockPage, "0xdef")
     await openTestSession().registrations.ready
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
@@ -125,7 +128,7 @@ describe("gates on the wallet's flows", () => {
 
     it("never holds an account current on this version", async () => {
       await setIdentity({ address: "0xdef", handle: "tagb" })
-      markCreatedHere(defaultConfig, "0xdef")
+      markCreatedHere(lockPage, "0xdef")
       setUpgradeStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("send screen")

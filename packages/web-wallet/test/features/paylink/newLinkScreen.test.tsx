@@ -27,7 +27,9 @@ vi.mock("../../../src/ui/PayModalChrome", () => ({
     onBack ? <button onClick={onBack}>Back</button> : null,
 }))
 const deps = {}
-vi.mock("../../../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
+vi.mock("../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
+  usePaylinkDeps: () => deps,
+}))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
 type Stage = (s: string) => void
@@ -50,7 +52,7 @@ const createSponsoredLink = vi.fn(
   }),
 )
 const voucherAvailable = vi.fn(async () => true)
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   voucherAvailable: () => voucherAvailable(),
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   hasPendingDeposits: () => false,
@@ -62,7 +64,7 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
 const ticket = vi.hoisted(() => ({
   offer: null as { threshold: string; schedule: { fee: string; minDeposit: string } } | null,
 }))
-vi.mock("../../../src/features/paylink/goldenTicketOffer", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/useGoldenTicketOffer", () => ({
   useGoldenTicketOffer: () => ({ offer: ticket.offer, failed: false, retry: () => {} }),
 }))
 
@@ -81,7 +83,8 @@ describe("NewLinkScreen", () => {
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     openTestSession({
-      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 }).readonly,
+      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 })
+        .readonly,
       balances: balancesOf({ main: 100n * 10n ** 18n, readThisSession: true, known: true }),
     })
     container = document.createElement("div")

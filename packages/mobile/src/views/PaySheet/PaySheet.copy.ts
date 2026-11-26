@@ -1,51 +1,69 @@
 /** `{amount}` is dollars and `{tag}` a tag with its @. */
 export const copy = {
   tag: {
-    title: "Send",
-    subtitle: "@{tag}.zk.money",
-    submit: "Send funds",
-    confirm: "Confirm & send",
+    title: "Send to @{tag}",
+    subtitle: "{tag}.zk.money",
+    submit: "Send",
+    submitAmount: "Send {amount}",
   },
-  link: { title: "Send via paylink", submit: "Next", confirm: "Create paylink" },
+  link: {
+    title: "Send a paylink",
+    subtitle: "Anyone with the link can claim it, no address needed.",
+    submit: "Create paylink",
+    /** Under the button. */
+    note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
+  },
   amount: "Amount",
-  available: "Available:",
+  /**
+   * Under the amount, `{amount}` in dollars: what can be spent, the balance less a payment still
+   * waiting for its block.
+   */
+  available: "Available: {amount}",
+  /** The figure while the wallet page's eye hides it. */
+  hidden: "$••••••",
+  /** What VoiceOver says for it. */
+  hiddenSpoken: "Hidden",
   checking: "Checking balance…",
-  max: "MAX",
-  note: "Add note (optional)",
-  notePlaceholder: "e.g. dinner",
-  overspent: "Balance not enough",
+  max: "Max",
+  note: "Message",
+  notePlaceholder: "Add a message (optional)",
+  overspent: "Not enough available",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-  rows: {
-    type: "Type",
-    amount: "Amount",
-    fee: "Fee",
-    expiry: "Expiry",
-    note: "Note",
-    from: "From",
-    recipient: "Recipient",
+  /** From the tap until a send's passkey answers, or until the node has a paylink. */
+  wait: {
+    beat: {
+      /** While the page holds the payment until the last one is in a block. */
+      landing: "Waiting for your last payment to land…",
+      preparing: "Preparing transaction…",
+      passkey: "Confirm with your passkey",
+      proving: "Proving privately…",
+      sending: "Sending to the network…",
+    },
+    creating: "Creating a {amount} paylink",
+    /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
+    slow: "Taking longer than usual · {time}",
+    slowSpoken: "Taking longer than usual, {time}",
+    slowWhy: "The first payment after you sign in takes the longest.",
+    /** What VoiceOver calls the button that closes the sheet while it waits for the last payment. */
+    close: "Close",
+    /** The last payment failed while this one waited for it: it goes only if sent anyway. */
+    held: {
+      title: "Your last payment didn't go through",
+      send: "Send anyway",
+      cancel: "Cancel",
+    },
   },
-  send: "Send",
-  free: "Free",
-  /** How long a paylink can be claimed: the engine's `CLAIM_WINDOW_SECONDS` (mobile-engine payments.ts). */
-  expiry: "30 days",
-  /** A paylink with no sponsored cash-out to Ethereum. */
-  needsAccount: "Needs a zk.money account",
-  working: {
-    stage: "Preparing transaction…",
-    hint: "Confirm with your passkey when asked.",
-    warn: [
-      "Keep the app open until it's sent.",
-      "Closing it stops the transaction. Your funds stay where they are.",
-    ],
-  },
-  sent: { title: "On its way", lead: "To {tag}" },
   ready: {
-    title: "Your paylink is ready",
-    keep: "Share it now. The app doesn't keep your paylinks.",
+    title: "Paylink ready",
+    lead: "Anyone with this link can claim {amount}. Only share it with the person you're paying.",
+    /** What VoiceOver calls the paylink's code. */
+    code: "Paylink code",
     share: "Share",
     shareText: "I sent you {amount} on zk.money",
     copy: "Copy paylink",
     copied: "Copied!",
+    /** Under the buttons. */
+    note: "If it isn't claimed, cancel it from Activity to get your money back.",
     /** Asked before leaving a paylink that was never shared. */
     leave: {
       title: "Leave without sharing?",
@@ -54,5 +72,20 @@ export const copy = {
       leave: "Leave",
     },
   },
-  done: "Done",
+  /** The demo's words: its payments run on sample funds, and nothing is sent. */
+  demo: {
+    /** Over the title. */
+    pill: "Demo",
+    /** Under the button, in place of the paylink's note. */
+    note: "This is a demo. Nothing is sent, and no money moves.",
+    /** The passkey step, which the demo simulates. */
+    passkey: {
+      title: "Simulated passkey approval",
+      line: "In the real app, your passkey approves this.",
+    },
+    ready: {
+      note: "This is a demo paylink. It opens nothing, and nobody can claim it.",
+      shareText: "A zk.money demo paylink for {amount}. It opens nothing.",
+    },
+  },
 }

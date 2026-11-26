@@ -1,6 +1,6 @@
 ---
 category: Buttons
 ---
-The app's counterpart of the web design system's `PrimaryGradientButton`: a 56-point capsule with a label and an optional icon. `gradient` (the default) is the brand gradient, for a surface's one main action. `secondary` is the quieter translucent fill, for "Got it" or for Share beside a gradient Copy.
+The redesign's 48-point capsule button, with a label and an optional icon before it. `gradient` (the default) is the action gradient, for a surface's one main action. `secondary` is the quieter control fill, for "Got it", or for Send beside a gradient Receive.
 
-A disabled gradient button fades its gradient and label; a disabled secondary one fades whole. Keep one gradient button per surface.
+A disabled button fades whole. `busy` says its action runs, as while the passkey sheet is up: a spinner takes the icon's place and the button takes no press, without fading. A busy button is usually `secondary`, since the spinner is lost on the gradient. Keep one gradient button per surface.

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { serviceStatus, useStore } from "@obsidion/front-core"
+import { chainOf, serviceStatus, stashClaimLink } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
@@ -15,16 +16,18 @@ import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
-import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"
-import { seededLink, watchLink } from "./linkStatus"
-import { usePolledChainSeconds } from "./chainTime"
-import { withExpiry } from "./claimWindow"
-import type { PaymentLink } from "./types"
-import { useShortLinkLookup } from "../shortLinks"
-import { chainOf, useSession } from "../../session/session"
+import {
+  EmailPaylinkUnsupportedError,
+  emitLinkOpened,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { seededLink, watchLink } from "@obsidion/wallet-features/flows/paylink/linkStatus"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
+import { useSession } from "../../session/session"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -99,10 +102,11 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
-      return [fragment ? seededLink(session.page.config, fragment) : null, false]
+      return [fragment ? seededLink(session.page, fragment) : null, false]
     } catch (e) {
       return [null, e instanceof EmailPaylinkUnsupportedError]
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   }, [fragment])
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
   const { identity, device } = session
@@ -112,7 +116,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   )
   const handoff = !visitor && decoded !== null
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!handoff) return
     stashClaimLink(tabStash, fragment)
@@ -121,35 +125,38 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   // Fetched while the PXE registers the escrow's class, which needs no network: the simulator's
   // wasm, and the token and ClaimFPC artifacts an unclaimed link's reads register next.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (handoff || !decoded) return
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     void session.page.noirWasm().catch(() => {})
     for (const contract of [DEFAULT_CONTRACTS.oxideToken, DEFAULT_CONTRACTS.claimFpc]) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       void getHardcodedArtifact(contract).catch(() => {})
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   }, [handoff, decoded])
 
   // Claim-funnel top for the visitor page; a handoff mount stays silent — useClaimLinkFlow emits.
   const openedFragment = useRef<string>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (handoff || !decoded || !rollupAddress || openedFragment.current === fragment) return
     openedFragment.current = fragment
-    emitLinkOpened(rollupAddress, fragment)
-  }, [handoff, decoded, fragment, rollupAddress])
+    emitLinkOpened(session.page.platform.telemetry, rollupAddress, fragment)
+  }, [handoff, decoded, fragment, rollupAddress, session])
 
   // Status needs only wallet + contracts, no passkey: the visitor page says when the link is
   // already claimed.
   const statusReadable = !!rollupAddress && contracts
   const [status, setStatus] = useState<PaymentLink | null>(null)
-  const chainNow = usePolledChainSeconds()
+  const chainNow = usePolledChainSeconds(session)
   // Settled either way: the visitor page's voucher read waits on it, and a failed check must not
   // hold that read forever.
   const [statusSettled, setStatusSettled] = useState(false)
   const [noteMissed, setNoteMissed] = useState(false)
   const [statusAttempt, setStatusAttempt] = useState(0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (handoff || !decoded || !statusReadable) return
     setStatusSettled(false)
@@ -166,7 +173,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
         (e: unknown) => {
           showReportableError(e, "paylink:status", {
             message: `Could not check the link's status: ${
-              // eslint-disable-next-line local/message-in-state -- ZKM-1806
+              // eslint-disable-next-line local/message-in-state -- ZKM-1942
               e instanceof Error ? e.message : String(e)
             }`,
           })

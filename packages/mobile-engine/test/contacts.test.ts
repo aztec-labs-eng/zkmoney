@@ -6,7 +6,7 @@ import {
   type RecordSet,
   type RegistryTagResolution,
   type Transaction,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { openContacts } from "../src/app/contacts"
 

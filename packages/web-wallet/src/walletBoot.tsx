@@ -6,12 +6,13 @@ import { lazy, Suspense, useState } from "react"
 import type { Pace } from "@obsidion/core/cadence"
 import { queries, type QueryEntry } from "@obsidion/front-core"
 import { demoScenario } from "./dev/demoFlag"
-import { markInAppBrowser } from "./features/identity/inAppHost"
+import { markInAppBrowser } from "./platform/inAppHost"
 import { warmBoot } from "./bootWarmup"
-import { documentVisible, openPage, type PageBoot } from "./app/sessionDeps"
+import { openPage, type PageBoot } from "./app/sessionDeps"
 import { claimActiveTab } from "./ActiveTabGate/ActiveTabGate"
-import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
+import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { pagePace } from "./platform/pagePace"
+import { documentVisible } from "./platform/browserPlatform"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.

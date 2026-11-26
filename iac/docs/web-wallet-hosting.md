@@ -50,7 +50,7 @@ Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.s
 
 The script:
 
-1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair.
+1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair, and holds no source map ([Source maps](#source-maps)).
 2. Rolls the svc proxy Lambda code from `iac/modules/app-tier/modules/web-wallet/lambda/index.mjs`.
 3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html` and `pay.html`, then `index.html` last.
 4. Removes any maintenance-page copies.
@@ -109,6 +109,44 @@ If the sqlite runtime changed between the two releases, restore `assets/sqlite3.
 
 If the CDN itself is down, users can run the desktop launcher, which serves the bundle locally.
 
+## Source maps
+
+A source map lets Sentry show the wallet's source lines in an error report, instead of positions in the built bundle. Reports reach Sentry through zkmoney-api ([services](services.md)). The browser never loads a map and never contacts Sentry.
+
+- **Build.** Every build through `deployctl web prepare`, and so every `Deploy zkMoney` run, makes source maps and moves them from `packages/web-wallet/dist` to `packages/web-wallet/dist-source-maps`, beside a `release` file that holds the build's `VITE_APP_VERSION`. The built JavaScript names no map, so `dist` holds the same bytes as a build without maps. PR previews and the desktop launcher build no maps.
+- **Publish.** No map reaches the CDN: `dist` holds none, and the publish script refuses a bundle that holds one.
+- **Upload.** After the deploy, `Deploy zkMoney` runs [`packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh`](../../packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh). It creates a Sentry release named after the build's `release` file, which a deploy run sets to its commit, and uploads the built JavaScript with its maps to it, as one bundle of about 76 MB. It runs for dev, staging and prod, and not for a playground deployment. A failed upload leaves the deploy green.
+
+Sentry finds a report's maps by two values that the report carries: its release, which is the commit of the build, and the path of each frame, such as `/assets/index-abc.js`.
+
+### Turn the upload on
+
+Set both in the tier's GitHub environment (`dev`, `staging` or `production`):
+
+| Setting | Kind | Value |
+| --- | --- | --- |
+| `SENTRY_AUTH_TOKEN` | Secret | An organization token of the Sentry organization that holds the project. Create it in Sentry under Settings > Developer Settings > Organization Tokens. Sentry limits such a token to CI tasks such as this upload. |
+| `SENTRY_PROJECT` | Variable | The slug of the project that receives the tier's error reports |
+
+With either unset, the step uploads nothing and says so in a notice. The script refuses a personal token, and a token of an organization outside sentry.io's US region, where the reports are kept.
+
+### Check an upload
+
+The step's log ends with the upload report: the release, and each script with the map it points to. In Sentry, the project's Source Maps settings list the bundle under that release. A report sent from that release then shows source files and lines in its stack trace.
+
+When the step fails, that release's reports keep their bundle positions, and the next deploy uploads its own maps. To upload the failed release's maps, dispatch `Deploy zkMoney` with only `web_wallet` on the same commit. The run builds and publishes that commit's wallet again before it uploads, so use it only while the tier still serves that commit. A prod dispatch builds `main`, so it repeats the release only while `main` is still at the release's commit.
+
+### Upload from a workstation
+
+After a deploy from a workstation, upload the maps of the bundle it built: `deployctl` does not. Build that bundle with `VITE_APP_VERSION` set to the commit: its reports carry that value as their release, and the script refuses a bundle built without it. With `sentry-cli` 3.8.2 on `PATH`, and `SENTRY_AUTH_TOKEN` and `SENTRY_PROJECT` exported:
+
+```sh
+VITE_APP_VERSION="$(git rev-parse HEAD)" pnpm deployctl web prepare --target $ENV
+packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh
+```
+
+These maps resolve reports from the bundle built with them. They resolve a CI deploy's reports only if the build reproduces that bundle's file names, which change with any baked setting.
+
 ## The svc proxy
 
 A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
@@ -134,6 +172,8 @@ The proxy runs in the VPC, so its calls to `api.<zone>` leave through the tier's
 
 An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex, which serves nothing else.
 
+List the app under both `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls`, as Google's credential sharing guide does. With `get_login_creds` alone, Google Play services 26.45 on a Pixel 7a refused the keyboard prototype's requests with `[50152] RP ID cannot be validated`, although Google's `assetlinks:check` reported the app linked. `android_apps` grants the first and `android_link_apps` the second. An app without link intent filters opens no links through `handle_all_urls`.
+
 The apex is served by [`iac/apex`](../apex/README.md). Its `android_apps` lists the apps per tier, and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
 
 Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://staging.zk.money&relation=delegate_permission/common.get_login_creds`.
@@ -156,6 +196,19 @@ A link opens the iOS app instead of Safari only when its host's `/.well-known/ap
 | the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `ios_link_apps`) | `/p`, `/r`, `/connect`, `/pay/<tag>` | the same |
 
 The paths are the wallet's link pages and the apex's short-link redirects. Every other wallet page, `/claim` included, stays in the browser. A link's fragment never reaches either host.
+
+## Android app links
+
+A link opens the Android app instead of the browser only when the app's intent filter names the host and path, and the host's `/.well-known/assetlinks.json` lists the app's package and signing-key fingerprint under `delegate_permission/common.handle_all_urls`. Android (12 and later) fetches each host's file without credentials or redirects when the app is installed, and verifies every host on its own. The paths live in the app's intent filters (`packages/mobile/app.config.ts`), the same as the AASA's.
+
+| Host | Answered by | App |
+| --- | --- | --- |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | staging: `money.zk.mobile.staging`; prod and dev: none yet |
+| the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `android_link_apps`) | the same |
+
+Each entry carries the fingerprint of the key that signs the installed app: the team's staging key for the staging build. The store build, `money.zk.mobile`, joins on prod with Google Play's app signing key (not the upload key) once that key is known. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+
+Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 
 ## PR previews
 

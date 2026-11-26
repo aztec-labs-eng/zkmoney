@@ -1,30 +1,55 @@
-import { StyleSheet, Text, View } from "react-native"
+import { Text, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
-import { color, gradient, radius, type } from "./tokens"
+import { radius, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface DiscProps {
   icon?: IconName
   letter?: string
   size?: number
-  /** `glass` is the web's `IconCircle`, a search result's mark. */
-  tone?: "brand" | "avatar" | "glass"
+  /**
+   * `control` is a search result's quiet mark. `warn` and `bad` put the icon in that color on the
+   * control fill, as a notice that something waits or went wrong.
+   */
+  tone?: "brand" | "control" | "warn" | "bad"
+  /** `tile` is an option's mark: a rounded square. */
+  shape?: "round" | "tile"
 }
 
-/** A disc holding an icon or a letter: an avatar, a badge, the paylink mark. */
-export function Disc({ icon, letter, size: diameter = 52, tone = "brand" }: DiscProps) {
-  const fill = tone === "glass" ? styles.glass : { backgroundImage: gradient[tone] }
+/** A disc holding an icon or a letter: a badge, an option's mark, the check on a finished payment. */
+export function Disc({
+  icon,
+  letter,
+  size: diameter = 52,
+  tone = "brand",
+  shape = "round",
+}: DiscProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
+  const ink = tone === "brand" ? color.white : tone === "control" ? color.textPrimary : color[tone]
   return (
-    <View style={[styles.disc, { width: diameter, height: diameter }, fill]}>
-      {icon && <Icon name={icon} size={diameter / 2} color={color.white} />}
+    <View
+      style={[
+        styles.disc,
+        { width: diameter, height: diameter },
+        tone === "brand" ? styles.brand : styles.control,
+        shape === "tile" && styles.tile,
+      ]}
+    >
+      {icon && <Icon name={icon} size={diameter / 2} color={ink} />}
       {letter && (
-        <Text style={[styles.letter, { fontSize: diameter * 0.42 }]}>{letter.toUpperCase()}</Text>
+        <Text style={[styles.letter, { fontSize: diameter * 0.42, color: ink }]}>
+          {letter.toUpperCase()}
+        </Text>
       )}
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   disc: { borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
-  glass: { backgroundColor: color.pill },
-  letter: { fontFamily: type.title.fontFamily, color: color.white },
-})
+  brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
+  control: { backgroundColor: color.control },
+  tile: { borderRadius: radius[8] },
+  letter: { fontFamily: type.title.fontFamily },
+}))

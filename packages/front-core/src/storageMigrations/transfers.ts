@@ -6,11 +6,11 @@
 import { parseUnits } from "viem"
 import type { PaylinkTransaction, Transaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
-import type { Database, Write } from "../engine/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError, type Failure } from "../engine/errors"
-import { moveLinksOut } from "../engine/paylinks"
-import { decodeRecord, encodeRecord } from "../engine/persistentStore"
-import { transferTransition } from "../engine/transferTransition"
+import { moveLinksOut } from "../engine/paylinks/paylinks"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
+import { transferTransition } from "../engine/transfers/transferTransition"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 
 /** Where builds before version 5 kept the rows, as the `activity` store at versions 1 to 4. */

@@ -1,13 +1,13 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   claimSipaDeposits,
-  createContacts,
   createOxideL1Reader,
   createOxideTeeSignerSource,
   createSipaDeposits,
@@ -16,8 +16,7 @@ import {
   deriveBootstrapKey,
   deriveStealthKey,
   keyedService,
-  memoryStore,
-  openTeeSigner,
+  accountContacts,
   portalTokenImmutables,
   resolveTagViaRegistry,
   scanSipaDeposits,
@@ -26,11 +25,11 @@ import {
   within,
   type Database,
   type QueryFactory,
+  type ReadonlyStore,
   type SipaRow,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   DEFAULT_CONTRACTS,
-  PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
   predictAccountAddressLocally,
@@ -47,7 +46,10 @@ import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
+import type { PaymentStage } from "./paymentStage"
+import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
+import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
@@ -69,13 +71,22 @@ export interface WalletContext {
   linkOrigin: string
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
+  /** What each account's Session reads of the page. */
+  page: MobilePage
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
 export interface PageDeps {
   query: QueryFactory
   now: () => number
+  pace: Pace
+  /** Whether the app is in front: the page's polls pause while it is not. */
+  visible: ReadonlyStore<boolean>
+  /** The domain the account's passkeys belong to. */
+  rpId: string
   sign?: NativeSign
+  /** Hears the account's signer, which moves the payment's stage. */
+  payment: Pick<PaymentStage, "hear">
 }
 
 type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
@@ -156,12 +167,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    * The account in the PXE, with its token. A fresh PXE holds neither the senders the account's
    * notes are tagged by nor the token's immutables, and reads a balance of zero without them.
    */
-  const open = async (tuple: OxideEnvTuple, found: SignedIn): Promise<OpenedAccount> => {
+  const open = async (
+    tuple: OxideEnvTuple,
+    found: SignedIn,
+    tag: string,
+  ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
       key.subarray(32),
-      passkeySigner(page.sign, key),
+      passkeySigner(page.sign, key, page.payment.hear),
       found.passkeys,
     )
     const account = await wallet.createObsidionAccount(found.msk, provider)
@@ -203,40 +218,31 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deriveBootstrapKey(found.msk).address,
     )
 
-    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
-    const teeWanted = memoryStore(false)
-    const teeSigner = openTeeSigner(
-      createOxideTeeSignerSource({
-        l1RpcUrl: ctx.l1RpcUrl,
-        l1Chain: defineChain({
-          id: l1ChainId,
-          name: "L1",
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
-        }),
-        getTuple: () => tuple,
-        oxideClient: () => contracts.getOxideClient(),
+    const teeSignerSource = createOxideTeeSignerSource({
+      l1RpcUrl: ctx.l1RpcUrl,
+      l1Chain: defineChain({
+        id: l1ChainId,
+        name: "L1",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
       }),
-      teeWanted,
-    )
+      getTuple: () => tuple,
+      oxideClient: () => contracts.getOxideClient(),
+    })
+    const session = openAccountSession(ctx.page, {
+      account,
+      token: main,
+      keys: { secretKey: found.msk, authProvider: provider },
+      teeSignerSource,
+    })
+    const { teeSigner } = session
+    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
     const connected = async () => {
-      teeWanted.set(true)
+      session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
     }
-    const sponsor = keyedService<[], AztecAddress>("sponsorFpc", { retry: "manual" }, async () => {
-      await contracts.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-      const address = await contracts.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-      if (!address) throw new WalletError("config.invalid", "the profile names no SponsorFPC")
-      return address
-    })
-    const paylinks = keyedService<[], PaylinkService>(
-      "paylinks",
-      { retry: "manual" },
-      async () =>
-        new PaylinkService(wallet, account, main, contracts, undefined, await connected()),
-    )
     const registry = {
       publicClient: l1,
       manifestUrl: ctx.oxide.manifestUrl,
@@ -245,28 +251,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
     }
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
-    const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
-    const book = createContacts({ db: accountDb, now: page.now })
+    const book = accountContacts(session)
     const payments = openPayments({
-      node: wallet.node,
       account,
       token: main,
-      prepare: async () => main.setTeeSigner(await connected()),
-      sponsor: () => sponsor().ready(),
-      paylinks: () => paylinks().ready(),
-      pace: wallet.pace,
       resolveTag,
-      contacts: book,
-      msk: found.msk,
-      ...(found.tag && { tag: found.tag }),
-      network,
+      tag,
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       now: page.now,
     })
 
     const activity = openActivity({
-      db: accountDb,
+      db: session.db,
+      transfers: session.transfers,
+      links: session.paylinks,
+      operations: session.operations,
       now: page.now,
       wallet,
       account,
@@ -275,7 +275,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contracts,
       deposits: store,
       masterSecret: found.msk,
-      ...(found.tag && { tag: found.tag }),
+      tag,
       network,
       nodeUrl: ctx.nodeUrl,
       resolveTag,
@@ -291,10 +291,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     return {
       ...payments,
+      running: session.operations.running,
       activity,
       contacts,
+      bridged: bridgedSession(session, {
+        prepare: connected,
+        tag,
+        networkId: wallet.networkId,
+      }),
       address: recipient.toString(),
-      ...(found.tag && { tag: found.tag }),
+      tag,
       async replayDeposits(signal, reread) {
         const rail = { store, tuple, rows: await rows().read(signal), recipient, signal }
         const scanned = await scanSipaDeposits({
@@ -328,6 +334,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         return claimed.pendingSettlement > 0 ? "settling" : "stored"
       },
       balance: async () => ({ atomic: await main.getBalance(account), symbol, decimals }),
+      close: session.close,
     }
   }
 
@@ -338,7 +345,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: held.some((other) => !same(other.address.toString(), found.address)),
-        open: () => open(tuple, found),
+        ...(found.tag && { tag: found.tag }),
+        name: found.name,
+        open: (tag) => open(tuple, found, tag),
       }
     },
   }

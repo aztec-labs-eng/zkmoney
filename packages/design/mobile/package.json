@@ -6,12 +6,15 @@
   "main": "index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "node --test \"*.test.ts\""
+    "test": "node --test \"*.test.ts\"",
+    "tab-icons": "node scripts/tab-icons.mjs"
   },
   "peerDependencies": {
+    "@expo/ui": "~58.0.29",
     "react": "19.3.0",
     "react-native": "0.88.1",
     "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1",
     "react-native-svg": "15.16.0",
     "uqr": "0.1.3"
   },

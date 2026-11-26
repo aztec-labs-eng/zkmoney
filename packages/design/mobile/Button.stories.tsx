@@ -19,6 +19,10 @@ export const WithIcon: Story = { args: { icon: "share-forward", title: "Share li
 
 export const Secondary: Story = { args: { buttonStyle: "secondary", title: "Got it" } }
 
+export const SecondaryBusy: Story = {
+  args: { buttonStyle: "secondary", title: "Waiting for your passkey…", busy: true },
+}
+
 export const SecondaryOff: Story = {
   args: { buttonStyle: "secondary", title: "Got it", isDisabled: true },
 }

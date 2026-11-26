@@ -1,11 +1,13 @@
 import { useMemo } from "react"
 import { StyleSheet, View } from "react-native"
-import Svg, { Image, Path, Rect } from "react-native-svg"
+import Svg, { Path, Rect } from "react-native-svg"
 import { encode } from "uqr"
+import { BrandTile } from "./BrandTile"
 import { copy } from "./Qr.copy"
 import { GradientSpinner } from "./Spinner"
 import { Text } from "./Text"
-import { color, space } from "./tokens"
+import { space } from "./tokens"
+import { usePalette } from "./theme"
 
 const FINDER = 7
 /** The logo's clear zone as a share of the code's width; ECC level H forgives up to 30% of the area. */
@@ -13,8 +15,9 @@ const LOGO_SHARE = 0.24
 const DOT = 0.44
 
 /**
- * The web wallet's `StyledQr`: round modules, rounded finder corners and the coin in the middle,
- * on white so any camera reads it. `value` is what a scanner gets, unchanged.
+ * The web wallet's `StyledQr`: round modules and rounded finder corners, with the app's tile in the
+ * middle as the redesign draws it, on white so any camera reads it. `value` is what a scanner gets,
+ * unchanged.
  */
 export function Qr({
   value,
@@ -28,6 +31,7 @@ export function Qr({
   busy?: boolean
   label: string
 }) {
+  const { color } = usePalette()
   const art = useMemo(() => {
     let code: ReturnType<typeof encode>
     try {
@@ -80,27 +84,31 @@ export function Qr({
           <Finder key={`${x}-${y}`} x={x} y={y} />
         ))}
         <Path d={art.dots} fill={color.qrDark} />
-        <Rect x={start} y={start} width={logo} height={logo} rx={logo / 2} fill={color.white} />
-        {!busy && (
-          <Image
-            href={require("./assets/coin.webp")}
-            x={start + 0.5}
-            y={start + 0.5}
-            width={logo - 1}
-            height={logo - 1}
-          />
-        )}
+        <Rect x={start} y={start} width={logo} height={logo} fill={color.white} />
       </Svg>
-      {busy && (
-        <View style={styles.busy}>
+      <View
+        style={[
+          styles.middle,
+          {
+            left: (start / n) * size,
+            top: (start / n) * size,
+            width: (logo / n) * size,
+            height: (logo / n) * size,
+          },
+        ]}
+      >
+        {busy ? (
           <GradientSpinner size={size * 0.16} />
-        </View>
-      )}
+        ) : (
+          <BrandTile size={((logo - 1) / n) * size} />
+        )}
+      </View>
     </View>
   )
 }
 
 function Finder({ x, y }: { x: number; y: number }) {
+  const { color } = usePalette()
   return (
     <>
       <Rect x={x} y={y} width={7} height={7} rx={1.75} fill={color.qrDark} />
@@ -111,6 +119,6 @@ function Finder({ x, y }: { x: number; y: number }) {
 }
 
 const styles = StyleSheet.create({
-  busy: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
+  middle: { position: "absolute", alignItems: "center", justifyContent: "center" },
   tooLong: { alignItems: "center", justifyContent: "center", padding: space[12] },
 })

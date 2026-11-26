@@ -1,0 +1,57 @@
+/** `{tag}` is a tag without its @. */
+export const copy = {
+  welcomeBack: "Welcome back, @{tag}",
+  logInLine: "With the passkey on this phone",
+  logInAs: "Log in as @{tag}",
+  /** Any passkey of the domain, on this phone or another device. */
+  anotherPasskey: "Use another passkey",
+  /** The remembered account isn't this person's: create one, or forget it. */
+  notYou: {
+    label: "Not @{tag}?",
+    title: "Not @{tag}?",
+    body: "Create an account, or forget @{tag} on this phone.",
+    forget: "Forget @{tag}",
+    cancel: "Cancel",
+  },
+  closed: "You closed the passkey prompt.",
+  /** passkey-web's title for NoWalletForPasskeyError; the line under it is the error's own words. */
+  noWallet: "No wallet for this passkey",
+  tryAgain: "Try again",
+  /** The landing's title and lead, over a phone that remembers no account. */
+  title: "Money that moves privately",
+  lead: "Pay, get paid and save onchain. Your balance and transactions are private by default.",
+  logIn: "Log in",
+  create: "Create an account",
+  noPasskey: "No zk.money passkey on this phone",
+  noPasskeyLine: "Use a passkey saved on another device, or create an account.",
+  otherDevice: "Use another device",
+  /** The app has no sign-up screen yet. */
+  signUp: {
+    title: "Sign-up isn't in the app yet",
+    body: "This build signs in to an account you already have.",
+  },
+  terms: "TERMS AND CONDITIONS",
+  privacy: "PRIVACY POLICY",
+  /** A build with no way to ask for a passkey. */
+  unavailable: "This build can't ask for a passkey yet.",
+  /** A development build that signs in with a test passkey's recorded answer. */
+  testPasskey: "Development build: signs in with the test passkey.",
+  /**
+   * The passkey carries no @tag, as one made before zk.money wrote names into passkeys, so the
+   * person types it once and the phone remembers it.
+   */
+  needsTag: {
+    title: "Enter your @tag",
+    line: "This passkey doesn't carry your @tag. Enter it once and this phone remembers it.",
+    label: "Your @tag",
+    placeholder: "yourtag",
+    confirm: "Continue",
+    checking: "Checking…",
+    cancel: "Cancel",
+    wrong: "That isn't this account's @tag.",
+  },
+  /** The demo's link, when the way in offers one in place of the hold on the title. */
+  demo: "Try the demo",
+  /** After a sign-out whose delete failed. */
+  dataStayed: "You're logged out, but the app couldn't remove the account's data from this phone.",
+}

@@ -7,13 +7,14 @@ import {
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { sourceChainOpener } from "../../../../platform/sourceChain"
 import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
 import { FrozenDepositRefundModal } from "../FrozenDepositRefundModal"
-import { readStrandedToken } from "../sipaRecovery"
-import copy from "./StrandedRecoveryModal.copy"
+import { readStrandedToken } from "@obsidion/wallet-features/flows/deposit/strandedToken"
+import copy from "@obsidion/wallet-features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal.copy"
 import { errorMessage } from "../../../../errors/catalog"
 
 /**
@@ -56,7 +57,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
           sipa as Address,
           token as Address,
           networkId,
-          previousVersion,
+          previousVersion ? sourceChainOpener(session.page, session.auth) : undefined,
         ),
       )
     } catch (e) {

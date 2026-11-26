@@ -3,7 +3,6 @@ import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   DOMAIN_SEPARATORS,
-  type InstalledPasskey,
   PasskeyEnvelopeError,
   StoredAddressMismatchError,
   answeringKey,
@@ -12,11 +11,20 @@ import {
   envelopeSlot,
   selectRecoveredMsk,
   type Database,
-  type RecoveredCandidates,
+  type AccountPasskeys,
+  type BeginRecoveryResult,
+  isUnsettled,
+  type MismatchVerdict,
+  type Observation,
+  type RecoverResult,
+  type SignInAuth,
+  type SignupAuth,
+  type UnsettledRecovery,
   type WebAuthnData,
   type Write,
   WalletError,
   type SigningReport,
+  type StoredRecoveryMetadata,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -65,7 +73,7 @@ import {
   type BackupSignInFacts,
   type BackupSignInRoute,
   noteBackupSignIn,
-} from "../../features/identity/backupSignIn"
+} from "../../telemetry/backupSignIn"
 import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
@@ -82,7 +90,6 @@ import { writeDeviceKeys, type Device } from "../storage/deviceKeys"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
-  type AlphaAuthService,
   type CommitSecretInput,
   type FeePayerEntry,
   type PrfSlot,
@@ -96,12 +103,7 @@ import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
-import {
-  type PasskeyAnswer,
-  type StoredRecoveryMetadata,
-  WebPasskeyIdentityMap,
-  opensWallet,
-} from "./WebPasskeyIdentityMap"
+import { type PasskeyAnswer, WebPasskeyIdentityMap, opensWallet } from "./WebPasskeyIdentityMap"
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
 const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
@@ -142,53 +144,10 @@ export type RecoverPasskeyRequest = {
   unlock?: boolean
 }
 
-/** Which device answered and its class, kept beside a recovery result the plain result drops. */
-export type Observation = {
-  credentialId: string
-  attachment?: PasskeyAttachment
-  /** The provider this browser's record names for the credential, when it holds one. */
-  recordAaguid?: string
-}
-
-/**
- * A recovery result plus the observation the screens read to diagnose a miss, and, when the key
- * opened the wallet through its envelope, the account and envelope its record keeps and the facts
- * the backup sign-in event reports.
- */
-export type WebRecoverResult = RecoverPasskeyResult & {
-  observed?: Observation
-  backup?: RecoveryMetadata["backup"]
-  backupFacts?: BackupSignInFacts
-  /**
-   * The record's key set when the chain's list has moved past it (a backup added on another
-   * browser): the record still picks the key, by this set and `expectedAddress`; `passkeys` is the
-   * chain's, the entry derives under it, and the record is rewritten to it.
-   */
-  staleSet?: readonly string[]
-  /** The tag a retired rollup's record names for the credential: a hint, never trusted. */
-  usertag?: string
-}
-
-/**
- * A tag's account and the keys L1 lists for it, for a sign-in pinned to that account: the
- * answering credential is matched against the keys, never trusted. `l2Address` is diagnostic only;
- * the anchors name the address.
- */
-export type AccountPasskeys = {
-  account: Address
-  l2Address?: string
-  keys: readonly InstalledPasskey[]
-  /** The credential the user chose among `keys`: the prompt names only it. */
-  chosen?: string
-}
-
-/**
- * What a record-anchored mismatch means for the UI. `wrong-key` is a certain wrong key on this
- * computer — a `this-device` answer whose bound slot was evaluated and still did not derive the
- * recorded address; `not-reproduced` is the weaker "this attempt didn't open it", the copy a re-run
- * or another device may still fix.
- */
-export type MismatchVerdict = "wrong-key" | "not-reproduced"
+export type { MismatchVerdict, Observation }
+export type { AccountPasskeys, BeginRecoveryResult, UnsettledRecovery }
+export type { RecoverResult as WebRecoverResult }
+export { isUnsettled }
 
 /** An unlock ceremony in flight, with the signal that decides who may join it. */
 type UnlockFlight = { promise: Promise<void>; signal?: AbortSignal }
@@ -221,31 +180,6 @@ export const mismatchVerdictOf = (err: unknown): MismatchVerdict | undefined =>
 /** The observation an error from a recovery carries, when it carries one. */
 export const observedOf = (err: unknown): Observation | undefined =>
   typeof err === "object" && err ? (err as { observed?: Observation }).observed : undefined
-
-/**
- * A recovery whose public key is still one of two. It carries what the anchors need to name the
- * master key, and `settle` finishes it: with the candidate the account confirmed, or with none,
- * which runs the second assertion — one `attempt` can end, sheet and retries included. Only a
- * settled result carries a signer.
- */
-export type UnsettledRecovery = RecoveredCandidates & {
-  credentialId: string
-  /** The two keys the sign-in signature recovers to, as 64-byte `x||y` hex. Exactly one is the passkey's. */
-  pubkeyCandidates: readonly string[]
-  /** Which device answered the first assertion; a key-settling second one never overwrites it. */
-  observed?: Observation
-  /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
-  settle: (
-    pubkey?: string,
-    attempt?: AbortSignal,
-    passkeys?: readonly string[],
-  ) => Promise<WebRecoverResult>
-}
-
-export type BeginRecoveryResult = WebRecoverResult | UnsettledRecovery
-
-export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
-  "settle" in result
 
 /** The assertion succeeded, but the hinted key is not one its signature recovers to, or not this browser's record's. */
 export class HintedKeyMismatchError extends Error {
@@ -350,7 +284,7 @@ export type WebAlphaAuthServiceOptions = {
  * `undefined` means "locked".
  * Sign-out removes the cache with the pointers.
  */
-export class WebAlphaAuthService implements AlphaAuthService {
+export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private readonly ceremony: PasskeyCeremony
   private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap
@@ -816,7 +750,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     steered?: boolean
     opened?: { backup: NonNullable<RecoveryMetadata["backup"]>; backupFacts: BackupSignInFacts }
     staleSet?: readonly string[]
-  }): WebRecoverResult {
+  }): RecoverResult {
     const userHandle = decodeUserHandle(assertion.userHandle)
     const backup = opened?.backup ?? record?.backup
     return {
@@ -1572,7 +1506,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // A backup record's unlock is one backup sign-in event, whatever ends it: a failure to open is
     // reported where the envelope is opened, every other end here.
     const backupFacts = record.backup ? backupFactsOf(undefined, record, "unlock") : undefined
-    let recovered: WebRecoverResult | undefined
+    let recovered: RecoverResult | undefined
     try {
       recovered = await this.recoverPasskey({
         credentialId,
@@ -1659,7 +1593,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * throws the same mismatch, so a one-slot answer proves nothing. Anything else is the weaker
    * `not-reproduced`.
    */
-  mismatchVerdict(recovered: WebRecoverResult): MismatchVerdict {
+  mismatchVerdict(recovered: RecoverResult): MismatchVerdict {
     const boundSlotEvaluated =
       recovered.hasPersistedSlot && recovered.candidates[recovered.preferredSlot] !== undefined
     return this.answeredLocally(recovered.observed?.attachment) && boundSlotEvaluated
@@ -1676,7 +1610,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * A mismatch against a record we hold: decide the verdict and tag the error so the screen renders
    * the right card. Any other error passes through untouched.
    */
-  private tagRecordMismatch(err: unknown, recovered: WebRecoverResult): unknown {
+  private tagRecordMismatch(err: unknown, recovered: RecoverResult): unknown {
     if (!(err instanceof StoredAddressMismatchError)) return err
     return Object.assign(err, {
       verdict: this.mismatchVerdict(recovered),
@@ -1828,7 +1762,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `beginRecovery`, settled by the second assertion when the key is not known. */
-  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<WebRecoverResult> {
+  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverResult> {
     const begun = await this.beginRecovery(request)
     return isUnsettled(begun) ? begun.settle() : begun
   }
@@ -1846,7 +1780,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async adoptAccountPasskey(
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
-  ): Promise<WebRecoverResult> {
+  ): Promise<RecoverResult> {
     const posture = this.posture()
     const { account, keys, chosen } = hint
     const rawIds = candidateCredentialIds(keys)
@@ -1920,7 +1854,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * the account and derives its address, on the way to the prompt. With no session on this rollup,
    * the key a retired rollup's session cached answers instead.
    */
-  async recoverFromCache(options?: { restore?: boolean }): Promise<WebRecoverResult | undefined> {
+  async recoverFromCache(options?: { restore?: boolean }): Promise<RecoverResult | undefined> {
     if (!this.msk && options?.restore !== false) await this.restoreFromCache()
     // One session's key, signer and credential, taken before the record's read: a session that
     // moved, or is still moving, during the read is read again.
@@ -1957,7 +1891,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * The retired session's key as a recovery result. No `expectedAddress`: the address it recorded
    * is the retired rollup's, so the sign-in's anchors on this rollup name the account.
    */
-  private retiredRecovery({ credentialId, msk, record }: RetiredSession): WebRecoverResult {
+  private retiredRecovery({ credentialId, msk, record }: RetiredSession): RecoverResult {
     const slot = record.prfSlot ?? "first"
     return {
       authProvider: this.buildProvider(hexBytes(record.pubkey), credentialId, setOf(record)),

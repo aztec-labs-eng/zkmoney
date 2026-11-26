@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { dollars, exactDollars, maxAmount } from "./amount.ts"
+import { dollars, exactDollars, maxAmount, splitCents } from "./amount.ts"
 
 const cases: [what: string, atomic: string, decimals: number, shown: string][] = [
   ["a balance in an 18-decimal token", "25750000000000000000", 18, "$25.75"],
@@ -29,6 +29,14 @@ for (const [what, atomic, decimals, shown] of cases) {
     assert.equal(dollars(atomic, decimals), shown)
   })
 }
+
+test("the home page sets a balance's cents apart from its dollars", () => {
+  assert.deepEqual(splitCents(dollars("1234567890000000000000000", 18)), {
+    whole: "$1,234,567",
+    cents: ".89",
+  })
+  assert.deepEqual(splitCents("$0.00"), { whole: "$0", cents: ".00" })
+})
 
 test("MAX types the balance floored to the cent, with no sign or separators", () => {
   assert.equal(maxAmount("1234567899999999999999", 18), "1234.56")

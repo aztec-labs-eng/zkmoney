@@ -8,7 +8,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import { encodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import type { CompiledRoute, MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
-import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
+import { calculateMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
@@ -180,7 +180,7 @@ export async function quoteMove(
     if (amount - proverTip <= relayerTip + feePoolCut) {
       throw tipsExceedAmount(amount, proverTip + relayerTip + feePoolCut)
     }
-    const routed = checkedMultiStepRemainder({
+    const routed = calculateMultiStepRemainder({
       amount,
       proverTip,
       relayerTip,

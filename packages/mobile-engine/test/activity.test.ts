@@ -4,7 +4,7 @@ import {
   type PaylinkRecord,
   type SipaDeposit,
   type TokenTransaction,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { activityItems } from "../src/app/activity"
 

@@ -11,7 +11,7 @@ import {
   type RegistryTagResolution,
   type StoredContact,
   type Transaction,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { EngineContacts, EngineRequests } from "../protocol"
 
 /** Send's Recent, the longest list of them the app shows. */

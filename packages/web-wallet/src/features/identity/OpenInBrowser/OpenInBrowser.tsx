@@ -10,14 +10,18 @@ import {
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../../ui/hooks"
-import words from "./OpenInBrowser.copy"
+import words from "@obsidion/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"
 import styles from "./OpenInBrowser.module.css"
-import { hasConnectStash } from "../../contacts/connectReceive"
-import { peekClaimStash } from "../../paylink/claimStash"
+import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
+import { peekClaimStash } from "@obsidion/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { useSession } from "../../../session/session"
 import { stampLandingSource, withLandingSource } from "../../../lib/trafficSource"
-import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "../inAppCardTelemetry"
+import {
+  inAppCardShown,
+  inAppCardTapped,
+  type InAppCardContext,
+} from "../../../telemetry/inAppCardTelemetry"
 
 const REOPEN = "Open the link you were sent again, in your phone's browser."
 const REOPEN_AFTER_HINT = "Or open the link you were sent again, in your phone's browser."
@@ -65,7 +69,7 @@ export function OpenInBrowser({
   telemetry?: InAppCardContext
 }) {
   const { state } = useLocation()
-  const { signup } = useSession()
+  const { signup, page } = useSession()
   const way = wayOut(path, state, signup.pageGrantToken(new URL(window.location.href)))
   const linkDropped = currentAppDropsOpenLink()
   const { copied, copy } = useCopy()
@@ -74,14 +78,14 @@ export function OpenInBrowser({
   const latestCopy = useRef(0)
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
   // Routing may have dropped the landing's stamp; the app's own menu opens the address bar.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (way.kind !== "none") stampLandingSource()
   }, [way.kind])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
-    if (counted) inAppCardShown(counted)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 once per card and screen
+    if (counted) inAppCardShown(page.platform.telemetry, counted)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944 once per card and screen
   }, [counted?.when, counted?.screen])
 
   const copyLink = async (url: string) => {

@@ -6,10 +6,11 @@ import {
 } from "@obsidion/passkey-web"
 import { ChoiceCard, SheetLink, SheetShell } from "@obsidion/web-ds"
 import { PASSKEYS_DOCS_URL } from "../../../../lib/links"
+import { useSession } from "../../../../session/session"
 import { KeyWarningLine, StepsNote } from "../../../identity/PhoneSteps"
-import { reportPlaceChosen } from "../../backupFunnel"
-import type { BackupScreenProps } from "../../backupScreen"
-import copy from "./PlaceScreen.copy"
+import { reportPlaceChosen } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/PlaceScreen/PlaceScreen.copy"
 import styles from "./PlaceScreen.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY
@@ -34,6 +35,7 @@ function optionHelp({ managersLink, keyWarning }: BackupAddOption) {
 export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
   const { place, device, busy } = screen
   const group = useId()
+  const { telemetry } = useSession().page.platform
   const option = place.options.find((o) => o.id === place.selected)
   // Windows Hello on Windows 10 gives no key, so this computer can't hold the backup there.
   const windows10 = option?.id === "computer" && device && windowsHelloBackupWarning(device)
@@ -46,7 +48,7 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
       primary={{
         label: copy.add,
         onClick: () => {
-          reportPlaceChosen({
+          reportPlaceChosen(telemetry, {
             choice: place.selected,
             opened: screen.opened,
             options: place.options.length,

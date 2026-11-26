@@ -4,24 +4,25 @@ import {
   type SipaDeposit,
   WalletError,
   serviceStatus,
-  useStore,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
-import type { OnboardingKeys } from "../../../session/account"
-import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
+import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { useRegistrationRefunded } from "../../registration/registrationRecovery"
-import { askedTotal } from "../../registration/registrationAsk"
-import { formatDepositDue } from "../../registration/depositAmounts"
-import { useSession, signedInAccount } from "../../../session/session"
-import copy from "./RegistrationRefundAction.copy"
+import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
+import { askedTotal } from "../../../app/askRules"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
+import { useSession } from "../../../session/session"
+import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
 /**
@@ -43,14 +44,14 @@ export function RegistrationRefundAction({
 }) {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const { gate, state, cancel } = useCeremonyGate()
-  const recovered = useRegistrationRefunded(record)
+  const { gate, state, cancel } = useCeremonyGate(session)
+  const recovered = useRegistrationRefunded(session, record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),
     tokenDecimalsForNetwork(session.page.config.network),
   )
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SipaDeposit>()
   const [busy, setBusy] = useState(false)
@@ -66,7 +67,7 @@ export function RegistrationRefundAction({
       const obsidionWallet = await session.wallet.ready()
       const keys = await reusePasskeyAccount(
         obsidionWallet,
-        { session, accounts: () => signedInAccount(session) },
+        session.page.signInDeps(session),
         record.l2Address,
         undefined,
         gate,

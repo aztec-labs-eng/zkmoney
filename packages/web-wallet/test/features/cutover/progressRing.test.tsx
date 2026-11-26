@@ -2,14 +2,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
 
-vi.mock("../../../src/features/operations/operations", () => ({
+vi.mock("../../../../wallet-features/src/flows/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
 }))
-vi.mock("../../../src/ui/Skeletons", () => ({ BalanceSkeleton: () => null, TextSkeleton: () => null }))
+vi.mock("../../../src/ui/Skeletons", () => ({
+  BalanceSkeleton: () => null,
+  TextSkeleton: () => null,
+}))
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { ProgressScreen } from "../../../src/features/cutover/ProgressScreen"
-import { upgradingCopy } from "../../../src/features/cutover/cutoverCopy"
+import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 
 let root: Root | undefined
 afterEach(() => {

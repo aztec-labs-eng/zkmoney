@@ -1,20 +1,29 @@
-import { Pressable, StyleSheet } from "react-native"
+import { Pressable } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { space } from "./tokens"
+import { radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
-/** A word that acts, such as MAX inside an amount field. */
+/** A small capsule that acts, such as Max beside an amount. */
 export function TextButton({ label, onPress }: { label: string; onPress(): void }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
       hitSlop={space[8]}
       onPress={onPress}
-      style={({ pressed }) => pressed && pressable.pressed}
+      style={({ pressed }) => [styles.chip, pressed && pressable.pressed]}
     >
-      <Text style={styles.label}>{label}</Text>
+      <Text variant="captionBold">{label}</Text>
     </Pressable>
   )
 }
 
-const styles = StyleSheet.create({ label: { letterSpacing: 0.56 } })
+const useStyles = themedStyles(({ color }) => ({
+  chip: {
+    paddingVertical: space[4],
+    paddingHorizontal: space[10],
+    borderRadius: radius.full,
+    backgroundColor: color.control,
+  },
+}))

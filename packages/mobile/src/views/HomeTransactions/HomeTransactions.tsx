@@ -1,53 +1,71 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
-import { useState } from "react"
 import { StyleSheet, View } from "react-native"
-import { ActivityRowSkeleton, Card, MoreButton, space, Text, TextTabs } from "@obsidion/mobile-ds"
+import {
+  ActivityRow,
+  ActivityRowSkeleton,
+  CrossFade,
+  MoreButton,
+  space,
+  Text,
+} from "@obsidion/mobile-ds"
+import type { PaymentRow } from "../../logic/payment/payment"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./HomeTransactions.copy"
 
-type Tab = keyof typeof copy.tabs
-
-const TABS = (Object.keys(copy.tabs) as Tab[]).map((key) => ({ key, label: copy.tabs[key] }))
-
-/** Home's recent activity: two tabs over the feed, and its three newest rows. */
+/**
+ * The wallet page's recent activity: its three newest rows under the section's title, which
+ * cross-fade in where the skeleton rows stood once the page lists them. A payment the page has not
+ * listed yet leads them.
+ */
 export function HomeTransactions({
   activity,
+  payment,
   onOpen,
   onViewAll,
 }: {
   activity?: EngineActivity
+  /** The row of a payment Wallet carries, until the page lists its transfer. */
+  payment?: PaymentRow
   onOpen(item: ActivityItem): void
   onViewAll(): void
 }) {
-  const [tab, setTab] = useState<Tab>("transactions")
-  const items = activity?.items ?? []
-  const visible = (tab === "pending" ? items.filter((item) => item.pending) : items).slice(0, 3)
+  const visible = (activity?.items ?? []).slice(0, payment ? 2 : 3)
   const now = Date.now()
   return (
-    <Card tone="surface" padding={space[16]} style={styles.card}>
+    <View style={styles.section}>
       <View style={styles.bar}>
-        <TextTabs items={TABS} value={tab} onChange={setTab} />
+        <Text variant="section" accessibilityRole="header">
+          {copy.title}
+        </Text>
         <MoreButton label={copy.viewAll} onPress={onViewAll} />
       </View>
-      <View style={styles.rows}>
-        {!activity?.complete && <ActivityRowSkeleton rows={3} />}
-        {activity?.complete &&
-          visible.map((item) => (
+      <CrossFade
+        ready={!!activity?.complete}
+        placeholder={
+          <View style={styles.rows}>
+            <ActivityRowSkeleton rows={3} />
+          </View>
+        }
+      >
+        <View style={styles.rows}>
+          {payment && <ActivityRow {...payment} />}
+          {visible.map((item) => (
             <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
           ))}
-        {activity?.complete && visible.length === 0 && (
-          <Text variant="field" tone="secondary" align="center" style={styles.empty}>
-            {tab === "pending" ? copy.emptyPending : copy.empty}
-          </Text>
-        )}
-      </View>
-    </Card>
+          {!payment && visible.length === 0 && (
+            <Text tone="secondary" align="center" style={styles.empty}>
+              {copy.empty}
+            </Text>
+          )}
+        </View>
+      </CrossFade>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space[16] },
+  section: { gap: space[16] },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   rows: { gap: space[8] },
-  empty: { paddingVertical: space[16] },
+  empty: { paddingVertical: space[24] },
 })

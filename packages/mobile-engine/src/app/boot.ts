@@ -7,27 +7,25 @@ import {
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import {
-  contractServiceFactory,
-  openDatabase,
-  readNodeIdentity,
-  walletBaseUrl,
-} from "@obsidion/front-core"
+import { openPage, readNodeIdentity, walletBaseUrl } from "@obsidion/front-core/headless"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import {
   createClassArtifactResolver,
   createNode,
-  NodeContractServiceStorage,
   ObsidionWallet,
   readPortalChainIdentity,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
+import { mobilePlatform } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
+import { heardTurns } from "./sendTurns"
+import { mobilePage } from "./session"
 
 /**
  * For reads the boot or a sign-in waits on. The identity read is two requests in a row, each
@@ -91,38 +89,66 @@ export async function bootWallet(
     versionId: profile.versionId,
     expectedSha256: profile.version.artifactManifestSha256,
   })
-  const contractService = contractServiceFactory({
-    network,
-    // An artifact memo for the page's life: every address comes from the profile at each boot.
-    storage: new NodeContractServiceStorage(network),
-    options: {
-      source: "profile",
-      config: profile.snapshot,
-      resolveClassArtifact: createClassArtifactResolver(artifacts.resolvePin),
-      listClassIds: artifacts.classIds,
-      oxideEnvProfile: oxide,
-    },
-  })
   const {
     pxe: { store, kind },
     saved,
   } = await openPageStores(identity.rollupAddress, await storeKey?.read())
+  const linkOrigin = (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, "")
+  const engine = openPage(
+    mobilePlatform({
+      network,
+      databaseBackend: saved.backend,
+      visible: page.visible,
+      pace: page.pace,
+      now: page.now,
+      linkOrigin,
+    }),
+    {
+      network,
+      oxideProfile: oxide,
+      l1ChainId,
+      l1Chain: l1ChainFor(l1ChainId),
+      l1RpcUrl,
+      nodeUrl: profile.nodeUrl,
+      ...(config.nodeApiKey && { nodeApiKey: config.nodeApiKey }),
+      ...(profile.snapshot.contracts.claimFpc && {
+        claimFpcAddress: profile.snapshot.contracts.claimFpc.address,
+      }),
+      rpId: page.rpId,
+      accountServiceUrl: profile.version.accountServiceUrl,
+      accountServiceTestMode: network === Network.SANDBOX,
+      contractServiceOptions: {
+        source: "profile",
+        config: profile.snapshot,
+        resolveClassArtifact: createClassArtifactResolver(artifacts.resolvePin),
+        listClassIds: artifacts.classIds,
+        oxideEnvProfile: oxide,
+      },
+    },
+  )
   const proverLog = createLogger("pxe:prover")
   try {
-    const wallet = await ObsidionWallet.create(
-      node,
-      { proverEnabled: true, l1ChainId },
-      {
-        loggers: { pxe: createLogger("pxe"), prover: proverLog },
-        store,
-        ...(prove && { proverOrOptions: new NativeChonkProver(prove, proverLog) }),
-      },
-      {
-        chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
-        networkId: identity.rollupAddress,
-        contractService,
-      },
+    engine.openWallet((contractService) =>
+      ObsidionWallet.create(
+        node,
+        { proverEnabled: true, l1ChainId },
+        {
+          loggers: { pxe: createLogger("pxe"), prover: proverLog },
+          store,
+          ...(prove && { proverOrOptions: new NativeChonkProver(prove, proverLog) }),
+        },
+        {
+          chainInfo: {
+            l1ChainId: identity.l1ChainId,
+            rollupVersion: Number(identity.rollupVersion),
+          },
+          networkId: identity.rollupAddress,
+          contractService,
+          prover: heardTurns(engine.prover, page.payment),
+        },
+      ),
     )
+    const wallet = await engine.wallet.ready()
     const accounts = openAccounts(
       {
         wallet,
@@ -134,8 +160,9 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         oxide,
-        linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
-        saved: openDatabase(saved.backend),
+        linkOrigin,
+        saved: engine.database,
+        page: mobilePage(engine),
       },
       page,
     )

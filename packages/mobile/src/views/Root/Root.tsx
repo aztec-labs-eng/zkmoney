@@ -3,206 +3,412 @@ import type {
   EngineAccount,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
+import { BackHandler } from "react-native"
+import type { Appearance } from "../../logic/appearance/appearance"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
+import { offersDemo } from "../../logic/demo/demoEntry"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
+import { paymentRow } from "../../logic/payment/payment"
 import { screenFor } from "../../logic/screen/screen"
-import { afterSignIn, IDLE } from "../../logic/signIn/signIn"
+import { asking, IDLE, rememberedTag, settle } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
+import {
+  back,
+  backAction,
+  stackOf,
+  type Opener,
+  type Tab,
+  type Where,
+} from "../../logic/stack/stack"
+import { walletFirst } from "../../logic/walletFirst/walletFirst"
+import { wayIn } from "../../logic/wayIn/wayIn"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
-import { PaylinkInfoSheet } from "../PaylinkInfoSheet/PaylinkInfoSheet"
+import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
+import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
-import { Shell, type Tab } from "../Shell/Shell"
-import { SignInScreen } from "../SignInScreen/SignInScreen"
+import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
+import { WayInNotice } from "../WayInNotice/WayInNotice"
+import { WayInSheet } from "../WayInSheet/WayInSheet"
 
 interface Props {
   engine: EngineClient
+  /** The look Settings picked. */
+  appearance: Appearance
+  /** The app's version and build number, which Settings shows. */
+  app: { version: string; build: string }
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
+  /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
+  demo: { open(): void; leave(): void }
+  /**
+   * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
+   * then waits for a tap.
+   */
+  askEarly: boolean
 }
 
-/** Starts the wallet page and shows the screen its state calls for. */
-export function Root({ engine, testPasskey }: Props) {
+/** Redraws each second while `on`, for a wait that shows how long it has run. */
+function useTick(on: boolean) {
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    if (!on) return
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [on])
+}
+
+/**
+ * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
+ * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
+ * the wallet boots, and the app's own sheet shows only when the way in waits on the person.
+ */
+export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
+  const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
+  const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
+  const answeredTag = useRef<number>(undefined)
+  /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
+  const [mayAskEarly, setMayAskEarly] = useState(askEarly)
+  const askedEarly = useRef(false)
   const [signOut, setSignOut] = useState(SIGNED_IN)
-  const [tab, setTab] = useState<Tab>("home")
+  const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
   const [person, setPerson] = useState<Person>()
   /** Where Contacts' back goes: the page it was opened from. */
-  const [contactsFrom, setContactsFrom] = useState<Tab>("send")
+  const [contactsFrom, setContactsFrom] = useState<Opener>("send")
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
   const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
-  const [explaining, setExplaining] = useState(false)
   /** The activity item whose detail is open. */
   const [detail, setDetail] = useState<ActivityItem>()
-  const screen = screenFor(state, signIn.busy)
+  /** The shell's menu is open. */
+  const [menu, setMenu] = useState(false)
+  /** The scanner is open. */
+  const [scanning, setScanning] = useState(false)
+  /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
+  const [sendQuery, setSendQuery] = useState("")
+  const screen = screenFor(state)
+  if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
+  const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  useTick(
+    (!!state?.signIn && state.signIn.step !== "needsTag") ||
+      (!!state?.account && !state.account.balance),
+  )
+  // No build signs in on mainnet, so the ask, and any sheet that offers a sign-in, waits for the
+  // page's first state to name its network.
+  const askingSoon =
+    mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
+  const autoTag = rememberedTag(state?.signIn, signIn, remembered)
+  const page = walletFirst(
+    wayIn(state, signIn, Date.now()),
+    remembered?.tag,
+    askingSoon || !state || !!autoTag,
+  )
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
   }, [engine])
 
-  const onSignIn = async () => {
+  /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
+  const onSignIn = async (credentialId?: string) => {
     if (!route) return
-    setSignIn({ busy: true })
-    setTab("home")
+    setMayAskEarly(false)
+    const asked = asking(Date.now(), credentialId)
+    setSignIn(asked)
+    setTab("wallet")
     setPerson(undefined)
-    setExplaining(false)
     setDetail(undefined)
+    setMenu(false)
+    setScanning(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey()
+        : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) setSignOut(SIGNED_IN)
-    setSignIn(afterSignIn(reply))
+    setSignIn((current) => settle(current, asked, reply))
   }
 
+  useEffect(() => {
+    if (!askingSoon || !state || !remembered || askedEarly.current) return
+    askedEarly.current = true
+    void onSignIn(remembered.credentialId)
+  })
+
+  useEffect(() => {
+    const { since } = signIn
+    if (!autoTag || since === undefined || answeredTag.current === since) return
+    answeredTag.current = since
+    void engine.request("signInAction", { action: "confirmTag", tag: autoTag }).then((reply) => {
+      // The page took no answer, so the person types the tag, as for any passkey.
+      if (!reply.ok) setSignIn((current) => (current.since === since ? asking(since) : current))
+    })
+  })
+
   const onSignOut = async () => {
+    setMayAskEarly(false)
     setSignIn(IDLE)
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))
   }
 
+  const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
   const closePay = useCallback(() => setPaying(undefined), [])
+  /** Wallet carries a send once its passkey answered: the sheet closes on it. */
+  const payOnWallet = useCallback(() => {
+    setPaying(undefined)
+    setTab("wallet")
+    setPerson(undefined)
+    setShown(ROWS_PER_PAGE)
+  }, [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
     setPerson(undefined)
     setShown(ROWS_PER_PAGE)
   }
+  const openSend = (query = "") => {
+    setSendQuery(query)
+    open("send")
+  }
   const openContacts = () => {
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
+  const where: Where = { tab, contactsFrom, person: !!person }
+  /** Leaves the open page for the one under it. */
+  const goBack = (to: Where) => (to.tab === tab ? setPerson(undefined) : open(to.tab))
+  /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
+  const action =
+    screen.name === "home"
+      ? backAction(where, {
+          menu,
+          sheet: !!(paying || detail || scanning),
+          signingOut: !!signOut.leaving,
+        })
+      : undefined
+  useEffect(() => {
+    if (!action) return
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (action.kind === "menu") setMenu(false)
+      else goBack(action.to)
+      return true
+    })
+    return () => handler.remove()
+  })
 
   if (screen.name === "outdated") {
     const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
-    return <BootScreen engine={engine} notHosted={protocols} />
+    return <BootScreen notHosted={protocols} />
   }
+  if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
-  if (account) {
-    const pay = (to: PayTo) => setPaying({ to, account })
-    // The sheet follows its item as the page updates it.
-    const opened = detail && (account.activity?.items.find(({ id }) => id === detail.id) ?? detail)
-    // Its avatar opens whoever the funds moved with, unless their page is already open.
-    const them = opened && counterpartyOf(opened)
-    const theirPage =
-      them && them.tag !== person?.tag
-        ? {
-            tag: them.tag,
-            open: () => {
-              setDetail(undefined)
-              setPerson(them)
-            },
-          }
-        : undefined
-    return (
+  const pay = (to: PayTo) => account && setPaying({ to, account })
+  /** iOS or Android ended the app's background time while the payment ran. */
+  const paused = !!state?.busy?.interrupted
+  // The sheet follows its item as the page updates it.
+  const opened = detail && (account?.activity?.items.find(({ id }) => id === detail.id) ?? detail)
+  // Its avatar opens whoever the funds moved with, unless their page is already open.
+  const them = opened && counterpartyOf(opened)
+  const theirPage =
+    them && them.tag !== person?.tag
+      ? {
+          tag: them.tag,
+          open: () => {
+            setDetail(undefined)
+            setPerson(them)
+          },
+        }
+      : undefined
+  const sheet = paying ? (
+    <PaySheet
+      engine={engine}
+      to={paying.to}
+      account={state?.account ?? paying.account}
+      signedOut={!state?.account}
+      hidden={hidden}
+      paused={paused}
+      onClose={closePay}
+      onWallet={payOnWallet}
+    />
+  ) : opened ? (
+    <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+  ) : (
+    !account &&
+    page.sheet && (
+      <WayInSheet
+        sheet={page.sheet}
+        route={route?.kind}
+        dataStayed={signOut.dataStayed}
+        onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onAnotherPasskey={() => void onSignIn()}
+        onForget={() => engine.forgetRemembered()}
+        onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
+        onCancelTag={() => {
+          // The sheet stays up and turns into the way in's once the page drops the sign-in.
+          setSignIn(IDLE)
+          void engine.request("signInAction", { action: "cancel" })
+        }}
+        onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
+      />
+    )
+  )
+  return (
+    <>
       <Shell
         engine={engine}
         account={account}
-        tab={tab}
+        pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
           tab === "activity" && !person ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
         }
         onOpen={setPerson}
         onContacts={openContacts}
-        bare={tab === "contacts" && !person}
+        onScan={() => setScanning(true)}
+        swipeBack={action?.kind === "page"}
+        onSwipedBack={() => {
+          const to = back(where)
+          if (to) goBack(to)
+        }}
         toEnd={!!person}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
-        sheet={
-          paying ? (
-            <PaySheet
-              engine={engine}
-              to={paying.to}
-              account={state?.account ?? paying.account}
-              signedOut={!state?.account}
-              onClose={closePay}
-            />
-          ) : explaining ? (
-            <PaylinkInfoSheet onClose={() => setExplaining(false)} />
-          ) : (
-            opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
-          )
-        }
+        remembered={remembered?.tag}
+        onForget={() => {
+          engine.forgetRemembered()
+          setMenu(false)
+        }}
+        onLeaveDemo={engine.demo ? demo.leave : undefined}
+        menu={menu}
+        onMenu={setMenu}
+        sheet={sheet}
       >
-        {person ? (
-          <ContactScreen
-            key={person.tag}
-            engine={engine}
-            account={account}
-            person={person}
-            onBack={() => setPerson(undefined)}
-            onRemoved={openContacts}
-            onSend={(tag) => pay({ kind: "tag", tag })}
-            onOpen={setDetail}
-          />
-        ) : (
-          <>
-            {tab === "home" && (
-              <HomeScreen
-                account={account}
-                onReceive={() => open("request")}
-                onSend={() => open("send")}
-                onOpen={setDetail}
-                onViewAll={() => open("activity")}
-              />
-            )}
-            {tab === "activity" && (
-              <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
-            )}
-            {tab === "send" && (
-              <SendScreen
-                contacts={account.contacts}
-                onPaylink={() => pay({ kind: "link" })}
-                onExplain={() => setExplaining(true)}
-                onPick={(tag) => pay({ kind: "tag", tag })}
-                onAll={openContacts}
-              />
-            )}
-            {tab === "request" && (
-              <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
-            )}
-            {tab === "contacts" && (
-              <ContactsScreen
+        {(holds) =>
+          holds === "person" ? (
+            person &&
+            account && (
+              <ContactScreen
+                key={person.tag}
                 engine={engine}
                 account={account}
-                onBack={() => open(contactsFrom)}
-                onOpen={setPerson}
+                person={person}
+                onBack={() => setPerson(undefined)}
+                onRemoved={openContacts}
+                onSend={(tag) => pay({ kind: "tag", tag })}
+                onOpen={setDetail}
               />
-            )}
-          </>
-        )}
+            )
+          ) : (
+            <>
+              {holds === "wallet" && (
+                <HomeScreen
+                  account={account}
+                  hidden={hidden}
+                  onHide={onHide}
+                  notice={
+                    page.notice ? (
+                      <WayInNotice notice={page.notice} />
+                    ) : (
+                      <>
+                        {engine.demo && <DemoNotice />}
+                        <PaymentNotice
+                          payment={payment}
+                          activity={account?.activity}
+                          paused={paused}
+                          onRetry={pay}
+                        />
+                      </>
+                    )
+                  }
+                  receive={page.receive}
+                  send={page.send}
+                  payment={paymentRow(payment, account?.activity, Date.now())}
+                  onReceive={() => open("request")}
+                  onSend={() => openSend()}
+                  onOpen={setDetail}
+                  onViewAll={() => open("activity")}
+                />
+              )}
+              {holds === "activity" && (
+                <ActivityScreen activity={account?.activity} limit={shown} onOpen={setDetail} />
+              )}
+              {holds === "send" && account && (
+                <SendScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open("wallet")}
+                  onPaylink={() => pay({ kind: "link" })}
+                  onPick={(tag) => pay({ kind: "tag", tag })}
+                  onAll={openContacts}
+                  initialQuery={sendQuery}
+                />
+              )}
+              {holds === "request" && account && (
+                <RequestScreen engine={engine} account={account} onBack={() => open("wallet")} />
+              )}
+              {holds === "settings" && account && (
+                <SettingsScreen
+                  tag={account.tag}
+                  look={look}
+                  onLook={appearance.set}
+                  hidden={hidden}
+                  onHide={onHide}
+                  network={state?.network}
+                  app={app}
+                  pageBuild={state?.build}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "contacts" && account && (
+                <ContactsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open(contactsFrom)}
+                  onOpen={setPerson}
+                />
+              )}
+            </>
+          )
+        }
       </Shell>
-    )
-  }
-  if (screen.name === "engine") return <BootScreen engine={engine} notHosted={notHosted} />
-  return (
-    <SignInScreen
-      route={route?.kind}
-      busy={signIn.busy}
-      failure={signIn.failure}
-      dataStayed={signOut.dataStayed}
-      onSignIn={() => void onSignIn()}
-    />
+      {scanning && account && (
+        <ScanScreen
+          engine={engine}
+          contacts={account.contacts?.all ?? []}
+          onClose={() => setScanning(false)}
+          onSend={(tag) => {
+            setScanning(false)
+            openSend(tag)
+          }}
+          onContact={({ tag, address }) => {
+            setScanning(false)
+            setPerson({ tag, address })
+          }}
+        />
+      )}
+    </>
   )
 }

@@ -1,7 +1,11 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { fmt } from "../../lib/fmt"
-import { useOperationsInProgress, useTabBoundOperation } from "../../features/operations/operations"
+import {
+  useOperationsInProgress,
+  useTabBoundOperation,
+} from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useStore } from "@obsidion/front-core/react"
 import type { TabPlace } from "../../features/operations/TabLine"
 import {
   NotificationsPanel,
@@ -15,8 +19,9 @@ import {
 } from "../NotificationsPanel/NotificationsPanel"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
-import { useSession } from "../../session/session"
-import { acrossBridge } from "../../session/walletChains"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useSession, openedSession } from "../../session/session"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
@@ -68,14 +73,14 @@ export function NotificationsBell({
   const inScope = (op: { operationId: string } | undefined) =>
     !!op && (!scope || scope.operation(op.operationId))
   // Every unfinished operation, including a sent one this page no longer runs.
-  const running = useOperationsInProgress().some(inScope)
-  const tabBound = inScope(useTabBoundOperation())
+  const running = useOperationsInProgress(useStore(openedSession)).some(inScope)
+  const tabBound = inScope(useTabBoundOperation(useStore(openedSession)))
   // A live notification (a registration sweeping, a deposit in flight) spins the bell too, so its
   // progress reads off the icon the same way a running operation does.
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
   const wasOpen = useRef(open)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (wasOpen.current && !open) markAllRead()
     wasOpen.current = open
@@ -91,10 +96,10 @@ export function NotificationsBell({
   if (next !== toasts) setToasts(next)
   const toast = next.queue[0] ?? null
   const dropToast = useCallback(() => setToasts((t) => ({ ...t, queue: t.queue.slice(1) })), [])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!toast) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
   }, [toast, dropToast])
@@ -105,7 +110,7 @@ export function NotificationsBell({
     opener(toast)?.()
   }
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {

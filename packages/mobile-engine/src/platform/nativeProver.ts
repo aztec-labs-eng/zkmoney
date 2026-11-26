@@ -23,9 +23,14 @@ export type NativeProve = (steps: Uint8Array) => Promise<NativeProof>
 
 /**
  * The app's native prover of this build's Aztec major (docs/mobile/README.md, "The bridge").
- * Absent in a plain browser, and in an app that carries no prover of that version.
+ * Absent in a plain browser, and in an app that carries no prover of that version. `proved` runs
+ * once the app replies with a proof, which ends a payment's proving step.
  */
-export function nativeProve(scope: WebKitScope, aztecMajor: string): NativeProve | undefined {
+export function nativeProve(
+  scope: WebKitScope,
+  aztecMajor: string,
+  proved: () => void,
+): NativeProve | undefined {
   const handler = scope.webkit?.messageHandlers?.[`zkmProverV${aztecMajor}`]
   if (!handler) return undefined
   return async (steps) => {
@@ -36,6 +41,7 @@ export function nativeProve(scope: WebKitScope, aztecMajor: string): NativeProve
     if (typeof reply?.proof !== "string" || typeof reply.compressed !== "string") {
       throw new WalletError("tx.failed", "the app's prover replied without a proof")
     }
+    proved()
     return {
       proof: Buffer.from(reply.proof, "base64"),
       compressed: Buffer.from(reply.compressed, "base64"),

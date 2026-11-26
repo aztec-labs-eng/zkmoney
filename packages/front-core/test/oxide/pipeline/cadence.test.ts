@@ -8,7 +8,7 @@ import {
   isUnfundedSipaDeposit,
   sipaCursorKey,
   type SipaDeposit,
-} from "../../../src/engine/sipaDeposits"
+} from "../../../src/engine/deposits/sipaDeposits"
 import { DAI, FEE, PORTAL, pipelineWorld, RECIPIENT, type PipelineWorld } from "./world"
 
 const ONE = 10n ** 18n

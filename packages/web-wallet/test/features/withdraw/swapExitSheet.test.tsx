@@ -9,13 +9,16 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hex } from "viem"
 import {
   passThroughScreener,
-  ScreeningProvider,
   type MoveQuote,
   type MoveRecord,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
-import { l1ExitChannel, type MoveSendWatch } from "../../../src/features/withdraw/swapRecovery"
-import type { Session } from "../../../src/session/session"
+import { ScreeningProvider } from "@obsidion/front-core/react"
+import {
+  l1ExitChannel,
+  type MoveSendWatch,
+} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
 import { testScreenings } from "../../support/page"
@@ -39,8 +42,10 @@ vi.mock("../../../src/session/useL1Wallet", () => ({
     switchNetwork: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/withdraw/swapRecovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/swapRecovery")>()),
+vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+  >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))

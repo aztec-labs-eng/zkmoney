@@ -4,7 +4,14 @@
  */
 import { DestructiveActionButton, GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
 import stopBadge from "../../assets/cutover/stop-badge.png"
-import { errorCopy, leaveCopy, moveFundsCopy, upgradingCopy, workingCopy } from "./cutoverCopy"
+import type { useSubmit } from "../../ui/hooks"
+import {
+  errorCopy,
+  leaveCopy,
+  moveFundsCopy,
+  upgradingCopy,
+  workingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import {
   Badge,
   Banner,
@@ -150,10 +157,11 @@ export function LeaveSheet({
   )
 }
 
-/** S3: what stopped the upgrade, with Retry and support. */
+/** S3: what stopped the upgrade, with Retry and support, or the report of a run that cannot go on. */
 export function ErrorSheet({
   what,
   reference,
+  report,
   onRetry,
   onSupport,
   onClose,
@@ -161,6 +169,8 @@ export function ErrorSheet({
   what: string
   /** The run's id, for support. */
   reference: string
+  /** A hard halt: the sheet sends the run's report in place of a retry. */
+  report?: { status: ReturnType<typeof useSubmit>["status"]; onSend: () => void }
   onRetry: () => void
   onSupport: () => void
   onClose: () => void
@@ -178,7 +188,7 @@ export function ErrorSheet({
     >
       <Badge icon="alert-triangle" tone="error" />
       <SheetTitle>{errorCopy.title}</SheetTitle>
-      <Lead>{errorCopy.body}</Lead>
+      <Lead>{report ? errorCopy.halted : errorCopy.body}</Lead>
       <div className="ww-cutover__card ww-cutover__summary">
         {rows.map(([label, value]) => (
           <div key={label} className="ww-cutover__row">
@@ -188,8 +198,24 @@ export function ErrorSheet({
         ))}
       </div>
       <div className="ww-cutover__actions">
-        <PrimaryGradientButton title={errorCopy.retry} testId="cutover-retry" onClick={onRetry} />
-        <TextButton onClick={onSupport}>{errorCopy.support}</TextButton>
+        {report ? (
+          <PrimaryGradientButton
+            title={errorCopy.report[report.status]}
+            isLoading={report.status === "sending"}
+            isDisabled={report.status === "sent"}
+            testId="cutover-report"
+            onClick={report.onSend}
+          />
+        ) : (
+          <>
+            <PrimaryGradientButton
+              title={errorCopy.retry}
+              testId="cutover-retry"
+              onClick={onRetry}
+            />
+            <TextButton onClick={onSupport}>{errorCopy.support}</TextButton>
+          </>
+        )}
       </div>
     </CutoverSheet>
   )

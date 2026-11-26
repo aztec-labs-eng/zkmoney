@@ -2,38 +2,53 @@ import type { Meta, StoryObj } from "@storybook/react-native"
 import { StyleSheet, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { Text } from "./Text"
-import { color, space } from "./tokens"
+import { usePalette } from "./theme"
+import { space } from "./tokens"
 
 const NAMES: IconName[] = [
-  "arrow-down",
-  "arrow-left",
+  "arrow-down-left",
+  "arrow-up-right",
+  "arrow-down-left-bold",
+  "arrow-up-right-bold",
   "chevron-right",
   "chevron-left",
-  "send",
-  "menu",
-  "x",
   "close",
+  "x-bold",
+  "circle-notch",
   "logout",
   "home",
   "search-field",
   "share-forward",
   "qr-code",
-  "payments-arrows",
   "copy",
   "link",
+  "history-clock",
+  "person",
   "check",
   "clock",
   "clock-outline",
   "arrow-down-circle",
-  "history-clock",
   "share-box",
+  "user-unfollow",
+  "alert",
+  "info",
+  "key",
+  "fingerprint",
+  "hourglass",
+  "scan",
 ]
+
+/** An icon in the text color of the phone's appearance. */
+function Inked({ name, size }: { name: IconName; size: number }) {
+  const { color } = usePalette()
+  return <Icon name={name} size={size} color={color.textPrimary} />
+}
 
 const meta = {
   title: "Foundations/Icon",
-  component: Icon,
-  args: { name: "send", size: 24, color: color.textPrimary },
-} satisfies Meta<typeof Icon>
+  component: Inked,
+  args: { name: "arrow-up-right", size: 24 },
+} satisfies Meta<typeof Inked>
 
 export default meta
 type Story = StoryObj<typeof meta>
@@ -45,7 +60,7 @@ export const All: Story = {
     <View style={styles.grid}>
       {NAMES.map((name) => (
         <View key={name} style={styles.cell}>
-          <Icon name={name} size={24} color={color.textPrimary} />
+          <Inked name={name} size={24} />
           <Text variant="fine" tone="secondary">
             {name}
           </Text>

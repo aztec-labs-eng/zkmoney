@@ -5,7 +5,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { startTabBoundOperation } from "../../support/operations"
+import { startTabBoundOperation, testSession } from "../../support/operations"
 
 type Kind = "node" | "l1Rpc" | "enclave"
 
@@ -43,7 +43,14 @@ async function mount() {
   document.body.appendChild(container)
   root = createRoot(container)
   await act(async () =>
-    root.render(<EndpointsModal config={config()} onClose={onClose} reload={reload} />),
+    root.render(
+      <EndpointsModal
+        session={testSession()}
+        config={config()}
+        onClose={onClose}
+        reload={reload}
+      />,
+    ),
   )
 }
 

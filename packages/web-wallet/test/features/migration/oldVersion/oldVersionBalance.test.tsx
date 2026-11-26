@@ -8,18 +8,21 @@ import {
   markUpgradeMovesFunds,
   oldVersionScope,
   setOldVersionDestinations,
-  useOldVersionHoldings,
-} from "../../../../src/features/migration/oldVersionBalance"
+} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
 import {
   acquireUpgradeLock,
   releaseUpgradeLock,
-} from "../../../../src/features/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+import { useSession } from "../../../../src/session/session"
+import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 import { seedDeviceKeys } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 
 const config = await sandboxConfig()
+const page = { config, platform: { storage: platformStorage } }
 const PINNED = config.oxideProfile.portal.toLowerCase()
 const session = () => openTestSession({ config })
 beforeEach(async () => {
@@ -37,7 +40,7 @@ it.each([[false, false]])(
     if (current) walletStorage.setItem("webwallet.version/0xabc", PINNED)
     if (scan)
       setOldVersionDestinations(
-        config,
+        page,
         PINNED,
         new Map([
           ["0xoldmain", { tuple: { portal: PINNED } }],
@@ -49,13 +52,13 @@ it.each([[false, false]])(
         `webwallet.oldSavingsSources/${PINNED}`,
         JSON.stringify(["0xoldsavings"]),
       )
-    markOldHoldingsRead(config, "0xabc")
+    markOldHoldingsRead(page, "0xabc")
     const balances = session().balanceStore!
-    await balances.write(oldVersionScope(config, "0xoldmain", "0xabc"), "0xtoken", 59n * wad)
-    await balances.write(oldVersionScope(config, "0xoldsavings", "0xabc"), "0xshares", 40n * wad)
+    await balances.write(oldVersionScope(page, "0xoldmain", "0xabc"), "0xtoken", 59n * wad)
+    await balances.write(oldVersionScope(page, "0xoldsavings", "0xabc"), "0xshares", 40n * wad)
     let shown!: ReturnType<typeof useOldVersionHoldings>
     function Holdings() {
-      shown = useOldVersionHoldings()
+      shown = useOldVersionHoldings(useSession(), false)
       return null
     }
     const root = createRoot(document.createElement("div"))
@@ -76,13 +79,13 @@ it.each([[false, false]])(
 it("counts an upgraded account's old versions again while a later check offers to move them", async () => {
   // The upgrade did not see these funds, as when it could not read v5, and released the lock.
   walletStorage.setItem("webwallet.version/0xabc", PINNED)
-  markOldHoldingsRead(config, "0xabc")
+  markOldHoldingsRead(page, "0xabc")
   const balances = session().balanceStore!
-  await balances.write(oldVersionScope(config, "0xoldmain", "0xabc"), "0xtoken", 12n * wad)
-  await balances.write(oldVersionScope(config, "0xoldsavings", "0xabc"), "0xshares", 0n)
+  await balances.write(oldVersionScope(page, "0xoldmain", "0xabc"), "0xtoken", 12n * wad)
+  await balances.write(oldVersionScope(page, "0xoldsavings", "0xabc"), "0xshares", 0n)
   let shown!: ReturnType<typeof useOldVersionHoldings>
   function Holdings() {
-    shown = useOldVersionHoldings()
+    shown = useOldVersionHoldings(useSession(), false)
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -91,17 +94,17 @@ it("counts an upgraded account's old versions again while a later check offers t
     // No check offers to move them: what is left is abandoned.
     expect(shown.main).toBe(0n)
 
-    act(() => markUpgradeMovesFunds(config, "0xabc", true))
+    act(() => markUpgradeMovesFunds(page, "0xabc", true))
     expect(shown.main).toBe(12n * wad)
     expect(shown.total).toBe(12n * wad)
 
     // The upgrade that moves them takes the lock, whose figure counts them.
-    await act(() => acquireUpgradeLock(config, "0xabc", 12n * wad))
+    await act(() => acquireUpgradeLock(page, "0xabc", 12n * wad))
     expect(shown.main).toBe(0n)
 
     // It finished: the next check offers nothing, and the lock opens.
-    act(() => markUpgradeMovesFunds(config, "0xabc", false))
-    await act(() => releaseUpgradeLock(config, "0xabc"))
+    act(() => markUpgradeMovesFunds(page, "0xabc", false))
+    await act(() => releaseUpgradeLock(page, "0xabc"))
     expect(shown.main).toBe(0n)
     expect(shown.total).toBe(0n)
   } finally {
@@ -111,14 +114,14 @@ it("counts an upgraded account's old versions again while a later check offers t
 
 it("waits while the balance store has not read its records, or failed to", async () => {
   await setIdentity({ address: "0xdef", claimedAt: 0 })
-  markOldHoldingsRead(config, "0xdef")
+  markOldHoldingsRead(page, "0xdef")
   walletStorage.setItem(`webwallet.oldSavingsSources/${PINNED}`, JSON.stringify([]))
   const view = memoryStore<RecordSet<BalanceEntry>>({ records: [], loaded: false, failed: false })
   const real = session().balanceStore
   Object.defineProperty(session(), "balanceStore", { configurable: true, value: { view } })
   let shown!: ReturnType<typeof useOldVersionHoldings>
   function Holdings() {
-    shown = useOldVersionHoldings()
+    shown = useOldVersionHoldings(useSession(), false)
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -134,3 +137,43 @@ it("waits while the balance store has not read its records, or failed to", async
     Object.defineProperty(session(), "balanceStore", { configurable: true, value: real })
   }
 })
+
+it.each([
+  ["current", 0n],
+  [undefined, 12n * wad],
+] as const)(
+  "with no lock here, a record that reads %s shows Main's old versions as %s",
+  async (record, main) => {
+    // This browser never saw the upgrade: no lock and no version marker.
+    markOldHoldingsRead(page, "0xabc")
+    walletStorage.setItem(`webwallet.oldSavingsSources/${PINNED}`, JSON.stringify([]))
+    const read = record
+      ? { status: "ready" as const, value: record, refreshing: false }
+      : { status: "pending" as const, refreshing: false }
+    Object.defineProperty(session(), "metadataRecordState", {
+      configurable: true,
+      value: () => memoryStore(read).readonly,
+    })
+    await session().balanceStore!.write(
+      oldVersionScope(page, "0xoldmain", "0xabc"),
+      "0xtoken",
+      12n * wad,
+    )
+    let shown!: ReturnType<typeof useOldVersionHoldings>
+    function Holdings() {
+      shown = useOldVersionHoldings(useSession(), false)
+      return null
+    }
+    const root = createRoot(document.createElement("div"))
+    try {
+      await act(async () => root.render(<Holdings />))
+      expect(shown.main).toBe(main)
+      expect(shown.pending).toBe(false)
+      // Only a lock released here counts them again once a check offers to move them.
+      act(() => markUpgradeMovesFunds(page, "0xabc", true))
+      expect(shown.main).toBe(main)
+    } finally {
+      act(() => root.unmount())
+    }
+  },
+)

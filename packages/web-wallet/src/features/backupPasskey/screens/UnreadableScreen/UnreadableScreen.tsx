@@ -1,9 +1,12 @@
 import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
-import { panelCopy } from "../../backupPasskeyCopy"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
-import type { BackupRead, BackupScreenProps } from "../../backupScreen"
-import copy from "./UnreadableScreen.copy"
+import type {
+  BackupRead,
+  BackupScreenProps,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 
 const RETRY_IDS: Record<BackupRead, string> = {
   keys: "backup-keys-retry",

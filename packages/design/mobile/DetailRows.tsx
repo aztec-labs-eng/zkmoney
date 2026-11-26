@@ -1,8 +1,9 @@
 import { isValidElement, type ReactNode } from "react"
-import { StyleSheet, View } from "react-native"
+import { View } from "react-native"
 import { HashLink, type HashLinkProps } from "./HashLink"
 import { Text } from "./Text"
-import { color, radius, space } from "./tokens"
+import { radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A node value, such as a status badge, brings `spoken`, the words VoiceOver reads for it. */
 export type DetailRowProps =
@@ -14,6 +15,7 @@ export type DetailItem = readonly [label: string, value: string] | DetailRowProp
 
 /** A label and its value: the web design system's `ConfirmationSheetDetailRow`. */
 export function DetailRow(row: DetailRowProps) {
+  const styles = useStyles()
   const { label, value } = row
   const spoken = "spoken" in row ? row.spoken : row.value
   const link =
@@ -30,7 +32,7 @@ export function DetailRow(row: DetailRowProps) {
     >
       <Text tone="secondary">{label}</Text>
       {typeof value === "string" ? (
-        <Text variant="bodyMed" tone="white" align="right" style={styles.value}>
+        <Text variant="bodyMed" align="right" style={styles.value}>
           {value}
         </Text>
       ) : (
@@ -40,8 +42,9 @@ export function DetailRow(row: DetailRowProps) {
   )
 }
 
-/** The bordered card of label and value rows a review or a transaction's detail shows. */
+/** The tile of label and value rows a review or a transaction's detail shows. */
 export function DetailRows({ rows }: { rows: readonly DetailItem[] }) {
+  const styles = useStyles()
   return (
     <View style={styles.details}>
       {rows.map((row, i) =>
@@ -57,17 +60,15 @@ export function DetailRows({ rows }: { rows: readonly DetailItem[] }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   details: {
-    gap: 22,
+    gap: space[16],
     padding: space[16],
-    borderRadius: radius[12],
-    borderWidth: 1,
-    borderColor: color.fieldRim,
-    backgroundColor: color.field,
+    borderRadius: radius[16],
+    backgroundColor: color.tile,
   },
   row: { flexDirection: "row", justifyContent: "space-between", gap: space[24] },
   value: { flexShrink: 1 },
   node: { flexShrink: 1, alignSelf: "center" },
   divider: { height: 1, marginVertical: -space[4], backgroundColor: color.divider },
-})
+}))

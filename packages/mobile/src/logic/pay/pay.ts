@@ -21,7 +21,7 @@ export interface PayForm {
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
 
-type Balance = Pick<EngineBalance, "atomic" | "decimals">
+export type Balance = Pick<EngineBalance, "atomic" | "decimals">
 
 /** A decimal number: a phone's decimal pad types a comma in some regions. */
 const AMOUNT = /^(\d+)(?:[.,](\d*))?$/
@@ -68,15 +68,17 @@ export type TagCheck =
   | { status: "idle" | "checking" | "invalid" }
   /**
    * `tag` is the tag in its registered form, `typed` the text it was looked up from, and
-   * `address` the account a payable tag names.
+   * `address` the account a payable tag names. A `notUpgraded` tag names an account still on a
+   * retired rollup.
    */
-  | { status: "payable" | "unknown"; tag: string; typed: string; address?: string }
+  | { status: "payable" | "unknown" | "notUpgraded"; tag: string; typed: string; address?: string }
   | { status: "failed"; failure: EngineFailure }
 
 export function afterFindTag(reply: EngineReply<"findTag">, typed: string): TagCheck {
   if (reply.ok) {
-    const { payable, tag, address } = reply.value
-    return { status: payable ? "payable" : "unknown", tag, typed, ...(address && { address }) }
+    const { payable, notUpgraded, tag, address } = reply.value
+    const status = payable ? "payable" : notUpgraded ? "notUpgraded" : "unknown"
+    return { status, tag, typed, ...(address && { address }) }
   }
   return reply.failure.code === "name.invalid"
     ? { status: "invalid" }

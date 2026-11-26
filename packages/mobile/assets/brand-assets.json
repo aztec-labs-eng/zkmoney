@@ -1,0 +1,20 @@
+{
+  "sources": {
+    "assets/brand-tile.svg": "558df6e57c20ed6f0e8864a03a6bc89b5981aceb6203c2b41f3b03cb9fcbf5c1",
+    "scripts/brand-assets.mjs": "e55e4b5c9d08d0db1dfa6c9db3f6eb644d93ad288c5cb8eb6605ec25989a4c92"
+  },
+  "rasters": {
+    "assets/icon.png": "9a9a322dbcfb19ede6ac3264b2e01f82d36726afd27ef986d4a5ad8e0ba26b29",
+    "assets/icon-dark.png": "32542edea891ad57410d4ce96e71b36aba0eced919ebe1898fbdfde367801205",
+    "assets/icon-tinted.png": "9dc6c12a38b856585ada1201a58f13529729710b1bf29b434a36f5881737fb40",
+    "assets/adaptive-icon-background.png": "9cfbe4336d3c6cf6294e49d4837e120eee838f4812b565c8ca9c1e3b649d490d",
+    "assets/adaptive-icon-foreground.png": "07c1308c5d6fef5e1bb27c9833193a14242c2da8b8ac68137c5905eb5d08221d",
+    "assets/adaptive-icon-monochrome.png": "c8a579f80b58bfd1eb0a3b8702d7a50d1e7060c555f354b17ec9b67027ab09c5",
+    "assets/splash-icon.png": "6ee5fb97a5843a7a25ae9f8c5bc13779ae3dbb24d0519176ed7877801ef9ff72",
+    "assets/LaunchMark.imageset/LaunchMark.png": "ac85b164f6abb57a6162ab8be4a504370d2cb67e498b05ec9197dbaa25236cd4",
+    "assets/LaunchMark.imageset/LaunchMark@2x.png": "814cdb05b019243c3f0d9061b9aa152e2538729169ba14d19f53bd1890ba1705",
+    "assets/LaunchMark.imageset/LaunchMark@3x.png": "d71870d196792d1e1bad26569c166297494a8718788928c63619c56a5311b6be",
+    "store/play-icon.png": "489a193b3fb36511448d437f2cbc1049542889deab98d130d922a954c74efddd",
+    "store/feature-graphic.png": "8b2ad2934c73f1b693888cc7b6412bd0d0d87f3662d77007dcfcd703558c3f3f"
+  }
+}

@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
-import { StyleSheet, View } from "react-native"
+import { View } from "react-native"
 import { Text, type TextVariant } from "./Text"
-import { color, radius, space, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
+import { radius, space, type } from "./tokens"
 
 function Colors() {
+  const styles = useStyles()
+  const { color } = usePalette()
   return (
     <View style={styles.grid}>
       {Object.entries(color).map(([name, value]) => (
@@ -20,6 +23,7 @@ function Colors() {
 }
 
 function TypeScale() {
+  const styles = useStyles()
   return (
     <View style={styles.scale}>
       {(Object.keys(type) as TextVariant[]).map((variant) => (
@@ -43,7 +47,7 @@ export const Palette: Story = {}
 
 export const Type: Story = { render: () => <TypeScale /> }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space[12] },
   swatch: { width: 96, gap: space[2] },
   chip: {
@@ -53,4 +57,4 @@ const styles = StyleSheet.create({
     borderColor: color.divider,
   },
   scale: { gap: space[8] },
-})
+}))

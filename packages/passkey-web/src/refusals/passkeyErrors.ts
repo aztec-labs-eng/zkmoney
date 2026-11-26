@@ -288,7 +288,8 @@ function unsupportedProviderMessage(
   options: UnsupportedProviderOptions,
 ): string {
   if (kind === "security-key") {
-    const lead = "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
+    const lead =
+      "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
     if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
     return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
   }
@@ -409,7 +410,8 @@ function backupRefusalCopy(
         return {
           title: "Proton Pass's iPhone app can't make a backup passkey",
           fix: "It doesn't return the key a backup needs. Try again with iCloud Keychain or 1Password.",
-          cleanup: "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
+          cleanup:
+            "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
         }
       if (overQr)
         return {
@@ -450,9 +452,7 @@ function backupRefusalCopy(
 /** Neither candidate key was named by any anchor: nothing was written. */
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {
-    super(
-      "Try the passkey you signed up with.",
-    )
+    super("Try the passkey you signed up with.")
     this.name = "NoWalletForPasskeyError"
   }
 }

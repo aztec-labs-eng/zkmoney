@@ -10,6 +10,7 @@ import {
   tokenGroups,
   tokens,
   type TextStyle,
+  type Token,
 } from "../src/tokens.ts"
 
 test("no two groups name the same token", () => {
@@ -48,4 +49,21 @@ test("a text style sets one line height at most, and the web's set a ratio", () 
     assert.ok(style.lineHeight === undefined || style.leading === undefined, name)
     if (drawnOn(style, "web")) assert.ok(style.lineHeight !== undefined, name)
   }
+})
+
+test("the app's colors each take a light value, apart from those the light artboards keep", () => {
+  const kept = [
+    "border-active",
+    "gradient-action",
+    "surface-scrim",
+    "shadow-float",
+    "tone-pending-badge",
+    "tone-failed-badge",
+  ]
+  const redesign = tokenGroups.find((group) => group.title.startsWith("The redesign"))
+  assert.ok(redesign)
+  const missing = Object.entries<Token>(redesign.tokens)
+    .filter(([name, token]) => token.light === undefined && !kept.includes(name))
+    .map(([name]) => name)
+  assert.deepEqual(missing, [])
 })

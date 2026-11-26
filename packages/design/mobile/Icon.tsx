@@ -1,30 +1,39 @@
 import type { ComponentType } from "react"
 import Svg, { Circle, G, Path, Rect, type CommonPathProps } from "react-native-svg"
-import { icons, phoneIcons, type IconGlyph, type IconShape } from "../core/src/icons"
+import { icons, phoneIcons, redesignIcons, type IconGlyph, type IconShape } from "../core/src/icons"
 
 /**
- * The glyphs the app draws, by the names its screens use: the web wallet's phone set, and the design
- * system's `Icon` glyphs where the phone set has none. Both are `@obsidion/design-core`'s.
+ * The glyphs the app draws, by the names its screens use: the redesign's, where its artboards draw one, then the web
+ * wallet's phone set and the design system's `Icon` glyphs. All are `@obsidion/design-core`'s.
  */
 const glyphs = {
-  "arrow-down": phoneIcons["arrow-down"],
-  "arrow-left": phoneIcons["arrow-left"],
-  "chevron-right": phoneIcons["chevron-right"],
-  "send": phoneIcons.send,
-  "menu": phoneIcons.menu,
-  "x": phoneIcons.x,
-  "logout": phoneIcons.logout,
-  "home": phoneIcons.home,
-  "search-field": phoneIcons["search-field"],
-  "share-forward": phoneIcons["share-forward"],
-  "qr-code": phoneIcons["qr-code"],
-  "payments-arrows": phoneIcons["payments-arrows"],
-  "copy": phoneIcons.copy,
-  "link": icons.link,
+  "arrow-down-left": redesignIcons["arrow-down-left"],
+  "arrow-up-right": redesignIcons["arrow-up-right"],
+  "arrow-down-left-bold": redesignIcons["arrow-down-left-bold"],
+  "arrow-up-right-bold": redesignIcons["arrow-up-right-bold"],
+  "chevron-right": redesignIcons["caret-right"],
+  "chevron-left": redesignIcons["caret-left"],
+  "close": redesignIcons.x,
+  "x-bold": redesignIcons["x-bold"],
+  "circle-notch": redesignIcons["circle-notch-bold"],
+  "logout": redesignIcons["sign-out"],
+  "home": redesignIcons.house,
+  "search-field": redesignIcons["magnifying-glass"],
+  "share-forward": redesignIcons["share-network"],
+  "qr-code": redesignIcons["qr-code"],
+  "copy": redesignIcons.copy,
+  "link": redesignIcons.link,
+  "history-clock": redesignIcons["clock-counter-clockwise"],
+  "wallet": redesignIcons.wallet,
+  "shield-check": redesignIcons["shield-check"],
+  "eye": phoneIcons.eye,
+  "settings": phoneIcons.settings,
+  "eye-off": icons["eye-off"],
+  "person": redesignIcons.user,
+  "check": redesignIcons["check-bold"],
   "clock": icons.clock,
   "clock-outline": icons["clock-outline"],
   "arrow-down-circle": icons["arrow-down-circle"],
-  "history-clock": icons["history-clock"],
   "share-box": icons["share-box"],
   "reply": icons.reply,
   "forward": icons.forward,
@@ -32,12 +41,14 @@ const glyphs = {
   "double-check": icons["double-check"],
   "pencil": icons.pencil,
   "trash": icons.trash,
-  "person": icons.person,
   "user-follow": icons["user-follow"],
   "user-unfollow": icons["user-unfollow"],
-  "check": icons.check,
-  "chevron-left": icons["chevron-left"],
-  "close": icons.x,
+  "alert": icons["alert-triangle"],
+  "info": icons["info-circle"],
+  "key": icons.key,
+  "fingerprint": icons.fingerprint,
+  "hourglass": icons.hourglass,
+  "scan": icons.scan,
 } satisfies Record<string, IconGlyph>
 
 export type IconName = keyof typeof glyphs

@@ -7,48 +7,49 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome, selectHomeMain, useStore } from "@obsidion/front-core"
+import {
+  earnedInputsNote,
+  moveInLine,
+  peekClaimStash,
+  type SavingsAccount,
+  type SavingsDirection,
+  type SavingsLine,
+  savingsTotal,
+  selectEarnedPending,
+  selectHome,
+  selectHomeMain,
+  selectOfferedRate,
+  selectSavingsRate,
+  selectVaultSwappable,
+} from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
-import { inviteLink, useInvite } from "../../../features/invite/useInvite"
+import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
-import { useNameClaimPending } from "../../../features/registration/openRegistration"
-import { useActionGuard } from "../../../features/actionGate"
+import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
-import {
-  AccountSwitcher,
-  type SavingsAccount,
-} from "../../../features/savings/AccountSwitcher/AccountSwitcher"
+import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
-import { useSavings } from "../../../features/savings/useSavings"
-import {
-  earnedInputsNote,
-  moveInLine,
-  savingsTotal,
-  selectEarnedPending,
-  selectSavingsRate,
-  selectVaultSwappable,
-  type SavingsLine,
-} from "../../../features/savings/savingsLine"
-import {
-  ESTIMATE_TITLE,
-  splitTicking,
-  useSavingsEstimate,
-  type SavingsEstimate,
-} from "../../../features/savings/savingsEstimate"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
+import type { SavingsEstimate } from "@obsidion/front-core"
+import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
+import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
@@ -67,15 +68,17 @@ import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
 import { BackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
-import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
-import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
-import { useUpgradeLock } from "../../../features/migration/upgradeLock"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { isDemoMode } from "../../../dev/demoFlag"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
-import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
@@ -115,12 +118,12 @@ const QUICK_SLIDES = [
 /** The rail's promo slides, one per view. The row scrolls natively; the arrows only move it. */
 function QuickActions() {
   const navigate = useNavigate()
-  const guard = useActionGuard()
+  const session = useSession()
+  const guard = useActionGuard(session, isDemoMode())
   const row = useRef<HTMLDivElement>(null)
-  const fresh = useFreshAddressAvailable() === true
-  const savings = useSavings()
-  const { feed } = useActivityHost()
-  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  const fresh = useFreshAddressAvailable(session) === true
+  const savings = useSavings(session)
+  const apy = selectOfferedRate(savings)
   const slides = [
     ...(savings.available
       ? [
@@ -241,7 +244,8 @@ function TickingUsd({
   savings: SavingsLine
   at: (estimate: SavingsEstimate) => bigint | undefined
 }) {
-  const estimate = useSavingsEstimate(savings, true)
+  const session = useSession()
+  const estimate = useSavingsEstimate(session, savings, true)
   const value = at(estimate)
   if (value === undefined) return null
   if (!estimate.ticking) return <>{usdAtomicFloor(value)}</>
@@ -270,8 +274,8 @@ function Home() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
-  const { code: inviteCode } = useInvite()
-  const inviteText = inviteCode && inviteLink(inviteCode)
+  const { code: inviteCode } = useInvite(useSession())
+  const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
@@ -279,15 +283,16 @@ function Home() {
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
-  const oldHoldings = useOldVersionHoldings()
+  const oldHoldings = useOldVersionHoldings(useSession(), isDemoMode())
   const address = useStore(identity, (s) => s.value?.address)
-  const lock = useUpgradeLock(address)
+  const lock = useUpgradeLock(useSession(), address, isDemoMode())
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const { database, device, vaultSwapTargets } = useSession()
+  const session = useSession()
+  const { database, device, vaultSwapTargets } = session
   const hideBal = useStore(device, (s) => s.hideBalances)
-  const savings = useSavings()
+  const savings = useSavings(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
@@ -303,7 +308,7 @@ function Home() {
     | "calculator"
     | null
   >(null)
-  const guard = useActionGuard()
+  const guard = useActionGuard(session, isDemoMode())
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
@@ -339,7 +344,7 @@ function Home() {
     ? "—"
     : usdAtomicFloor(mainShown)
   // The last read figures; the ticking ones carry them to now in their own components.
-  const estimate = useSavingsEstimate(savings, false)
+  const estimate = useSavingsEstimate(session, savings, false)
   const savingsShown = savingsFrozen
     ? lock.savings
     : estimate.value === undefined
@@ -361,7 +366,7 @@ function Home() {
     onSavings && !hideBal && earned === undefined && !calculating
       ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
       : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
   }, [hidden])
@@ -380,7 +385,7 @@ function Home() {
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review
   // opens whatever the claim's state, as the place that reports it.
-  const { claims, page } = useSession()
+  const { claims, page } = session
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
@@ -432,7 +437,7 @@ function Home() {
         withdraw,
       ]
 
-  const claimPending = useNameClaimPending()
+  const claimPending = useNameClaimPending(session)
   const card = (
     <section className={styles.homeWallet}>
       <div className="ww-home__balance">

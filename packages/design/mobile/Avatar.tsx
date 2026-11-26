@@ -1,37 +1,41 @@
-import { StyleSheet, Text, View } from "react-native"
-import { avatarColors } from "../core/src/avatars"
-import { color, font, radius, size } from "./tokens"
+import { Pressable, Text, View } from "react-native"
+import { pressable } from "./pressable"
+import { font, radius, size } from "./tokens"
+import { themedStyles } from "./theme"
 
-/** The web design system's `GradientInitialAvatar`, without its ring. */
+/** A person's initial on a disc. With `onPress`, a button that `label` names, as the menu's is. */
 export function Avatar({
   name,
-  colorKey = name,
   size: diameter = size.avatar,
+  label,
+  onPress,
 }: {
   name: string
-  /** What picks the gradient, when it is not the name: a contact's tag, whatever they are called. */
-  colorKey?: string
   size?: number
+  label?: string
+  onPress?(): void
 }) {
-  const [from, to] = avatarColors(colorKey)
+  const styles = useStyles()
   const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
-  return (
-    <View
-      style={[
-        styles.disc,
-        {
-          width: diameter,
-          height: diameter,
-          backgroundImage: `linear-gradient(135deg, ${from} 0%, ${to} 100%)`,
-        },
-      ]}
-    >
-      <Text style={[styles.initial, { fontSize: diameter * 0.42 }]}>{initial}</Text>
+  const disc = (pressed: boolean) => (
+    <View style={[styles.disc, { width: diameter, height: diameter }, pressed && pressable.pressed]}>
+      <Text style={[styles.initial, { fontSize: diameter * 0.375 }]}>{initial}</Text>
     </View>
+  )
+  if (!onPress) return disc(false)
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label ?? name} onPress={onPress}>
+      {({ pressed }) => disc(pressed)}
+    </Pressable>
   )
 }
 
-const styles = StyleSheet.create({
-  disc: { borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
-  initial: { fontFamily: font.semiBold, color: color.white },
-})
+const useStyles = themedStyles(({ color }) => ({
+  disc: {
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.control,
+  },
+  initial: { fontFamily: font.semiBold, color: color.textPrimary },
+}))

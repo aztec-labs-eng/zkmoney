@@ -1,4 +1,5 @@
 import type {
+  BridgedStores,
   CreatingMethod,
   EngineMethod,
   EngineReply,
@@ -7,10 +8,23 @@ import type {
   ProtocolVersion,
   SignedMethod,
   SignedParams,
+  StoreName,
+  StoreValues,
 } from "@obsidion/mobile-engine/protocol"
+import { followPayment, type EnginePayment } from "../payment/payment.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 1
+export const PROTOCOL: ProtocolVersion = 4
+
+/**
+ * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
+ * (base64url). The native module writes it when the page answers a sign-in, and a sign-out keeps
+ * it, so a launch can greet the account before any passkey.
+ */
+export interface RememberedAccount {
+  tag: string
+  credentialId: string
+}
 
 /** What the client needs of the native module, so a test can stand in for it. */
 export interface EngineNative {
@@ -19,11 +33,23 @@ export interface EngineNative {
   requestSigned(method: string, params: string): Promise<string>
   requestCreating(method: string, params: string): Promise<string>
   passkeyDomain(): string | null
-  signInWithPasskey(): Promise<string | null>
+  rememberedAccount(): string | null
+  forgetRememberedAccount(): void
+  signInWithPasskey(credentialId: string | null): Promise<string | null>
   addListener(
     event: "onState",
     listener: (event: { state: string | null }) => void,
   ): { remove(): void }
+  addListener(event: "onStores", listener: (event: { values: string }) => void): { remove(): void }
+}
+
+/**
+ * One of the page's Stores, as front-core's `ReadonlyStore`, for `useSyncExternalStore`. Undefined
+ * until the page posts its first value, and while no account is signed in.
+ */
+export interface EngineStore<T> {
+  get(): T | undefined
+  subscribe(listener: () => void): () => void
 }
 
 /** The wallet page, as the app's screens read it. */
@@ -33,8 +59,19 @@ export interface EngineClient {
    * the page posts one, and again when iOS ends its process.
    */
   getState(): EngineState | undefined
+  /** Hears each new state, and each change of the account the phone remembers. */
   subscribe(listener: () => void): () => void
-  /** Rejects when the app cannot host the page, such as a build without it. */
+  /**
+   * For `useSyncExternalStore`: the account the phone remembers, read at once from the first frame.
+   * The same object until it changes, which only a sign-in or `forgetRemembered` does.
+   */
+  getRemembered(): RememberedAccount | undefined
+  /** Forgets the account the phone remembers. The account signed in, if any, stays signed in. */
+  forgetRemembered(): void
+  /**
+   * Starts the page once; a second call gets the first's promise. Rejects when the app cannot host
+   * the page, such as a build without it.
+   */
   start(): Promise<void>
   /** Never rejects: a failure is a reply. */
   request<M extends EngineMethod>(
@@ -56,18 +93,108 @@ export interface EngineClient {
   ): Promise<EngineReply<M>>
   /** The bundled page's passkey domain. */
   passkeyDomain: string | undefined
-  /** Never rejects. Undefined when the user dismissed the passkey sheet. */
-  signInWithPasskey(): Promise<EngineReply<"signIn"> | undefined>
+  /**
+   * Asks the phone for a passkey and signs in the account it opens: with `credentialId`, the
+   * remembered account's passkey alone, else any passkey of the domain, another device's included.
+   * It may be asked while the page boots: it starts the page, and the passkey's answer waits for
+   * the page and its wallet. Never rejects. Undefined when the user dismissed the passkey sheet.
+   */
+  signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
+  /**
+   * The signed-in account's Store named `name`. The page sends its value while something
+   * subscribes, and the same object comes back for the same name.
+   */
+  store<S extends StoreName>(name: S): EngineStore<BridgedStores[S]>
+  /** The payment the account runs, or ran last, from `paymentRun` and `operations`. */
+  payment: EngineStore<EnginePayment>
+  /** The demo's sample wallet, served from memory in place of the wallet page. */
+  demo?: true
 }
+
+/** The native module's codes for a sign-in that failed, as the client words them. */
+const SIGN_IN_FAILURES: Record<string, string> = {
+  // Android had no passkey of the domain to offer. iOS offers another device's, so it never says.
+  WalletEngineNoPasskey: "passkey.none",
+  // The passkey answered, and the page did not load in time to take the answer.
+  WalletEnginePageNotLoaded: "wallet.notReady",
+}
+
+/** Undefined for anything but a remembered account's JSON. */
+function rememberedFrom(json: string | null): RememberedAccount | undefined {
+  if (!json) return undefined
+  try {
+    const { tag, credentialId } = JSON.parse(json) as Partial<RememberedAccount>
+    if (typeof tag !== "string" || !tag || typeof credentialId !== "string" || !credentialId)
+      return undefined
+    return { tag, credentialId }
+  } catch {
+    return undefined
+  }
+}
+
+/** front-core writes a bigint as `{ "$bigint": "<decimal>" }`, so its exact value crosses. */
+const revive = (_key: string, value: unknown) =>
+  value !== null &&
+  typeof value === "object" &&
+  typeof (value as { $bigint?: unknown }).$bigint === "string"
+    ? BigInt((value as { $bigint: string }).$bigint)
+    : value
 
 export function createEngineClient(native: EngineNative): EngineClient {
   let state: EngineState | undefined
+  let remembered = rememberedFrom(native.rememberedAccount())
+  let started: Promise<void> | undefined
   const listeners = new Set<() => void>()
-  const take = (json: string | null) => {
-    state = json === null ? undefined : (JSON.parse(json) as EngineState)
+  const notify = () => {
     for (const listener of listeners) listener()
   }
+  type Held = { name: string; value: unknown; listeners: Set<() => void> }
+  /** Each Store something subscribes to, by name, which is also its subscription's id. */
+  const stores = new Map<string, Held>()
+  const handles = new Map<string, EngineStore<unknown>>()
+  /**
+   * Gives each Store its next value, then tells their listeners, so a listener that reads several
+   * Stores never sees half of a batch.
+   */
+  const settle = (held: Held[], next: (name: string) => unknown) => {
+    for (const h of held) h.value = next(h.name)
+    for (const h of held) for (const listener of h.listeners) listener()
+  }
+  const subscribeStore = (name: string) =>
+    void ask("request", "storeSubscribe", { id: name, store: name })
+  const take = (json: string | null) => {
+    const before = state
+    state = json === null ? undefined : (JSON.parse(json) as EngineState)
+    if (before?.account?.address !== state?.account?.address) {
+      // The values were the last account's. A new page, or a new account, holds no
+      // subscriptions: each Store subscribes again.
+      settle(
+        [...stores.values()].filter((held) => held.value !== undefined),
+        () => undefined,
+      )
+      if (state?.account) for (const name of stores.keys()) subscribeStore(name)
+    }
+    notify()
+  }
+  /** After a sign-in, which may have changed the account the phone remembers. */
+  const reread = () => {
+    const next = rememberedFrom(native.rememberedAccount())
+    if (next?.tag === remembered?.tag && next?.credentialId === remembered?.credentialId) return
+    remembered = next
+    notify()
+  }
+  const start = () =>
+    (started ??= native.start().then((last) => {
+      // Reloading the app's JavaScript leaves the page running, so its last state arrives here.
+      if (last && !state) take(last)
+    }))
   native.addListener("onState", (event) => take(event.state))
+  native.addListener("onStores", (event) => {
+    const values = JSON.parse(event.values, revive) as StoreValues
+    const changed = Object.keys(values).flatMap((name) => stores.get(name) ?? [])
+    // The page posts a Store that empties as null.
+    settle(changed, (name) => values[name] ?? undefined)
+  })
   const ask = async (
     via: "request" | "requestSigned" | "requestCreating",
     method: string,
@@ -78,7 +205,32 @@ export function createEngineClient(native: EngineNative): EngineClient {
     } catch (e) {
       // The page could not answer: it has not loaded, or iOS ended its process mid-request.
       return { ok: false, failure: { code: "wallet.notReady", detail: String(e) } }
+    } finally {
+      // A development build's recorded sign-in goes this way.
+      if (method === "signIn") reread()
     }
+  }
+  const store = <S extends StoreName>(name: S): EngineStore<BridgedStores[S]> => {
+    let handle = handles.get(name)
+    if (!handle) {
+      handle = {
+        get: () => stores.get(name)?.value,
+        subscribe(listener) {
+          let held = stores.get(name)
+          if (!held) stores.set(name, (held = { name, value: undefined, listeners: new Set() }))
+          held.listeners.add(listener)
+          if (held.listeners.size === 1) subscribeStore(name)
+          return () => {
+            held.listeners.delete(listener)
+            if (held.listeners.size > 0) return
+            stores.delete(name)
+            void ask("request", "storeUnsubscribe", { id: name })
+          }
+        },
+      }
+      handles.set(name, handle)
+    }
+    return handle as EngineStore<BridgedStores[S]>
   }
   return {
     getState: () => state,
@@ -86,24 +238,31 @@ export function createEngineClient(native: EngineNative): EngineClient {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    async start() {
-      const last = await native.start()
-      // Reloading the app's JavaScript leaves the page running, so its last state arrives here.
-      if (last && !state) take(last)
+    getRemembered: () => remembered,
+    forgetRemembered() {
+      native.forgetRememberedAccount()
+      reread()
     },
+    start,
     request: (method, params) => ask("request", method, params),
     requestSigned: (method, params) => ask("requestSigned", method, params),
     requestCreating: (method, params) => ask("requestCreating", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
-    async signInWithPasskey() {
+    store,
+    payment: followPayment(store("paymentRun"), store("operations")),
+    async signInWithPasskey(credentialId) {
       try {
-        const reply = await native.signInWithPasskey()
+        await start()
+        const reply = await native.signInWithPasskey(credentialId ?? null)
         return reply === null ? undefined : JSON.parse(reply)
       } catch (e) {
-        // With no state the page is gone, and could not take the answer. Otherwise iOS could
-        // not ask.
-        const code = state ? "account.unlockFailed" : "wallet.notReady"
+        const named = SIGN_IN_FAILURES[String((e as { code?: unknown } | null)?.code)]
+        // Otherwise, with no state the page is gone, and could not take the answer, or never
+        // started. With one, iOS could not ask.
+        const code = named ?? (state ? "account.unlockFailed" : "wallet.notReady")
         return { ok: false, failure: { code, detail: String(e) } }
+      } finally {
+        reread()
       }
     },
   }

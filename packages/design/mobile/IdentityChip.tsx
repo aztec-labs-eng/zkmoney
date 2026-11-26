@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native"
 import { Disc } from "./Disc"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, font, opacity, radius, size, space } from "./tokens"
+import { opacity, size, space } from "./tokens"
 
 export interface IdentityChipProps {
   /** `@alice`, or a shortened address. */
@@ -17,7 +17,7 @@ export interface IdentityChipProps {
   onName(): void
 }
 
-/** Who is signed in: a disc that opens their receive code, and their name. */
+/** Who is signed in, at the head of the menu: a disc that opens their receive code, and their name. */
 export function IdentityChip({
   name,
   domain,
@@ -39,7 +39,7 @@ export function IdentityChip({
         onPress={onCode}
         style={({ pressed }) => [off, pressed && pressable.pressed]}
       >
-        <Disc icon="qr-code" size={40} />
+        <Disc icon="qr-code" size={size.optionMark} shape="tile" />
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -49,10 +49,10 @@ export function IdentityChip({
         onPress={onName}
         style={({ pressed }) => [styles.text, off, pressed && pressable.pressed]}
       >
-        <Text variant="label" style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+        <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {name}
         </Text>
-        <Text variant="fine" tone="secondary" style={styles.domain} maxFontSizeMultiplier={1.3}>
+        <Text variant="caption" tone="secondary" maxFontSizeMultiplier={1.3}>
           {domain}
         </Text>
       </Pressable>
@@ -62,20 +62,11 @@ export function IdentityChip({
 
 const styles = StyleSheet.create({
   chip: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: space[4],
-    height: size.iconButton,
-    paddingLeft: 5,
-    paddingRight: space[12],
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: color.glassRim,
-    backgroundColor: color.glass,
+    gap: space[12],
+    padding: space[8],
   },
-  text: { flex: 1 },
-  name: { fontFamily: font.semiBold, letterSpacing: -0.4 },
-  domain: { letterSpacing: 1 },
+  text: { flex: 1, gap: space[2] },
   off: { opacity: opacity.off },
 })

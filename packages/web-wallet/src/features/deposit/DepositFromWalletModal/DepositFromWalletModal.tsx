@@ -1,17 +1,20 @@
 import { Modal } from "../../../ui/Modal"
 import { Warning } from "../../../ui/Warning"
 import { useState } from "react"
-import { formatUnits, parseUnits, type Address, type Hex } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { Network } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
 import {
   admitDeposit,
   floorToTypeable,
-  useStore,
   type DepositLanding,
   type UsdValuation,
+  settlementOf,
+  type DepositTokenOption,
+  amountExceedsBalance,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import {
   amountError,
@@ -22,10 +25,10 @@ import {
   tokenFigure,
   usdFigure,
 } from "../../../ui/format"
-import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
+import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
 import { fmt } from "../../../lib/fmt"
-import copy from "../sendFromWallet.copy"
-import sheetCopy from "./DepositFromWalletModal.copy"
+import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import sheetCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
@@ -34,32 +37,37 @@ import { DepositReview } from "../DepositReview/DepositReview"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
-import { amountExceedsBalance } from "../l1DepositTokenBalance"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import {
-  settlementOf,
-  useDepositTokens,
-  type DepositTokenOption,
-} from "../../sipa/loadDepositFacts"
 import { useSession } from "../../../session/session"
-import type { DepositStage } from "../sipaAddresses"
-import type { DepositAddress } from "../../sipa/depositTarget"
-import type { DepositTarget } from "../../sipa/depositTarget"
-import { useL1TokenBalance } from "../useL1TokenBalance"
+import type { DepositStage } from "@obsidion/wallet-features/deposit/depositStart"
+import { useL1TokenBalance } from "@obsidion/wallet-features/flows/deposit/useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import { useFundingCapacity } from "../useFundingCapacity"
+import { useFundingCapacity } from "@obsidion/wallet-features/flows/deposit/useFundingCapacity"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
-import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
+import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import type { FundStart } from "../depositStart"
-import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
-import { UNKNOWN_CAPACITY } from "../fundingPreflight"
-import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
-import type { FundNote } from "./fundFromWalletTransition"
-import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
+import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
+import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
+import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
+import {
+  openFundFlow,
+  type FundInputs,
+} from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
+import type { FundNote } from "@obsidion/wallet-features/flows/deposit/fundFromWalletTransition"
+import {
+  selectFeeChanged,
+  selectShortfall,
+} from "@obsidion/wallet-features/deposit/fundFromWalletView"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
+import {
+  usdFigureGrouped,
+  type LimitProblem,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,
@@ -79,24 +87,6 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
   }
 }
 
-/**
- * Amount entry → ERC-20 transfer from the connected L1 wallet (or, on the desktop
- * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
- * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
- * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
- */
-export interface SentDeposit {
-  address: DepositAddress["address"]
-  txHash: Hex
-  /** Charged amount, display units of the sent token. */
-  amount: string
-  tokenSymbol: string
-  tokenAddress: Address
-  tokenDecimals: number
-  walletName?: string
-  walletAddress?: Hex
-}
-
 /** What a stopped send says, in the sheet's words. */
 function noteText(note: FundNote, network: string): string {
   if ("code" in note) return errorMessage(new WalletError(note.code))
@@ -104,6 +94,12 @@ function noteText(note: FundNote, network: string): string {
   return note.error.message
 }
 
+/**
+ * Amount entry → ERC-20 transfer from the connected L1 wallet (or, on the desktop
+ * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
+ * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
+ * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
+ */
 export function DepositFromWalletModal({
   l1,
   walletLabel,
@@ -189,9 +185,10 @@ export function DepositFromWalletModal({
   start?: FundStart
 }) {
   // The picked token's row: its cap, its capacity bucket and the token it credits.
-  const txAmountCap = useRowTxAmountCap(token.settlesIn)
-  const depositTokens = useDepositTokens()
-  const { page } = useSession()
+  const session = useSession()
+  const txAmountCap = useRowTxAmountCap(session, token.settlesIn)
+  const depositTokens = useDepositTokens(session)
+  const { page } = session
   const { config } = page
   const isSandbox = config.network === Network.SANDBOX
   // The amount that lands, as typed or MAX; a typed From sets it instead.
@@ -207,7 +204,6 @@ export function DepositFromWalletModal({
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
-  const session = useSession()
 
   // Filled below once this render's figures are known: the flow reads it when Send is pressed.
   const inputs = {} as FundInputs
@@ -215,6 +211,7 @@ export function DepositFromWalletModal({
     openFundFlow(
       {
         l1Wallet: page.l1Wallet,
+        platform: page.platform,
         walletPrompt: page.walletPrompt,
         pace: page.pace,
         now: page.now,
@@ -231,7 +228,7 @@ export function DepositFromWalletModal({
   const { phase, stage, submitUrl } = s
   const account = phase === "depositing" && s.sendingFrom !== undefined ? s.sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
-  const balance = useL1TokenBalance({ account, token: token.address })
+  const balance = useL1TokenBalance(session, { account, token: token.address })
   const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
 
@@ -308,7 +305,7 @@ export function DepositFromWalletModal({
   const settlement = depositTokens ? settlementOf(depositTokens, token) : token
   const capacitySymbol = exactCredit ? token.symbol : settlement.symbol
   const capacitySource = { kind: "active", token: token.settlesIn } as const
-  const capacity = useFundingCapacity({
+  const capacity = useFundingCapacity(session, {
     rowToken: token.settlesIn,
     amountAtomic,
     decimals: token.decimals,

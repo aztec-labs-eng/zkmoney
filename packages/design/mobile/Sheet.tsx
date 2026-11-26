@@ -1,87 +1,138 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Animated, Easing, Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { color, layer, radius, space } from "./tokens"
+import { BottomSheet, Group, Host, RNHostView } from "@expo/ui/swift-ui"
+import {
+  frame,
+  interactiveDismissDisabled,
+  presentationBackground,
+  presentationDragIndicator,
+} from "@expo/ui/swift-ui/modifiers"
+import {
+  createContext,
+  Fragment,
+  isValidElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react"
+import { Keyboard, ScrollView, StyleSheet, type ScrollViewInstance } from "react-native"
+import { useSheetContentHeight } from "./sheetHeight"
+import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
+import { usePalette } from "./theme"
+import { space } from "./tokens"
 
-/** A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. */
-export function Sheet({ children, onClose }: { children: ReactNode; onClose?(): void }) {
-  const insets = useSafeAreaInsets()
-  const keyboard = useKeyboardHeight()
-  const rise = useRef(new Animated.Value(0)).current
+export interface SheetProps {
+  children: ReactNode
+  /** Without it the sheet stays up until the page takes it down, as while a payment is sent. */
+  onClose?(): void
+}
+
+interface Presence {
+  /** False once the page took the sheet down, or iOS dismissed it. */
+  presented: boolean
+  /** Says a sheet is mounted. The function it returns says the sheet unmounted. */
+  hold(): () => void
+  /** iOS has dismissed the sheet. */
+  dismissed(): void
+}
+
+const PresenceContext = createContext<Presence | undefined>(undefined)
+
+/**
+ * A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. It is the
+ * system's own sheet, which keeps what it holds above the keyboard. Where the keyboard leaves too
+ * little room for all of it, as on iPhone Duo's folded display, it scrolls to its end, where its main
+ * button is, as the keyboard comes up. Show it inside `Sheet.Presence`, which keeps it on screen
+ * until iOS has dismissed it.
+ */
+export function Sheet({ children, onClose }: SheetProps) {
+  const { color } = usePalette()
+  const maxHeight = useSheetContentHeight()
+  const scroll = useRef<ScrollViewInstance>(null)
   useEffect(() => {
-    Animated.timing(rise, {
-      toValue: 1,
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start()
-  }, [rise])
-  const translateY = rise.interpolate({ inputRange: [0, 1], outputRange: [480, 0] })
+    const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
+    return () => shown.remove()
+  }, [])
+  const presence = useContext(PresenceContext)
+  const hold = presence?.hold
+  useEffect(() => hold?.(), [hold])
+  const presented = presence?.presented ?? true
+  // One list with or without onClose: a list that changes length makes SwiftUI rebuild the sheet's
+  // content, and @expo/ui's RNHostView then loses its touch handler.
+  const modifiers = [
+    frame({ maxWidth: Infinity, alignment: "topLeading" }),
+    presentationDragIndicator(onClose ? "visible" : "hidden"),
+    presentationBackground(color.sheet),
+    interactiveDismissDisabled(!onClose),
+  ]
   return (
-    <View
-      style={[StyleSheet.absoluteFill, styles.modal]}
-      accessibilityViewIsModal
-      onAccessibilityEscape={onClose}
-    >
-      <Animated.View style={[StyleSheet.absoluteFill, styles.overlay, { opacity: rise }]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-          onPress={onClose}
-          disabled={!onClose}
-        />
-      </Animated.View>
-      <View
-        style={[styles.holder, { paddingTop: insets.top + space[8], paddingBottom: keyboard }]}
-        pointerEvents="box-none"
+    <Host style={styles.host} pointerEvents="none">
+      <BottomSheet
+        isPresented={presented}
+        onIsPresentedChange={(next) => {
+          if (!next) onClose?.()
+        }}
+        onDismiss={() => {
+          if (presented) onClose?.()
+          presence?.dismissed()
+        }}
+        fitToContents
       >
-        <Animated.View style={[styles.sheet, { transform: [{ translateY }] }]}>
-          <ScrollView
-            style={styles.scroll}
-            bounces={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[
-              styles.body,
-              { paddingBottom: keyboard ? space[24] : Math.max(insets.bottom, space[32]) },
-            ]}
-          >
-            {children}
-          </ScrollView>
-        </Animated.View>
-      </View>
-    </View>
+        <Group modifiers={modifiers}>
+          <RNHostView matchContents={{ vertical: true }}>
+            <ScrollView
+              ref={scroll}
+              style={{ maxHeight }}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.body}
+            >
+              {children}
+            </ScrollView>
+          </RNHostView>
+        </Group>
+      </BottomSheet>
+    </Host>
   )
 }
 
-/** How much of the screen the keyboard covers, so a sheet can sit on it. */
-function useKeyboardHeight() {
-  const [height, setHeight] = useState(() => Keyboard.metrics()?.height ?? 0)
-  useEffect(() => {
-    const shown = Keyboard.addListener("keyboardWillShow", (e) =>
-      setHeight(e.endCoordinates.height),
-    )
-    const hidden = Keyboard.addListener("keyboardWillHide", () => setHeight(0))
-    return () => {
-      shown.remove()
-      hidden.remove()
-    }
+/**
+ * Where a page shows its sheet. iOS must keep a sheet in place until it has slid away: one taken
+ * from under it stays on screen empty, and leaves iOS unable to present another. So a sheet the
+ * page takes down, or swaps for another, stays until iOS has dismissed it, and the next one waits,
+ * even one like it, for a sheet of its own. A sheet swiped away stays down until the page takes it
+ * away, whichever of the two comes first, and its dismissal alone closes it: on a phone, the page
+ * taking it down can reach iOS first and silence the swipe. One that renders no `Sheet` holds
+ * nothing back.
+ */
+function Presence({ children }: { children?: ReactNode }) {
+  const next = isValidElement(children) ? children : undefined
+  const [state, setState] = useState<PresenceState<ReactElement>>(NO_SHEET)
+  const settled = settle(state, next)
+  if (settled !== state) setState(settled)
+  const { element, presented } = view(settled, next)
+  const hold = useCallback(() => {
+    setState((current) => ({ ...current, mounted: current.mounted + 1 }))
+    return () => setState((current) => ({ ...current, mounted: current.mounted - 1 }))
   }, [])
-  return height
+  const dismissed = useCallback(() => setState((current) => ({ ...current, gone: true })), [])
+  const presence = useMemo<Presence>(
+    () => ({ presented, hold, dismissed }),
+    [presented, hold, dismissed],
+  )
+  return (
+    <PresenceContext.Provider value={presence}>
+      <Fragment key={settled.round}>{element}</Fragment>
+    </PresenceContext.Provider>
+  )
 }
 
+Sheet.Presence = Presence
+
 const styles = StyleSheet.create({
-  /** Over the shell's top bar, which floats over its page. */
-  modal: { zIndex: layer.overlay },
-  overlay: { backgroundColor: color.overlay },
-  holder: { flex: 1, justifyContent: "flex-end" },
-  sheet: {
-    flexShrink: 1,
-    overflow: "hidden",
-    borderTopLeftRadius: radius[32],
-    borderTopRightRadius: radius[32],
-    backgroundColor: color.sheet,
-  },
-  scroll: { flexGrow: 0 },
-  body: { gap: space[20], paddingTop: space[32], paddingHorizontal: space[24] },
+  host: { position: "absolute" },
+  body: { gap: space[24], padding: space[16], paddingTop: space[24] },
 })

@@ -20,6 +20,7 @@ export function prefetchProfile(
       headers: { accept: "application/json" },
       signal: controller.signal,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     response.catch(() => {})
     prefetched.set(target, { response, controller })
   }

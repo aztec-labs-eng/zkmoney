@@ -5,12 +5,12 @@ import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
-import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
-import { deriveNotifications } from "../../src/engine/notificationFeed"
-import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications"
-import { createOperations } from "../../src/engine/operations"
-import { linkedActivity } from "../../src/engine/paylinks"
-import { loadRecords } from "../../src/engine/persistentStore"
+import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
+import { deriveNotifications } from "../../src/engine/notifications/notificationFeed"
+import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications/notifications"
+import { createOperations } from "../../src/engine/operations/operations"
+import { linkedActivity } from "../../src/engine/paylinks/paylinks"
+import { loadRecords } from "../../src/engine/store/persistentStore"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
 import { seededActivity } from "../utils/transferFixture"
 
@@ -86,7 +86,9 @@ function makeDeps(
     deps: {
       source: {
         headBlock: vi.fn(async () => 40),
-        listIncoming: vi.fn(async () => events),
+        listIncoming: vi.fn(async (from: number, to: number) =>
+          events.filter((e) => e.blockNumber >= from && e.blockNumber < to),
+        ),
         blockTimestampMs: vi.fn(async (b: number) =>
           b === 10 ? 1_000 : b === 12 ? 5_000 : undefined,
         ),
@@ -352,15 +354,13 @@ describe("paylink rescan cursor", () => {
     expect(source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
   })
 
-  it("resumes from an older build's cursor and never writes it", async () => {
-    const { deps, backend } = makeDeps([])
-    const OLDER = `@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`
-    backend.entries.set(OLDER, "150")
+  it("ignores an older build's cursor, so the pass rebuilds a link below it, as a fresh device's does", async () => {
+    const { deps, store, backend } = makeDeps([event({ txHash: "0x1", blockNumber: 10 })])
+    backend.entries.set(`@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`, "150")
     deps.source.headBlock.mockResolvedValue(200)
     await rebuildPaylinks(deps)
-    expect(deps.source.listIncoming).toHaveBeenLastCalledWith(150 - 64, 201)
+    expect((await filed(store)).map((r) => r.txHash)).toEqual(["0x1"])
     expect(backend.entries.get(KEY)).toBe("200")
-    expect(backend.entries.get(OLDER)).toBe("150")
   })
 
   it("keeps neither the rebuilt rows nor the cursor when their save fails", async () => {

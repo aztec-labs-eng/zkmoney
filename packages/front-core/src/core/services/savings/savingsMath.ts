@@ -15,31 +15,12 @@ const MS_PER_YEAR = 365 * 24 * 60 * 60 * 1000
 const yearly = (rate: bigint): number => Number(rate) / Number(RATE_SCALE)
 
 /**
- * Years until `net` earns back `fee` at `rate`: `net × ((1 + rate)^t − 1) = fee`. Infinite with no
- * rate, nothing to grow, or a fee it can never reach; zero without a fee.
+ * What moving `net` from a vault at rate `from` into one at `to` earns more a year. Undefined when
+ * `to` earns no more.
  */
-export function savingsPaybackYears(net: bigint, fee: bigint, rate: bigint): number {
-  if (fee <= 0n) return 0
-  const apy = yearly(rate)
-  if (net <= 0n || !(apy > 0)) return Infinity
-  return Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy)
-}
-
-/**
- * What moving `net` from a vault at rate `from` into one at `to` earns more a year, and the years
- * that gain takes to earn back `fee`. Undefined when `to` earns no more.
- */
-export function savingsVaultSwapGain(
-  net: bigint,
-  fee: bigint,
-  from: bigint,
-  to: bigint,
-): { yearly: bigint; paybackYears: number } | undefined {
+export function savingsVaultSwapGain(net: bigint, from: bigint, to: bigint): bigint | undefined {
   if (to <= from) return undefined
-  return {
-    yearly: (net * (to - from)) / RATE_SCALE,
-    paybackYears: savingsPaybackYears(net, fee, to - from),
-  }
+  return (net * (to - from)) / RATE_SCALE
 }
 
 /**

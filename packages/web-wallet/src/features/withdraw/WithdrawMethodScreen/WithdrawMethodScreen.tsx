@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { isEtherfiContact, UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -14,22 +15,23 @@ import { shortL1Addr } from "../../../ui/format"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
-import { useWalletPrivacy } from "../useWalletPrivacy"
-import { isEtherfiContact, useSavedL1WalletList } from "../../../session/savedL1Wallets"
-import { WITHDRAWAL_RECEIVE_ASSETS } from "../withdrawAssets"
-import type { BridgeOutChain } from "../bridgeOutQuote"
-import { UNREAD } from "../../fees/highFees"
-import { preferredBridgeChain } from "../../deposit/bridgeChains"
-import { useOxideTuple } from "../useOxideTuple"
-import { useFreshAddressAvailable } from "../freshAddressAvailability"
-import { useEtherfiAvailable } from "../etherfi"
-import etherfiCopy from "../etherfi.copy"
+import { useWalletPrivacy } from "@obsidion/wallet-features/flows/withdraw/useWalletPrivacy"
+import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
+import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
+import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { preferredBridgeChain } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
+import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
+import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
+import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
-import type { WithdrawFlowEntry, WithdrawLocationState } from "../../../session/routeStates"
-import type { WithdrawStart } from "../WithdrawFlow/withdrawStart"
-import { connectedRecipient } from "../WithdrawFlow/walletRecipient"
-import copy from "./WithdrawMethodScreen.copy"
-import chainsCopy from "../../../ui/chains.copy"
+import type { WithdrawLocationState } from "../../../session/routeStates"
+import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
+import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
+import { connectedRecipient } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -115,7 +117,7 @@ function FreshAddressHowTo() {
 function useReportPickerOpened() {
   const atPicker = useMatch("/withdraw") !== null
   const reported = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!atPicker || reported.current) return
     reported.current = true
@@ -150,19 +152,20 @@ export function WithdrawMethodScreen({
   /** Where the landing and its flow open on their first showing. */
   start?: WithdrawStart
 }) {
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { config } = page
   // The start holds for the flow's first showing only: closing it ends it.
   const [opening, setOpening] = useState(start)
-  const available = useFreshAddressAvailable()
+  const available = useFreshAddressAvailable(session)
   const { wallets: saved, failed: savedFailed } = useSavedL1WalletList(Infinity)
-  const rated = useWalletPrivacy(saved)
+  const rated = useWalletPrivacy(session, saved)
   const [ratedOpen, setRatedOpen] = useState(false)
   // The saved wallet whose privacy popover opens above its badge.
   const [popAbove, setPopAbove] = useState<string>()
-  const etherfiAvailable = useEtherfiAvailable(etherfiEntryShown)
+  const etherfiAvailable = useEtherfiAvailable(session, etherfiEntryShown)
   const etherfi = etherfiEntryShown && etherfiAvailable
-  const tuple = useOxideTuple()
+  const tuple = useOxideTuple(session)
   const routesRead = useStore(tuple ? page.bridgeOutRoutes(tuple.l2Token) : UNREAD)
   const routes = routesRead.status === "ready" ? routesRead.value : NO_ROUTES
   const withdrawChains = [
@@ -257,7 +260,11 @@ export function WithdrawMethodScreen({
                   >
                     <IconStack front>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon key={asset.id} token={asset} size={26} />
+                        <CoinIcon
+                          key={asset.id}
+                          token={{ icon: receiveAssetIcon(asset.id) }}
+                          size={26}
+                        />
                       ))}
                     </IconStack>
                   </MethodOption>

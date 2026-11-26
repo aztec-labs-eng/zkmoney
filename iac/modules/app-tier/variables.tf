@@ -359,6 +359,15 @@ variable "web_wallet_ios_link_apps" {
   default     = []
 }
 
+variable "web_wallet_android_link_apps" {
+  description = "Android apps that open the wallet's link pages (paylinks, pay and request pages, connect links) as verified app links. The wallet alias serves them in its assetlinks.json."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default = []
+}
+
 variable "web_wallet_prod_preview_ios_apps" {
   description = "iOS app IDs (<team ID>.<bundle ID>) whose web credentials association the prod-backed previews' passkey RP (the zone apex) serves."
   type        = list(string)

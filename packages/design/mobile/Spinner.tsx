@@ -2,10 +2,11 @@ import { useEffect, useRef, type ReactNode } from "react"
 import { Animated, Easing } from "react-native"
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from "react-native-svg"
 import { copy } from "./Spinner.copy"
-import { color, stops } from "./tokens"
+import { usePalette } from "./theme"
 
 /** The web design system's `GradientSpinner`. */
 export function GradientSpinner({ size: side = 32 }: { size?: number }) {
+  const { stops } = usePalette()
   return (
     <Spinning period={1000}>
       <Svg width={side} height={side} viewBox="0 0 40 40" accessibilityLabel={copy.loading}>
@@ -33,6 +34,7 @@ export function GradientSpinner({ size: side = 32 }: { size?: number }) {
 
 /** The boot screen's ring, as the wallet page's index.html draws it. */
 export function RingSpinner() {
+  const { color } = usePalette()
   return (
     <Spinning period={1400}>
       <Svg width={28} height={28} viewBox="0 0 28 28">

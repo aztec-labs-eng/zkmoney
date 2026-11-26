@@ -1,4 +1,6 @@
 /** Paying a name, making a paylink and asking with a request link. */
+import type { EngineFailure } from "../protocol"
+import type { BusyWork } from "./lifecycle"
 
 /** A passkey's signature over a transaction's hash, as iOS returns it. Bytes are hex. */
 export interface PasskeySignature {
@@ -20,6 +22,8 @@ export interface FoundTag {
   payable: boolean
   /** The account it names, when it is payable. */
   address?: string
+  /** It names an account still on a retired rollup, which a payment would not reach. */
+  notUpgraded?: true
 }
 
 export interface Payment {
@@ -29,21 +33,57 @@ export interface Payment {
   note?: string
 }
 
-/** A transaction the node has taken. It is not in a block yet. */
+/** A transaction its Operation holds the hash of. It is not in a block yet. */
 export interface Sent {
   txHash: string
+}
+
+/** The steps before a payment's Operation holds its transaction's hash. */
+export type PaymentRunningStep =
+  /** The page reads the payee, the fee and the token's co-signer, and builds the transaction. */
+  | "preparing"
+  /** The page asked the app for the passkey's signature over the transaction's hash. */
+  | "passkey"
+  /** The signature checked out, and the page proves. A page that proves with bb.js sends here too. */
+  | "proving"
+  /** The app's native prover returned the proof, and the page sends the transaction. */
+  | "sending"
+
+/**
+ * The payment the page runs, or ran last, as far as only the page knows it: its steps before its
+ * Operation holds the transaction's hash, a paylink's address, and a failure its Operation never
+ * recorded. The app joins it with the account's Operations, which say how the transaction ended
+ * (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and leaves
+ * no payment.
+ */
+export interface PaymentRun {
+  /** The request that pays: a send to a name, or a paylink. */
+  kind: BusyWork
+  /** The `flow` of the Operation the payment records. */
+  flow: string
+  /** Decimal text in whole tokens, as the request gave it. */
+  amount: string
+  /** Whom a send pays, in its registered form without the @. */
+  tag?: string
+  /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
+  startedAt: number
+  /** The last step the page heard, and when it began. */
+  step: PaymentRunningStep
+  since: number
+  /**
+   * Only in `preparing`: the sdk holds the payment until the last one's transaction is in a block,
+   * for up to five minutes.
+   */
+  waitsForLast?: true
+  /** A paylink's address, from when the create names it, before its passkey prompt. */
+  url?: string
+  /** Why it failed, in `step`. Its Operation, when it has one, may say so too. */
+  failure?: EngineFailure
 }
 
 export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
-  /**
-   * Sends the amount to the account `tag` names, and adds them to the contact book. It asks the
-   * app for one signature.
-   */
-  send: { params: Payment & TagQuery; result: Sent }
-  /** Puts the amount in a link that whoever holds it can claim. It asks for one signature. */
-  createPaylink: { params: Payment; result: Sent & { url: string } }
   /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
   createRequestLink: { params: Payment; result: { url: string } }
 }

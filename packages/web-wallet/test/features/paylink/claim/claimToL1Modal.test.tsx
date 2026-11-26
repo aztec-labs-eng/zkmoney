@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
@@ -11,19 +11,19 @@ vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCod
 
 const m = vi.hoisted(() => ({
   verify: vi.fn(),
-  caller: vi.fn(async (_executor: string, payee: string) => ({ bound: payee })),
+  caller: vi.fn(async (_tuple: unknown, payee: string, _payout: string) => ({ bound: payee })),
   executor: "0xe8ec000000000000000000000000000000000e8c",
   confirm: vi.fn(),
   close: vi.fn(),
   handOff: vi.fn(),
   screening: { cleared: true, screener: {} },
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", () => ({
+vi.mock("../../../../../front-core/src/engine/paylinks/emailClaim", () => ({
   obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => m.verify(...a),
   emailL1Caller: m.caller,
 }))
-vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
-  paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
+vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkSource", () => ({
+  paylinkTuple: async () => ({ stablecoinWithdrawalExecutor: m.executor }),
 }))
 vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => m.screening,
@@ -36,13 +36,10 @@ vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: ()
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
 const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unavailable" }))
 const FEE_COPY = "The fee can't be read right now. Check your connection and try again."
-vi.mock("../../../../src/features/withdraw/withdrawQuote", async () => {
-  const { formatUnits } = await import("viem")
+vi.mock("../../../../src/features/withdraw/withdrawQuote", () => {
   return {
     FEE_UNAVAILABLE_COPY: "The fee can't be read right now. Check your connection and try again.",
     SWAP_QUOTE_REFRESH_MS: 30_000,
-    withdrawalFeeDisplay: (state: { fee?: { floorAtomic: bigint } }) =>
-      state.fee ? formatUnits(state.fee.floorAtomic, 18) : undefined,
     useSwapSimulation: ({ proverTip = 0n }: { proverTip?: bigint }) =>
       route.state === "ready"
         ? {
@@ -55,16 +52,18 @@ vi.mock("../../../../src/features/withdraw/withdrawQuote", async () => {
             },
           }
         : { status: route.state === "unavailable" ? "unavailable" : "ready" },
-    swapFloorAtomic: (state: { fee?: { floorAtomic: bigint } }) => state.fee?.floorAtomic ?? 0n,
     WithdrawalEstimate: () => null,
   }
 })
-vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
-  >()),
-  useFasterWithdrawal: () => ({ loading: false }),
-}))
+vi.mock(
+  "../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal")
+    >()),
+    useFasterWithdrawal: () => ({ loading: false }),
+  }),
+)
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../../../../src/ui/format", () => ({
   shortAddr: (v: string) => v,
@@ -143,8 +142,13 @@ describe("email external-wallet claim modal", () => {
     await review()
     expect(button("Confirm and claim")).toBeUndefined()
     await click("Verify email with Google")
-    // The proof binds the source deployment's executor and the payload paying the recipient.
-    expect(m.caller).toHaveBeenCalledWith(m.executor, address)
+    // The proof binds the source deployment's stablecoin executor and the payload paying the recipient.
+    expect(m.caller).toHaveBeenCalledWith(
+      { stablecoinWithdrawalExecutor: m.executor },
+      address,
+      "stablecoin",
+      undefined,
+    )
     expect(m.verify.mock.calls[0]![0]).toEqual({ bound: address })
     expect(m.confirm).not.toHaveBeenCalled()
     const confirm = button("Confirm and claim")

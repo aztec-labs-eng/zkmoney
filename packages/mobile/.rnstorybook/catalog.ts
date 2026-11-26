@@ -4,7 +4,8 @@ import { createElement, type ComponentType } from "react"
 import { SET_CURRENT_STORY } from "storybook/internal/core-events"
 import { isExportStory, storyNameFromExport, toId } from "storybook/internal/csf"
 import { addons, composeStory } from "storybook/preview-api"
-import { color } from "@obsidion/mobile-ds"
+import { Appearance } from "react-native"
+import { palettes } from "@obsidion/mobile-ds"
 
 /** The navigator's groups, in the order it lists them. Every story's title starts with one. */
 export const groups = [
@@ -19,7 +20,12 @@ export const groups = [
   "Backgrounds",
 ]
 
-/** The backgrounds a story can name in `parameters.backgrounds.default`. */
+const { color } = palettes[Appearance.getColorScheme() === "light" ? "light" : "dark"].flat
+
+/**
+ * The backgrounds a story can name in `parameters.backgrounds.default`, in the theme of the phone's
+ * appearance when Storybook starts.
+ */
 export const backgrounds = [
   { name: "canvas", value: color.canvas },
   { name: "sheet", value: color.sheet },

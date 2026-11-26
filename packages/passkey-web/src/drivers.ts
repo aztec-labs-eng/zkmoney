@@ -1,4 +1,4 @@
-import type { PrfSlot } from "@obsidion/core/types"
+import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
 import {
   type PasskeyAssertResult,
   type PasskeyAttachment,
@@ -451,14 +451,10 @@ export type BackupPasskeyCreationOptions = {
   signal?: AbortSignal
 }
 
-export type BackupPasskeyCreation = {
+export type BackupPasskeyCreation = BackupKeyCreation & {
   created: PasskeyCreateResult
   /** The assertion that read the PRF when the creation returned none. */
   chained?: PasskeyAssertResult
-  /** The slot the envelope must record; a later read evaluates the same salt. */
-  slot: PrfSlot
-  prfOutput: Uint8Array
-  securityKey: boolean
   facts: BackupPasskeyFacts
 }
 
@@ -621,7 +617,9 @@ function forgetCredential(rpId: string, credentialId: string): void {
       }
     ).PublicKeyCredential
     if (typeof api?.signalUnknownCredential !== "function") return
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Nothing to do: the refusal stands on its own.
   }

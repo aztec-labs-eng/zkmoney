@@ -1,13 +1,17 @@
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  matchWireNameHash,
   memoryBackend,
   memoryStore,
   openDatabase,
   queries,
+  type OperationRecord,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
+import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
@@ -20,15 +24,22 @@ import {
 } from "../src/app/engine"
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
+import { createPaymentStage } from "../src/app/paymentStage"
+import { openPayments } from "../src/app/payments"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
+import type { BridgedSession } from "../src/app/bridged"
 import type {
   ActivityItem,
   AppEvent,
   EngineActivity,
   EngineContacts,
+  EnginePrefs,
   EngineState,
+  OperationView,
   PasskeyAssertion,
+  PaymentRun,
+  RecordsView,
 } from "../src/protocol"
 import { read, registration } from "./support/passkeyAnswers"
 
@@ -60,6 +71,29 @@ const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): Account
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
 })
 
+/** The Session's payments, each made at once unless `over` says otherwise. */
+const bridged = (
+  over: {
+    send?: BridgedSession["payments"]["send"]["run"]
+    createPaylink?: BridgedSession["payments"]["createPaylink"]["run"]
+  } = {},
+  operations = memoryStore<RecordsView<OperationView>>({
+    records: [],
+    loaded: true,
+    failed: false,
+  }),
+): BridgedSession => ({
+  stores: { operations: operations.readonly },
+  payments: {
+    send: { flow: "send", run: over.send ?? (() => Promise.resolve(SENT)) },
+    createPaylink: {
+      flow: "paylink-create",
+      run: over.createPaylink ?? ((_params, link) => (link(PAYLINK.url), Promise.resolve(PAYLINK))),
+    },
+  },
+  prepare: () => Promise.resolve(),
+})
+
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   activity: activity(memoryStore(NOTHING_YET).readonly),
@@ -72,14 +106,17 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   replayDeposits: () => Promise.resolve("stored"),
   balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-  send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
-  createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  bridged: bridged(),
+  close: () => {},
   ...over,
 })
 
 const found = (held = account(), stale = false): FoundAccount => ({
   stale,
+  tag: "ada",
+  name: () => undefined,
   open: () => Promise.resolve(held),
 })
 
@@ -104,7 +141,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 1, ...facts } as const
+const posted = { protocol: 4, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -117,14 +154,22 @@ const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
 function running(
   boot: () => Promise<BootedWallet>,
   removeData: () => Promise<void> = () => Promise.resolve(),
+  saved: EnginePrefs = { hideBalances: false },
+  /** The phone's storage refuses every write. */
+  unwritable = false,
 ) {
+  /** Each time the page kept the phone's settings, what it kept. */
+  const written: EnginePrefs[] = []
   const pace = createPace()
   /** Each time the page told the app its work began, true, and that the last of it ended. */
   const holds: boolean[] = []
   const lifecycle = createLifecycle(pace, (held) => holds.push(held))
   const { visible } = lifecycle
   const now = Date.now
+  const payment = createPaymentStage(now)
   let reloads = 0
+  /** Each batch of Store values the page posted to the app. */
+  const stored: unknown[] = []
   const engine = createEngine({
     ...facts,
     boot,
@@ -139,7 +184,16 @@ function running(
     },
     removeData,
     reload: () => void reloads++,
+    postStores: (values) => stored.push(JSON.parse(values)),
     ...BROWSER,
+    prefs: {
+      read: () => saved,
+      write: (prefs) => {
+        if (unwritable) throw new Error("storage full")
+        written.push(prefs)
+      },
+    },
+    payment,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -149,7 +203,20 @@ function running(
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
   const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
-  return { engine, states, stop, settled, request, balance, hear, holds, reloads: () => reloads }
+  return {
+    engine,
+    states,
+    stop,
+    settled,
+    request,
+    balance,
+    hear,
+    holds,
+    reloads: () => reloads,
+    written,
+    payment,
+    stored,
+  }
 }
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -186,6 +253,49 @@ describe("engine state", () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(page.states.at(-1)?.wallet).toBe("ready")
   })
+
+  it("says when a failed boot could not reach the network", async () => {
+    vi.useFakeTimers()
+    const offline = new TypeError("Load failed")
+    const boots = [
+      () => Promise.reject(offline),
+      () => Promise.reject(new WalletError("config.invalid")),
+    ]
+    const page = (open = running(() => boots.shift()!()))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.failure).toEqual({
+      code: "unknown",
+      detail: offline.message,
+      unreachable: true,
+    })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(page.states.at(-1)?.failure).toEqual({ code: "config.invalid" })
+  })
+
+  it("tells the app the phone's settings, and keeps those the app changes", async () => {
+    const page = (open = running(() => Promise.resolve(booted()), undefined, {
+      hideBalances: true,
+    }))
+    await page.settled()
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(await page.request("savePrefs", JSON.stringify({ hideBalances: false }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: false })
+    expect(page.written).toEqual([{ hideBalances: false }])
+  })
+
+  it("keeps the settings the app changes while the phone cannot store them", async () => {
+    const page = (open = running(() => Promise.resolve(booted()), undefined, undefined, true))
+    await page.settled()
+    expect(await page.request("savePrefs", JSON.stringify({ hideBalances: true }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(page.written).toEqual([])
+  })
 })
 
 describe("engine account", () => {
@@ -212,6 +322,7 @@ describe("engine account", () => {
     expect(page.states.at(-1)?.account).toEqual({
       address: ADDRESS,
       tag: "ada",
+      openedAt: Date.now(),
       balance: { ...DAI, complete: false },
       activity: NOTHING_YET,
       contacts: NOBODY,
@@ -271,6 +382,75 @@ describe("engine account", () => {
       expect(new Set(complete)).toEqual(new Set(["100"]))
     },
   )
+
+  /** Each step a sign-in posted, once per step. */
+  const stepsOf = (states: EngineState[]) =>
+    states
+      .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
+      .filter((step, i, steps) => step !== steps[i - 1])
+
+  it("posts where a sign-in asked during the boot stands, until its account opens", async () => {
+    vi.useFakeTimers()
+    let boot!: (wallet: BootedWallet) => void
+    let opens!: (held: OpenedAccount) => void
+    const page = (open = running(() => new Promise((resolve) => (boot = resolve))))
+    const reply = page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)).toMatchObject({
+      wallet: "loading",
+      signIn: { step: "waiting", since: Date.now() },
+    })
+    await vi.advanceTimersByTimeAsync(5_000)
+    const finding = Date.now()
+    boot(
+      booted({
+        find: () =>
+          Promise.resolve({
+            stale: false,
+            tag: "ada",
+            name: () => undefined,
+            open: () => new Promise((resolve) => (opens = resolve)),
+          }),
+      }),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)).toMatchObject({ signIn: { step: "opening", since: finding } })
+    await vi.advanceTimersByTimeAsync(3_000)
+    opens(account({ tag: "ada" }))
+    expect(await reply).toEqual({ ok: true, value: { address: ADDRESS, tag: "ada" } })
+    expect(stepsOf(page.states)).toEqual(["waiting", "finding", "opening"])
+    expect(page.states.at(-1)).not.toHaveProperty("signIn")
+    expect(page.states.at(-1)?.account).toMatchObject({ tag: "ada", openedAt: finding + 3_000 })
+  })
+
+  it("posts the clearing of another account's data, and no step once a sign-in fails", async () => {
+    const page = (open = running(staleThenFresh()))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual(fresh)
+    expect(stepsOf(page.states)).toEqual(["finding", "clearing", "opening"])
+    page.stop()
+    page.engine.close()
+
+    const refused = (open = running(() =>
+      Promise.resolve(booted({ find: () => Promise.reject(new NoWalletForPasskeyError()) })),
+    ))
+    await refused.settled()
+    expect(await refused.request("signIn", SIGN_IN)).toMatchObject({ ok: false })
+    expect(stepsOf(refused.states)).toEqual(["finding"])
+    expect(refused.states.at(-1)).not.toHaveProperty("signIn")
+  })
+
+  it("says when a sign-in could not reach the network", async () => {
+    const timedOut = new WalletError("timeout", "getNodeInfo timed out after 30000ms")
+    const page = (open = running(() =>
+      Promise.resolve(booted({ find: () => Promise.reject(timedOut) })),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: false,
+      failure: { code: "timeout", detail: expect.any(String), unreachable: true },
+    })
+  })
 
   it("lets a refused sign-in try again, and opens one account for the page's life", async () => {
     const answers = [
@@ -340,9 +520,124 @@ describe("engine account", () => {
   })
 })
 
+describe("engine sign-in with a passkey that carries no tag", () => {
+  const TAG = "anothertest"
+  const TOKEN = `0x${"0c".repeat(32)}`
+
+  /**
+   * An account made on v5 and moved to v6, as @anothertest's: the registry names it by its tag's
+   * hash, and its passkey, made before the web wrote names into handles, carries none.
+   */
+  const migrated = (open: FoundAccount["open"]): FoundAccount => ({
+    stale: false,
+    name: (typed) => matchWireNameHash(typed, "zk.test", namehash(`${TAG}.zk.test`)) ?? undefined,
+    open,
+  })
+
+  /** What the account pays with under `tag`, over a token that exists only here. */
+  const payingAs = (tag: string) =>
+    openPayments({
+      account: { getAddress: () => AztecAddress.fromStringUnsafe(ADDRESS) },
+      token: {
+        fetchTokenInformation: () =>
+          Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
+      },
+      resolveTag: () => Promise.resolve({ status: "notFound" }),
+      tag,
+      networkId: ROLLUP,
+      linkOrigin: "https://wallet.test",
+      now: Date.now,
+    })
+
+  const action = (params: object) => JSON.stringify(params)
+  const needsTag = (page: ReturnType<typeof running>) =>
+    vi.waitFor(() => expect(page.states.at(-1)?.signIn?.step).toBe("needsTag"))
+
+  it("opens a v5-migrated account under the tag the person types, which Receive and a link carry", async () => {
+    const opened: string[] = []
+    const find = () =>
+      Promise.resolve(
+        migrated(async (tag) => {
+          opened.push(tag)
+          return account({ tag, ...payingAs(tag) })
+        }),
+      )
+    const page = (open = running(() => Promise.resolve(booted({ find }))))
+    await page.settled()
+    const reply = page.request("signIn", SIGN_IN)
+    await needsTag(page)
+    expect(opened).toEqual([])
+
+    expect(
+      await page.request("signInAction", action({ action: "confirmTag", tag: "ada" })),
+    ).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.signIn).toMatchObject({ step: "needsTag", wrongTag: "ada" })
+    expect(opened).toEqual([])
+
+    await page.request("signInAction", action({ action: "confirmTag", tag: " @AnotherTest " }))
+    expect(await reply).toEqual({ ok: true, value: { address: ADDRESS, tag: TAG } })
+    expect(opened).toEqual([TAG])
+    expect(page.states.at(-1)).not.toHaveProperty("signIn")
+
+    // Receive shows the tag, and its request link asks for it.
+    expect(page.states.at(-1)?.account?.tag).toBe(TAG)
+    expect(await page.request("createRequestLink", action({ amount: "1" }))).toMatchObject({
+      ok: true,
+      value: { url: expect.stringContaining(`/pay/${TAG}#`) },
+    })
+  })
+
+  it("asks for the tag before it deletes another account's data, so a cancel there deletes nothing", async () => {
+    let stale = true
+    const removed: true[] = []
+    const removeData = async () => {
+      removed.push(true)
+      stale = false
+    }
+    const find = () => Promise.resolve({ ...migrated(async (tag) => account({ tag })), stale })
+    const page = (open = running(() => Promise.resolve(booted({ find })), removeData))
+    await page.settled()
+    const cancelled = page.request("signIn", SIGN_IN)
+    await needsTag(page)
+    await page.request("signInAction", action({ action: "cancel" }))
+    expect(await cancelled).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(removed).toEqual([])
+    expect(page.states.at(-1)).not.toHaveProperty("signIn")
+
+    const again = page.request("signIn", SIGN_IN)
+    await needsTag(page)
+    await page.request("signInAction", action({ action: "confirmTag", tag: TAG }))
+    expect(await again).toEqual({ ok: true, value: { address: ADDRESS, tag: TAG } })
+    expect(removed).toEqual([true])
+  })
+
+  it("refuses an answer when no sign-in waits for a tag, and asks none of a passkey that carries one", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(
+      await page.request("signInAction", action({ action: "confirmTag", tag: TAG })),
+    ).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(page.states.flatMap((state) => state.signIn?.step ?? [])).not.toContain("needsTag")
+  })
+})
+
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
   const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
+  type Page = ReturnType<typeof running>
+  const run = (page: Page) => page.payment.run.get()
+  /** A step the test lets the fake flow pass. */
+  const gate = () => {
+    let pass!: () => void
+    return { passed: new Promise<void>((resolve) => (pass = resolve)), pass: () => pass() }
+  }
 
   it.each([
     { method: "findTag", params: '{"tag":"bob"}', value: { tag: "bob", payable: true } },
@@ -361,70 +656,185 @@ describe("engine payments", () => {
     expect(await page.request(method, params)).toEqual({ ok: true, value })
   })
 
-  it("refuses a second payment until the first one's transaction is in a block", async () => {
-    let include!: () => void
-    const included = new Promise<void>((resolve) => (include = resolve))
-    const sends = [
-      { ...SENT, included },
-      { ...SENT, included: Promise.resolve() },
-    ]
-    const page = (open = running(holding(account({ send: () => Promise.resolve(sends.shift()!) }))))
+  it("serves the payment's steps as a Store, beside the Session's Operations", async () => {
+    let page!: Page
+    const [signed, proved, taken] = [gate(), gate(), gate()]
+    // The account's signer and the app's prover, as the page wires them.
+    const held = account({
+      bridged: bridged({
+        send: async () => {
+          page.payment.hear({ kind: "asked" })
+          await signed.passed
+          page.payment.hear({ kind: "signed" })
+          await proved.passed
+          page.payment.hear({ kind: "proved" })
+          await taken.passed
+          return SENT
+        },
+      }),
+    })
+    page = open = running(holding(held))
     await page.settled()
     await page.request("signIn", SIGN_IN)
-    // The node has the first payment, and no block does yet.
-    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
-    expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
-    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
-    include()
-    await vi.waitFor(async () =>
-      expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
+    await page.request("storeSubscribe", JSON.stringify({ id: "p", store: "paymentRun" }))
+    await page.request("storeSubscribe", JSON.stringify({ id: "o", store: "operations" }))
+    const reply = page.request("send", PAYMENT)
+    for (const [step, gate] of [
+      ["passkey", signed],
+      ["proving", proved],
+      ["sending", taken],
+    ] as const) {
+      await vi.waitFor(() => expect(run(page)?.step).toBe(step))
+      gate.pass()
+    }
+    expect(await reply).toEqual({ ok: true, value: SENT })
+    const about = { kind: "send", flow: "send", amount: "5", tag: "bob" }
+    const runs = page.stored.flatMap((batch) =>
+      "p" in (batch as object) ? [(batch as { p: PaymentRun | null }).p] : [],
     )
+    expect(runs.map((r) => r && { ...about, step: r.step })).toEqual([
+      null,
+      { ...about, step: "preparing" },
+      { ...about, step: "passkey" },
+      { ...about, step: "proving" },
+      { ...about, step: "sending" },
+    ])
+    expect(page.stored[1]).toEqual({ o: { records: [], loaded: true, failed: false } })
   })
 
-  it("takes the next payment after one the page refused", async () => {
-    const sends = [
-      () => Promise.reject(new WalletError("tx.failed")),
-      () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
-    ]
-    const page = (open = running(holding(account({ send: () => sends.shift()!() }))))
+  it("takes the next payment after a request whose params it could not read", async () => {
+    const page = (open = running(holding(account())))
     await page.settled()
     await page.request("signIn", SIGN_IN)
-    expect(await page.request("send", PAYMENT)).toEqual({
-      ok: false,
-      failure: { code: "tx.failed" },
+    expect(await page.request("send", "null")).toMatchObject({ ok: false })
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
+  it("names a send's payee in its registered form, however the request typed it", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("send", JSON.stringify({ amount: "5", tag: " @Bob " }))
+    expect(run(page)?.tag).toBe("bob")
+  })
+
+  it("carries a paylink's address as soon as its flow names it", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("createPaylink", '{"amount":"5"}')
+    expect(run(page)).toMatchObject({
+      kind: "createPaylink",
+      flow: "paylink-create",
+      url: PAYLINK.url,
     })
+  })
+
+  it("refuses a second payment while one runs, or while an earlier page's Operation runs", async () => {
+    const first = gate()
+    const sends = [() => first.passed.then(() => SENT), () => Promise.resolve(SENT)]
+    const earlier = memoryStore<readonly OperationRecord[]>([])
+    const page = (open = running(
+      holding(
+        account({ running: earlier.readonly, bridged: bridged({ send: () => sends.shift()!() }) }),
+      ),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const reply = page.request("send", PAYMENT)
+    await vi.waitFor(() => expect(run(page)?.step).toBe("preparing"))
+    const before = run(page)
+    expect(await page.request("createPaylink", '{"amount":"9"}')).toEqual(IN_FLIGHT)
+    expect(run(page)).toEqual(before)
+    first.pass()
+    await reply
+    earlier.set([{ operationId: "send-1", state: "sent" } as OperationRecord])
+    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    earlier.set([])
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
+  it("holds background time until the payment's Operation has its transaction", async () => {
+    const operations = memoryStore<RecordsView<OperationView>>({
+      records: [],
+      loaded: true,
+      failed: false,
+    })
+    const page = (open = running(
+      holding(account({ bridged: bridged({ send: () => new Promise(() => {}) }, operations) })),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    void page.request("send", PAYMENT)
+    await vi.waitFor(() => expect(page.holds).toEqual([true]))
+    const op = (flow: string, state: OperationView["state"], startedAt: number): OperationView => ({
+      operationId: `${flow}-${startedAt}`,
+      flow,
+      state,
+      startedAt,
+    })
+    const begun = run(page)!.startedAt
+    // Another flow's, an earlier one's, and this one's before its transaction leave the hold on.
+    operations.set({
+      records: [
+        op("paylink-create", "sent", begun),
+        op("send", "sent", begun - 1),
+        op("send", "local", begun),
+      ],
+      loaded: true,
+      failed: false,
+    })
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(page.holds).toEqual([true])
+    operations.set({ records: [op("send", "sent", begun)], loaded: true, failed: false })
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+  })
+
+  it.each([
+    { name: "before the passkey", signs: false, code: "contact.unregistered", step: "preparing" },
+    { name: "while it proves", signs: true, code: "tx.failed", step: "proving" },
+  ] as const)("keeps a payment that failed $name, then takes the next", async (c) => {
+    let page!: Page
+    const sends = [
+      async () => {
+        if (c.signs) {
+          page.payment.hear({ kind: "asked" })
+          page.payment.hear({ kind: "signed" })
+        }
+        throw new WalletError(c.code)
+      },
+      () => Promise.resolve(SENT),
+    ]
+    page = open = running(holding(account({ bridged: bridged({ send: () => sends.shift()!() }) })))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: false, failure: { code: c.code } })
+    expect(run(page)).toMatchObject({ step: c.step, failure: { code: c.code } })
     // The refused payment gave its background time back.
     expect(page.holds).toEqual([true, false])
-    expect(page.states.at(-1)?.busy).toBeUndefined()
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+    expect(run(page)?.failure).toBeUndefined()
   })
 
-  it("reads the balance again once a payment's transaction is in a block, ahead of its poll", async () => {
-    vi.useFakeTimers()
-    let include!: () => void
-    const included = new Promise<void>((resolve) => (include = resolve))
-    const figures = [ATOMIC, 7n]
-    const held = account({
-      send: () => Promise.resolve({ ...SENT, included }),
-      balance: () =>
-        Promise.resolve({ atomic: figures.shift() ?? 7n, symbol: "DAI", decimals: 18 }),
-    })
-    const page = (open = running(holding(held)))
-    await vi.advanceTimersByTimeAsync(0)
+  it("leaves no payment once the passkey sheet closes", async () => {
+    let page!: Page
+    const send = async () => {
+      page.payment.hear({ kind: "asked" })
+      throw new WalletError("aborted", "the passkey sheet was closed")
+    }
+    page = open = running(holding(account({ bridged: bridged({ send }) })))
+    await page.settled()
     await page.request("signIn", SIGN_IN)
-    await vi.advanceTimersByTimeAsync(0)
-    await page.request("send", PAYMENT)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(page.balance()?.atomic).toBe(ATOMIC.toString())
-    include()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(page.balance()?.atomic).toBe("7")
+    expect(await page.request("send", PAYMENT)).toMatchObject({
+      ok: false,
+      failure: { code: "aborted" },
+    })
+    expect(run(page)).toBeUndefined()
   })
 
-  it("lists the transfer a payment made once it is in a block, ahead of the scan's cadence", async () => {
+  it("reads the balance and the activity again once an Operation ends, ahead of their cadence", async () => {
     vi.useFakeTimers()
-    let include!: () => void
-    const included = new Promise<void>((resolve) => (include = resolve))
+    const figures = [ATOMIC, 7n]
     const list = memoryStore<EngineActivity>({ items: [], complete: false })
     const sent: ActivityItem = {
       id: SENT.txHash,
@@ -436,19 +846,25 @@ describe("engine payments", () => {
       counterparty: { tag: "bob" },
     }
     let chain: ActivityItem[] = []
+    const ops = memoryStore<readonly OperationRecord[]>([
+      { operationId: "send-1", state: "sent" } as OperationRecord,
+    ])
     const held = account({
-      send: () => Promise.resolve({ ...SENT, included }),
+      running: ops.readonly,
+      balance: () =>
+        Promise.resolve({ atomic: figures.shift() ?? 7n, symbol: "DAI", decimals: 18 }),
       activity: activity(list.readonly, () => list.set({ items: chain, complete: true })),
     })
     const page = (open = running(holding(held)))
     await vi.advanceTimersByTimeAsync(0)
     await page.request("signIn", SIGN_IN)
     await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()?.atomic).toBe(ATOMIC.toString())
     expect(page.states.at(-1)?.account?.activity).toEqual({ items: [], complete: true })
-    await page.request("send", PAYMENT)
     chain = [sent]
-    include()
+    ops.set([])
     await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()?.atomic).toBe("7")
     expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
   })
 })
@@ -482,11 +898,7 @@ describe("engine lifecycle", () => {
       let take!: () => void
       const taken = new Promise<void>((resolve) => (take = resolve))
       const page = (open = running(
-        holding(
-          account({
-            [method]: () => taken.then(() => ({ ...value, included: Promise.resolve() })),
-          }),
-        ),
+        holding(account({ bridged: bridged({ [method]: () => taken.then(() => value) }) })),
       ))
       await page.settled()
       await page.request("signIn", SIGN_IN)

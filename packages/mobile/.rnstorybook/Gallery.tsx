@@ -8,7 +8,7 @@ import {
   type LayoutChangeEvent,
 } from "react-native"
 import { SafeAreaInsetsContext } from "react-native-safe-area-context"
-import { color, Icon, opacity, radius, space, Text } from "@obsidion/mobile-ds"
+import { Icon, opacity, radius, space, Text, themedStyles, usePalette } from "@obsidion/mobile-ds"
 import { components, open, takeFocus, visit, type Entry, type Variant } from "./catalog"
 
 /** A story in an overview draws as if no notch or home indicator overlapped it. */
@@ -19,6 +19,7 @@ const noInsets = { top: 0, right: 0, bottom: 0, left: 0 }
  * component shows under its name and its doc, and a story's name opens that story alone.
  */
 export function Gallery({ group, id, name }: { group?: string; id: string; name: string }) {
+  const styles = useStyles()
   const entries = components().filter((entry) => !group || entry.group === group)
   const scroll = useRef<ScrollView>(null)
   const offsets = useRef(new Map<string, number>())
@@ -112,6 +113,7 @@ function Block({
   width: number
   onLayout(event: LayoutChangeEvent): void
 }) {
+  const styles = useStyles()
   const screens = entry.variants.filter((variant) => variant.fullscreen)
   const frame = (width - 2 * space[24] - space[12]) / 2
   return (
@@ -170,6 +172,8 @@ function Paragraph({ text }: { text: string }) {
 
 /** A story's name, which opens the story alone. */
 function Label({ variant }: { variant: Variant }) {
+  const styles = useStyles()
+  const { color } = usePalette()
   return (
     <Pressable
       accessibilityRole="link"
@@ -188,6 +192,8 @@ function Label({ variant }: { variant: Variant }) {
 
 /** A story that fills the screen, drawn on a whole phone screen and scaled down to a frame. */
 function Screen({ variant, width }: { variant: Variant; width: number }) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const phone = useWindowDimensions()
   const scale = width / phone.width
   return (
@@ -243,7 +249,7 @@ class Failsafe extends Component<{ children: ReactNode }, { error?: Error }> {
   }
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1 },
   jumpBar: {
     flexGrow: 0,
@@ -256,8 +262,8 @@ const styles = StyleSheet.create({
     paddingVertical: space[6],
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: color.glassRim,
-    backgroundColor: color.glass,
+    borderColor: color.control,
+    backgroundColor: color.tile,
   },
   pressed: { opacity: opacity.pressed },
   content: { paddingHorizontal: space[24], paddingTop: space[24], paddingBottom: space[40] },
@@ -281,6 +287,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderRadius: radius[16],
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.glassRim,
+    borderColor: color.control,
   },
-})
+}))

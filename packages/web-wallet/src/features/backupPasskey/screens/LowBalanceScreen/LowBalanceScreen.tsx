@@ -1,17 +1,18 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
-import { formatDepositDue } from "../../../registration/depositAmounts"
-import { reportBlockAction } from "../../backupFunnel"
-import type { BackupScreenProps } from "../../backupScreen"
-import copy from "./LowBalanceScreen.copy"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
+import { reportBlockAction } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
 
 /** B1 when a short balance is all that holds the add: what the add takes, and where to deposit. */
 export function LowBalanceScreen({ screen, actions }: BackupScreenProps<"lowBalance">) {
-  const hidden = useStore(useSession().device, (s) => s.hideBalances)
+  const session = useSession()
+  const hidden = useStore(session.device, (s) => s.hideBalances)
   const have = hidden ? HIDDEN_BALANCE : usdAtomicFloor(screen.have)
   return (
     <SheetShell
@@ -22,7 +23,7 @@ export function LowBalanceScreen({ screen, actions }: BackupScreenProps<"lowBala
         primary: {
           label: copy.deposit,
           onClick: () => {
-            reportBlockAction("balance", "deposit")
+            reportBlockAction(session.page.platform.telemetry, "balance", "deposit")
             actions.act?.("deposit")
           },
           testId: "backup-deposit",

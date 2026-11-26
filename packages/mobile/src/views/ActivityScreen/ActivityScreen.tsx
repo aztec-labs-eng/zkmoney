@@ -3,12 +3,9 @@ import { useState } from "react"
 import { StyleSheet, View } from "react-native"
 import {
   ActivityRowSkeleton,
-  Card,
   Chip,
   ChipRow,
-  color,
   GroupLabel,
-  radius,
   size,
   space,
   Text,
@@ -38,8 +35,8 @@ export function ActivityScreen({
   const now = Date.now()
   const groups = groupByDay(items.filter((item) => matches(item, filter)).slice(0, limit), now)
   return (
-    <Card style={styles.panel}>
-      <Text variant="title" align="center" accessibilityRole="header">
+    <>
+      <Text variant="page" accessibilityRole="header">
         {copy.title}
       </Text>
       <ChipRow>
@@ -74,25 +71,12 @@ export function ActivityScreen({
           </Text>
         </View>
       )}
-    </Card>
+    </>
   )
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    flex: 1,
-    gap: space[24],
-    paddingHorizontal: space[16],
-    paddingTop: space[24],
-    paddingBottom: space[40],
-  },
-  list: {
-    gap: space[24],
-    paddingVertical: space[16],
-    paddingHorizontal: space[8],
-    borderRadius: radius[12],
-    backgroundColor: color.glass,
-  },
+  list: { gap: space[24] },
   group: { gap: space[8] },
   empty: { minHeight: size.emptyList, justifyContent: "center" },
 })

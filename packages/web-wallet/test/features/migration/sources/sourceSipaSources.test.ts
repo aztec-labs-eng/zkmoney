@@ -16,7 +16,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   fetchHistoricalSipaResolverOperators: async () => [],
   fetchHistoricalResolverKeys: h.keys,
 }))
-const { sourceSipaSources } = await import("../../../../src/features/migration/sourceSipaSources")
+const { sourceSipaSources } = await import("@obsidion/wallet-features/flows/migration/sourceSipaSources")
 
 beforeEach(() => {
   h.keys.mockReset().mockResolvedValue([])

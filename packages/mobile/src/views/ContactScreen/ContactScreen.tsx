@@ -50,7 +50,7 @@ export function ContactScreen({
   const { tag } = person
   const { contact, saved, address } = personOf(account.contacts, person)
   const words = headWords(contact ?? { tag, name: tag })
-  const avatar = { name: words.initial, colorKey: tag }
+  const avatar = { name: words.initial }
   const me = { name: account.tag ?? contactsCopy.me }
   const chat = chatOf(account.activity?.items ?? [], { tag, address }, Date.now())
   const [adding, setAdding] = useState(false)

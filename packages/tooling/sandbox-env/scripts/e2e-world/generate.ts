@@ -115,10 +115,20 @@ try {
   const version =
     process.env.CONTRACT_VERSION ??
     (await import("@obsidion/core/constants")).CONTRACT_SERVICE_VERSION
+  // Not `pnpm deploy:contracts`, which first rebuilds service-runtime's dist in place: CI3's unit tests run beside
+  // this build and import that dist, absent while it is rebuilt. bootstrap.sh's web-deps built it.
   await run(
     "deploy:contracts",
     "pnpm",
-    ["deploy:contracts", "--version", String(version), "--l1RpcUrl", http.l1Url],
+    [
+      "exec",
+      "tsx",
+      "scripts/deployContracts.ts",
+      "--version",
+      String(version),
+      "--l1RpcUrl",
+      http.l1Url,
+    ],
     {
       ...env,
       OXIDE_MANIFEST_URL: manifestPath,
@@ -168,7 +178,7 @@ try {
       l1RpcUrl: PLACEHOLDERS.l1,
       accountServiceUrl: PLACEHOLDERS.account,
       zkmoneyApiUrl: "http://analytics.e2e.invalid",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://wallet.e2e.invalid",
       oxideManifestUrl: `${PLACEHOLDERS.config}/oxide/sandbox.json`,
     },
     readSymbol: (token: string) =>

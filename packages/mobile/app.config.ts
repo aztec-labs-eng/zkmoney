@@ -1,4 +1,5 @@
 import type { ExpoConfig } from "expo/config"
+import { versionCode } from "./plugins/androidRelease.js"
 
 const VARIANTS = {
   staging: {
@@ -16,6 +17,7 @@ if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
 const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
+const now = new Date()
 
 const config: ExpoConfig = {
   name: "zk.money",
@@ -23,11 +25,12 @@ const config: ExpoConfig = {
   version: "0.0.1",
   orientation: "portrait",
   icon: "./assets/icon.png",
-  userInterfaceStyle: "dark",
+  userInterfaceStyle: "automatic",
   platforms: ["ios", "android"],
   ios: {
     supportsTablet: false,
     bundleIdentifier,
+    buildNumber: now.toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
     associatedDomains: [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: false },
@@ -43,10 +46,21 @@ const config: ExpoConfig = {
         },
       ],
     },
+    icon: {
+      light: "./assets/icon.png",
+      dark: "./assets/icon-dark.png",
+      tinted: "./assets/icon-tinted.png",
+    },
   },
   android: {
     package: bundleIdentifier,
+    versionCode: versionCode(now),
     allowBackup: false,
+    adaptiveIcon: {
+      foregroundImage: "./assets/adaptive-icon-foreground.png",
+      backgroundImage: "./assets/adaptive-icon-background.png",
+      monochromeImage: "./assets/adaptive-icon-monochrome.png",
+    },
   },
   plugins: [
     [
@@ -64,7 +78,18 @@ const config: ExpoConfig = {
         ],
       },
     ],
+    [
+      "expo-camera",
+      {
+        cameraPermission:
+          "zk.money uses the camera to scan QR codes, such as a pay code. It doesn't keep any picture.",
+        microphonePermission: false,
+        recordAudioAndroid: false,
+      },
+    ],
     "./plugins/withLaunchScreen",
+    "./plugins/withAndroidRelease",
+    "./plugins/withAndroidLargeScreens",
   ],
 }
 

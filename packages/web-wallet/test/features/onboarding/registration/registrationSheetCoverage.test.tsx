@@ -43,7 +43,7 @@ vi.mock(
 
 // The mainnet table: DAI settles, USDC and USDT are swapped into it. `usdcFee`: a table whose fee token is USDC.
 const table = vi.hoisted(() => ({ usdcFee: false }))
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )
@@ -52,7 +52,7 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
   )
 })
 
-vi.mock("../../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 10_000n * 10n ** 18n,
   useRowTxAmountCap: () => 10_000n * 10n ** 18n,
 }))
@@ -64,7 +64,7 @@ const { DEPOSIT_TERMS_PENDING } = await import(
   "../../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
 )
 const { formatDepositDue, formatDepositSeen } = await import(
-  "../../../../src/features/registration/depositAmounts"
+  "@obsidion/wallet-features/registration/depositAmounts"
 )
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")

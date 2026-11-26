@@ -1,35 +1,38 @@
-import { StyleSheet, View } from "react-native"
-import { color, radius, shadow, size, skeleton, space } from "./tokens"
+import { View } from "react-native"
+import { Shimmer, SkeletonBlock } from "./Shimmer"
+import { radius, size, skeleton, space } from "./tokens"
+import { themedStyles } from "./theme"
 
-/** The web wallet's `ActivityListSkeleton`: placeholder rows while a feed loads. */
+/** Placeholder rows while a feed loads, at the size of the rows they stand in for. */
 export function ActivityRowSkeleton({ rows }: { rows: number }) {
+  const styles = useStyles()
   return (
     <>
       {Array.from({ length: rows }, (_, i) => (
-        <View key={i} style={styles.row}>
-          <View style={[styles.block, styles.avatar]} />
+        <Shimmer key={i} style={styles.row}>
+          <SkeletonBlock width={size.rowMark} height={size.rowMark} radius={radius.full} />
           <View style={styles.who}>
-            <View style={[styles.block, skeleton.title]} />
-            <View style={[styles.block, skeleton.time]} />
+            <SkeletonBlock {...skeleton.title} />
+            <SkeletonBlock {...skeleton.time} />
           </View>
-          <View style={[styles.block, skeleton.amount]} />
-        </View>
+          <SkeletonBlock {...skeleton.amount} />
+        </Shimmer>
       ))}
     </>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space[8],
-    padding: space[12],
-    borderRadius: radius[12],
-    backgroundColor: color.group,
-    boxShadow: shadow.rowRim,
+    gap: space[16],
+    paddingVertical: space[12],
+    paddingHorizontal: space[16],
+    borderRadius: radius[16],
+    borderWidth: 1,
+    borderColor: color.tile,
+    backgroundColor: color.canvas,
   },
-  who: { flex: 1, gap: space[4] },
-  block: { borderRadius: radius[8], backgroundColor: color.group },
-  avatar: { width: size.avatar, height: size.avatar, borderRadius: radius.full },
-})
+  who: { flex: 1, gap: space[8] },
+}))
