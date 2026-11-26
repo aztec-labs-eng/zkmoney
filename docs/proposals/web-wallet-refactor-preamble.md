@@ -45,18 +45,19 @@ These rules apply to wallet code together with the guidelines.
 
 ## Layout
 
-Each slice moves the code it converts to its target place in the layout below. The block is the layout `debt-check` enforces today, and the `ui/` rename after S1 brings it to the guidelines' [Repository structure](../conventions/wallet-architecture.md#repository-structure). No big-bang move happens.
+Each slice moves the code it converts to its target place in the layout below. The block is the layout `debt-check` enforces, and it follows the guidelines' [Repository structure](../conventions/wallet-architecture.md#repository-structure). No big-bang move happens.
 
 ```
 app/        composition root: entry, routes, gates, boot views, AppShell, sessionTasks.ts
 session/    openSession, services, runtime wiring, account identity, shared stateful services
 platform/   browser adapters only: storage/ (with storage/storageMigrations/), auth/, xmtp/, pxe/, desktop/, generations/, shims/
-features/<x>/   one folder per domain: views, view-model selectors, thin flows, <x>Tasks.ts
-ui/         presentational parts with no session access
+ui/<x>/     one feature's views
+ui/parts/   presentational parts that never read the Session
+ui/shell/   page-level views
 copy/  errors/  telemetry/  dev/
 ```
 
-- Features are ranked, lowest first. A feature imports only features below it, and nothing adds an import cycle. The order: `token`, `fees`, `identity`, `sipa`, `registration`, `invite`, `cutover`, `allowance`, `operations`, `limits`, `deposit`, `withdraw`, `savings`, `broadcasts`, `migration`, `paylink`, `contacts`, `onboarding`, `backupPasskey`, `requests`, `donate`, `receive`, `scan`, `notifications`, then `home`, `activity`, `settings` and `upgrade`. A slice may reorder two features once it removes the imports that forced the order, and it updates this list.
+- Features are ranked, lowest first. A feature imports only features below it, and nothing adds an import cycle. The order: `token`, `fees`, `identity`, `sipa`, `registration`, `invite`, `cutover`, `allowance`, `operations`, `limits`, `deposit`, `withdraw`, `savings`, `broadcasts`, `migration`, `paylink`, `contacts`, `onboarding`, `backupPasskey`, `requests`, `donate`, `receive`, `scan`, `notifications`, then `activity`, `home`, `settings` and `upgrade`. A slice may reorder two features once it removes the imports that forced the order, and it updates this list.
 - `registration` holds the headless registration rail (rails, sponsorship, `webRegistration`, terms, resume), and `onboarding` holds the onboarding screens. `sipa` holds the low-level SIPA L1 code that registration and deposit share.
 - `session/` reaches the features only through `app/`, which builds each **Session**'s **Tasks** and parts with wallet-features and adds the parts that only the web has. `platform/` may also import workspace packages. Production code imports nothing from `dev/` except `dev/demoFlag.ts`.
 - Move what you convert. Every file a slice converts or substantially rewrites moves to its target path. Every component it touches moves into its folder (`Foo/Foo.tsx`, `Foo.module.css`), with its own CSS rules extracted. A feature view's words move to the feature's copy file in wallet-features, and a presentational part's or a page-level view's words move to `Foo.copy.ts` in its folder. Make each move a pure `git mv` commit before the commit that edits the file, so review and rebases follow the rename. Update every importer, lint list, ui-capture fixture and doc path in the same PR.
@@ -79,7 +80,7 @@ Lint checks every source file in web-wallet, front-core and passkey-web: each pa
 | Hooks rules | lint |
 | Prettier format | lint |
 | The strict TypeScript config every package extends | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
-| App layout: every source file sits in one of the Layout block's top-level folders, and under `features/` in a domain's folder, a feature imports only features ranked below it, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles, no production import from `dev/` but `dev/demoFlag.ts`, no engine code in `ui/` or a component folder, a complete folder for each linted component (a copy file only when it holds text of its own, a CSS module only when it has styles of its own) | `debt-check`, which reads the Layout block and the order above and fails on an entry that `scripts/debt-check-layout-baseline.txt` does not list. A slice that removes a listed entry prunes it with `--write-layout-baseline` and adds none. Each entry names its owning issue after `  # ` |
+| App layout: every source file sits in one of the Layout block's top-level folders, and under `ui/` in a feature's folder, `ui/parts/` or `ui/shell/`, a feature imports only features ranked below it, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles, no production import from `dev/` but `dev/demoFlag.ts`, no engine code in `ui/` or a component folder, a complete folder for each linted component (a copy file only when it holds text of its own, a CSS module only when it has styles of its own) | `debt-check`, which reads the Layout block and the order above and fails on an entry that `scripts/debt-check-layout-baseline.txt` does not list. A slice that removes a listed entry prunes it with `--write-layout-baseline` and adds none. Each entry names its owning issue after `  # ` |
 | `ui/` holds presentational parts that never read the **Session** | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each import from `src/session/` in a file under `src/ui/`, type, re-export and dynamic imports included (`local/ui-session`). Each existing import carries a `-- ZKM-1668` disable |
 | Hooks never return JSX | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each JSX that a function named `use…` creates in its own body or in a `useMemo` inside it (`local/hook-jsx`). A render function the hook returns is a component, and is not checked |
 | No barrel `index.ts` files | lint debt rule on all of `src/` in web-wallet and passkey-web: each `index` file that its package's `exports` does not name (`local/barrel`). Front-core sets `allowBarrels`: the ban covers components, and front-core builds its entries from folder barrels (the owner's answer, 2026-11-20). Each existing barrel carries a `-- ZKM-1668` disable |
