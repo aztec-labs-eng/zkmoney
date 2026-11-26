@@ -1,9 +1,11 @@
 /** Guards: the signup card's Continue, the committed card's exits, the reserved step's close. */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import type { Analytics } from "../../../src/lib/analytics"
+import { leaveTestPage } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -79,17 +81,15 @@ vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => 
   decodeLink: vi.fn(),
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: h.fireEvent,
-  fireOnboardingEvent: vi.fn(),
-  reportLanding: vi.fn(),
+vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
 }))
-vi.mock("../../../src/features/onboarding/InvitationChrome", () => ({
+vi.mock("../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 // The sign-in cancel sits on this body and is handed the exit as the function itself.
-vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
+vi.mock("../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingSpinnerBody: ({
     label,
     cancelLabel,
@@ -109,7 +109,7 @@ vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
 }))
 // The card's two roles: the start role's actions and the confirm step's way back are what the
 // screen wires, so the stand-in exposes them; the real card has its own suite.
-vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal", () => ({
+vi.mock("../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal", () => ({
   ConfirmTagModal: ({
     initialHandle,
     error,
@@ -123,7 +123,7 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
     initialHandle?: string
     error?: string
     submitTitle?: string
-    start?: import("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal").SignInStart
+    start?: import("../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal").SignInStart
     onConfirm: (handle: string) => void
     onShowPasskeys?: () => void
     onBack?: () => void
@@ -170,11 +170,11 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
     )
   },
 }))
-vi.mock("../../../src/features/onboarding/steps/InvitationStep/InvitationStep", () => ({
+vi.mock("../../../src/ui/onboarding/steps/InvitationStep/InvitationStep", () => ({
   InvitationStep: () => null,
 }))
 // The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
-vi.mock("../../../src/features/onboarding/steps/CreateWalletStep/CreateWalletStep", () => ({
+vi.mock("../../../src/ui/onboarding/steps/CreateWalletStep/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -205,6 +205,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 let container: HTMLDivElement
 let root: Root
+let send: MockInstance<Analytics["fireEvent"]>
 
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
@@ -219,7 +220,6 @@ async function openPage() {
   const { walletStorage: saved } = await import("../../../src/platform/storage/walletStorage")
   await saved.flush()
   await (await import("../../support/page")).reloadDevice()
-  const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
@@ -227,7 +227,6 @@ async function openPage() {
   const { fixed } = await import("@obsidion/front-core")
   const { assignReads } = await import("../../support/fakeReads")
   const { pxeBoot } = await import("../../../src/platform/wallet")
-  activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const auth = {
     probePhoneReach: async () => h.reach,
@@ -240,20 +239,28 @@ async function openPage() {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: fixed("contractService", {} as never),
   })
-  page.openWallet(pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never)))
+  page.openWallet(
+    pxeBoot(
+      {} as never,
+      target,
+      async () => ({ wallet: true, node: {} } as never),
+      page.tabState,
+      page.analytics,
+    ),
+  )
   page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple, resolveTag: vi.fn() })
   const deps = pageSessionDeps(page)
-  switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
-    ...deps(namespace),
-    signIn: undefined,
-  }))
+  switchSession(namespaceOf(page.device.get().storageId), {
+    ...deps,
+    open: (namespace) => ({ ...deps.open(namespace), signIn: undefined }),
+  })
 }
 
 async function render(path: string | Entry = "/enter") {
   const { EnterAppScreen } = await import(
-    "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen"
+    "../../../src/ui/onboarding/EnterAppScreen/EnterAppScreen"
   )
   await openPage()
   await act(async () => {
@@ -300,7 +307,7 @@ const click = async (id: string) => {
   await flush()
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   h.navigate.mockClear()
   h.enterWithPasskey.mockReset()
@@ -322,12 +329,16 @@ beforeEach(() => {
   localStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../../support/page")).pageRoot(container)
+  const { testAnalytics } = await import("../../support/analytics")
+  send = vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(h.fireEvent)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  leaveTestPage()
+  send.mockRestore()
 })
 
 describe("EnterAppScreen refusals", () => {

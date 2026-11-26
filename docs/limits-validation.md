@@ -242,7 +242,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | --- | --- | --- |
 | Connected browser | Unit, Capture | `fundingCapacity.test.ts`, `depositFromWalletModal.test.tsx`; `deposit` |
 | Desktop hand-off; an approved send with no hash holds new funding | Unit, Capture | [`depositSendUnresolved.test.tsx`](../packages/web-wallet/test/features/deposit/depositSendUnresolved.test.tsx), front-core's `unresolvedSends.test.ts`, `desktopBridge.test.ts`; `deposit-desktop-unresolved` at both sizes, `deposit-desktop-unresolved-funded`. The capture gateway saves the hold at the helper's approval (`beforeApprove` with the send's submission id), in the real bridge's order, which [`flowCaptureFixtures.test.ts`](../packages/web-wallet/test/dev/flowCaptureFixtures.test.ts) checks |
-| Plain address, QR and one-time warning | Unit, Capture | front-core `addressLimits.test.ts`; web-wallet `depositScreenLimits.test.tsx`, `oneTimeAddressWarning.test.tsx`; `test/browser/qrSheets.browser.mjs` (6 viewports, ULT-1148) |
+| Plain address, QR and one-time warning | Unit, Capture | front-core `addressLimits.test.ts`; web-wallet `depositScreenLimits.test.tsx`, `oneTimeAddressWarning.test.tsx`; `qr-scroll` (390x667) |
 | Fixed and open requests; a fixed request is never reduced; embedded address unproven | Unit, Capture | `externalWalletPayLimits.test.tsx`, `requestLandingScreen.test.tsx`; screenshot gallery run `request` (an accountless visitor opens the limit line's info; capacity is unavailable for the embedded address, with no Check again) |
 | Registration funding | Unit, Capture | `registrationDepositDetail.test.tsx`, `registrationDepositPrompt.test.tsx`, `registrationSheetCoverage.test.tsx`, `registrationRefundRestart.test.ts`; `limits-registration-origin`, `registration-earned-blocked` |
 | Conversion routes | Unit, Capture | `depositValuation.test.ts`, `fundingCapacity.test.ts`; `limits-usdc-over` |
@@ -275,7 +275,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | The reason sits next to the disabled action | Unit, Capture | component tests; `withdraw-limits`, `limits-usdc-over`; `limits-clock-ahead` at 084742c597 (its current plan shows no capacity reason) |
 | Keyboard: Enter activates the focused Use maximum, Withdraw funds, Check again and Recover controls. The plans focus each control before pressing Enter, so Tab-order reachability is not captured. | Capture | `withdraw-limits`, `limits-usdc-over`, `limits-keyboard-retry-recover` |
 | No color-only warning; no per-second countdown announcement | Unit | help tests (polite status, state label only); no countdown exists while estimates are unsupported |
-| QR limits readable at phone size | Capture | qrSheets, 6 viewports |
+| QR limits readable at phone size | Capture | `qr-scroll`, 390x667 |
 | Info buttons open the shared sheet on the caller's topic by click; Escape closes it and returns focus to the opener | Unit, Capture | `aboutLimitsSheet.test.tsx`; screenshot gallery runs `compact`, `limits` and `request` |
 
 ### Success criteria

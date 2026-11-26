@@ -1,6 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Network } from "@obsidion/core/constants"
 import {
   MetadataMigrationService,
   readBridgeDestination,
@@ -8,7 +7,6 @@ import {
   readNameClaimLog,
   accountRecordState as readAccountRecordState,
   SipaSelfResolver,
-  resolverSelectionPolicy,
   selectManifestResolverOperator,
   type ContractService,
   type ObsidionAccount,
@@ -56,7 +54,6 @@ export interface MetadataMigrationSessionOptions {
   metadataCurrent?: OxideEnvTuple
   /** A preceding queued source establishes registration before this source sends. */
   recoveryOnly?: boolean
-  network: Network
   secretKey: Fr
   client: PublicClient
   scans: DeploymentScans
@@ -167,8 +164,8 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const records = await o.scans.operatorRecords(destination.metadataRegistry, o.current).read()
   const resolver = selectManifestResolverOperator(records, {
     forwardingTable: destination.forwardingTable,
+    resolverOperator: o.current.resolverOperator,
     resolverGatewayUrl: o.current.resolverGatewayUrl,
-    ...resolverSelectionPolicy(o.network),
   })
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
   const owner = await accountOwner(o)

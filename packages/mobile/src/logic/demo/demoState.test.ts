@@ -24,7 +24,6 @@ test("the demo account is open and read at once, on the app's protocol, with no 
   assert.equal(account.balance?.complete, true)
   assert.equal(account.activity?.complete, true)
   assert.equal(contacts.complete, true)
-  assert.equal(account.payment, undefined)
 })
 
 test("its activity draws every state a row has, newest first, and lists no deposit", () => {

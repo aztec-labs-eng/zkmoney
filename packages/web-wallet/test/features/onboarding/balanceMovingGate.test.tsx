@@ -1,11 +1,12 @@
 /** Guards: sponsored spends wait out a backup passkey's switch and balance move. */
 import { act, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { BackupRotationRecord, BackupRotations } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const ONE_KEY = word(10)
 vi.mock(
@@ -21,7 +22,7 @@ vi.mock(
 vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
-vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
+vi.mock("../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
 const { showErrorModal } = vi.hoisted(() => ({ showErrorModal: vi.fn() }))
@@ -35,9 +36,7 @@ const { useActionGuard } = await import("@obsidion/wallet-features/flows/useActi
 const { useBalanceMovingPause } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 )
-const { setUpgradeStatus } = await import(
-  "@obsidion/wallet-features/flows/migration/upgradeStatus"
-)
+const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
 const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
 
@@ -48,7 +47,7 @@ const { openTestSession } = await import("../../support/session")
 const { defaultConfig } = await import("../../support/page")
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
-const { closeSession, useSession } = await import("../../../src/session/session")
+const { useSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
@@ -66,11 +65,11 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     showErrorModal.mockReset()
     host = document.createElement("div")
     document.body.appendChild(host)
-    root = createRoot(host)
+    root = pageRoot(host)
   })
   afterEach(() => {
     act(() => root.unmount())
-    closeSession()
+    closeTestSession()
     host.remove()
   })
 

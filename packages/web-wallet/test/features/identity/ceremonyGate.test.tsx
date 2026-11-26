@@ -1,6 +1,6 @@
 /** Guards: the gate holds its own sheet and a stale pick, and refuses a below-floor creation. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
 import {
@@ -21,6 +21,7 @@ import {
   KEPT_PASSKEY_API_KEY,
   type LaptopCreation,
 } from "@obsidion/passkey-web"
+import { pageRoot } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -125,7 +126,7 @@ beforeEach(() => {
   h.suggestedRoute.mockReset().mockResolvedValue("this-device")
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -419,7 +420,7 @@ describe("useCeremonyGate", () => {
     })
     await flush()
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(isGateCancelled(error)).toBe(true)
   })
 
@@ -490,7 +491,7 @@ describe("useCeremonyGate", () => {
     })
     await flush()
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(isGateCancelled(unmounted)).toBe(true)
   })
 
@@ -531,7 +532,7 @@ describe("useCeremonyGate", () => {
       state.proceed()
       root.unmount()
     })
-    root = createRoot(container)
+    root = pageRoot(container)
     await new Promise((r) => setTimeout(r, 0))
     expect(settled).toBe(false)
     expect(isGateCancelled(error)).toBe(true)
@@ -544,7 +545,7 @@ describe("useCeremonyGate", () => {
       result = await handle.gate()
     })
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(result.signal.aborted).toBe(false)
     let error: unknown
     await handle.gate({ again: result.signal }).catch((e) => (error = e))

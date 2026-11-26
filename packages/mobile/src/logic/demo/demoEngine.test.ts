@@ -46,7 +46,7 @@ function demo() {
   const account = () => client.getState()!.account!
   /** The payment's step at each change, `none` once it has gone. */
   const steps: string[] = []
-  client.subscribe(() => steps.push(account().payment?.step ?? "none"))
+  client.payment.subscribe(() => steps.push(client.payment.get()?.step ?? "none"))
   return { client, tick, account, steps }
 }
 
@@ -72,16 +72,16 @@ test("a send runs its steps on timers, answers once the node would have it, then
   await tick(STEPS.length)
   const sent = await reply
   assert.ok(sent.ok)
-  assert.equal(account().payment?.step, "sent")
+  assert.equal(client.payment.get()?.step, "sent")
   assert.equal(balanceOf(client.getState()), before)
-  assert.deepEqual(paymentNotice(account().payment, account().activity, false, NOW), {
+  assert.deepEqual(paymentNotice(client.payment.get(), account().activity, false, NOW), {
     amount: "$24.00",
     tag: "ada-lumen",
     kind: "sent",
   })
 
   await tick()
-  assert.deepEqual(steps, [...STEPS.map(([step]) => step), "sent", "sent", "none"])
+  assert.deepEqual(steps, [...STEPS.map(([step]) => step), "sent", "none"])
   assert.equal(balanceOf(client.getState()), before - 24_000_000_000_000_000_000n)
   const [landed] = account().activity!.items
   assert.deepEqual(
@@ -99,15 +99,15 @@ test("a send runs its steps on timers, answers once the node would have it, then
     },
   )
   // Wallet shows the landed transfer's row alone, not the payment's beside it.
-  assert.equal(paymentRow(account().payment, account().activity, NOW), undefined)
+  assert.equal(paymentRow(client.payment.get(), account().activity, NOW), undefined)
   assert.equal(account().contacts!.recent[0], "ada-lumen")
 })
 
 test("a demo paylink carries its link from its first step, the one its reply holds", async () => {
-  const { client, tick, account } = demo()
+  const { client, tick } = demo()
   const reply = client.requestSigned("createPaylink", { amount: "5.00" })
   await tick()
-  const early = account().payment?.url
+  const early = client.payment.get()?.url
   assert.ok(early)
   assertDemoLink(early)
   await tick(STEPS.length)
@@ -175,7 +175,7 @@ test("a send to the failing name fails while sending, and moves nothing", async 
   const answer = await reply
   assert.ok(!answer.ok)
   assert.equal(answer.failure.code, "tx.failed")
-  const payment = account().payment
+  const payment = client.payment.get()
   assert.equal(payment?.step, "failed")
   assert.equal(payment?.step === "failed" && payment.during, "sending")
   assert.deepEqual(paymentNotice(payment, account().activity, false, NOW)?.kind, "failed")
@@ -199,7 +199,7 @@ test("a paylink answers with a demo link, and Activity lists it unclaimed once i
   assert.ok(landed?.kind === "paylink" && landed.created && landed.label === "Unclaimed")
   assert.equal(landed?.kind === "paylink" && landed.url, answer.value.url)
   assert.equal(landed?.note, "Coffee")
-  assert.equal(account().payment, undefined)
+  assert.equal(client.payment.get(), undefined)
 })
 
 test("a request link is a fresh demo link each time, for an amount or for any", async () => {

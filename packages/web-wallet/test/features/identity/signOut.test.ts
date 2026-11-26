@@ -17,8 +17,9 @@ import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testPage, committed, testCore } from "../../support/page"
 import { savedIdentity, setIdentity } from "../../support/identity"
+import { testDemo } from "../../support/demo"
 
-const platform = browserHost()
+const platform = browserHost(testCore().current, testCore().analytics, testDemo())
 
 const deviceDb = testPage().database
 const lockOut = vi.fn()

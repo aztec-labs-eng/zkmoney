@@ -2,7 +2,7 @@
 /** An upgrade's batch tells waiting for approval from approved and from releasing. */
 import { upgradeRunsOf, type UpgradeBatchItem } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { legStatus } from "../../../src/ui/screens/UpgradeRunDetailModal"
+import { legStatus } from "../../../src/ui/migration/UpgradeRunDetailModal"
 
 const batch = (
   id: string,

@@ -168,6 +168,22 @@ describe("withdrawTransition", () => {
     expect(retried.sent).toBeUndefined()
   })
 
+  it("keeps a donation's recipient, network and coin, and lets its amount change", () => {
+    const donation = withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1, {
+      history: ["amount", "review"],
+      chosen: { recipient: RECIPIENT, name: "SEAL" },
+      amount: "50",
+      side: "to",
+      donation: { title: "SEAL" },
+    })
+    const other = { recipient: getAddress(`0x${"22".repeat(20)}`), name: "Rainbow" }
+    expect(run(donation, { type: "choose", chosen: other })).toBe(donation)
+    expect(run(donation, { type: "choose", chosen: other, then: "amount" })).toBe(donation)
+    expect(run(donation, { type: "route", chainId: 8453, coin: "USDC" })).toBe(donation)
+    expect(run(donation, { type: "typed", text: "75", side: "to" }).amount.text).toBe("75")
+    expect(run(atAmount(), { type: "choose", chosen: other }).chosen).toEqual(other)
+  })
+
   it("marks the flow closed", () => {
     expect(run(atAmount(), { type: "closed" }).closed).toBe(true)
   })

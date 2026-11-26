@@ -25,9 +25,8 @@ import {
   noteSubscribed,
   RAIL_REGISTERED,
 } from "@obsidion/front-core"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { answered } from "../../support/query"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
@@ -81,7 +80,7 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
 const askedFor = () => hasClaimFpcSubscription.mock.calls.map(([, , , user]) => user.toString())
 
 describe("the payer of a sponsored batch", () => {
-  afterEach(() => closeSession())
+  afterEach(closeTestSession)
 
   it("is the acting account on its own note when the payer's is gone", async () => {
     const payer = account("0xpayer2")
@@ -117,7 +116,7 @@ describe("the payer of a sponsored batch", () => {
  * the two-key account.
  */
 describe("a failed subscription read", () => {
-  afterEach(() => closeSession())
+  afterEach(closeTestSession)
 
   it("fails the batch instead of subscribing, and is read again next time", async () => {
     const payer = account("0xpayer7")

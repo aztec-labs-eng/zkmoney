@@ -1,8 +1,9 @@
 // Guard: closing during verification works, and a late error is ignored.
 import React, { act, StrictMode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { pageRoot } from "../../support/page"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
 const mocks = vi.hoisted(() => ({
@@ -30,12 +31,12 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: mocks.report }))
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({ getXmtpSender: () => null }))
-vi.mock("../../../src/features/contacts/ContactsScreen/ContactsScreen", () => ({
+vi.mock("../../../src/ui/contacts/ContactsScreen/ContactsScreen", () => ({
   ContactsScreen: () => <div>Directory background</div>,
 }))
 
 const { decodeInline } = await import("@obsidion/front-core")
-const { ConnectReceiveScreen } = await import("../../../src/features/contacts/ConnectReceiveScreen")
+const { ConnectReceiveScreen } = await import("../../../src/ui/contacts/ConnectReceiveScreen")
 const { captureConnectStash } = await import("@obsidion/wallet-features/connectStash")
 const { tabStash } = await import("../../../src/platform/storage/tabStash")
 const { openTestSession } = await import("../../support/session")
@@ -66,7 +67,7 @@ beforeEach(async () => {
   captureConnectStash({ pathname: "/connect", hash: "#packet" }, tabStash)
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(async () => {
   await act(async () => root.unmount())

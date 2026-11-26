@@ -15,6 +15,7 @@ import {
   type SipaDepositEvent,
 } from "@obsidion/front-core"
 import { LIMIT_USD } from "../../../support/publicLimit"
+import { closeTestSession } from "../../../support/page"
 const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -42,8 +43,7 @@ const { desktopBridgeChannel, injectedWalletChannel } = await import(
 )
 type L1ExitStage = import("@obsidion/front-core").L1ExitStage
 const { unsweepableCopy } = await import("@obsidion/wallet-features/deposit/unsweepableCopy")
-const { closeSession } = await import("../../../../src/session/session")
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 const NOW = 1_700_000_000_000
 

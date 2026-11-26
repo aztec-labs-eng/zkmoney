@@ -2,6 +2,8 @@
 import {
   holdArrival,
   permittedAccount,
+  type DepositDisplayFacts,
+  type QueryState,
   type SipaDeposit,
   type UnresolvedSend,
   type UnresolvedSendState,
@@ -60,6 +62,21 @@ export function selectDepositHold(
     unresolved,
     arrived: arrived && arrived.sipaAddress !== s.closedArrival ? arrived : undefined,
   }
+}
+
+/**
+ * What the screen shows of its quote. A read on its way shows as pending, over a failure too, and a
+ * failed read shows as failed even when an older quote is kept: nothing is funded on a fee that may
+ * be out of date.
+ */
+export function selectQuote(s: QueryState<DepositDisplayFacts>): {
+  facts?: DepositDisplayFacts
+  pending: boolean
+  failed: boolean
+} {
+  if (s.refreshing || s.status === "pending") return { pending: true, failed: false }
+  if (s.status === "failed" || s.error !== undefined) return { pending: false, failed: true }
+  return { facts: s.value, pending: false, failed: false }
 }
 
 /** The deposit modal: the one opened, else the router's start not acted on yet. */

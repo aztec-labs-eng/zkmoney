@@ -112,6 +112,8 @@ internal class EngineHost(activity: Activity) {
 
   /** Hears each state the page posts, and null when the page's process ends. */
   var onState: (String?) -> Unit = {}
+  /** Hears each batch of Store values the app subscribed to, as JSON text. */
+  var onStores: (String) -> Unit = {}
   /** The last state the page posted, for an app that starts listening after it. */
   var state: String? = null
     private set
@@ -252,6 +254,10 @@ internal class EngineHost(activity: Activity) {
         state = text
         onState(text)
         lifecycle.pagePosted()
+        answer(null, null)
+      }
+      kind == "stores" && text != null -> {
+        onStores(text)
         answer(null, null)
       }
       kind == "work" && text == "start" -> {

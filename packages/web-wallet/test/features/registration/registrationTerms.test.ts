@@ -1,8 +1,8 @@
 /** The terms a registration's record carries, and the writes that change them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedDeviceKeys, testPage, testCore } from "../../support/page"
+import { seedDeviceKeys, testPage, testCore, closeTestSession } from "../../support/page"
 import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { rememberReissuedClaim } from "@obsidion/wallet-features/flows/registration/receivedClaims"
@@ -26,7 +26,7 @@ beforeEach(async () => {
   session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
   await session.registrations.ready
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 /** Seeds a record with `terms`, and reads back what the store holds after `write`. */
 async function after(

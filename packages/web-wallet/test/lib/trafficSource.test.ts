@@ -6,10 +6,7 @@ import {
   CHANNELS,
   TRAFFIC_SOURCES,
   attribution,
-  captureLandingSource,
-  landingAttribution,
-  markTicketChannel,
-  withLandingSource,
+  captureLanding,
 } from "../../src/lib/trafficSource"
 
 // The API drops a prop value it does not list, so a new channel or source must land there too.
@@ -45,14 +42,14 @@ describe("a visit handed out of an app's browser", () => {
   it("carries the source in the address the phone's browser opens", () => {
     vi.stubGlobal("navigator", { userAgent: X_IPHONE })
     window.history.replaceState({ idx: 3 }, "", "/onboarding?invite=abc")
-    captureLandingSource(0)
-    expect(landingAttribution().source).toBe("x-post")
+    const landing = captureLanding(0)
+    expect(landing.attribution().source).toBe("x-post")
     expect(window.location.search).toBe("?invite=abc&utm_source=x-post")
     expect(window.history.state).toEqual({ idx: 3 })
-    expect(withLandingSource("https://zk.money/p?id=1#k")).toBe(
+    expect(landing.withSource("https://zk.money/p?id=1#k")).toBe(
       "https://zk.money/p?id=1&utm_source=x-post#k",
     )
-    expect(withLandingSource("https://zk.money/?utm_source=email")).toBe(
+    expect(landing.withSource("https://zk.money/?utm_source=email")).toBe(
       "https://zk.money/?utm_source=email",
     )
   })
@@ -61,12 +58,12 @@ describe("a visit handed out of an app's browser", () => {
     vi.stubGlobal("navigator", { userAgent: X_IPHONE })
     window.history.replaceState(null, "", "/?via=site")
     Object.defineProperty(document, "referrer", { value: "https://zk.money/", configurable: true })
-    captureLandingSource(0)
-    expect(landingAttribution()).toEqual({ channel: "site", source: "x-post" })
-    expect(withLandingSource("https://wallet.zk.money/claim")).toBe(
+    const landing = captureLanding(0)
+    expect(landing.attribution()).toEqual({ channel: "site", source: "x-post" })
+    expect(landing.withSource("https://wallet.zk.money/claim")).toBe(
       "https://wallet.zk.money/claim?utm_source=x-post&via=site",
     )
-    expect(withLandingSource("https://wallet.zk.money/claim?via=site")).toBe(
+    expect(landing.withSource("https://wallet.zk.money/claim?via=site")).toBe(
       "https://wallet.zk.money/claim?via=site&utm_source=x-post",
     )
   })
@@ -88,16 +85,15 @@ it("reads an address it cannot parse as a direct visit to no link", () => {
   expect(attribution("not a url", "https://t.co/abc")).toEqual(attribution("https://zk.money/", ""))
 })
 
-describe("markTicketChannel", () => {
+describe("markTicket", () => {
   afterEach(() => localStorage.removeItem("webwallet.attribution"))
 
   it("files the landing under the ticket channel, which an untagged visit within the hour keeps", () => {
     window.history.replaceState(null, "", "/")
-    markTicketChannel(1_000)
-    expect(landingAttribution().channel).toBe("ticket")
-    captureLandingSource(1_000 + ATTRIBUTION_TTL_MS - 1)
-    expect(landingAttribution().channel).toBe("ticket")
-    captureLandingSource(1_000 + ATTRIBUTION_TTL_MS)
-    expect(landingAttribution().channel).toBe("none")
+    const landing = captureLanding(1_000)
+    landing.markTicket(1_000)
+    expect(landing.attribution().channel).toBe("ticket")
+    expect(captureLanding(1_000 + ATTRIBUTION_TTL_MS - 1).attribution().channel).toBe("ticket")
+    expect(captureLanding(1_000 + ATTRIBUTION_TTL_MS).attribution().channel).toBe("none")
   })
 })
