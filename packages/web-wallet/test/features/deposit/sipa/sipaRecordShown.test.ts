@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { SIPAFactoryAbi } from "@oxide/l1-contracts"
+import { SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createResolverWindow,

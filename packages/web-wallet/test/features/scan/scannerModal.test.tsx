@@ -5,7 +5,7 @@ import { uiRoot } from "../../support/uiRoot"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CameraState } from "../../../src/platform/scan/cameraSession"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
-import { ScannerModal, type ScannerModalProps } from "../../../src/features/scan/ScannerModal"
+import { ScannerModal, type ScannerModalProps } from "../../../src/ui/scan/ScannerModal"
 
 const fixture = vi.hoisted(() => ({
   state: { kind: "requesting" } as CameraState,
@@ -15,7 +15,7 @@ const fixture = vi.hoisted(() => ({
   setTorch: vi.fn(async () => true),
   videoRef: vi.fn(),
 }))
-vi.mock("../../../src/features/scan/useQrCamera", () => ({
+vi.mock("../../../src/ui/scan/useQrCamera", () => ({
   useQrCamera: (_enabled: boolean, onPayload: (text: string) => void) => {
     fixture.onPayload = onPayload
     return fixture

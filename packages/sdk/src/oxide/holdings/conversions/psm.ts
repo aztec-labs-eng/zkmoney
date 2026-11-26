@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
+import { adapters } from "@obsidion/l1-contracts/multi_step/index.js"
 import { getAddress, isAddressEqual, parseAbi } from "viem"
 import type { Address } from "viem"
 import { quoteStep } from "../conversion.js"

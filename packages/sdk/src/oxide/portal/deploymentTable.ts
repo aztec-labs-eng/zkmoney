@@ -3,7 +3,9 @@
  * caller re-reads the table rather than keeping it for the life of a deposit.
  */
 import type { Address, PublicClient } from "viem"
-import { OxidePortalAbi, readForwardingTableRow, SipaIntent } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
   SIPA_INTENT_NAMES,
   type OxideBridge,

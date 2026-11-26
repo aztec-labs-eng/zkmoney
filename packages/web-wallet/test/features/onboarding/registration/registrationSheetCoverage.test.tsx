@@ -14,14 +14,14 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingCard", () => ({
+vi.mock("../../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock(
-  "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress",
+  "../../../../src/ui/onboarding/steps/DepositAddress/DepositAddress",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("../../../../src/features/onboarding/steps/DepositAddress/DepositAddress")
+      typeof import("../../../../src/ui/onboarding/steps/DepositAddress/DepositAddress")
     >()),
     DepositAddressRow: ({ overLimit }: { overLimit?: string }) => (
       <div data-testid="address-row" data-over-limit={overLimit ?? ""} />
@@ -59,10 +59,10 @@ vi.mock("../../../../../wallet-features/src/flows/token/useTxAmountCap", () => (
 }))
 
 const { RegistrationSheet } = await import(
-  "../../../../src/features/onboarding/RegistrationSheet/RegistrationSheet"
+  "../../../../src/ui/onboarding/RegistrationSheet/RegistrationSheet"
 )
 const { DEPOSIT_TERMS_PENDING } = await import(
-  "../../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
+  "../../../../src/ui/deposit/DepositTermsRows/DepositTermsRows"
 )
 const { formatDepositDue, formatDepositSeen } = await import(
   "@obsidion/wallet-features/registration/depositAmounts"

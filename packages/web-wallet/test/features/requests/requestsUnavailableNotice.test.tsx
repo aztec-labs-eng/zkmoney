@@ -4,7 +4,7 @@ import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
-import { NonContactRequestsScreen } from "../../../src/features/requests/NonContactRequestsScreen"
+import { NonContactRequestsScreen } from "../../../src/ui/requests/NonContactRequestsScreen"
 import { openTestSession } from "../../support/session"
 import { closeTestSession, pageRoot } from "../../support/page"
 

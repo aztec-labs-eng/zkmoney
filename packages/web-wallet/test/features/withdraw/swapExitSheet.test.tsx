@@ -97,7 +97,7 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { SwapExitModal } = await import("../../../src/features/withdraw/SwapExitModal")
+const { SwapExitModal } = await import("../../../src/ui/withdraw/SwapExitModal")
 const { openTestSession } = await import("../../support/session")
 
 declare global {

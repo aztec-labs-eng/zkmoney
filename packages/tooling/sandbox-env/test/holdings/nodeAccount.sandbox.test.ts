@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { registerBroadcaster } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
-import { MockSUsdsAbi } from "@oxide/l1-contracts/abis/MockSUsds.js"
+import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import { createWalletClient, http, parseAbi, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"

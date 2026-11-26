@@ -1,0 +1,62 @@
+{
+  "name": "@obsidion/watcher-lib",
+  "version": "0.0.0",
+  "private": true,
+  "description": "L1 log scanning, a reorg-safe cursor, the SQLite transfer event store and the sanctions screeners that the relayer and the L1 observer share",
+  "type": "module",
+  "exports": {
+    "./event-store": {
+      "source": "./src/event_store.ts",
+      "types": "./dist/event_store.d.ts",
+      "default": "./dist/event_store.js"
+    },
+    "./cursor": {
+      "source": "./src/cursor.ts",
+      "types": "./dist/cursor.d.ts",
+      "default": "./dist/cursor.js"
+    },
+    "./ingester": {
+      "source": "./src/ingester.ts",
+      "types": "./dist/ingester.d.ts",
+      "default": "./dist/ingester.js"
+    },
+    "./log-scan": {
+      "source": "./src/log_scan.ts",
+      "types": "./dist/log_scan.d.ts",
+      "default": "./dist/log_scan.js"
+    },
+    "./sanctions": {
+      "source": "./src/sanctions/index.ts",
+      "types": "./dist/sanctions/index.d.ts",
+      "default": "./dist/sanctions/index.js"
+    },
+    "./address-key": {
+      "source": "./src/address_key.ts",
+      "types": "./dist/address_key.d.ts",
+      "default": "./dist/address_key.js"
+    },
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aztec-labs/foundation": "v6.0.0",
+    "fast-xml-parser": "^5.3.4",
+    "sqlite": "^5.1.1",
+    "sqlite3": "^5.1.7",
+    "viem": "2.57.1"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@types/node": "^22.19.6",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}

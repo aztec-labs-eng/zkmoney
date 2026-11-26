@@ -20,8 +20,6 @@ const ignoredDirectories = new Set([
   "target",
 ])
 const ignoredGeneratedRoots = new Set([
-  resolve(packageRoot, "tooling/sandbox-env/oxide-relayer/runtime"),
-  resolve(packageRoot, "tooling/sandbox-env/resolver-service/runtime"),
   // Compiled inside the pinned v5 checkout, against that checkout's packages, not this workspace's.
   resolve(packageRoot, "generation-v5/adapter"),
   resolve(packageRoot, "generation-v5/.source"),

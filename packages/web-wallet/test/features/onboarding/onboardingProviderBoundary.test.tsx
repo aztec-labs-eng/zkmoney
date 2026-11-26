@@ -26,7 +26,7 @@ vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
   getL1Clients: vi.fn(),
 }))
-vi.mock("../../../src/ui/screening", () => ({
+vi.mock("../../../src/ui/parts/screening", () => ({
   ScreeningNotice: () => null,
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
@@ -67,7 +67,7 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-const { ClaimRoute } = await import("../../../src/features/paylink/PaylinkOnboardingScreen")
+const { ClaimRoute } = await import("../../../src/ui/paylink/PaylinkOnboardingScreen")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
