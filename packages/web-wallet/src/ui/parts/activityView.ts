@@ -31,6 +31,7 @@ import {
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/deposit/depositPhase"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
+import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
 import { fmt } from "../../lib/fmt"
 import copy from "./ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "./format"
@@ -213,12 +214,12 @@ export function linkRowView(item: LinkItem): ActivityRowView {
   const failure = op?.cause === "interrupted" ? { code: "tx.interrupted" as const } : undefined
   return {
     id: item.id,
-    counterparty: view.title,
+    counterparty: PAYLINK_ROW_TITLE[view.kind],
     avatarIcon: "link",
     timestamp: rowTimestamp(link.timestamp),
     timestampMs: link.timestamp,
     amount: `-${usdCents(item.amount)}`,
-    statusLabel: view.statusLabel,
+    statusLabel: view.state && PAYLINK_ROW_STATUS[view.state],
     status,
     error: failureReason({ status, action: PaylinkActionEnum.PAY, failure }),
     txHash: link.txHash || undefined,
@@ -245,14 +246,14 @@ export const rowView = (item: RowItem): ActivityRowView =>
 export function txRowView(item: TxItem): ActivityRowView {
   const { tx, link } = item
   const counterparty = link
-    ? link.title
+    ? PAYLINK_ROW_TITLE[link.kind]
     : tx.action === "faucet"
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
     ? sendLabel(tx as TokenTransaction, item.contact)
     : receiveLabel((tx as TokenTransaction).from, item.contact)
   const statusLabel: StatusLabel | undefined = link
-    ? link.statusLabel
+    ? link.state && PAYLINK_ROW_STATUS[link.state]
     : tx.status === "pending"
     ? copy.status.pending
     : tx.status === "failed"
