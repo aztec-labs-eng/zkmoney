@@ -1,7 +1,7 @@
 import type { SignInRoute } from "@obsidion/core/types"
 import type { LaptopCreation, LocalManager } from "../rules/laptopCreation.js"
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
-import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyExtension } from "@obsidion/core/telemetry"
 import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY, SUPPORTED_NAMES } from "../refusals/refusalCopy.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 

@@ -152,7 +152,6 @@ COPY packages/oxide-build packages/oxide-build
 COPY packages/l1-contracts packages/l1-contracts
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
-COPY packages/passkey-web packages/passkey-web
 
 RUN pnpm --filter '@obsidion/account-service^...' --filter '@obsidion/zkmoney-api^...' \
     --filter '!@oxide/*' -r --if-present run build

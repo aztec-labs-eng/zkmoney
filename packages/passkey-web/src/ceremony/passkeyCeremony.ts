@@ -7,7 +7,7 @@
 
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
-import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyExtension } from "@obsidion/core/telemetry"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../rules/relyingParty.js"
 import { iosBelowFloor, parseUserAgent } from "../browser/userAgentInfo.js"

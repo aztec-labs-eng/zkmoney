@@ -2,7 +2,7 @@ import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import { type DevicePosture, currentDevicePosture } from "./devicePosture.js"
 import { PASSKEY_MANAGER_AAGUIDS } from "../rules/passkeyProviders.js"
-import type { PasskeyPlatformAuthenticator } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyPlatformAuthenticator } from "@obsidion/core/telemetry"
 import {
   type UserAgentInfo,
   UNKNOWN,

@@ -229,7 +229,7 @@ which password-manager script wraps the page's passkey creation (`extension`, re
 sent), what the page-start lock did to the browser's own `create` and `get` (`native_lock_create`,
 `native_lock_get`, read the same way), on assertions where the passkey was made as its user handle claims (`made_on`), device
 class, and OS and browser families with majors. The values are the closed list in
-`packages/passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts`.
+`packages/core/src/telemetry/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
 signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the

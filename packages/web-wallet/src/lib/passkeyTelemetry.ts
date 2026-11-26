@@ -1,7 +1,7 @@
+import type { PasskeyFlow } from "@obsidion/core/telemetry"
 import {
   type PasskeyClassification,
   type PasskeyEnvironment,
-  type PasskeyFlow,
   type PasskeyTelemetry,
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,

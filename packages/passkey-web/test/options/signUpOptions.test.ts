@@ -10,7 +10,7 @@ import {
   withoutManager,
 } from "../../src/rules/laptopCreation.js"
 import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
-import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyExtension } from "@obsidion/core/telemetry"
 import {
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,

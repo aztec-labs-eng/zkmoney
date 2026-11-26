@@ -8,7 +8,7 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
+} from "@obsidion/core/telemetry"
 import {
   FORWARDED_EVENTS,
   PASSKEY_CEREMONY_ENUM_PROPS,
@@ -21,7 +21,7 @@ import {
 const payloadOf = (props: Record<string, unknown>) =>
   projectPasskeyCeremony({ event: PASSKEY_CEREMONY_EVENT, platform: "web", props }).payload
 
-describe("passkey_ceremony projection against the passkey-web vocabulary", () => {
+describe("passkey_ceremony projection against the core vocabulary", () => {
   it("lists exactly the vocabulary's props and values", () => {
     const sorted = (entries: Iterable<[string, Iterable<string>]>) =>
       Object.fromEntries([...entries].map(([key, values]) => [key, [...values].sort()]))

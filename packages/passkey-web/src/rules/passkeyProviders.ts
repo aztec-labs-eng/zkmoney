@@ -14,7 +14,7 @@ import type { LocalManager } from "./laptopCreation.js"
 import type { DevicePosture } from "../browser/devicePosture.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
-import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyProvider } from "@obsidion/core/telemetry"
 
 /**
  * Which passkey providers may create a wallet, and what to call the ones that may not.

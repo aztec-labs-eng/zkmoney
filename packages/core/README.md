@@ -14,7 +14,7 @@ Other obsidion packages (`@obsidion/contracts`, `@obsidion/sdk`, `@obsidion/fron
 
 ## Subpath exports
 
-Three named exports — there is intentionally **no** root `.` export. Pick the right axis at the import site:
+Named exports only — there is intentionally **no** root `.` export. Pick the right axis at the import site:
 
 ```ts
 import { Network, ContractName, BaseTransactionResult, AUTH_TYPE } from "@obsidion/core/types"
@@ -25,6 +25,7 @@ import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 - `./types` — type aliases, interfaces, enum *type* identities (transaction result types, `ContractName`, `IContractServiceStorage`, paylink commitment types, etc.).
 - `./constants` — runtime values: enum *runtime* objects (`Network`, `FPCPaymentType`, `AUTH_TYPE`, the seven cross-cutting domain enums), plain literals (`DEFAULT_CONTRACTS`, decimals, chain IDs), `process.env`-derived URLs, and pure helpers (`getFPCContractName`).
 - `./oxide` — dependency-free manifest validation, extraction, pinned-entry policy, and acquisition shared across runtime layers.
+- `./telemetry` — the closed vocabulary of the `passkey_ceremony` event and the error-report `env` object, which the web wallet sends and zkmoney-api stores.
 
 Enums appear under both subpaths from a single declaration: the runtime form lives in `./constants`, the type identity is re-exported from `./types`.
 

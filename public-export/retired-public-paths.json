@@ -192,6 +192,7 @@
   "packages/front-core/test/services/registration/CampaignClaimNotices.test.ts",
   "packages/front-core/test/utils/assetConstants.test.ts",
   "packages/front-core/vitest.e2e.config.ts",
+  "packages/passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts",
   "packages/proving-progress/package.json",
   "packages/proving-progress/src/index.test.ts",
   "packages/proving-progress/src/index.ts",

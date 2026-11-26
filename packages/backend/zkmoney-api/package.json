@@ -30,7 +30,6 @@
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/metrics-policy": "workspace:*",
-    "@obsidion/passkey-web": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",

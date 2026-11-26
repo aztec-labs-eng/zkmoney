@@ -1,5 +1,5 @@
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
-import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyExtension } from "@obsidion/core/telemetry"
 import {
   BACKUP_ADD_SHEET_COPY,
   PHONE_STEPS_COPY,

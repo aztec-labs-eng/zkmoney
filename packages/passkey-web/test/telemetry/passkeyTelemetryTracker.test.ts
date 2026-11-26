@@ -31,7 +31,7 @@ import {
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
   type PasskeyPlatformAuthenticator,
-} from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/telemetry"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 

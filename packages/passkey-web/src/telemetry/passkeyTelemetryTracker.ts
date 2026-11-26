@@ -66,7 +66,7 @@ import {
   type PasskeyProvider,
   type PasskeyReason,
   type PasskeyRoute,
-} from "./passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/telemetry"
 import { currentUserAgentInfo, parseUserAgent } from "../browser/userAgentInfo.js"
 
 /** The props of one `passkey_ceremony` event. */

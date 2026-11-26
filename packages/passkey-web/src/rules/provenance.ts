@@ -8,7 +8,7 @@ import {
   type UserHandleProvenance,
 } from "../ceremony/userHandle.js"
 import type { DevicePosture } from "../browser/devicePosture.js"
-import type { PasskeyMadeOn } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyMadeOn } from "@obsidion/core/telemetry"
 import type { UserAgentInfo } from "../browser/userAgentInfo.js"
 
 /**

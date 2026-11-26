@@ -18,7 +18,7 @@ The package holds the browser passkey policy and its refusal words until AZT-366
 | `src/rules/` | No DOM. Which passkeys and routes a wallet accepts: the provider allowlist and its display names, laptop creation, the slot and route rules with the authenticator-class rule, the evidence gates, the backup passkey rules, the creation-provenance rule, and the relying party per deployment. |
 | `src/refusals/` | No DOM. The typed refusal errors and the words a screen shows for them: refusal, phone-steps and iOS-floor copy. |
 | `src/options/` | No DOM. The choices offered when a passkey is made: sign-up and backup-add options. |
-| `src/telemetry/` | No DOM. The closed `passkey_ceremony` vocabulary, its inputs, and the tracker that emits one event per attempt. |
+| `src/telemetry/` | No DOM. The inputs of a `passkey_ceremony` event, and the tracker that emits one per attempt. The closed vocabulary sits in `@obsidion/core/telemetry`, which zkmoney-api reads too. |
 | `src/drivers.ts`, `src/derivation.ts` | No DOM. The ceremony sequences the web wallet runs, and the Aztec-free MSK derivation. |
 | `src/ceremony/` | The DOM. `BrowserPasskeyCeremony` over `navigator.credentials` (both salts, attachment and hints, the tab slot), the page-start lock on the browser's own passkey functions (`nativeLockScript`, an inline script a front puts at the top of `<head>`; `nativeLockFor` reads what it did and `keptPasskeyApiFor` the extension wrapper it kept aside), the user handle (the account name and where the passkey was made, `userHandle.ts`), authenticator-data parsing, public-key recovery, byte helpers. Nothing runs at module load, so the root export is safe to import from a node process. |
 

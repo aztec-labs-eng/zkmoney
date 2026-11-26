@@ -1,8 +1,7 @@
 /**
  * The closed vocabulary of the `passkey_ceremony` event and the error-report `env` object. Every
  * value either front sends, and every value the API stores, is one of these, except the `env`
- * object's `aaguid`. Imports nothing, so the API can read this file by path and fail when its
- * projection drifts from it.
+ * object's `aaguid`. The API's projection tests import it and fail when the projection drifts.
  */
 
 export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"

@@ -118,7 +118,7 @@ export const STORED_ONLY_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new M
   ["backup_passkey_sign_in", new Set(["aaguid"])],
 ])
 
-/** The provider slugs passkey-web's vocabulary names; `passkey_ceremony` and the backup events share them. */
+/** The provider slugs core's passkey vocabulary names; `passkey_ceremony` and the backup events share them. */
 const PASSKEY_PROVIDERS = [
   "icloud_keychain",
   "google_password_manager",
@@ -1002,9 +1002,8 @@ function withoutViewerGeo(props: Record<string, unknown>): Record<string, unknow
 export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
 
 /**
- * `passkey_ceremony` props and their allowed values, mirroring passkey-web's
- * passkeyTelemetryVocabulary.ts (a browser package this service does not depend on);
- * test/passkeyTelemetryVocabulary.test.ts fails when the two drift.
+ * `passkey_ceremony` props and their allowed values, mirroring `@obsidion/core/telemetry`;
+ * test/routes/passkeyTelemetryVocabulary.test.ts fails when the two drift.
  */
 export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   Object.entries({

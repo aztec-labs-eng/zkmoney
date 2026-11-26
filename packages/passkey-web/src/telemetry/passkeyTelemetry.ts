@@ -41,7 +41,7 @@ import {
   type PasskeyProvider,
   type PasskeyRefusalReason,
   type PasskeyRoute,
-} from "./passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/telemetry"
 import { impliedKeyTransports, isSecurityKey } from "../rules/slotRule.js"
 import type { UserAgentInfo } from "../browser/userAgentInfo.js"
 

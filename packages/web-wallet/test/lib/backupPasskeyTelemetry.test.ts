@@ -7,6 +7,7 @@ import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES } from "@obsidion/front
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { testDemo } from "../support/demo"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
+import { PASSKEY_PROVIDERS } from "@obsidion/core/telemetry"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
 import type { BackupAddContext } from "../../src/lib/backupPasskeyTelemetry"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../support/fakePasskeyCeremony"
@@ -423,7 +424,7 @@ describe("values", () => {
     for (const outcome of telemetry.BACKUP_PASSKEY_OUTCOMES) {
       expect(enumValues("outcome").has(outcome), outcome).toBe(true)
     }
-    for (const provider of policy.PASSKEY_PROVIDERS) {
+    for (const provider of PASSKEY_PROVIDERS) {
       expect(enumValues("provider").has(provider), provider).toBe(true)
     }
     for (const reason of policy.BACKUP_REFUSAL_KINDS) {

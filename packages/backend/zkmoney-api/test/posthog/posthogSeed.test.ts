@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import {
-  PASSKEY_CEREMONY_ENUM_PROPS,
-  PASSKEY_TELEMETRY_PLATFORMS,
-} from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
+import { PASSKEY_CEREMONY_ENUM_PROPS, PASSKEY_TELEMETRY_PLATFORMS } from "@obsidion/core/telemetry"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,

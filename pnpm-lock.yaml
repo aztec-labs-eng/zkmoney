@@ -672,9 +672,6 @@ importers:
       '@obsidion/metrics-policy':
         specifier: workspace:*
         version: link:../../metrics-policy
-      '@obsidion/passkey-web':
-        specifier: workspace:*
-        version: link:../../passkey-web
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19

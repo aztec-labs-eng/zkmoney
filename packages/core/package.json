@@ -35,6 +35,12 @@
       "import": "./dist/errors/index.js",
       "require": "./dist/errors/index.js"
     },
+    "./telemetry": {
+      "source": "./src/telemetry/index.ts",
+      "types": "./dist/telemetry/index.d.ts",
+      "import": "./dist/telemetry/index.js",
+      "require": "./dist/telemetry/index.js"
+    },
     "./text": {
       "source": "./src/text/index.ts",
       "types": "./dist/text/index.d.ts",
