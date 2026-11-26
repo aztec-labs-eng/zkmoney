@@ -51,20 +51,22 @@ necessarily up to date with the repo)
 ## The engine
 
 The engine defines the wallet's primitives: what each thing is and how it changes. It holds the
-**Stores** where values live and the **Transitions** that change them, the **Services** and
-**Queries** that reach the outside, the **Coordinators**, the **Runtime**, and the **Tasks** that
-keep a **Store** current. The engine lives in `front-core`, and it has NO React, DOM or copy, so all
-of it runs in plain node.
+**Stores** whose values outlive a screen and the **Transitions** that change them, the **Services**
+and **Queries** that reach the outside, the **Coordinators**, and the **Runtime** that runs every
+**Task**. The engine lives in `front-core`, and it has NO React, DOM, copy or display formatting, so
+all of it runs in plain node.
 
 The features compose those primitives into what a user does: a screen's flow and its state, the view
-**Selectors** that decide what a screen shows, the **Tasks** that drive a flow, the hooks a view
-calls, the words, and the composition of each **Session**. They live in `wallet-features`, and they
-hold no value that outlives a screen.
+**Selectors** that decide what a screen shows, the hooks a view calls, the words, and the
+composition of each **Session**. They live in `wallet-features`, and they hold no value that
+outlives a screen.
 
 When code could sit on either side, ask who relies on it. If the engine or more than one feature
-does, it is engine: the withdrawal limit, which both the withdrawal gateways and the withdrawal
-sheets check, is engine. If only one feature does, it belongs to that feature, like a screen flow's
-**Transition** or a view **Selector**.
+does, it is engine. The withdrawal limit, which both the withdrawal gateways and the withdrawal
+sheets check, is engine, and so is `operationsSettle`, the **Task** that settles every feature's
+**Operations**. If only one feature does, it belongs to that feature, like a screen flow's
+**Transition**, a view **Selector**, or `backupReports`, a **Task** that only the backup passkey
+feature needs.
 
 Everything the engine needs is passed in when it is built. There are no singletons and no
 module-level state, such as a top-level `Map` or a `let`, in the engine or the features. Time is an
