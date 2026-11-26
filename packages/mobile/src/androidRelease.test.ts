@@ -107,6 +107,14 @@ test("each variant has its own upload key, and the app's release build signs wit
   ])
 })
 
+test("the app asks for neither drawing over other apps nor shared storage, which Expo's template adds", () => {
+  assert.deepEqual(config.android!.blockedPermissions, [
+    "android.permission.SYSTEM_ALERT_WINDOW",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+  ])
+})
+
 test("the prebuild stops when the template no longer signs its release build with the debug key", () => {
   const changed = template.replace(/(release \{\n(?:\s*\/\/.*\n)*\s*)signingConfig signingConfigs\.debug\n/, "$1")
   assert.throws(() => releaseSigning(changed, CERTIFICATE), /no longer signs its release build with the debug key/)
