@@ -283,16 +283,21 @@ This is **not** precedent for putting general HTTP clients outside `front-core`.
 
 `@obsidion/passkey-web` is the second leaf beside the chain: it sits on `core` (the salt, the
 provider ids, the field modulus, `PrfSlot`) plus `@noble/curves`, and nothing in the chain imports
-it. It holds the browser passkey policy the web fronts run — device posture, the route and slot
+it. It holds the browser passkey policy the web wallet runs — device posture, the route and slot
 rules, the backup, PRF and provider gates, the typed refusals and their copy, the two ceremony
 drivers, the WebAuthn wrapper, and an Aztec-free MSK derivation pinned to sdk's `Fr` derivation by
-shared vectors. It is a leaf because a web front without the Aztec stack cannot take sdk (sdk
-compiles the contract artifacts into whatever builds it) and because `front-core` sits above sdk.
+shared vectors. It became a leaf for the launch campaign, a web front without the Aztec stack that
+could not take sdk (sdk compiles the contract artifacts into whatever builds it) or `front-core`,
+which sits above sdk. The campaign has closed, so only `web-wallet` composes it now.
 
-**May import it:** `web-wallet` (which composes it), any later web front.
-**Must not import it:** sdk and front-core. The wallet keeps its anchors, identity map, key cache, hand-off material and
-screens; only the rules and the ceremony live in the leaf. A change that relaxes a rule there
-reaches every front that composes it, the funded wallet among them.
+Its end state is the web wallet's `platform/`. AZT-366, a slice after S1, folds the package in, turns
+its refusals into error codes, and moves their words to `wallet-features` with every other error
+code's words. Until then, new passkey code still goes to passkey-web.
+
+**May import it:** `web-wallet`.
+**Must not import it:** sdk and front-core, until the fold. The wallet keeps its anchors, identity
+map, key cache and screens; only the rules and the ceremony live in the leaf. A change that relaxes
+a rule there reaches the funded wallet.
 
 ### Where the tooling packages sit
 
@@ -305,8 +310,8 @@ new code is a shared type/constant, or a dependency-free,
   platform-neutral primitive cohesive with a core subpath  → core
 new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
-browser passkey policy or a WebAuthn ceremony shared by
-  the web fronts                                            → passkey-web
+browser passkey policy or a WebAuthn ceremony, until
+  AZT-366 folds it into web-wallet's platform/              → passkey-web
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
