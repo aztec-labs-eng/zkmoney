@@ -220,7 +220,6 @@ async function openPage() {
   const { walletStorage: saved } = await import("../../../src/platform/storage/walletStorage")
   await saved.flush()
   await (await import("../../support/page")).reloadDevice()
-  const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
@@ -228,7 +227,6 @@ async function openPage() {
   const { fixed } = await import("@obsidion/front-core")
   const { assignReads } = await import("../../support/fakeReads")
   const { pxeBoot } = await import("../../../src/platform/wallet")
-  activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const auth = {
     probePhoneReach: async () => h.reach,
@@ -241,7 +239,9 @@ async function openPage() {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: fixed("contractService", {} as never),
   })
-  page.openWallet(pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never)))
+  page.openWallet(
+    pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never), page.tabState),
+  )
   page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple, resolveTag: vi.fn() })

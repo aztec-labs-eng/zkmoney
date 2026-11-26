@@ -73,15 +73,12 @@ import {
   type PxeBootTarget,
 } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
 import { RainbowKitModalLayer } from "./features/deposit/RainbowKitModalLayer"
 import "@rainbow-me/rainbowkit/styles.css"
 import "./features/deposit/rainbowkit.css"
 import { rainbowkitLightCss, rainbowkitTheme } from "./session/wagmi"
-
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const queryClient = new QueryClient()
 
 // The profiling overlay and everything it pulls in (canvas waterfall, the interceptors) sit behind
 // a literal env comparison, so a default build folds this to null and never emits the chunk. The
@@ -337,11 +334,11 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
   return (
     // No reconnect on load: a session reads no wallet until the user connects.
     <WagmiProvider config={boot.page.wagmi} reconnectOnMount={false}>
-      <QueryClientProvider client={queryClient}>
+      <QueryClientProvider client={page.queryClient}>
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <style>{rainbowkitLightCss}</style>
           <RainbowKitModalLayer>
-            <LeaveGuardMount />
+            <LeaveGuardMount tab={page.tabState} />
             <KeepOpenNotice />
             {ProfilePanel && (
               <Suspense fallback={null}>

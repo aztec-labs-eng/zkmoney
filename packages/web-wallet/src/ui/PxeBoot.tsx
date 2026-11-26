@@ -19,15 +19,9 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
 import { useLocation } from "react-router-dom"
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useSyncExternalStore,
-} from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo } from "react"
 import type { WebWalletConfig } from "../config/env"
+import { useBootScreen } from "../app/bootScreen"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
@@ -379,31 +373,6 @@ export function BootStarter({ wantWallet }: Pick<BootPage, "wantWallet">) {
   return null
 }
 
-const mountedSplashes: { inShell: boolean; covers: boolean }[] = []
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let bootScreenShown = false
-/** The app has drawn its first screen, so a screen standing in for it must go. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const firstScreen = memoryStore(false)
-
-export function useFirstScreenShown(): boolean {
-  return useSyncExternalStore(firstScreen.subscribe, firstScreen.get)
-}
-
-const rootShowsText = () => {
-  const root = document.getElementById("root")
-  return (root?.innerText ?? root?.textContent ?? "").trim() !== ""
-}
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let splashWatch: number | undefined
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let splashLeaving: ReturnType<typeof setTimeout> | undefined
-
-/** The splash's fade in index.html. */
-const SPLASH_FADE_MS = 200
-/** Longest the splash waits, with no copy mounted, for the next screen to show anything. */
-const SPLASH_MAX_WAIT_MS = 3_000
-
 const VISUALLY_HIDDEN = {
   position: "absolute",
   width: 1,
@@ -412,55 +381,6 @@ const VISUALLY_HIDDEN = {
   clipPath: "inset(50%)",
   whiteSpace: "nowrap",
 } as const
-
-function showSplash(): void {
-  cancelAnimationFrame(splashWatch ?? 0)
-  clearTimeout(splashLeaving)
-  delete document.body.dataset.bootLeaving
-  // Until the first screen, every wait is the boot screen; after it, a shell's wait keeps the shell.
-  const full = !bootScreenShown || mountedSplashes.some((copy) => !copy.inShell)
-  document.body.dataset.booting = full ? "full" : "shell"
-  if (mountedSplashes.some((copy) => copy.covers)) document.body.dataset.bootCovers = ""
-  else delete document.body.dataset.bootCovers
-}
-
-/**
- * The last copy has gone, but the next stage may still be a render or a redirect away from showing
- * anything. The splash stays until the page has text to show, then fades.
- */
-function releaseSplash(): void {
-  const since = performance.now()
-  delete document.body.dataset.bootCovers
-  // Once this commit has settled, before it paints: a screen that replaced the last copy takes over
-  // from a stand-in at once, so the two never show together. The stand-in hid the boot screen, so
-  // it ends with no fade.
-  queueMicrotask(() => {
-    if (mountedSplashes.length > 0 || !rootShowsText()) return
-    if (document.getElementById("pre-boot")?.hasChildNodes()) {
-      cancelAnimationFrame(splashWatch ?? 0)
-      bootScreenShown = true
-      delete document.body.dataset.booting
-      delete document.body.dataset.bootLeaving
-    }
-    firstScreen.set(true)
-  })
-  const watch = () => {
-    const shown = rootShowsText()
-    if (!shown && performance.now() - since < SPLASH_MAX_WAIT_MS) {
-      splashWatch = requestAnimationFrame(watch)
-      return
-    }
-    bootScreenShown = true
-    firstScreen.set(true)
-    document.body.dataset.bootLeaving = ""
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    splashLeaving = setTimeout(() => {
-      delete document.body.dataset.booting
-      delete document.body.dataset.bootLeaving
-    }, SPLASH_FADE_MS)
-  }
-  splashWatch = requestAnimationFrame(watch)
-}
 
 /**
  * The wait before any screen exists. It draws nothing itself: while any copy is mounted, the document
@@ -476,17 +396,9 @@ export function BootSplash({
   inShell?: boolean
   covers?: boolean
 }) {
+  const screen = useBootScreen()
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useLayoutEffect(() => {
-    const copy = { inShell, covers }
-    mountedSplashes.push(copy)
-    showSplash()
-    return () => {
-      mountedSplashes.splice(mountedSplashes.indexOf(copy), 1)
-      if (mountedSplashes.length > 0) showSplash()
-      else releaseSplash()
-    }
-  }, [inShell, covers])
+  useLayoutEffect(() => screen.hold({ inShell, covers }), [screen, inShell, covers])
   return (
     <span style={VISUALLY_HIDDEN} data-testid="boot-splash">
       Loading zk.money…

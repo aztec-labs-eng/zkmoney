@@ -48,6 +48,7 @@ import {
 } from "@obsidion/sdk"
 import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
+import { QueryClient } from "@tanstack/react-query"
 import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
@@ -108,6 +109,8 @@ import {
   signPastUserMessage,
 } from "../platform/pastUser/pastUserProver"
 import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
+import type { TabState } from "../platform/storage/activeTab"
+import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { chainClock, type ChainClock } from "@obsidion/front-core"
 import {
@@ -172,6 +175,14 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   l1Wallet: L1Wallet
   capacity: PortalCapacityRegistry
   activeTab: ActiveTabHold
+  /** Whether this page runs the wallet: the gate activates it, a takeover revokes it. */
+  tabState: Store<TabState>
+  /** Whether this origin held no wallet database when the page started. */
+  freshOrigin: FreshOrigin
+  /** The pre-sign-in screens' holds on the endpoints pill, which a reload would cut short. */
+  endpointHolds: Store<number>
+  /** The cache the L1 wallet's React hooks read through. */
+  queryClient: QueryClient
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
@@ -241,6 +252,7 @@ export function openPage(
   {
     primed,
     pace = pagePace(),
+    freshOrigin = createFreshOrigin(),
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
@@ -249,6 +261,8 @@ export function openPage(
     primed?: PrimedReads
     /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace
+    /** The wallet entry's, which the boot started checking before this page existed. */
+    freshOrigin?: FreshOrigin
     /** A demo page's bridge in place of the profile's. */
     bridgeInProvider?: BridgeInProvider
     /** A demo page's reads in place of the remote ones. */
@@ -295,6 +309,7 @@ export function openPage(
     connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
     oxideClient: () => valueOf(contractService)?.getOxideClient(),
   })
+  const tabState = memoryStore<TabState>("pending")
   const { wallet } = engine
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
@@ -345,6 +360,10 @@ export function openPage(
       query,
     ),
     activeTab: { attempts: 0 },
+    tabState,
+    freshOrigin,
+    endpointHolds: memoryStore(0),
+    queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
     chainClock: chainClock(query, wallet),
     slotGrid: loaders?.slotGrid

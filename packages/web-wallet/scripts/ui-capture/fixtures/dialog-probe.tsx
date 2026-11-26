@@ -2,6 +2,7 @@
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Modal } from "../../../src/ui/Modal"
+import { createDialogLayers, DialogLayersContext } from "../../../src/ui/dialogLayers"
 import { accountContacts } from "@obsidion/front-core"
 import { captureSession } from "./control"
 
@@ -25,7 +26,9 @@ function Probe() {
 export function mountDialogProbe() {
   const host = document.createElement("div")
   document.body.append(host)
-  createRoot(host).render(<Probe />)
+  createRoot(host).render(
+    <DialogLayersContext.Provider value={createDialogLayers()}><Probe /></DialogLayersContext.Provider>,
+  )
 }
 
 /** Preserve real stored history while removing the payable tag for the footerless case. */

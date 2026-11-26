@@ -4,18 +4,19 @@
  * another tab took over: taking over already warned that it interrupts this tab's work.
  */
 import { useEffect } from "react"
+import type { ReadonlyStore } from "@obsidion/front-core"
 import { fireEvent } from "../../lib/analytics"
-import { isActiveTab } from "../../platform/storage/activeTab"
+import { isActiveTab, type TabState } from "../../platform/storage/activeTab"
 import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../session/session"
 
-export function LeaveGuardMount(): null {
+export function LeaveGuardMount({ tab }: { tab: ReadonlyStore<TabState> }): null {
   const flow = useTabBoundOperation(useOpenSession())?.flow
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!flow) return
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!isActiveTab()) return
+      if (!isActiveTab(tab)) return
       event.preventDefault()
       // Browsers that predate `preventDefault` here prompt only on a non-empty returnValue.
       event.returnValue = ""
@@ -23,6 +24,6 @@ export function LeaveGuardMount(): null {
     }
     window.addEventListener("beforeunload", onBeforeUnload)
     return () => window.removeEventListener("beforeunload", onBeforeUnload)
-  }, [flow])
+  }, [flow, tab])
   return null
 }

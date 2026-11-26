@@ -8,16 +8,22 @@ import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { CreateWalletLanding } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
 import { decodeLink, type LinkPage } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { useOriginWasFresh } from "../platform/storage/freshOrigin"
+import type { FreshOrigin } from "../platform/storage/freshOrigin"
 import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { PreBoot } from "../session/preBoot"
+import type { Store } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useFirstScreenShown, type BootPage } from "./PxeBoot"
+import { useFirstScreenShown } from "../app/bootScreen"
+import type { BootPage } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; fragment: string }
-type PreBootProps = { preBoot: PreBoot; page: BootPage & LinkPage; landingRate: LandingRate }
+type PreBootProps = {
+  preBoot: PreBoot
+  page: BootPage & LinkPage & { freshOrigin: FreshOrigin; endpointHolds: Store<number> }
+  landingRate: LandingRate
+}
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(page: LinkPage): PreBootPage | undefined {
@@ -53,7 +59,7 @@ function preBootPage(page: LinkPage): PreBootPage | undefined {
  */
 export function PreBootLayer({ preBoot, page: bootPage, landingRate }: PreBootProps) {
   const [page] = useState(() => preBootPage(bootPage))
-  const fresh = useOriginWasFresh()
+  const fresh = useStore(bootPage.freshOrigin.fresh)
   const shown = useFirstScreenShown()
   const { left } = useStore(preBoot.taps)
   const host = document.getElementById("pre-boot")
