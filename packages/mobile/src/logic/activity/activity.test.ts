@@ -155,3 +155,28 @@ test("the Activity page groups items under their day, in the order it was given 
     ],
   )
 })
+
+test("a request link reads unpaid until paid, and only a paid one counts as received", () => {
+  const request = (paid: boolean): ActivityItem => ({
+    ...at,
+    direction: "in",
+    pending: !paid,
+    amount: FIVE,
+    kind: "request",
+    paid,
+  })
+  const cases: [ActivityItem, string, string, boolean][] = [
+    [request(false), copy.status.unpaid, "request", false],
+    [request(true), copy.status.paid, "paid", true],
+  ]
+  for (const [item, label, tone, received] of cases) {
+    const row = rowView(item)
+    assert.equal(row.counterparty, copy.counterparty.requestLink)
+    assert.equal(row.amount, "+$5.00")
+    assert.deepEqual(row.status, { label, tone })
+    assert.deepEqual(sheetStatus(item), { label, tone })
+    assert.equal(sheetHead(item).title, copy.counterparty.requestLink)
+    assert.equal(matches(item, "Received"), received)
+    assert.equal(matches(item, "Sent"), false)
+  }
+})

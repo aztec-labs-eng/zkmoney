@@ -1,63 +1,35 @@
-// The account's activity: the transfers and links the chain gives back and the deposits the page
-// replays, merged by the web wallet's feed and put in the words the app lists.
+// The account's activity: the Session's feed, put in the words the app lists.
 import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
 import {
-  createClock,
   depositAmounts,
   depositPhaseCopy,
   derived,
+  fulfillingReceive,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
   normalizeTag,
+  payerForPaidLink,
   selectContactDirectory,
   selectFeed,
-  syncCatchUp,
   validateAddress,
+  type ContactRow,
   type Contacts,
-  type Paylinks,
   type FeedItem,
   type FeedSources,
-  type Operations,
   type ReadonlyStore,
-  type RecordSet,
-  type SipaDeposits,
   type TokenTransaction,
   type Transaction,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 
-/** Link statuses turn on wall time, such as a claim window's end. */
-const CLOCK_MS = 60_000
-
-/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
-const none = (): Omit<
-  FeedSources,
-  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
-> => ({
-  requests: [],
-  requestsLoaded: true,
-  withdrawals: { records: [], hydrated: true },
-  bridgeIns: { records: [], hydrated: true },
-  upgrades: { items: [], recipients: new Set(), loaded: true },
-  moves: { records: [], loaded: true, failed: false },
-  movesReplayed: true,
-  oldVersionWithdrawals: [],
-  processing: new Map(),
-  rotations: [],
-})
-
 export interface ActivityDeps {
-  transactions: ReadonlyStore<RecordSet<Transaction>>
-  /** The Session's stores of the account's links and operations. */
-  links: Pick<Paylinks, "view">
-  operations: Pick<Operations, "view">
-  now: () => number
+  /** The Session's feed: its rows, links, requests, deposits and operations. */
+  feed: ReadonlyStore<FeedSources>
   wallet: ObsidionWallet
   account: ObsidionAccount
-  deposits: Pick<SipaDeposits, "view">
   tag?: string
   network: Network
   nodeUrl: string
@@ -69,34 +41,13 @@ export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
 }
 
-/** The account's feed, over the stores the Session's scan and link sweep fill. */
+/** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, transactions } = deps
+  const { wallet, account } = deps
   const accountAddress = account.getAddress().toString()
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
-  const empty = none()
-
-  const sources = derived(
-    [
-      transactions,
-      deps.links.view,
-      deps.deposits.view,
-      deps.operations.view,
-      syncCatchUp.status,
-      createClock(CLOCK_MS, deps.now),
-    ] as const,
-    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
-      ...empty,
-      rows,
-      links,
-      deposits,
-      operations,
-      catchingUp,
-      now,
-    }),
-  )
   const list = derived(
-    [sources, deps.contacts.view] as const,
+    [deps.feed, deps.contacts.view] as const,
     (sources, book): EngineActivity => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
@@ -106,7 +57,10 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
       })
       return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`),
+        items: activityItems(feed.items, (hash) => `${explorer}${hash}`, {
+          rows: sources.rows.records,
+          contacts,
+        }),
         complete: feed.hydrated,
       }
     },
@@ -137,6 +91,11 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
+  /** The rows that hold the receive that paid a request link, and the contacts that name its payer. */
+  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
+    rows: [],
+    contacts: [],
+  },
 ): ActivityItem[] {
   return items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -210,6 +169,38 @@ export function activityItems(
             kind: "deposit",
             ...(label && { label }),
             ...(!credited && "amount" in figure && { gross: true as const }),
+          },
+        ]
+      }
+      case "request":
+      case "paidLink": {
+        // The page makes only request links: it neither sends nor receives a request to a contact.
+        if (item.kind === "request" && item.role !== "outgoingLink") return []
+        // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
+        const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)
+        if (receive) {
+          const payer = payerForPaidLink(item.request, paidBy.rows, paidBy.contacts)
+          return activityItems(
+            [
+              {
+                ...base,
+                ts: receive.timestamp,
+                kind: "tx",
+                tx: receive,
+                amount: item.amount,
+                ...(payer?.contact && { contact: payer.contact }),
+              },
+            ],
+            txUrl,
+          )
+        }
+        return [
+          {
+            ...base,
+            ...amount(item.amount.atomic, item.amount.decimals),
+            ...noted(item.request.note),
+            kind: "request",
+            paid: item.kind === "paidLink",
           },
         ]
       }

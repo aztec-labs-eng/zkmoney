@@ -1,7 +1,9 @@
 import {
   DEPOSIT_PHASE_COPY,
+  type ContactRow,
   type FeedItem,
   type PaylinkRecord,
+  type PaymentRequest,
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core/headless"
@@ -71,6 +73,28 @@ const link = (canShare: boolean): FeedItem => ({
     refunded: false,
   },
   paylinkStatus: canShare ? "awaitingClaim" : "claimed",
+})
+
+const request = (role: "outgoingLink" | "incoming"): FeedItem => ({
+  id: `req-${role}`,
+  ts: 4_000,
+  direction: "in",
+  pending: true,
+  kind: "request",
+  request: { id: `req-${role}`, note: "rent" } as PaymentRequest,
+  role,
+  amount: { atomic: 5n * DAI, decimals: 18 },
+  detected: false,
+})
+
+const paidLink = (fulfillmentTxHash?: string): FeedItem => ({
+  id: "req-paid",
+  ts: 5_000,
+  direction: "in",
+  pending: false,
+  kind: "paidLink",
+  request: { id: "req-paid", fulfillmentTxHash } as PaymentRequest,
+  amount: { atomic: 5n * DAI, decimals: 18 },
 })
 
 const deposit = (record: Partial<SipaDeposit>): FeedItem =>
@@ -189,5 +213,53 @@ describe("activityItems", () => {
     )
     expect(swapped).toMatchObject({ amount: { atomic: (9n * DAI).toString(), decimals: 18 } })
     expect(ownToken).toMatchObject({ amount: { atomic: (9n * usd).toString(), decimals: 6 } })
+  })
+
+  it("lists the request links the account made, unpaid or paid, and no request to a contact", () => {
+    expect(activityItems([request("outgoingLink"), request("incoming"), paidLink()], url)).toEqual([
+      {
+        id: "req-outgoingLink",
+        ts: 4_000,
+        direction: "in",
+        pending: true,
+        amount: { atomic: (5n * DAI).toString(), decimals: 18 },
+        note: "rent",
+        kind: "request",
+        paid: false,
+      },
+      {
+        id: "req-paid",
+        ts: 5_000,
+        direction: "in",
+        pending: false,
+        amount: { atomic: (5n * DAI).toString(), decimals: 18 },
+        kind: "request",
+        paid: true,
+      },
+    ])
+  })
+
+  it("lists a link paid by a receive it holds as that transfer, with its payer and hash", () => {
+    // Alice is saved by her address, and her transfer carries no name.
+    const receive = transfer("in", { txHash: "0xpaid", from: BOB, senderL2Address: BOB })
+    if (receive.kind !== "tx") throw new Error("not a transfer")
+    const alice: ContactRow = {
+      id: "alice",
+      name: "Alice",
+      tag: "alice",
+      address: BOB,
+      addressKind: "aztec-l2",
+    }
+    const [paid] = activityItems([paidLink("0xPAID")], url, {
+      rows: [receive.tx],
+      contacts: [alice],
+    })
+    expect(paid).toMatchObject({
+      // The request's id, so a sheet open on it while unpaid follows it.
+      id: "req-paid",
+      kind: "transfer",
+      counterparty: { tag: "alice", address: BOB },
+      tx: { hash: "0xpaid" },
+    })
   })
 })

@@ -24,10 +24,11 @@ export function groupByDay(
   return [...groups]
 }
 
-/** The web wallet's Activity filters, over the items the app lists. */
+/** The web wallet's Activity filters. An unpaid request moves no funds, so it is neither way. */
 export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
-  if (filter === "Sent") return item.direction === "out"
-  if (filter === "Received") return item.direction === "in"
+  const unpaid = item.kind === "request" && !item.paid
+  if (filter === "Sent") return item.direction === "out" && !unpaid
+  if (filter === "Received") return item.direction === "in" && !unpaid
   if (filter === "Pending") return item.pending
   return true
 }
@@ -73,6 +74,10 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
   return { label: out ? copy.title.sent : copy.title.received, tone: "paid" }
 }
 
+/** A request link's word. */
+const requestStatus = ({ paid }: Of<"request">): Badge =>
+  paid ? { label: copy.status.paid, tone: "paid" } : { label: copy.status.unpaid, tone: "request" }
+
 /** `0x1234...cdef`: the web's `truncateMiddle`. */
 export const truncateMiddle = (text: string, max: number) => {
   if (text.length <= max) return text
@@ -116,10 +121,10 @@ export interface RowView {
 /** The tones whose item still waits on something: its row's disc reads as on its way. */
 const WAITING: readonly BadgeTone[] = ["pending", "awaitingClaim", "request"]
 
-/** The row's disc: which way the funds moved, or a paylink's link, colored by where they stand. */
+/** The row's disc: which way the funds moved, or a link, colored by where they stand. */
 function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] {
   const icon =
-    item.kind === "paylink"
+    item.kind === "paylink" || item.kind === "request"
       ? "link"
       : item.direction === "in"
       ? "arrow-down-left"
@@ -156,6 +161,13 @@ export function rowView(item: ActivityItem): RowView {
           status: badge(item.label),
           avatar: { icon: "arrow-down-circle" },
         }
+      case "request":
+        return {
+          counterparty: copy.counterparty.requestLink,
+          amount: signed(item),
+          status: requestStatus(item),
+          avatar: { icon: "link" },
+        }
     }
   })()
   return { ...view, mark: markOf(item, view.status) }
@@ -169,6 +181,7 @@ export interface SheetHead {
 /** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
 export function sheetHead(item: ActivityItem): SheetHead {
   if (item.kind === "deposit") return { title: copy.counterparty.deposit }
+  if (item.kind === "request") return { title: copy.counterparty.requestLink }
   if (item.kind === "paylink" && item.created) {
     return { title: item.state === "success" ? copy.linkTitle.sent : copy.linkTitle.unsettled }
   }
@@ -189,6 +202,7 @@ export function sheetHead(item: ActivityItem): SheetHead {
 
 /** A detail sheet's status: a link's or a deposit's own badge, else the transaction's state. */
 export function sheetStatus(item: ActivityItem): Badge {
+  if (item.kind === "request") return requestStatus(item)
   const own = item.kind === "transfer" ? undefined : badge(item.label)
   if (own) return own
   if (item.kind !== "deposit" && item.state === "failed") return badge(copy.status.failed)!

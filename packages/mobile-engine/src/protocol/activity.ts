@@ -55,6 +55,14 @@ export type ActivityItem = {
       /** The figure is what reached the deposit address, which the balance may never gain. */
       gross?: true
     }
+  | {
+      /**
+       * A request link this account made, with an amount. A paid one lists as the transfer that
+       * paid it once the page holds that transfer.
+       */
+      kind: "request"
+      paid: boolean
+    }
 )
 
 /** The account's activity, newest first. */

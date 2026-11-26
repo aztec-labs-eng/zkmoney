@@ -4,6 +4,7 @@
  */
 import {
   bestEffort,
+  createRequests,
   derived,
   OPEN,
   PENDING,
@@ -15,6 +16,7 @@ import {
   type BridgeIns,
   type Transfers,
   type ContactActivitySources,
+  type Database,
   type FeedBase,
   type FeedSources,
   type Loaded,
@@ -23,6 +25,7 @@ import {
   type PaylinkRecord,
   type Paylinks,
   type ReadonlyStore,
+  type Reads,
   type RecordSet,
   type Requests,
   type MoveStore,
@@ -157,6 +160,73 @@ export function feedBase(
       now,
     }),
   )
+}
+
+/** What the feed reads beside the Session's own stores. */
+export interface ActivityViewsDeps {
+  sipaDeposits: SipaDeposits
+  processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>
+  movesReplayed: ReadonlyStore<boolean>
+  rollup: Parameters<typeof feedBase>[9]
+  rotations: ReadonlyStore<RecordSet<BackupRotationRecord>>
+  wallClock: ReadonlyStore<number>
+  /** The page's database, which holds older builds' unlisted Receive codes. */
+  legacy?: Pick<Reads, "get">
+}
+
+/** The account's requests, and what its feeds and contact lists read. */
+export function activityViews(
+  session: {
+    db: Database
+    transfers: Transfers
+    paylinks: Paylinks
+    operations: Operations
+    withdrawals: Withdrawals
+    bridgeIns: BridgeIns
+    moves: Pick<MoveStore, "view">
+  },
+  deps: ActivityViewsDeps,
+) {
+  const { db, transfers, paylinks, operations, withdrawals } = session
+  const reads = activityReads(transfers, paylinks, operations)
+  const requests = createRequests({
+    db,
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), deps.sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
+    ...(deps.legacy && { legacy: deps.legacy }),
+  })
+  const base = feedBase(
+    requests,
+    withdrawals,
+    deps.sipaDeposits,
+    session.bridgeIns,
+    deps.processing,
+    paylinks,
+    operations,
+    session.moves,
+    deps.movesReplayed,
+    deps.rollup,
+    deps.rotations,
+    deps.wallClock,
+  )
+  // Home: the window, with every pending row and request payment.
+  const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
+  return {
+    requests,
+    reads,
+    feedBase: base,
+    homeRows,
+    feed: feedSources(base, homeRows),
+    contactActivity: contactActivity(transfers, reads, requests, withdrawals, deps.sipaDeposits),
+  }
 }
 
 /** A feed listing `rows`. */

@@ -24,6 +24,7 @@ import {
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
+import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import type { FoundAccount, OpenedAccount } from "./engine"
@@ -181,17 +182,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       tag,
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
+      requests: session.requests,
       now: page.now,
     })
 
     const activity = openActivity({
-      transactions: session.accountSync.transactions,
-      links: session.paylinks,
-      operations: session.operations,
-      now: page.now,
+      // Every row, where the Session's own feed lists Home's newest.
+      feed: feedSources(session.feedBase, session.accountSync.transactions),
       wallet,
       account,
-      deposits: session.sipaDeposits,
       tag,
       network,
       nodeUrl: ctx.nodeUrl,

@@ -21,7 +21,7 @@ import {
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { createPaymentStage } from "../src/app/paymentStage"
-import { openPayments } from "../src/app/payments"
+import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type { BridgedSession } from "../src/app/bridged"
@@ -462,6 +462,10 @@ describe("engine sign-in with a passkey that carries no tag", () => {
         fetchTokenInformation: () =>
           Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
       },
+      requests: {
+        add: () => Promise.resolve(),
+        cancel: () => Promise.resolve(),
+      } as unknown as PaymentsDeps["requests"],
       resolveTag: () => Promise.resolve({ status: "notFound" }),
       tag,
       networkId: ROLLUP,

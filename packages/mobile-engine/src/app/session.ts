@@ -15,12 +15,12 @@ import {
   openSession,
   openSipaDiscovery,
   openSipaKeys,
-  operationRows,
   pageFpcRefuel,
   pageSpeedupEstimator,
   pageTokenServices,
   reorg,
   resolverDeployments,
+  rotationView,
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
   selectEntry,
@@ -31,9 +31,11 @@ import {
   type BalanceEntry,
   type Page,
   type ReadonlyStore,
+  type Requests,
   type RecordSet,
   type RegistryTagResolution,
   type Session,
+  type SipaProcessingState,
   type SponsorSession,
   type SubscriptionChecks,
   type TeeSignerSource,
@@ -43,6 +45,7 @@ import {
 import { refuse } from "../platform/mobilePlatform"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { activityViews } from "@obsidion/wallet-features/flows/feedSources"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
@@ -59,6 +62,7 @@ declare module "@obsidion/front-core/headless" {
     subscriptionChecks: SubscriptionChecks
     device: ReadonlyStore<PendingDepositsDevice>
     accountSync: AccountSync
+    requests: Requests
   }
 }
 
@@ -126,6 +130,11 @@ export function mobilePage(page: Page) {
   }
 }
 
+/** The page keeps no deposit while a sweep processes it. */
+const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
+/** The page holds no Savings, so no move replay waits. */
+const MOVES_REPLAYED = memoryStore(true).readonly
+
 /**
  * Main's stored read as the app shows it: complete once read after the deposits settled. A read
  * stamped in the same millisecond may have started before it.
@@ -177,9 +186,20 @@ const mobileFront =
       throw new WalletError("invariant", "the Session has no account")
     // Built already: the Session's token waits for a payment, which connects the TEE signer.
     const token = fixed("scanToken", main.token)
+    const activity = activityViews(core, {
+      sipaDeposits: core.sipaDeposits,
+      processing: NOTHING_WAITS,
+      movesReplayed: MOVES_REPLAYED,
+      rollup: {
+        upgrades: core.rollup.upgrades,
+        oldVersionWithdrawals: core.rollup.oldVersionWithdrawals(),
+      },
+      rotations: rotationView(core),
+      wallClock: page.wallClock,
+    })
     const transactions = mergedRows([
       transfers.where("time", { reverse: true }),
-      derived([core.operations.view], (ops) => operationRows(ops)),
+      activity.reads.transfers,
     ])
     const { scan, paylinks } = accountScan({
       account,
@@ -258,6 +278,7 @@ const mobileFront =
         subscriptionChecks: createSubscriptionChecks(page.query),
         // Only the web's e2e funding parks deposits.
         device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
+        ...activity,
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,

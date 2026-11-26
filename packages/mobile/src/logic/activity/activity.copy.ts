@@ -2,6 +2,7 @@
 export const copy = {
   counterparty: {
     deposit: "Deposit",
+    requestLink: "Requested via paylink",
     faucet: "Faucet",
     unknown: "Unknown",
     unknownSender: "Unknown sender",
@@ -13,6 +14,8 @@ export const copy = {
     completed: "Completed",
     sending: "Sending",
     receiving: "Receiving",
+    unpaid: "Unpaid",
+    paid: "Paid",
   },
   amount: { detecting: "Detecting amount…", unknown: "—" },
   filters: { All: "All", Sent: "Sent", Received: "Received", Pending: "Pending" },

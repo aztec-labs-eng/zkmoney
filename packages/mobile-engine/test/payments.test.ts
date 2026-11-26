@@ -1,7 +1,14 @@
 // Payments over an account and a token that exist only in this file.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { decodeRequestInline, type RegistryTagResolution } from "@obsidion/front-core/headless"
-import { describe, expect, it } from "vitest"
+import {
+  createRequests,
+  decodeRequestInline,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type RegistryTagResolution,
+} from "@obsidion/front-core/headless"
+import { describe, expect, it, vi } from "vitest"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
@@ -10,6 +17,7 @@ const TOKEN = AztecAddress.fromStringUnsafe(`0x${"0c".repeat(32)}`)
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const ORIGIN = "https://wallet.test"
 const NOW = 1_800_000_000_000
+const TOKEN_INFO = { address: TOKEN.toString(), name: "Dai", symbol: "DAI", decimals: 6 }
 const DAY = 86_400
 
 const resolved = (l2Address: string): RegistryTagResolution => ({
@@ -22,12 +30,14 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
 })
 
 function payments(over: Partial<PaymentsDeps> = {}) {
+  const requests = createRequests({
+    db: openDatabase(memoryBackend()),
+    payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
+  })
   const deps: PaymentsDeps = {
     account: { getAddress: () => SENDER },
-    token: {
-      fetchTokenInformation: () =>
-        Promise.resolve({ address: TOKEN.toString(), name: "Dai", symbol: "DAI", decimals: 6 }),
-    },
+    token: { fetchTokenInformation: () => Promise.resolve(TOKEN_INFO) },
+    requests,
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
     tag: "ada",
@@ -36,7 +46,7 @@ function payments(over: Partial<PaymentsDeps> = {}) {
     now: () => NOW,
     ...over,
   }
-  return { made: openPayments(deps), deps }
+  return { made: openPayments(deps), requests, deps }
 }
 
 describe("finding a name", () => {
@@ -89,6 +99,51 @@ describe("a request link", () => {
     const pin = asked.requesterAddress ?? asked.requesterPin
     expect(SENDER.toString().startsWith(pin!.toLowerCase())).toBe(true)
     expect(asked.expiresAt).toBeGreaterThan(NOW + 6 * DAY * 1000)
+  })
+
+  it("keeps the request before giving out its link, so Activity lists it", async () => {
+    const { made, requests } = payments()
+    const { url } = await made.createRequestLink({ amount: "2.5" })
+    const [kept] = await requests.all()
+    expect(kept).toMatchObject({
+      id: packet(url).requestId,
+      kind: "link",
+      direction: "outgoing",
+      status: "pending",
+      amountAtomic: "2500000",
+    })
+  })
+
+  it("drops from Activity the link a newer one replaces as the person types", async () => {
+    const { made, requests } = payments()
+    const first = packet((await made.createRequestLink({ amount: "2" })).url).requestId
+    const second = packet((await made.createRequestLink({ amount: "2.5" })).url).requestId
+    await vi.waitFor(async () =>
+      expect((await requests.all()).find((r) => r.id === first)?.status).toBe("cancelled"),
+    )
+    expect((await requests.all()).find((r) => r.id === second)?.status).toBe("pending")
+  })
+
+  it("keeps the newest link when an older one finishes after it", async () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const { made, requests } = payments({
+      token: {
+        // The first call's token read waits until the second call is done.
+        fetchTokenInformation: vi
+          .fn()
+          .mockImplementationOnce(async () => (await held, TOKEN_INFO))
+          .mockResolvedValue(TOKEN_INFO),
+      },
+    })
+    const older = made.createRequestLink({ amount: "2" })
+    const newer = packet((await made.createRequestLink({ amount: "2.5" })).url).requestId
+    release()
+    const replaced = packet((await older).url).requestId
+    await vi.waitFor(async () =>
+      expect((await requests.all()).find((r) => r.id === replaced)?.status).toBe("cancelled"),
+    )
+    expect((await requests.all()).find((r) => r.id === newer)?.status).toBe("pending")
   })
 
   it("asks for any amount when it names none", async () => {
