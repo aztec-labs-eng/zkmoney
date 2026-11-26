@@ -4,7 +4,7 @@ The browser passkey policy for the web fronts: which device may answer a ceremon
 
 ## Why it sits beside the layering chain, not in it
 
-The chain is `core → contracts → sdk → front-core → web-wallet`. This package sits directly on `core` (the salt, the provider ids, the field modulus, the `PrfSlot` type) plus `@noble/curves` for P-256 public-key recovery, and nothing in the chain imports it. The campaign cannot take `sdk`: sdk compiles the contract artifacts into whatever builds it. `front-core` sits on sdk. So the shared rules live in a leaf that carries no Aztec, no React, no `viem`, and no `Buffer`; SHA-256 comes from WebCrypto.
+The chain is `core → contracts → sdk → front-core → wallet-features → web-wallet`. This package sits directly on `core` (the salt, the provider ids, the field modulus, the `PrfSlot` type) plus `@noble/curves` for P-256 public-key recovery, and nothing in the chain imports it. The campaign cannot take `sdk`: sdk compiles the contract artifacts into whatever builds it. `front-core` sits on sdk. So the shared rules live in a leaf that carries no Aztec, no React, no `viem`, and no `Buffer`; SHA-256 comes from WebCrypto.
 
 **May import it:** the web wallet, the launch campaign, and any later web front. **Must not import it:** `sdk` and `front-core`. sdk keeps its own `Fr`-typed derivation; the shared fixture in `test/fixtures/mskPrfParity.json` pins the two derivations to the same vectors.
 

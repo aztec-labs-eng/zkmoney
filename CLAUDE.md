@@ -313,9 +313,9 @@ calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or is logic
   the engine or several features rely on, but not copy
   or display formatting                                     → front-core
-a domain's view Selector, screen flow, copy, display
-  formatting, or a Task only that domain relies on          → wallet-features
-a domain's React hook, in a `use*.ts` file                  → wallet-features
+a feature's view Selector, screen flow, copy, display
+  formatting, or a Task only that feature relies on         → wallet-features
+a feature's React hook, in a `use*.ts` file                 → wallet-features
 opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
