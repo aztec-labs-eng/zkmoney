@@ -70,7 +70,7 @@ Fallback text is generic: `Payment request` or `Request declined`. This keeps re
 
 ### Delivery and verification
 
-Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. In the web wallet, `announceOutgoingRequest` in `packages/web-wallet/src/ui/contacts/requestFlow.ts` resolves the contact's current `xmtpAddress`, builds the announcement, and sends it through `RequestBroadcaster`. Delivery is best-effort, so a local outgoing row remains stored when resolution or delivery fails. Shareable link requests have no fixed contact, so they are not announced. Their request data is included in the `/request#<fragment>` link instead.
+Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. In the web wallet, `announceOutgoingRequest` in `packages/wallet-features/src/flows/contacts/requestFlow.ts` resolves the contact's current `xmtpAddress`, builds the announcement, and sends it through `RequestBroadcaster`. Delivery is best-effort, so a local outgoing row remains stored when resolution or delivery fails. Shareable link requests have no fixed contact, so they are not announced. Their request data is included in the `/request#<fragment>` link instead.
 
 `XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the claimed requester's Registry bootstrap address is on the authenticated XMTP peer's inbox. It accepts a declined signal only when the stored contact's bootstrap address is.
 

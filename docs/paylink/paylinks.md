@@ -321,7 +321,7 @@ Per-flavour claim orchestration lives in
 | Claim submit          | `packages/sdk/src/services/paylink/claim/paylinkClaimSubmit.ts`                 |
 | Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`                   |
 | Voucher + bearer exit | `packages/sdk/src/services/paylink/claim/paylinkVoucher.ts`                     |
-| Web cash-out          | `packages/web-wallet/src/ui/paylink/paylinkExit.ts`                       |
+| Web cash-out          | `packages/wallet-features/src/flows/paylink/paylinkExit.ts`                     |
 
 ## Withdrawal source
 

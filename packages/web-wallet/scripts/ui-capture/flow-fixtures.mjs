@@ -110,13 +110,6 @@ export function flowFixturePlugin(walletDir) {
       if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")
       }
-      // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
-      if (
-        source === "@obsidion/sdk" &&
-        owner === path.join(walletDir, "src/ui/deposit/addressCapacity.ts")
-      ) {
-        return path.join(fixtures, "sipa-terms.ts")
-      }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
       // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
       if (

@@ -23,7 +23,7 @@ the scope of this document. See the
 [PasswordFPC contract](../../packages/contracts/contracts/fee_paying/password_fpc/src/main.nr).
 
 These files show how each mechanism is used:
-[web ClaimFPC onboarding](../../packages/web-wallet/src/ui/registration/claimSponsorship.ts), the
+[web ClaimFPC onboarding](../../packages/front-core/src/engine/sponsorship/claimSponsorship.ts), the
 [account-service paymaster](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts),
 and the
 [SponsorFPC contract](../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr).
@@ -76,7 +76,7 @@ and `railByName` resolves the name to the `rail_id` the entrypoints take. A name
 not offer fails loudly instead of producing a batch the FPC refuses. See
 [`railByName`](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L418),
 [the manifest shape](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L89), and
-[the wallet's declared names](../../packages/web-wallet/src/ui/registration/rails.ts).
+[the wallet's declared names](../../packages/front-core/src/engine/sponsorship/rails.ts).
 
 ### 1.2 Entrypoints and gate dispatch
 
@@ -140,7 +140,7 @@ The sdk's sandbox suite covers the gate without a deployed portal: it sends the 
 an anvil EOA pinned as `name_portal_address`, and since the gate checks only the sender, an EOA is a
 faithful portal for it. See
 [`sendRegistrationMessage`](../../packages/sdk/test/utils/claimFpc/claimFpcFixture.ts#L132) and
-[`registrationRail.ts`](../../packages/web-wallet/src/ui/registration/registrationRail.ts).
+[`registrationRail.ts`](../../packages/front-core/src/engine/sponsorship/registrationRail.ts).
 
 ### 1.5 General `sponsor` batches
 

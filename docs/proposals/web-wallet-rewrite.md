@@ -453,7 +453,7 @@ task("withdrawalTracker", {
   },
 })
 
-// web-wallet/src/ui/savings/savingsTasks.ts: waits for milestones first
+// front-core/src/core/services/moves/replayMoves.ts: waits for milestones first
 after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
 
 session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins a run in flight

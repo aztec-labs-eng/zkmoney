@@ -2309,7 +2309,7 @@ dialog.ww-modal-overlay[data-closing] {
   justify-content: flex-end;
   margin-bottom: 4px;
 }
-/* Flow-modal header (src/ui/Modal.tsx): centered title between fixed control slots. */
+/* Flow-modal header (src/ui/parts/Modal.tsx): centered title between fixed control slots. */
 .ww-modal__head {
   display: grid;
   grid-template-columns: 36px 1fr 36px;
