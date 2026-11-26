@@ -82,13 +82,19 @@ const RULES = [
   },
   {
     name: "jsx-text",
-    why: why("Move this text into the component's Foo.copy.ts and render it from there", "Component structure"),
+    why: why(
+      "Move this text into the feature's copy file in wallet-features, or into a part's or shell view's Foo.copy.ts, and render it from there",
+      "Component structure",
+    ),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: JSX_TEXT,
   },
   {
     name: "jsx-attr-literal",
-    why: why("Move this attribute's text into the component's Foo.copy.ts", "Component structure"),
+    why: why(
+      "Move this attribute's text into the feature's copy file in wallet-features, or into a part's or shell view's Foo.copy.ts",
+      "Component structure",
+    ),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: JSX_ATTR,
   },
@@ -261,11 +267,12 @@ for (const [i, { file, line, text }] of added.entries()) {
 // feature and nothing from app/, platform/ imports only platform/, no import joins two features
 // into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Every source
 // file sits in one of the Layout block's top-level folders, and under ui/ in a feature's folder,
-// ui/parts/ or ui/shell/. Engine code (stores, selectors, transitions, tasks) stays out of ui/ and
-// component folders, and a component on a lint list has its folder, copy file and CSS module.
-// wallet-features holds features that moved out of web-wallet, one folder each (`src/<x>/` for
-// `ui/<x>/`, and `src/flows/<x>/` for its flows and Tasks): they join the same ranked graph, and
-// nothing in wallet-features imports web-wallet.
+// ui/parts/ or ui/shell/. Stores, Selectors, Transitions and Tasks stay out of ui/ and component
+// folders, in the engine or in their feature's wallet-features folder, and a component on a lint
+// list has its folder, copy file and CSS module. wallet-features holds each feature's code but its
+// views, one folder each (`src/<x>/` for `ui/<x>/`, and `src/flows/<x>/` for its flows, Tasks and
+// hooks until the split its README describes ends): they join the same ranked graph, and nothing
+// in wallet-features imports web-wallet.
 const SRC = "packages/web-wallet/src"
 const FEATURES = "packages/wallet-features/src"
 const FEATURES_PACKAGE = "@obsidion/wallet-features/"
@@ -371,9 +378,7 @@ for (const [a, targets] of featureEdges)
   for (const b of targets)
     if (component.get(a) === component.get(b)) layout.add(`cycle features/${a} -> features/${b}`)
 
-// A component folder is `Foo/` holding `Foo.tsx`; a file under one, at any depth, is view code. A
-// screen flow (`fooFlow.ts`, `fooTransition.ts`) sits beside the screen that runs it through
-// useScreenFlow, with its state in a memoryStore and one transition (rewrite plan §4.4).
+// A component folder is `Foo/` holding `Foo.tsx`; a file under one, at any depth, is view code.
 const inComponentFolder = (file) => {
   for (let dir = path.posix.dirname(file); dir.startsWith(`${SRC}/`); dir = path.posix.dirname(dir))
     if (headFiles.has(`${dir}/${path.posix.basename(dir)}.tsx`)) return dir
@@ -387,11 +392,8 @@ const TRANSITIONS = /export (function|const) \w+Transition\b/
 for (const [file, text] of contents) {
   const folder = inComponentFolder(file)
   if (!file.startsWith(`${SRC}/ui/`) && !folder) continue
-  const screen = folder && contents.get(`${folder}/${path.posix.basename(folder)}.tsx`)
-  const screenFlow = /(Flow|Transition)\.ts$/.test(file) && screen?.includes("useScreenFlow")
-  const own = screenFlow ? false : MEMORY.test(text) || TRANSITIONS.test(text)
-  if (own || STORES.test(text) || SELECTORS.test(text))
-    layout.add(`engine ${path.posix.relative(SRC, file)}`)
+  if (MEMORY.test(text) || TRANSITIONS.test(text) || STORES.test(text) || SELECTORS.test(text))
+    layout.add(`logic ${path.posix.relative(SRC, file)}`)
 }
 
 // Each component a lint list names, by path or by glob, has its folder, a copy file when it sits in
@@ -455,7 +457,10 @@ const LAYOUT_WHY = {
       .join(", ")}`,
     STRUCTURE,
   ),
-  engine: why("Move this store, selector, transition or task out of ui/ and component folders", "Component structure"),
+  logic: why(
+    "Move this store, selector, transition or task out of ui/ and component folders, into the engine or its feature in wallet-features",
+    "Component structure",
+  ),
   "no-folder": why("Move the component into a folder named after it", "Component structure"),
   "no-copy": why("Move the component's text into a Foo.copy.ts beside it", "Component structure"),
   "no-css": why("Move the component's own styles into a Foo.module.css beside it", "Component structure"),
