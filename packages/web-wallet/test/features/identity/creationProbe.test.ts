@@ -7,8 +7,9 @@ import { currentSession } from "../../../src/session/currentSession"
 import { openCreationProbe, sameList } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { PHONE_CREATION } from "../../../src/platform/auth/signUpSheetOptions"
 import { testAuth } from "../../support/page"
+import { testAnalytics } from "../../support/analytics"
 
-const { passkey } = browserHost(currentSession())
+const { passkey } = browserHost(currentSession(), testAnalytics())
 
 const ROW: LaptopCreation = {
   local: true,

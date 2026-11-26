@@ -3,7 +3,8 @@ import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage } from "../../support/page"
 
 declare global {
@@ -80,10 +81,8 @@ vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => 
   decodeLink: vi.fn(),
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: h.fireEvent,
-  fireOnboardingEvent: vi.fn(),
-  reportLanding: vi.fn(),
+vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
 }))
 vi.mock("../../../src/features/onboarding/InvitationChrome", () => ({
@@ -206,6 +205,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 let container: HTMLDivElement
 let root: Root
+let send: MockInstance<Analytics["fireEvent"]>
 
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
@@ -240,7 +240,13 @@ async function openPage() {
     contractService: fixed("contractService", {} as never),
   })
   page.openWallet(
-    pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never), page.tabState),
+    pxeBoot(
+      {} as never,
+      target,
+      async () => ({ wallet: true, node: {} } as never),
+      page.tabState,
+      page.analytics,
+    ),
   )
   page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
@@ -324,12 +330,15 @@ beforeEach(async () => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = (await import("../../support/page")).pageRoot(container)
+  const { testAnalytics } = await import("../../support/analytics")
+  send = vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(h.fireEvent)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
   leaveTestPage()
+  send.mockRestore()
 })
 
 describe("EnterAppScreen refusals", () => {

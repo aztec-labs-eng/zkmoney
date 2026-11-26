@@ -2,7 +2,7 @@ import { writeClipboard } from "../ui/hooks"
 import type { Network } from "@obsidion/core/constants"
 import { bestEffort, scrubErrorText, WalletError } from "@obsidion/core/errors"
 import { isDemoMode } from "../dev/demoFlag"
-import { analyticsUrl, appVersion, reportId } from "../lib/analytics"
+import { analyticsUrl, appVersion, type Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
 /** Plain-text diagnostic blob for clipboard copy. */
@@ -41,7 +41,10 @@ function reportedMessage(error: Error): string {
  * stubs a success without posting: fixture errors are not real reports, and the Report button
  * should still read "Sent" on a demo walkthrough.
  */
-export async function sendErrorReport(payload: ErrorModalPayload): Promise<boolean> {
+export async function sendErrorReport(
+  payload: ErrorModalPayload,
+  analytics: Pick<Analytics, "reportId">,
+): Promise<boolean> {
   if (isDemoMode()) return true
   if (!analyticsUrl) return false
   const { error } = payload
@@ -64,7 +67,7 @@ export async function sendErrorReport(payload: ErrorModalPayload): Promise<boole
         context: payload.context,
         // Report-scoped id, NOT the analytics id: report free text may carry raw tags/addresses,
         // and sharing the analytics id would let one report de-anonymize the whole event stream.
-        session_id: reportId(),
+        session_id: analytics.reportId(),
         platform: "web",
         app_version: appVersion,
         env: payload.env,

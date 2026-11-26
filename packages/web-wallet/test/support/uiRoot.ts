@@ -1,11 +1,13 @@
 import { createElement, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { AnalyticsContext } from "../../src/lib/analytics"
 import { BootScreenContext, createBootScreen, type BootScreen } from "../../src/app/bootScreen"
 import {
   createDialogLayers,
   DialogLayersContext,
   type DialogLayers,
 } from "../../src/ui/dialogLayers"
+import { testAnalytics } from "./analytics"
 
 /** Survives a suite that imports the wallet's modules afresh, as the page core does. */
 const SUITE_UI = Symbol.for("zk.money/test-ui")
@@ -20,8 +22,8 @@ function suiteUi(): { bootScreen: BootScreen; dialogs: DialogLayers } {
 }
 
 /**
- * A root whose trees render under the suite's boot screen and dialog layers, as the wallet entry's
- * do, each wrapped by `wrap`.
+ * A root whose trees render under the suite's boot screen, dialog layers and analytics, as the
+ * wallet entry's do, each wrapped by `wrap`.
  */
 export function uiRoot(
   container: Element | DocumentFragment,
@@ -35,7 +37,11 @@ export function uiRoot(
         createElement(
           BootScreenContext.Provider,
           { value: bootScreen },
-          createElement(DialogLayersContext.Provider, { value: dialogs }, wrap(children)),
+          createElement(
+            AnalyticsContext.Provider,
+            { value: testAnalytics() },
+            createElement(DialogLayersContext.Provider, { value: dialogs }, wrap(children)),
+          ),
         ),
       ),
     unmount: () => root.unmount(),

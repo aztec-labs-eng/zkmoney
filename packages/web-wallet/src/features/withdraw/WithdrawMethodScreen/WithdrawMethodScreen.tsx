@@ -7,7 +7,7 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
 import { etherfiEntryShown } from "../../../config/features"
-import { fireEvent } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { IconStack } from "../../../ui/IconStack/IconStack"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { MethodOption } from "../../../ui/MethodOption/MethodOption"
@@ -115,14 +115,15 @@ function FreshAddressHowTo() {
 
 /** Reports the landing's open once, when it shows without an entry's sheet over it. */
 function useReportPickerOpened() {
+  const analytics = useAnalytics()
   const atPicker = useMatch("/withdraw") !== null
   const reported = useRef(false)
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!atPicker || reported.current) return
     reported.current = true
-    fireEvent("withdraw_opened", { method: "picker" })
-  }, [atPicker])
+    analytics.fireEvent("withdraw_opened", { method: "picker" })
+  }, [atPicker, analytics])
 }
 
 const NO_ROUTES: BridgeOutChain[] = []

@@ -5,12 +5,13 @@
  */
 import { useEffect } from "react"
 import type { ReadonlyStore } from "@obsidion/front-core"
-import { fireEvent } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { isActiveTab, type TabState } from "../../platform/storage/activeTab"
 import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../session/session"
 
 export function LeaveGuardMount({ tab }: { tab: ReadonlyStore<TabState> }): null {
+  const analytics = useAnalytics()
   const flow = useTabBoundOperation(useOpenSession())?.flow
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
@@ -20,10 +21,10 @@ export function LeaveGuardMount({ tab }: { tab: ReadonlyStore<TabState> }): null
       event.preventDefault()
       // Browsers that predate `preventDefault` here prompt only on a non-empty returnValue.
       event.returnValue = ""
-      fireEvent("proving_leave_prompted", { flow })
+      analytics.fireEvent("proving_leave_prompted", { flow })
     }
     window.addEventListener("beforeunload", onBeforeUnload)
     return () => window.removeEventListener("beforeunload", onBeforeUnload)
-  }, [flow, tab])
+  }, [flow, tab, analytics])
   return null
 }

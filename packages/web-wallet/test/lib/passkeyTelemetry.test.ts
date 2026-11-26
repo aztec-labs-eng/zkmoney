@@ -33,11 +33,13 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-/** Fresh modules, with the consent answer given. */
+/** A fresh page load's analytics and its passkey tracker, with the consent answer given. */
 async function load(consent = true) {
-  const analytics = await import("../../src/lib/analytics")
-  analytics.bindAnalyticsConsent(() => consent)
-  return import("../../src/lib/passkeyTelemetry")
+  const { createAnalytics } = await import("../../src/lib/analytics")
+  const { captureLanding } = await import("../../src/lib/trafficSource")
+  const analytics = createAnalytics(captureLanding())
+  analytics.bindConsent(() => consent)
+  return { analytics, passkeyTelemetry: analytics.passkeys.tracker }
 }
 
 /** Every `passkey_ceremony` body posted so far. */
@@ -115,7 +117,7 @@ describe("sending", () => {
   )
 
   it("names where the passkey was made, as the handle the wallet wrote claims", async () => {
-    const { passkeyTelemetry } = await load(true)
+    const { analytics, passkeyTelemetry } = await load(true)
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
     const fake = new FakePasskeyCeremony({
       route: "cross-device",
@@ -130,6 +132,7 @@ describe("sending", () => {
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
         ...pageOver(storage),
+        analytics,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -193,7 +196,7 @@ describe("the wallet's own errors", () => {
   })
 
   it("reads the recovery's answer from a passkey it did not ask for as a mismatch", async () => {
-    const { passkeyTelemetry } = await load()
+    const { analytics, passkeyTelemetry } = await load()
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
     const fake = new FakePasskeyCeremony({
       route: "cross-device",
@@ -203,6 +206,7 @@ describe("the wallet's own errors", () => {
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
         ...pageOver(storage),
+        analytics,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -234,13 +238,14 @@ describe("the wallet's own errors", () => {
   })
 
   it("counts a sign-in's second request in the same attempt", async () => {
-    const { passkeyTelemetry } = await load()
+    const { analytics, passkeyTelemetry } = await load()
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
     const { inner } = await authenticator(passkeyTelemetry.requestHook)
     inner.opts.route = "cross-device"
     // A browser with no record of the passkey: its key is settled by a second assertion.
     const service = new WebAlphaAuthService({
       ...pageOver(testPage().database),
+      analytics,
       rpId: "localhost",
       ceremony: passkeyTelemetry.wrap(inner),
       posture: () => "laptop",

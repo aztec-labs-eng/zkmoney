@@ -14,6 +14,8 @@ import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { pagePace } from "./platform/pagePace"
 import { documentVisible } from "./platform/browserPlatform"
 import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOrigin"
+import { AnalyticsContext, createAnalytics, type Analytics } from "./lib/analytics"
+import type { Landing } from "./lib/trafficSource"
 import { BootScreenContext, createBootScreen, type BootScreen } from "./app/bootScreen"
 import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/dialogLayers"
 
@@ -32,7 +34,7 @@ async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootC
 /** The real app's page, over the real profile. */
 async function realBoot(
   pace: Pace,
-  freshOrigin: FreshOrigin,
+  root: Pick<PreBootRoot, "freshOrigin" | "analytics">,
   profileFetch?: typeof fetch,
 ): Promise<PageBoot> {
   const config = await resolveBootConfig(
@@ -41,7 +43,7 @@ async function realBoot(
   const onboardingMock = import.meta.env.DEV
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
-  const page = openPage(config, { onboardingMock, pace, freshOrigin })
+  const page = openPage(config, { onboardingMock, pace, ...root })
   // Google's OAuth popup only relays a token to the active tab, so it never takes the lock.
   if (location.pathname !== GOOGLE_CALLBACK_PATH) claimActiveTab(page)
   return { ...config, page }
@@ -75,6 +77,7 @@ const DemoBoot = import.meta.env.DEV
 /** What the page holds before its Page exists. The wallet's entry builds it once. */
 interface PreBootRoot {
   freshOrigin: FreshOrigin
+  analytics: Analytics
   bootScreen: BootScreen
   dialogs: DialogLayers
 }
@@ -85,9 +88,10 @@ type WalletBootProps = { profileFetch?: typeof fetch }
  * The wallet's entry, run once when its chunk loads: it builds what the page holds before its Page,
  * starts what the boot will wait on, and returns the root that boots the page.
  */
-export function startWalletBoot(): (props: WalletBootProps) => ReactNode {
+export function startWalletBoot(landing: Landing): (props: WalletBootProps) => ReactNode {
   const root: PreBootRoot = {
     freshOrigin: createFreshOrigin(),
+    analytics: createAnalytics(landing),
     bootScreen: createBootScreen(),
     dialogs: createDialogLayers(),
   }
@@ -101,25 +105,27 @@ function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoo
   const scenario = DemoBoot && demoScenario()
   return (
     <BootScreenContext.Provider value={root.bootScreen}>
-      <DialogLayersContext.Provider value={root.dialogs}>
-        {DemoBoot && scenario ? (
-          <Suspense fallback={null}>
-            <DemoBoot
-              scenario={scenario}
-              read={bootRead}
-              preview={previewInput}
-              real={(pace) => realBoot(pace, root.freshOrigin)}
-            />
-          </Suspense>
-        ) : (
-          <RealBoot freshOrigin={root.freshOrigin} profileFetch={profileFetch} />
-        )}
-      </DialogLayersContext.Provider>
+      <AnalyticsContext.Provider value={root.analytics}>
+        <DialogLayersContext.Provider value={root.dialogs}>
+          {DemoBoot && scenario ? (
+            <Suspense fallback={null}>
+              <DemoBoot
+                scenario={scenario}
+                read={bootRead}
+                preview={previewInput}
+                real={(pace) => realBoot(pace, root)}
+              />
+            </Suspense>
+          ) : (
+            <RealBoot root={root} profileFetch={profileFetch} />
+          )}
+        </DialogLayersContext.Provider>
+      </AnalyticsContext.Provider>
     </BootScreenContext.Provider>
   )
 }
 
-function RealBoot({ freshOrigin, profileFetch }: WalletBootProps & { freshOrigin: FreshOrigin }) {
-  const [boot] = useState(() => bootRead((pace) => realBoot(pace, freshOrigin, profileFetch)))
+function RealBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoot }) {
+  const [boot] = useState(() => bootRead((pace) => realBoot(pace, root, profileFetch)))
   return <BootGate boot={boot} />
 }

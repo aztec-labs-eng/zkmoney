@@ -1,7 +1,7 @@
 /** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { formatUnits, parseUnits, type Hex } from "viem"
 import {
@@ -29,6 +29,7 @@ import flowCopy from "../../../src/ui/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
 import type { CapacityFake } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
+import { testAnalytics } from "../../support/analytics"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
@@ -114,12 +115,6 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
     rowCap.twoRows ? twoRowTokens() : mainnetTokens(),
   )
 })
-const fireEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent,
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
 
 const { DepositFromWalletModal } = await import(
   "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
@@ -129,6 +124,8 @@ const { openTestSession } = await import("../../support/session")
 const config = await (await import("../../support/seedBootConfig")).testnetConfig()
 beforeEach(() => void openTestSession({ config, fundDeposit: deposit, capacity: capacityFake }))
 afterEach(closeTestSession)
+const fireEvent = vi.spyOn(testAnalytics(), "fireEvent")
+afterAll(() => fireEvent.mockRestore())
 
 const l1 = {
   account: ACCOUNT,

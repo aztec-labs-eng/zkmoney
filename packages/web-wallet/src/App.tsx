@@ -17,7 +17,7 @@ import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
-import { bindAnalyticsConsent } from "./lib/analytics"
+import { useAnalytics, type Analytics } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
@@ -118,10 +118,11 @@ function createAppServices(
   node: AztecNode,
   device: ReadonlyStore<DeviceState>,
   { config }: PageFacts,
+  analytics: Analytics,
 ) {
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
-  bindAnalyticsConsent(() => device.get().analyticsConsent)
-  wireTxTimingAnalytics()
+  analytics.bindConsent(() => device.get().analyticsConsent)
+  wireTxTimingAnalytics(analytics)
   setPerfLogFlag(proveTxPerfLogsEnabled)
   return { config, node }
 }
@@ -323,7 +324,8 @@ const failure = (state: ServiceState<unknown>) =>
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
   const session = useSession()
   const { contractService, device, page } = session
-  const [services] = useState(() => createAppServices(activeTab.node, device, page))
+  const analytics = useAnalytics()
+  const [services] = useState(() => createAppServices(activeTab.node, device, page, analytics))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(() => stashInboundConnect(window.location, window.history, tabStash))
   const serviceFailure = useStore(contractService, failure)

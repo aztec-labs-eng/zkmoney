@@ -4,12 +4,9 @@
  */
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-const fireEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
-
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
+import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage } from "../../support/page"
 
 /** Each test is a new page, running as the active tab. */
@@ -37,6 +34,7 @@ let m: Awaited<ReturnType<typeof page>>
 let container: HTMLDivElement
 let root: Root
 let finish: (() => void) | undefined
+let fireEvent: MockInstance<Analytics["fireEvent"]>
 /** The running operation's hash save, as its flow's `onTxHash` makes it. */
 let saveHash: ((txHash: string) => Promise<void>) | undefined
 
@@ -46,6 +44,7 @@ beforeEach(async () => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = (await import("../../support/page")).pageRoot(container)
+  fireEvent = vi.spyOn((await import("../../support/analytics")).testAnalytics(), "fireEvent")
   await act(async () => root.render(<LeaveGuardMount tab={tab} />))
 })
 
@@ -54,7 +53,7 @@ afterEach(async () => {
   finish = undefined
   await act(async () => root.unmount())
   container.remove()
-  fireEvent.mockClear()
+  fireEvent.mockRestore()
   leaveTestPage()
 })
 

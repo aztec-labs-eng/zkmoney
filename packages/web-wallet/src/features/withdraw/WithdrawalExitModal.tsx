@@ -20,7 +20,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { failureCode, useAnalytics } from "../../lib/analytics"
 import { isDemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
@@ -66,6 +66,7 @@ export function WithdrawalExitModal({
   deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
@@ -127,10 +128,16 @@ export function WithdrawalExitModal({
       }}
       // Timing only — the recipient is as identifying as the withdrawal itself.
       onSent={(duration_ms) =>
-        fireEvent("withdrawal_self_finalized", { duration_ms, kind: withdrawKind(record) })
+        analytics.fireEvent("withdrawal_self_finalized", {
+          duration_ms,
+          kind: withdrawKind(record),
+        })
       }
       onError={(e) => {
-        fireEvent("action_failed", { action: "withdrawal:self-finalize", code: failureCode(e) })
+        analytics.fireEvent("action_failed", {
+          action: "withdrawal:self-finalize",
+          code: failureCode(e),
+        })
         showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
       }}
       done={

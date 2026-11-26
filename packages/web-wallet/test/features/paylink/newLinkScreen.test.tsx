@@ -31,7 +31,6 @@ const deps = {}
 vi.mock("../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => deps,
 }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
 type Stage = (s: string) => void
 type Opts = {

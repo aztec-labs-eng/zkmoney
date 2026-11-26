@@ -20,8 +20,12 @@ import type { FailureCode } from "../../../src/lib/analytics"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"
+import { testAnalytics } from "../../support/analytics"
 
-const platform = { ...browserHost(currentSession()), authErrors: browserAuthErrors }
+const platform = {
+  ...browserHost(currentSession(), testAnalytics()),
+  authErrors: browserAuthErrors,
+}
 
 const L2 = `0x${"ac".repeat(32)}`
 const OTHER = `0x${"bd".repeat(32)}`

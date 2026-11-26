@@ -85,11 +85,6 @@ vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext
 const fakeAuth = () => ({
   getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
 })
-const firePaylinkEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../../src/lib/analytics", () => ({
-  analyticsEnabled: () => true,
-  firePaylinkEvent,
-}))
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
@@ -120,7 +115,10 @@ const { TxInFlightError, fixed } = await import("@obsidion/front-core")
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+const { testAnalytics } = await import("../../../support/analytics")
 beforeEach(() => {
+  vi.spyOn(testAnalytics(), "enabled").mockReturnValue(true)
+  vi.spyOn(testAnalytics(), "firePaylinkEvent").mockImplementation(() => {})
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
     oxideTuple: async () => mockTuple(),
@@ -130,7 +128,11 @@ beforeEach(() => {
   Object.assign(page.sponsors, { context: async () => ({ fpcAddress: {}, policy: {} }) })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeTestSession)
+afterEach(async () => {
+  vi.mocked(testAnalytics().enabled).mockRestore()
+  vi.mocked(testAnalytics().firePaylinkEvent).mockRestore()
+  await closeTestSession()
+})
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
@@ -197,7 +199,6 @@ describe("claimLinkToL1", () => {
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
     BURNS.add.mockClear()
-    firePaylinkEvent.mockClear()
   })
 
   it("burns straight to the recipient with no swap fields on the direct route", async () => {

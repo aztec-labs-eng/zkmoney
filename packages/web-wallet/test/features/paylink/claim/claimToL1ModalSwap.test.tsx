@@ -6,8 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../../support/session"
 import { pageRoot } from "../../../support/page"
 
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
-
 vi.mock("../../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
 }))

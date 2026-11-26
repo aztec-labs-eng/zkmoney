@@ -1645,7 +1645,7 @@ describe("the backup sign-in event, once the envelope opened", () => {
       hints,
       signal,
     })
-  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([outcome]) => outcome)
+  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([, outcome]) => outcome)
 
   it("a session change after the commit leaves the one success standing", async () => {
     const { service, a, hints } = await backupAnswers()

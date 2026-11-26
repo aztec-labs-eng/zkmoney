@@ -62,7 +62,7 @@ import {
 import { formatUnits, type Address } from "viem"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
-import { fireEvent } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { isDemoMode } from "../../../dev/demoFlag"
 import {
   migrationSource,
@@ -234,6 +234,7 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
 }
 
 export function MigrationDetectionMount() {
+  const analytics = useAnalytics()
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionWallet = useResource(session.wallet)
@@ -1500,8 +1501,8 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!askedOverChoose) return
     console.warn("[migration] a dialog request reached boot's 1 Choose")
-    fireEvent("action_failed", { action: "upgrade:open", code: "unknown" })
-  }, [askedOverChoose])
+    analytics.fireEvent("action_failed", { action: "upgrade:open", code: "unknown" })
+  }, [askedOverChoose, analytics])
 
   const movedOn =
     runActive ||

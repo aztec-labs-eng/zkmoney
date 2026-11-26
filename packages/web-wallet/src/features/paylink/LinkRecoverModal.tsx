@@ -22,7 +22,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { failureCode, useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
@@ -91,6 +91,7 @@ export function LinkRecoverModal({
   refundableUntilSec?: number
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const copy = COPY[action]
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
@@ -120,7 +121,7 @@ export function LinkRecoverModal({
       }
       // At the node already: back to the form is an invitation to send it twice.
       if (e instanceof TxInFlightError) return
-      fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
       if (left.current) return
       setPhase("form")
       if (isPaylinkAlreadySpentRevert(e)) {

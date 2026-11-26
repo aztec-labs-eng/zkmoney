@@ -12,8 +12,8 @@ import { openSignInFlow, signInIo } from "@obsidion/wallet-features/flows/onboar
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { signInDeps } from "../../../src/app/signInDeps"
-import { passkeyTelemetry } from "../../../src/lib/passkeyTelemetry"
 import { browserIdentityMap } from "../../../src/platform/browserPlatform"
+import { testAnalytics } from "../../support/analytics"
 import { seedDeviceKeys } from "../../support/page"
 import { passkeyTelemetryHarness, type HeldRequest } from "../../support/passkeyTelemetryHarness"
 import {
@@ -92,8 +92,12 @@ const held = (opened: Opened) => {
 
 describe("the sign-in's own IO", () => {
   it("reports to the page's passkey telemetry", () => {
-    const begin = vi.spyOn(passkeyTelemetry, "begin")
-    const io = signInIo({ ...browserHost(currentSession()), identityMap: browserIdentityMap })
+    const analytics = testAnalytics()
+    const begin = vi.spyOn(analytics.passkeys.tracker, "begin")
+    const io = signInIo({
+      ...browserHost(currentSession(), analytics),
+      identityMap: browserIdentityMap,
+    })
     io.telemetry().begin({ ceremony: "sign_in", flow: "enter" })
     expect(begin).toHaveBeenCalledWith({ ceremony: "sign_in", flow: "enter" })
     begin.mockRestore()

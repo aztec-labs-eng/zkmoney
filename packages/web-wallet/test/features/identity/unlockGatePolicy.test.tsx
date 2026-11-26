@@ -3,7 +3,8 @@ import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage, committed, seedDeviceKeys } from "../../support/page"
 import catalogCopy from "../../../src/errors/catalog.copy"
 
@@ -34,12 +35,10 @@ const h = vi.hoisted(() => ({
   unlockError: "locked",
   wallet: undefined as unknown,
   assign: vi.fn(),
-  fireEvent: vi.fn(),
 }))
 
 vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  fireEvent: h.fireEvent,
+  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   failureCode: () => "err",
 }))
 
@@ -142,10 +141,13 @@ const tapUnlock = async () => {
 
 /** The root over the graph each test imports again. */
 let pageRoot: typeof import("../../support/page").pageRoot
+let fireEvent: MockInstance<Analytics["fireEvent"]>
 
 beforeEach(async () => {
   vi.resetModules()
   ;({ pageRoot } = await import("../../support/page"))
+  const { testAnalytics } = await import("../../support/analytics")
+  fireEvent = vi.spyOn(testAnalytics(), "fireEvent")
   localStorage.clear()
   h.unlock.mockReset()
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
@@ -154,7 +156,6 @@ beforeEach(async () => {
   h.retryUnlock.mockClear()
   h.unlockError = "locked"
   h.assign.mockClear()
-  h.fireEvent.mockClear()
   h.wallet = undefined
   Object.defineProperty(window, "location", { value: { assign: h.assign }, writable: true })
   await seedRecord()
@@ -167,6 +168,7 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   leaveTestPage()
+  fireEvent.mockRestore()
 })
 
 describe("UnlockGate", () => {
@@ -421,7 +423,7 @@ describe("UnlockGate", () => {
     await tapUnlock()
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("PasskeyEnvelopeError")
     expect(byTestId("unlock-retry")).not.toBeNull()
-    expect(h.fireEvent).toHaveBeenCalledWith("action_failed", {
+    expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
       code: "err",
     })
@@ -527,7 +529,7 @@ describe("UnlockGate in an app's built-in browser", () => {
   const unsupported = () =>
     new DOMException("Error connecting to Web Authentication service", "NotSupportedError")
   const failures = () =>
-    h.fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
+    fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
   let ua: { mockRestore: () => void } | undefined
 
   /** The signed-in page at `pathname` in a browser with this user agent. */

@@ -4,9 +4,10 @@ import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onb
 import { NameTakenError } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
+import { testAnalytics } from "../../support/analytics"
 
 const { claimErrorMessage } = onboardingErrors({
-  ...browserHost(currentSession()),
+  ...browserHost(currentSession(), testAnalytics()),
   now: () => Date.now(),
 })
 

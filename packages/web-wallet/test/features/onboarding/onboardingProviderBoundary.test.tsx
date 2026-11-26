@@ -6,10 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { closeTestSession, pageRoot } from "../../support/page"
 
-const h = vi.hoisted(() => ({
-  fireEvent: vi.fn(),
-}))
-
 async function reactMock(
   importOriginal: () => Promise<typeof import("@obsidion/front-core/react")>,
 ) {
@@ -33,13 +29,6 @@ vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
 vi.mock("../../../src/ui/screening", () => ({
   ScreeningNotice: () => null,
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
-}))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: h.fireEvent,
-  fireOnboardingEvent: h.fireEvent,
-  reportLanding: vi.fn(),
-  lapTimer: () => () => 0,
-  failureCode: () => "err",
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about what mounts.
 vi.mock("@obsidion/web-ds", () => ({

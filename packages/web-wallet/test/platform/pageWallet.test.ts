@@ -64,9 +64,12 @@ async function page(create: CreateWallet) {
   await storage.openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: false })
   const wallet = await import("../../src/platform/wallet")
   const { revokeTab } = await import("../../src/platform/storage/activeTab")
+  const { createAnalytics } = await import("../../src/lib/analytics")
   const tab = memoryStore<TabState>("active")
   const pageWallet = createPageWallet({ contractService: {} as never })
-  pageWallet.openWallet(wallet.pxeBoot({} as AztecNode, TARGET, create, tab))
+  pageWallet.openWallet(
+    wallet.pxeBoot({} as AztecNode, TARGET, create, tab, createAnalytics({} as never)),
+  )
   pageWallet.wantWallet()
   return {
     built: pageWallet.wallet,

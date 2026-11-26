@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { haltId, sendHaltReport, useHaltReport } from "../../../src/features/migration/haltReport"
+import { AnalyticsContext } from "../../../src/lib/analytics"
+import { testAnalytics } from "../../support/analytics"
 
 const HASH = `0x${"ab".repeat(32)}`
 const halted: MetadataMigrationRecord = {
@@ -42,7 +44,7 @@ describe("a halted upgrade's bug report", () => {
         return new Response(null, { status: 201 })
       }),
     )
-    expect(await sendHaltReport(halted)).toBe(true)
+    expect(await sendHaltReport(testAnalytics(), halted)).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(HASH)
     expect(JSON.parse(bodies[0]!)).toMatchObject({ message: haltId(halted), context: "migration" })
@@ -57,7 +59,15 @@ describe("a halted upgrade's report button", () => {
     return null
   }
   const show = (record: MetadataMigrationRecord) =>
-    act(async () => root.render(createElement(Harness, { record })))
+    act(async () =>
+      root.render(
+        createElement(
+          AnalyticsContext.Provider,
+          { value: testAnalytics() },
+          createElement(Harness, { record }),
+        ),
+      ),
+    )
   const replies: ((status: number) => void)[] = []
 
   afterEach(() => {

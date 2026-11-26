@@ -2,6 +2,7 @@ import type { MetadataMigrationRecord } from "@obsidion/front-core"
 import { useState } from "react"
 import { reportEnv } from "../../errors/errorModal"
 import { sendErrorReport } from "../../errors/shareErrorReport"
+import { useAnalytics, type Analytics } from "../../lib/analytics"
 
 /**
  * What names a halted upgrade in a bug report: the halt, the phase it stopped in, and the state of
@@ -20,13 +21,19 @@ export function haltId(record: MetadataMigrationRecord): string {
 }
 
 /** Sends the halted run's id and the device to the bug reports; whether they took it. */
-export const sendHaltReport = (record: MetadataMigrationRecord): Promise<boolean> =>
-  sendErrorReport({
-    title: "Upgrade halted",
-    message: haltId(record),
-    context: "migration",
-    env: reportEnv(),
-  })
+export const sendHaltReport = (
+  analytics: Analytics,
+  record: MetadataMigrationRecord,
+): Promise<boolean> =>
+  sendErrorReport(
+    {
+      title: "Upgrade halted",
+      message: haltId(record),
+      context: "migration",
+      env: reportEnv(analytics.passkeys.tracker),
+    },
+    analytics,
+  )
 
 type HaltReportStatus = "idle" | "sending" | "sent" | "failed"
 
@@ -35,13 +42,14 @@ type HaltReportStatus = "idle" | "sending" | "sent" | "failed"
  * as unsent; a send that finishes after another report started leaves that report alone.
  */
 export function useHaltReport(record: MetadataMigrationRecord | null) {
+  const analytics = useAnalytics()
   const [report, setReport] = useState<{ key: string; status: Exclude<HaltReportStatus, "idle"> }>()
   const key = record ? `${record.id}/${haltId(record)}` : undefined
   const status: HaltReportStatus = report && report.key === key ? report.status : "idle"
   const send = async () => {
     if (!record || !key) return
     setReport({ key, status: "sending" })
-    const sent = await sendHaltReport(record)
+    const sent = await sendHaltReport(analytics, record)
     setReport((current) =>
       current?.key === key ? { key, status: sent ? "sent" : "failed" } : current,
     )

@@ -10,20 +10,24 @@ import { currentSession } from "../../src/session/currentSession"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-const { appVersion, bindAnalyticsConsent } = await import("../../src/lib/analytics")
+const { appVersion, createAnalytics } = await import("../../src/lib/analytics")
+const { captureLanding } = await import("../../src/lib/trafficSource")
 const { resetDemoFlagForTests } = await import("../../src/dev/demoFlag")
 const { walletOpenedReport } = await import(
   "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 )
 const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys")
-const { telemetry } = (await import("../../src/app/browserHost")).browserHost(currentSession())
-
+const analytics = createAnalytics(captureLanding())
+const { telemetry } = (await import("../../src/app/browserHost")).browserHost(
+  currentSession(),
+  analytics,
+)
 const ends: (() => void)[] = []
 beforeEach(() => {
   vi.useFakeTimers()
   vi.spyOn(console, "warn").mockImplementation(() => {})
   fetchSpy.mockClear()
-  bindAnalyticsConsent(() => false)
+  analytics.bindConsent(() => false)
 })
 afterEach(() => {
   for (const end of ends.splice(0)) end()
@@ -83,7 +87,7 @@ describe("walletOpenedReport", () => {
   ])(
     "sends only its name and closed envelope, with no cookie: %s",
     async (_, granted, demo, sent) => {
-      bindAnalyticsConsent(() => granted)
+      analytics.bindConsent(() => granted)
       if (demo) window.history.replaceState({}, "", "/?demo=activity")
       resetDemoFlagForTests()
       try {

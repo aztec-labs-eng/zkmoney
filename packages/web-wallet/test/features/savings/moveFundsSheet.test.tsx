@@ -102,7 +102,6 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
 }))
 const reported = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 import {
   MoveFundsSheet,
   sharesFor,

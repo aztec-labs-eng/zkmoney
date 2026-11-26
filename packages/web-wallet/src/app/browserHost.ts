@@ -68,18 +68,8 @@ import {
   xmtpUnavailableCode,
 } from "../platform/xmtp/xmtpLifecycle"
 import { leavePage } from "../platform/storage/walletStorage"
-import {
-  analyticsEnabled,
-  failureCode,
-  fireEvent,
-  fireOnboardingEvent,
-  firePaylinkEvent,
-  lapTimer,
-  reportLanding,
-} from "../lib/analytics"
+import { failureCode, lapTimer, type Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
-import { holdSigningFlow, passkeyTelemetry } from "../lib/passkeyTelemetry"
-import { firstInTab } from "../lib/trafficSource"
 import { enteredIdentity, saveIdentity } from "../session/account"
 import {
   getL1Clients,
@@ -95,14 +85,15 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
- * failures it shows and the errors the screens tell apart, its analytics and the backup sign-in's
- * report, and the origins a shared link opens on. Each member reads its module's export when it is
- * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
+ * failures it shows and the errors the screens tell apart, the page's `analytics` and the backup
+ * sign-in's report, and the origins a shared link opens on. Each member reads its module's export,
+ * or the member of `analytics`, when it is called, so a suite that mocks or spies on either after
+ * the page opens is the one it calls.
  */
 export function browserHost(
   current: CurrentSession,
+  analytics: Analytics,
 ): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
-  const askedThisPage = new Set<string>()
   return {
     registrationAsks,
     passkey: {
@@ -114,7 +105,7 @@ export function browserHost(
         signUpSheetOptions({ ...input, backupAddable: backupPasskeySettingsEnabled }),
       isCancelled: (error) => isPasskeyCancelled(error),
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
-      passkeyTelemetry: { begin: (context) => passkeyTelemetry.begin(context) },
+      passkeyTelemetry: { begin: (context) => analytics.passkeys.tracker.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
@@ -166,7 +157,8 @@ export function browserHost(
       passkeyMismatch: () => new PasskeyMismatchError(),
       report: (error, context, options) => showReportableError(error, context, options),
       notice: (notice) => showErrorModal(notice),
-      send: (report) => sendErrorReport({ ...report, env: reportEnv() }),
+      send: (report) =>
+        sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics),
       message: (error) => errorMessage(error),
       words: (error) => errorCopy(error),
     },
@@ -178,24 +170,21 @@ export function browserHost(
         pubkey: string
         backupFacts?: BackupSignInFacts
       }) => {
-        if (backupFacts) noteBackupSignIn("succeeded", backupFacts)
+        if (backupFacts) noteBackupSignIn(analytics, "succeeded", backupFacts)
       },
-      event: (...args: Parameters<typeof fireEvent>) => fireEvent(...args),
-      onboardingEvent: (...args: Parameters<typeof fireOnboardingEvent>) =>
-        fireOnboardingEvent(...args),
-      analyticsEnabled: () => analyticsEnabled(),
-      paylinkEvent: (event) => firePaylinkEvent(event),
-      landing: (...args: Parameters<typeof reportLanding>) => reportLanding(...args),
+      event: (...args: Parameters<Analytics["fireEvent"]>) => analytics.fireEvent(...args),
+      onboardingEvent: (...args: Parameters<Analytics["fireOnboardingEvent"]>) =>
+        analytics.fireOnboardingEvent(...args),
+      analyticsEnabled: () => analytics.enabled(),
+      paylinkEvent: (event) => analytics.firePaylinkEvent(event),
+      landing: (...args: Parameters<Analytics["reportLanding"]>) =>
+        analytics.reportLanding(...args),
       failureCode: (error) => failureCode(error),
-      firstInTab: (name) => firstInTab(name),
-      firstInPage: (name) => {
-        if (askedThisPage.has(name)) return false
-        askedThisPage.add(name)
-        return true
-      },
+      firstInTab: (name) => analytics.firstInTab(name),
+      firstInPage: (key) => analytics.firstInPage(key),
       lapTimer: () => lapTimer(),
-      signingFlow: (flow) => holdSigningFlow(flow),
-      backupSignIn: (outcome, facts) => noteBackupSignIn(outcome, facts),
+      signingFlow: (flow) => analytics.passkeys.holdSigningFlow(flow),
+      backupSignIn: (outcome, facts) => noteBackupSignIn(analytics, outcome, facts),
     },
     messaging: {
       broadcaster: () => getRequestBroadcaster(),
