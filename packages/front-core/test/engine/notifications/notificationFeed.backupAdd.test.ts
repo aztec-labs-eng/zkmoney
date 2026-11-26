@@ -63,13 +63,6 @@ describe("a backup add's bell entry", () => {
     ["done", at("done"), "protected", "backup-add:attempt-1", "success"],
     ["recovered", at("recovered"), "stopped", "backup-add:attempt-1", "error"],
     ["in conflict", at("conflict"), "stopped", "backup-add:attempt-1", "error"],
-    [
-      "held for attention",
-      at("attention", { attention: "stranded", suspended: "funded" }),
-      "attention",
-      "backup-add:attempt-1:attention:20",
-      "error",
-    ],
   ])("ends once %s, on an id of its own that rings once", (_, record, outcome, id, severity) => {
     expect(entryOf(record)).toMatchObject({
       id,
@@ -78,6 +71,23 @@ describe("a backup add's bell entry", () => {
       severity,
       settledAt: 20,
     })
+  })
+
+  it("ends once held for attention, on one id per hold however often the record saves", () => {
+    const held = (over: Partial<BackupRotationRecord>) =>
+      entryOf(at("attention", { attention: "stranded", suspended: "funded", heldAt: 15, ...over }))
+    expect(held({})).toMatchObject({
+      id: "backup-add:attempt-1:attention:15",
+      about: { kind: "backupAdd", outcome: "attention" },
+      pending: false,
+      severity: "error",
+      timestampMs: 15,
+      settledAt: 15,
+    })
+    expect(held({ updatedAt: 99 }).id).toBe("backup-add:attempt-1:attention:15")
+    expect(held({ heldAt: 50 }).id).toBe("backup-add:attempt-1:attention:50")
+    // A record held before holds were stamped keeps its attempt's time.
+    expect(held({ heldAt: undefined }).id).toBe("backup-add:attempt-1:attention:10")
   })
 
   it("lists nothing while the adds are unread", () => {

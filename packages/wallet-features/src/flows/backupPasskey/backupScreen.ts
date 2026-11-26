@@ -201,9 +201,11 @@ export interface BackupProgress {
   out?: number
   /** Step 4 as rows, once the tokens are read and it has paylinks or a balance to show. */
   rows?: readonly BackupMoveRow[]
-  /** The pay's approval also authorized the move, which goes on with no prompt where it covers it. */
+  /** The pay's approval also authorized every move it planned, which goes on with no prompt. */
   automatic?: true
-  /** With `automatic`: the sends of the move still to approve, which the approval does not cover. */
+  /** The pay's approval authorized only part of the planned move, whose other sends still ask. */
+  partlyApproved?: true
+  /** Where the pay's approval covers any of the move: the sends still to approve, which it does not cover. */
   asks?: number
 }
 
@@ -1108,7 +1110,12 @@ function progressAt(
   tokens?: MoveTokens,
 ): BackupProgress {
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
-  const automatic = record.preauth?.sends.length ? { automatic: true as const } : {}
+  // A closed further prompt leaves part of the move to approve later, so only a whole plan says so.
+  const automatic = record.preauth?.complete
+    ? { automatic: true as const }
+    : record.preauth?.sends.length
+    ? { partlyApproved: true as const }
+    : {}
   const step = rotationStep(record, phase)
   switch (phase) {
     case "created":
@@ -1138,10 +1145,8 @@ function progressAt(
         ...relanding,
         ...(out > 0 && { out }),
         ...(rows.length > 0 && { rows }),
-        ...(record.preauth?.sends.length && {
-          automatic: true as const,
-          asks: rotationAsks(record),
-        }),
+        ...(record.preauth?.sends.length && { asks: rotationAsks(record) }),
+        ...automatic,
       }
     }
   }

@@ -341,11 +341,27 @@ async function save(
     const fields = patch(current)
     if (!fields) return null
     applied = true
-    return { ...current, ...fields, updatedAt: deps.now() }
+    const at = deps.now()
+    return stampHold(current, { ...current, ...fields, updatedAt: at }, at)
   })
   if (stored?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
   if (!applied) throw new RotationFlowError("phase", "the record moved on")
   return stored
+}
+
+/**
+ * `next` stamped with the time it entered its attention state: kept while the same one goes on,
+ * stamped when the record enters one or its reason changes, and dropped once it leaves.
+ */
+function stampHold(
+  current: BackupRotationRecord,
+  next: BackupRotationRecord,
+  at: number,
+): BackupRotationRecord {
+  const { heldAt: _heldAt, ...left } = next
+  if (next.phase !== "attention") return left
+  if (current.phase === "attention" && current.attention === next.attention) return next
+  return { ...next, heldAt: at }
 }
 
 /** The side state, keeping the phase it interrupts so the record can return there. */
@@ -1167,14 +1183,18 @@ async function sendNextChunk(
     const declined = !auth && !withdrawn && deps.move.declined(err)
     rejected = sent !== undefined && nodeRejected(err)
     const spent = spentCover(auth, err)
+    const envelope = isSpendEnvelopeRefusal(err)
     // A chunk that got its hash is past the claim; the write over it declines, unless the node
     // refused that hash. A chunk whose cover the node refused asks for an approval from then on,
-    // the refusal kept on the cover's send.
+    // the refusal kept on the cover's send. A covered chunk the node turned away for its envelope,
+    // such as a balance spent elsewhere since the run was planned, gives its cover up so the retry
+    // cuts it again over the live balance.
     await apply({
       type: "failed",
       send,
       claim: claim.id,
       ...(spent && { refused: spent }),
+      ...(auth && envelope && !spent && { recut: true as const }),
       ...(declined && { declined: true as const }),
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     }).catch(() => undefined)
@@ -1184,7 +1204,7 @@ async function sendNextChunk(
         apply({ type: "rejected", send, txHash: sent, ...(spent && { refused: spent }) }),
       )
     }
-    if (isSpendEnvelopeRefusal(err)) {
+    if (envelope) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
     if (!declined && !withdrawn && !spent && !rejected) throw err

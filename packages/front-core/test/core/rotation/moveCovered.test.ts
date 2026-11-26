@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   fundRotation,
   resumeRotation,
+  retryMove,
   type SendAuth,
 } from "../../../src/core/rotation/backupRotationFlow"
 import type { BackupRotationRecord, MovePreauth } from "../../../src/engine/backupRotations"
@@ -47,7 +48,8 @@ const rejection = () =>
  * A harness whose node keeps the cover's rules, as the sandbox test pins them on the account: a
  * batch's intents note is written once, by the send carrying its signature, and refused written
  * again; a send without the signature is refused while its batch's note is unwritten; an intent is
- * used once. The pay wrote the batches in `written`. Each transfer drops the one-key balance.
+ * used once. The pay wrote the batches in `written`. Each transfer drops the one-key balance, and
+ * one above it is refused as the token refuses it.
  */
 function node(over: Parameters<typeof harness>[0] = {}, written: string[][] = [INTENTS]) {
   const run = harness(over)
@@ -64,6 +66,7 @@ function node(over: Parameters<typeof harness>[0] = {}, written: string[][] = [I
   }
   const { send, refund } = run.deps.move
   run.deps.move.send = vi.fn(async (...args: Parameters<typeof send>) => {
+    if (args[1] > run.world.shape.balance) throw new Error("Balance too low")
     cover(args[4])
     await send(...args)
     const balance = run.world.shape.balance - args[1]
@@ -90,7 +93,11 @@ const chunks = (record: BackupRotationRecord | undefined) =>
 describe("a move the pay's approval covers", () => {
   it("saves what the approval authorized with the funding's hash, and a reload reads it", async () => {
     const { deps, store, storage } = harness()
-    const covered = { batches: preauth([]).batches, sends: [transfer(2n * DAI, 0x41)] }
+    const covered = {
+      batches: preauth([]).batches,
+      sends: [transfer(2n * DAI, 0x41)],
+      complete: true as const,
+    }
     deps.fund = vi.fn(async (_r, _f, onTxHash) => {
       deps.node.getTxReceipt = vi.fn(async () => receipt(TxStatus.PENDING))
       await onTxHash(word(0x101), { expiresAtMs: 5000 }, covered)
@@ -189,6 +196,30 @@ describe("a move the pay's approval covers", () => {
     const retried = await resumeRotation(run.deps, kept!)
     expect(retried.wait).toBe("chunk")
     expect(chunks(retried.record)).toEqual([["submitted", 0]])
+  })
+
+  it("cuts a covered chunk again over the live balance once a spend elsewhere leaves it too large", async () => {
+    const run = node({ shape: { notes: [2n * DAI], depositTotal: 0n, balance: 2n * DAI } })
+    // The run was planned over 3 DAI; another device spent 1 DAI from the one-key account since.
+    const planned = { token: "tok", amount: (3n * DAI).toString(), state: "planned" as const }
+    await run.store.put(
+      confirmed({
+        preauth: preauth([transfer(3n * DAI, 0x41)]),
+        move: {
+          runs: [{ plannedAt: 1, m: 1, depositBound: false, chunks: [{ ...planned, preauth: 0 }] }],
+        },
+      }),
+    )
+    const parked = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+    expect(parked.record).toMatchObject({ phase: "attention", attention: "move" })
+    expect(chunks(parked.record)).toEqual([["planned", undefined]])
+    expect(parked.record.preauth?.sends[0]?.failure).toBeUndefined()
+    const retried = await retryMove(run.deps, parked.record)
+    expect(retried.wait).toBe("chunk")
+    expect(retried.record.move?.runs.at(-1)?.chunks).toMatchObject([
+      { amount: (2n * DAI).toString(), state: "submitted" },
+    ])
+    expect(chunks(retried.record)).toEqual([["submitted", undefined]])
   })
 
   it("never rides a cover the node refused again in a later run", async () => {

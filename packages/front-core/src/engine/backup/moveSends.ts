@@ -26,13 +26,16 @@ export type MoveSendEvent =
   /**
    * The send holding it failed before its hash: planned again, or `skipped` once the refund's link
    * was spent meanwhile. `refused` when the node refused its cover: the cover keeps the refusal so
-   * no send rides it again, and a send planned again leaves it. `declined` closes the prompt.
+   * no send rides it again, and a send planned again leaves it. `recut` when the node turned a
+   * covered chunk away for its envelope: it leaves its cover unrefused and is cut again with the
+   * rest of the run. `declined` closes the prompt.
    */
   | {
       type: "failed"
       send: MoveSendAt
       claim: string
       refused?: Failure
+      recut?: true
       declined?: true
       skipped?: never
     }
@@ -109,7 +112,7 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
         ...send,
         state: "planned",
         claim: undefined,
-        ...(event.refused && { preauth: undefined }),
+        ...((event.refused || event.recut) && { preauth: undefined }),
       }
     case "rejected":
       if (send.state !== "submitted" || send.txHash !== event.txHash) return undefined
