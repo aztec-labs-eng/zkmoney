@@ -69,7 +69,6 @@
     .ww-phone-steps__badge,
     .ww-activity__chip[data-active],
     .ww-send-option__icon,
-    .ww-settings__banner,
     .ww-feedback__rate-btn[data-active],
     .ww-scan__continue,
     .ww-cutover__avatar,
@@ -229,10 +228,14 @@
   flex: none;
 }
 /* Desktop: the top bar runs along the top of the content area, 24px above the page, from the
-   content's left edge so a banner in it centers between the rail and the controls. */
+   content's left edge so a banner in it centers between the rail and the controls, its last
+   control on the page's right edge at every width. */
 @media (min-width: 641px) {
   .ww-shell-header {
-    margin: -40px -40px -16px -80px;
+    margin: -40px 0 -16px calc(-1 * var(--shell-gutter));
+  }
+  .ww-shell-header .zkm-top-bar {
+    padding-right: 0;
   }
 }
 .ww-menu-dialog {
@@ -261,6 +264,9 @@
 .ww-main {
   flex: 1;
   min-width: 0;
+  /* The page's side gutter, read by the content and by the top bar that reaches across it. */
+  container-type: inline-size;
+  --shell-gutter: clamp(20px, calc((100cqi - var(--shell-content-width)) / 2), 80px);
   /* The bar's room is kept, so a page that grows past the window does not shift sideways. */
   scrollbar-gutter: stable;
   height: 100vh;
@@ -269,10 +275,11 @@
   box-sizing: border-box;
 }
 
+/* The page column keeps the frame's 820px, its gutters easing from 80px at 1280 down to 20px. */
 .ww-content {
-  max-width: 1080px;
+  max-width: calc(var(--shell-content-width) + 160px);
   margin: 0 auto;
-  padding: 40px 80px 80px;
+  padding: 40px var(--shell-gutter) 80px;
   box-sizing: border-box;
   min-height: 100%;
   display: flex;
@@ -1349,13 +1356,12 @@
 
 @media (max-width: 1180px) {
   .ww-content {
-    padding: 32px 32px 64px;
+    padding-block: 32px 64px;
   }
 }
 @media (min-width: 641px) and (max-width: 1180px) {
   .ww-shell-header {
     margin-top: -32px;
-    margin-left: -32px;
   }
 }
 
@@ -1548,15 +1554,12 @@ dialog.ww-modal-overlay[data-closing] {
 
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
-  .ww-sidebar {
-    --shell-nav-width: 240px;
-  }
   .ww-content {
-    padding: 24px 20px 48px;
+    padding-block: 24px 48px;
     gap: 24px;
   }
   .ww-shell-header {
-    margin: -24px -20px 0 -20px;
+    margin: -24px 0 0 calc(-1 * var(--shell-gutter));
   }
   .ww-topbar {
     flex-wrap: wrap;
@@ -1687,6 +1690,11 @@ dialog.ww-modal-overlay[data-closing] {
     flex: 1 1 auto;
     min-width: 0;
     max-width: none;
+    /* Narrower than the 402 frame, the pill's padding gives way so the placeholder keeps its room. */
+    padding-inline: clamp(12px, calc(100vw - 378px), 24px);
+  }
+  .ww-shell .ww-topbar .ww-search input {
+    min-width: 3ch;
   }
   .ww-shell--home .ww-content {
     gap: 39px;
@@ -5887,111 +5895,6 @@ details[open] .ww-withdraw__warning-chevron {
    `font: inherit` would otherwise restore the inherited fractional line height. */
 .zkm-btn-reset.ww-txd__all {
   line-height: 20px;
-}
-/* Settings: same 560 panel as contacts; head carries a hairline under the title. */
-.ww-panel--settings .ww-panel__head {
-  padding: 24px 40px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.1);
-}
-.ww-panel--settings .ww-panel__scroll {
-  gap: 32px;
-  padding: 24px 40px 12px;
-  align-items: center;
-}
-.ww-panel--settings .ww-contacts__section {
-  width: 100%;
-}
-.ww-settings__user {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.ww-settings__user > :last-child {
-  margin-top: -8px;
-}
-.ww-settings__domain,
-.ww-settings__trailing,
-.ww-settings__version {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.ww-settings__trailing {
-  white-space: nowrap;
-}
-/* A value that can outgrow a phone row wraps beside its label rather than push the chevron out. */
-.ww-settings__trailing--wrap {
-  min-width: 0;
-  white-space: normal;
-  text-align: right;
-}
-/* A row value never squeezes the chevron beside it, and a status badge keeps to one line. */
-.ww-panel--settings .zkm-settings-row > svg,
-.ww-panel--settings .zkm-settings-row > .zkm-status-badge {
-  flex: none;
-}
-.ww-panel--settings .zkm-settings-row > .zkm-status-badge {
-  white-space: nowrap;
-}
-.ww-settings__domain {
-  font-size: 16px;
-  font-weight: 500;
-}
-/* .ww-shell scope outranks .zkm-btn-reset's background: none. */
-.ww-shell .ww-settings__banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
-  text-align: left;
-}
-/* The two banners are one block: the panel's 32px section gap between them would read as two
-   unrelated things. */
-.ww-settings__banners {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-.ww-settings__banner-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 500;
-}
-/* Only a banner that has a subtitle gets one: alone, a line is the banner's title. */
-.ww-settings__banner-text > :last-child:not(:first-child) {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 400;
-}
-.ww-settings__label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ww-settings__described .zkm-settings-row__description {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-.ww-shell .ww-settings__pending {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.1);
-  color: var(--text-primary);
-  font-size: 11px;
-  font-weight: 500;
 }
 /* The bell while a transaction is in progress: gold while the tab must stay open, green after. */
 :is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {

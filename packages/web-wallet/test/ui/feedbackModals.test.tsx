@@ -20,8 +20,8 @@ let session: Session
 let bodies: string[]
 
 const FORMS = [
-  { form: "bug", banner: 0 },
-  { form: "feedback", banner: 1 },
+  { form: "feedback", banner: 0 },
+  { form: "bug", banner: 1 },
 ] as const
 
 const usageSwitch = (scope: ParentNode | null) =>
@@ -32,11 +32,14 @@ const usageSwitch = (scope: ParentNode | null) =>
     ?.querySelector<HTMLButtonElement>('[role="switch"]')
 const form = () => document.querySelector(".ww-feedback")
 const formSwitch = () => usageSwitch(form())
-const settingsSwitch = () => usageSwitch(host.querySelector(".ww-panel__scroll"))
+const settingsSwitch = () =>
+  host.querySelector<HTMLButtonElement>(
+    `[data-testid="settings"] [role="switch"][aria-label="${usageDataCopy.label}"]`,
+  )
 const consent = () => session.device.get().analyticsConsent
 
 const open = (banner: number) =>
-  act(() => host.querySelectorAll<HTMLButtonElement>(".ww-settings__banner")[banner]!.click())
+  act(() => host.querySelectorAll<HTMLButtonElement>(".zkm-feature-card--button")[banner]!.click())
 const close = () =>
   act(() => form()!.querySelector<HTMLButtonElement>(".ww-modal__close button")!.click())
 /** Clicks a usage data switch and waits for the setting it saves. */

@@ -4,8 +4,9 @@
   gap: var(--space-24);
   width: 100%;
   max-width: var(--shell-content-width);
+  container-type: inline-size;
 }
-/* The hero and Invite friends share a row on desktop; a phone stacks them. */
+/* The hero and Invite friends share a row while the hero keeps room for its amount and actions. */
 .lead {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--shell-aside-width);
@@ -14,7 +15,7 @@
 .lead > :only-child {
   grid-column: 1 / -1;
 }
-@media (max-width: 640px) {
+@container (max-width: 599px) {
   .lead {
     grid-template-columns: minmax(0, 1fr);
   }

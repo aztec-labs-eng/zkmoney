@@ -181,6 +181,11 @@ export {
   type SearchFieldProps,
 } from "./components/SideNav"
 export { TopBar, AccountPill, type TopBarProps, type AccountPillProps } from "./components/TopBar"
+export {
+  DropdownMenu,
+  type DropdownMenuItem,
+  type DropdownMenuProps,
+} from "./components/DropdownMenu"
 export type { TopNavIconButtonProps } from "./components/NavBars"
 
 // ---- end shell navigation ----

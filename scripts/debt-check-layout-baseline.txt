@@ -323,7 +323,6 @@ folder ui/screens/NameRequiredScreen.tsx no-copy  # ZKM-1668
 folder ui/screens/NameRequiredScreen.tsx no-folder  # ZKM-1668
 folder ui/screens/NotFoundScreen.tsx no-copy  # ZKM-1668
 folder ui/screens/NotFoundScreen.tsx no-folder  # ZKM-1668
-folder ui/screens/SettingsScreen.tsx no-css  # ZKM-1668
 folder ui/screens/SettingsScreen.tsx no-folder  # ZKM-1668
 folder ui/screens/TxDetailModal/TxDetailModal.tsx no-css  # ZKM-1668
 folder ui/screens/UpgradeBatchDetailModal.tsx no-copy  # ZKM-1668

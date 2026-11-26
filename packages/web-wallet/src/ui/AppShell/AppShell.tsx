@@ -1,5 +1,6 @@
 import {
   AccountPill,
+  DropdownMenu,
   GradientInitialAvatar,
   SideNav,
   SideNavExpandable,
@@ -171,6 +172,7 @@ export function SidebarLayout({
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
@@ -263,12 +265,13 @@ export function SidebarLayout({
     [openMenu, openReceive, openScanner, scannerAvailable],
   )
 
-  // A new route, a layout change or the notifications panel closes the menu.
+  // A new route, a layout change or the notifications panel closes the menus.
   const shellKey = `${location.key}:${phone}`
   const [menuKey, setMenuKey] = useState(shellKey)
   if (menuKey !== shellKey) {
     setMenuKey(shellKey)
     setOpen(false)
+    setAccountMenuOpen(false)
   }
   if (open && notificationsOpen) setOpen(false)
   // The phone header's glass shows as much as the page has slid under it, so a page that scrolls a
@@ -312,6 +315,12 @@ export function SidebarLayout({
     ].find((control) => name !== null && controlName(control) === name && control.checkVisibility())
     ;(match ?? main.current)?.focus({ preventScroll: true })
   }, [phone])
+
+  const logOut = () => {
+    setOpen(false)
+    setNotificationsOpen(false)
+    setLogoutPrompt(unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm")
+  }
 
   /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
@@ -424,17 +433,7 @@ export function SidebarLayout({
           {navItem(NAV.contacts)}
           {phone &&
             navItem(NAV.settings, { badge: <BackupNudgeBadge className={styles.navBadge} /> })}
-          <SideNavItem
-            icon="logout"
-            label={copy.logOut}
-            onClick={() => {
-              setOpen(false)
-              setNotificationsOpen(false)
-              setLogoutPrompt(
-                unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm",
-              )
-            }}
-          />
+          {phone && <SideNavItem icon="logout" label={copy.logOut} onClick={logOut} />}
         </>
       }
       footer={
@@ -472,10 +471,43 @@ export function SidebarLayout({
     </SideNav>
   )
 
-  const account =
-    !unpicked &&
-    !phone &&
-    accountPill(() => navigate("/settings"), fmt(copy.accountSettings, { identity: identityLabel }))
+  // The account menu holds Settings and Log out: under the plain pill on a desktop, under the
+  // account button at the start of a phone's top bar.
+  const account = !unpicked && identity && (
+    <DropdownMenu
+      id="account-menu"
+      ariaLabel={copy.accountMenu}
+      open={accountMenuOpen}
+      onClose={() => setAccountMenuOpen(false)}
+      align={phone ? "start" : "end"}
+      items={[
+        { icon: "settings", label: copy.nav.settings, onSelect: () => go(NAV.settings.path) },
+        { icon: "logout", label: copy.logOut, onSelect: logOut },
+      ]}
+    >
+      {phone ? (
+        <TopNavIconButton
+          variant="brand"
+          icon="user-line"
+          ariaLabel={fmt(copy.accountMenuButton, { identity: identityLabel })}
+          hasPopup="menu"
+          expanded={accountMenuOpen}
+          controls={accountMenuOpen ? "account-menu" : undefined}
+          onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+        />
+      ) : (
+        <AccountPill
+          name={identity.handle ?? `${identity.address.slice(0, 8)}…`}
+          domain={identity.handle ? copy.identity.domain : copy.identity.noName}
+          chevron
+          ariaLabel={fmt(copy.accountMenuButton, { identity: identityLabel })}
+          menu={{ expanded: accountMenuOpen, controls: "account-menu" }}
+          onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+        />
+      )}
+      <BackupNudgeBadge className={styles.accountBadge} />
+    </DropdownMenu>
+  )
 
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
@@ -514,6 +546,7 @@ export function SidebarLayout({
               <div ref={header} className="ww-shell-header">
                 {phone ? (
                   <div className="ww-topbar">
+                    {account}
                     {unlocked ? <TagSearchBar placeholder={copy.search} /> : <BrandLockup />}
                     <div className={styles.topbarActions}>
                       {unlocked && <NotificationsBell />}
@@ -530,7 +563,6 @@ export function SidebarLayout({
                   </div>
                 ) : (
                   <TopBar banner={noticeHost}>
-                    {themeButton}
                     {unlocked && <NotificationsBell />}
                     {!unpicked && (
                       <TopNavIconButton
@@ -540,12 +572,7 @@ export function SidebarLayout({
                         onClick={() => openReceive()}
                       />
                     )}
-                    {account && (
-                      <span className={styles.accountAnchor}>
-                        {account}
-                        <BackupNudgeBadge className={styles.accountBadge} />
-                      </span>
-                    )}
+                    {account}
                   </TopBar>
                 )}
                 {phone && noticeHost}

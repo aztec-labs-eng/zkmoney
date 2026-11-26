@@ -11,7 +11,7 @@ import {
   writeWalletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { homeScreen } from "../support/wallet"
+import { homeScreen, logOut } from "../support/wallet"
 
 /**
  * The local route on a real Chromium ceremony: an account made on a phone, then opened on a laptop
@@ -34,12 +34,6 @@ const DESKTOP_UA =
 const VISIBLE_ROWS = 5
 
 const home = (page: Page) => homeScreen(page)
-
-async function logOut(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Log out" }).click()
-  await page.getByRole("button", { name: "Log out" }).last().click()
-  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
-}
 
 /**
  * A hundred remembered accounts newer than the real one, so its row sits well beyond the fifth:
@@ -97,7 +91,7 @@ async function recordedSlot(page: Page): Promise<string | undefined> {
 /**
  * Turn the phone page into a laptop without touching its authenticator: Client Hints say not
  * mobile, the user-agent string says Mac, and the window is a laptop's — at the phone's width the
- * wallet keeps its phone layout, where Log out sits behind the menu instead of in the header. The
+ * wallet keeps its phone layout, where Log out sits behind the menu instead of the account pill. The
  * wallet reads posture on each load, so a reload is what makes it take.
  */
 async function becomeLaptop(page: Page, { cdp }: VirtualAuthenticator): Promise<void> {
