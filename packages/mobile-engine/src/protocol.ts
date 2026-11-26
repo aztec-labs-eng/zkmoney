@@ -11,8 +11,7 @@ import type {
   EngineSignIn,
   SignedInAccount,
 } from "./protocol/account"
-import type { EngineActivity } from "./protocol/activity"
-import type { ContactRequests, EngineContacts } from "./protocol/contacts"
+import type { ContactRequests } from "./protocol/contacts"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
@@ -37,8 +36,11 @@ export type * from "./protocol/stores"
  * after it waits on, as version 2's `payment`. Version 3's sign-in waits at `needsTag` for a tag
  * that an app built before it never sends. Version 4 drops the account's `payment`, which the app
  * now reads from the `paymentRun` and `operations` Stores, and a payment replies once in a block.
+ * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
+ * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
+ * place of the figures and names the app worded itself.
  */
-export type ProtocolVersion = 4
+export type ProtocolVersion = 6
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -57,10 +59,6 @@ export interface EngineAccount extends SignedInAccount {
   openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
-  /** Absent until the page lists it. */
-  activity?: EngineActivity
-  /** Absent until the page lists it. */
-  contacts?: EngineContacts
   /**
    * Network fees are above what the ClaimFPC pays, so the node would refuse a payment, and the page
    * refuses one before its passkey. Absent while they are not, and until the page has read them.

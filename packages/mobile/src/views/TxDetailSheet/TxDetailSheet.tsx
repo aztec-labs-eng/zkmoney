@@ -11,19 +11,14 @@ import {
   Icon,
   Sheet,
   SheetHead,
+  shortHash,
   size,
   space,
   StatusBadge,
+  Text,
   usePalette,
 } from "@obsidion/mobile-ds"
-import {
-  expiryLabel,
-  figure,
-  rowView,
-  sheetHead,
-  sheetStatus,
-  truncateMiddle,
-} from "../../logic/activity/activity"
+import { expiryLabel, figure, rowView, sheetHead, sheetStatus } from "../../logic/activity/activity"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
@@ -50,13 +45,23 @@ export function TxDetailSheet({
     ? {
         label: copy.row.txHash,
         value: <HashLink hash={tx.hash} onPress={() => void Linking.openURL(tx.url)} />,
-        spoken: truncateMiddle(tx.hash, 12),
+        spoken: shortHash(tx.hash),
       }
     : [copy.row.txHash, copy.noValue]
+  const error = item.kind === "transfer" || item.kind === "paylink" ? item.error : undefined
   const badge: DetailItem = {
     label: copy.row.status,
-    value: <StatusBadge {...status} />,
-    spoken: status.label,
+    value: error ? (
+      <View style={styles.reason}>
+        <StatusBadge {...status} />
+        <Text variant="caption" tone="secondary" align="right">
+          {error}
+        </Text>
+      </View>
+    ) : (
+      <StatusBadge {...status} />
+    ),
+    spoken: error ? `${status.label}, ${error}` : status.label,
   }
   const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
   const rows: DetailItem[] =
@@ -125,4 +130,5 @@ function Mark({ item }: { item: ActivityItem }) {
 const styles = StyleSheet.create({
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
+  reason: { alignItems: "flex-end", gap: space[4], flexShrink: 1 },
 })

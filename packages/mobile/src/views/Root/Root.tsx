@@ -1,14 +1,14 @@
-import type {
-  ActivityItem,
-  EngineAccount,
-  PasskeyAssertion,
-} from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
-import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
+import {
+  PROTOCOL,
+  type EngineClient,
+  type WalletAccount,
+} from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import { screenFor } from "../../logic/screen/screen"
@@ -95,7 +95,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
-  const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
+  const [paying, setPaying] = useState<{ to: PayTo; account: WalletAccount }>()
   /** The activity item whose detail is open. */
   const [detail, setDetail] = useState<ActivityItem>()
   /** The shell's menu is open. */

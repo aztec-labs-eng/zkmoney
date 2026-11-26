@@ -1,33 +1,63 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
-  createCatchUp,
   createChainReads,
   createClock,
+  createRequests,
   createSubscriptionChecks,
+  balanceScope,
+  bestEffort,
+  derived,
+  fixed,
   highFees,
   keyedService,
   memoryStore,
+  mergedRows,
   openSession,
+  openSipaDiscovery,
+  openSipaKeys,
   pageFpcRefuel,
   pageSpeedupEstimator,
+  pageTokenServices,
+  reorg,
+  resolverDeployments,
+  rotationView,
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
+  selectEntry,
+  stageIdentity,
+  syncCatchUp,
   task,
   UpgradeActivity,
+  type BalanceEntry,
   type Page,
   type ReadonlyStore,
+  type Requests,
+  type RecordSet,
+  type RegistryTagResolution,
   type Session,
+  type SipaProcessingState,
   type SponsorSession,
   type SubscriptionChecks,
   type TeeSignerSource,
   type TrackerRails,
+  type Transaction,
 } from "@obsidion/front-core/headless"
 import { refuse } from "../platform/mobilePlatform"
+import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
+import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import {
+  activityReads,
+  contactActivity,
+  feedBase,
+  feedSources,
+} from "@obsidion/wallet-features/flows/feedSources"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
+import type { ObsidionAccount, RecoveredPaylinkParams, TokenService } from "@obsidion/sdk"
+import type { EngineBalance } from "../protocol"
 
 /** Front-core's page, with what a Session reads of it beside. */
 export type MobilePage = ReturnType<typeof mobilePage>
@@ -38,7 +68,28 @@ declare module "@obsidion/front-core/headless" {
     auth: MobileAuth
     subscriptionChecks: SubscriptionChecks
     device: ReadonlyStore<PendingDepositsDevice>
+    accountSync: AccountSync
+    requests: Requests
   }
+}
+
+/** What the app reads of the account's chain sync. */
+export interface AccountSync {
+  /** The account's transfers, newest first, with this device's own sends as their Operations. */
+  transactions: ReadonlyStore<RecordSet<Transaction>>
+  balance: ReadonlyStore<EngineBalance | undefined>
+  /** Settles once the balance read lands, or at once while the page is hidden. */
+  refresh(): Promise<void>
+}
+
+/** What the account's sync reads of the sign-in that opened it. */
+export interface AccountSyncDeps {
+  /** Main's symbol and decimals, which the shown balance carries. */
+  display: { symbol: string; decimals: number }
+  /** A fresh registry read of a name, for the names a transfer carries. */
+  resolveTag(tag: string): Promise<RegistryTagResolution>
+  /** A rebuilt link's address. */
+  linkFor(params: RecoveredPaylinkParams): string
 }
 
 /** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
@@ -84,6 +135,7 @@ export function mobilePage(page: Page) {
     ),
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
+    tokenServices: pageTokenServices(wallet),
     fpcRefuel: pageFpcRefuel(wallet, {
       publicClient: page.chain.l1Client,
       threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
@@ -91,30 +143,221 @@ export function mobilePage(page: Page) {
   }
 }
 
+/** The page keeps no deposit while a sweep processes it. */
+const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
+/** The page holds no Savings, so no move replay waits. */
+const MOVES_REPLAYED = memoryStore(true).readonly
+
 /**
- * The page's part of each Session: the shared refuel and operation Tasks, and what a sponsored send
- * reads. The page detects no registrations, so the Task the core wakes for one does nothing.
+ * Main's stored read as the app shows it: complete once read after the deposits settled. A read
+ * stamped in the same millisecond may have started before it.
+ */
+export function shownBalance(
+  read: BalanceEntry | undefined,
+  settled: number | undefined,
+  token: { symbol: string; decimals: number },
+): EngineBalance | undefined {
+  if (!read) return undefined
+  return {
+    atomic: read.atomic.toString(),
+    ...token,
+    complete: settled !== undefined && (read.readAt ?? 0) > settled,
+  }
+}
+
+/**
+ * From when a balance read holds every swept deposit: once the claim replayed them all and none
+ * waits on L2, after the claim's last balance read.
+ */
+export function depositsSettled(
+  replayed: boolean,
+  deposits: { records: readonly { phase: string }[] },
+  claimReadAt: number | undefined,
+): number | undefined {
+  if (!replayed || deposits.records.some((d) => d.phase === "pendingClaim")) return undefined
+  return claimReadAt ?? 0
+}
+
+/** The page registers no name, so no signup holds funds. */
+const NO_CUSTODY = memoryStore(false).readonly
+
+/**
+ * The page's part of each Session. The page detects no registrations, so the Task the core wakes
+ * for one does nothing.
  */
 const mobileFront =
-  (page: MobilePage, auth: MobileAuth): SessionFront =>
-  (_core, _account, { fees, operations }) => ({
-    tasks: [operations.provingMarks, operations.settle, operations.interruptedSweep, fees.refuels],
-    named: {
-      registrationDetection: task("registrationDetection", {
-        needs: {},
-        every: "once",
-        run: async () => {},
-      }),
-    },
-    parts: {
-      auth,
-      subscriptionChecks: createSubscriptionChecks(page.query),
-      // Only the web's e2e funding parks deposits.
-      device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
-    },
-    started: () => {},
-    close: () => {},
-  })
+  (
+    page: MobilePage,
+    auth: MobileAuth,
+    /** Main, and the account's scope of the balance store, where the scan writes Main's read. */
+    main: { token: TokenService; scope: string },
+    sync: AccountSyncDeps,
+  ): SessionFront =>
+  (core, accountScan, { fees, operations }) => {
+    const { account, balanceStore, contacts, transfers, milestones } = core
+    if (!account || !balanceStore || !contacts)
+      throw new WalletError("invariant", "the Session has no account")
+    // Built already: the Session's token waits for a payment, which connects the TEE signer.
+    const token = fixed("scanToken", main.token)
+    // The web Session's wiring in wallet-features' sessionFront.ts `views()`, which is private to it.
+    const reads = activityReads(transfers, core.paylinks, core.operations)
+    const requests = createRequests({
+      db: core.db,
+      // A request this device paid is paid by its send's operation.
+      payments: derived(
+        [mergedRows([reads.paying, reads.transfers]), core.sipaDeposits.view] as const,
+        (rows, sipa) => ({
+          rows: rows.records,
+          deposits: sipa.records,
+          loaded: rows.loaded && sipa.loaded,
+          failed: rows.failed || sipa.failed,
+        }),
+      ),
+    })
+    const base = feedBase(
+      requests,
+      core.withdrawals,
+      core.sipaDeposits,
+      core.bridgeIns,
+      NOTHING_WAITS,
+      core.paylinks,
+      core.operations,
+      core.moves,
+      MOVES_REPLAYED,
+      {
+        upgrades: core.rollup.upgrades,
+        oldVersionWithdrawals: core.rollup.oldVersionWithdrawals(),
+      },
+      rotationView(core),
+      page.wallClock,
+    )
+    const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
+    const transactions = mergedRows([transfers.where("time", { reverse: true }), reads.transfers])
+    const { scan, paylinks } = accountScan({
+      account,
+      token,
+      balanceStore,
+      resolveTag: sync.resolveTag,
+      contactsByL2: () => createContactsByL2(contacts),
+      transactions: () => transactions,
+      endpointScope: () => undefined,
+      secretKey: () => auth.getSecretKey(),
+      linkFor: sync.linkFor,
+    })
+    // What the deposit Tasks tell the shown balance: a clean replay, and a read after a claim.
+    const replayed = memoryStore(false)
+    const claimReadAt = memoryStore<number | undefined>(undefined)
+    const sipaKeys = openSipaKeys(page, core.wallet, account, () => auth.getSecretKey())
+    const sipaDiscovery = openSipaDiscovery(page, core.wallet, core.contractService)
+    const deposits = sipaPipeline({
+      store: core.sipaDeposits,
+      registrations: core.registrations,
+      db: core.db,
+      wallet: core.wallet,
+      keys: sipaKeys,
+      discovery: sipaDiscovery,
+      deployments: resolverDeployments(page.query, page),
+      account,
+      token,
+      milestones: {
+        mark(milestone) {
+          if (milestone === "depositsReplayed") replayed.set(true)
+          milestones.mark(milestone)
+        },
+        progress: (of, done, total) => milestones.progress(of, done, total),
+      },
+      visible: page.visible,
+      catchUp: core.deps.catchUp,
+      custody: NO_CUSTODY,
+      upgrades: core.rollup.upgrades,
+      refreshBalance: () => {
+        claimReadAt.set(page.now())
+        return scan.refreshBalance()
+      },
+      // ponytail: the page publishes no address. Add sipaBroadcasts once a deposit to the name
+      // must reach the account without the web wallet.
+      wakeBroadcasts: () => {},
+      page,
+    })
+    return {
+      tasks: [
+        scan.task,
+        deposits.scan,
+        deposits.claim,
+        paylinks.task,
+        reorg({
+          wallet: core.wallet,
+          transfers,
+          withdrawals: core.withdrawals,
+          operations: core.operations,
+          tracker: core.withdrawalTracker,
+          onOutcome: () => {},
+        }),
+        operations.provingMarks,
+        operations.settle,
+        operations.interruptedSweep,
+        fees.refuels,
+      ],
+      named: {
+        registrationDetection: task("registrationDetection", {
+          needs: {},
+          every: "once",
+          run: async () => {},
+        }),
+      },
+      parts: {
+        auth,
+        subscriptionChecks: createSubscriptionChecks(page.query),
+        // Only the web's e2e funding parks deposits.
+        device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
+        requests,
+        reads,
+        feedBase: base,
+        homeRows,
+        feed: feedSources(base, homeRows),
+        contactActivity: contactActivity(
+          transfers,
+          reads,
+          requests,
+          core.withdrawals,
+          core.sipaDeposits,
+        ),
+        sipaKeys,
+        sipaDiscovery,
+        sipaPipeline: deposits,
+        // The page shows no deposit address and funds none.
+        sipaAddresses: null,
+        fundDeposit: refuse("deposit funding"),
+        accountSync: {
+          transactions,
+          balance: derived(
+            [balanceStore.view, core.sipaDeposits.view, replayed.readonly, claimReadAt.readonly],
+            (records, deposits, done, readAt) =>
+              shownBalance(
+                selectEntry(records, main.scope, main.token.metadata.address),
+                depositsSettled(done, deposits, readAt),
+                sync.display,
+              ),
+          ),
+          async refresh() {
+            void core.wake(paylinks.task)
+            await scan.refreshBalance()
+          },
+        },
+      },
+      // The page holds no Savings and reads no older version, so nothing waits on their replay.
+      started: () => {
+        milestones.mark("movesReplayed")
+        milestones.mark("oldVersionsRead")
+        // A fresh PXE misses the notes of the senders discovery registers until it has them.
+        void bestEffort("scan.incomplete", sipaDiscovery().ready())
+      },
+      close: () => {
+        sipaKeys.close()
+        sipaDiscovery.close()
+      },
+    }
+  }
 
 export interface AccountSessionDeps {
   /** The account a sign-in built, which the Session holds. */
@@ -124,14 +367,21 @@ export interface AccountSessionDeps {
   /** The keys the account signs with, which a sponsored send's registration gate reads. */
   keys: NonNullable<Awaited<ReturnType<SponsorSession["sessionKeys"]>>>
   teeSignerSource: TeeSignerSource
+  /** The account's @tag, which the scan records as its side of a transfer. */
+  tag: string
+  sync: AccountSyncDeps
 }
 
 /** Opens the Session of the account at `address`, over the records the page keeps for it. */
-export function openAccountSession(
+export async function openAccountSession(
   page: MobilePage,
-  { account, token, keys, teeSignerSource }: AccountSessionDeps,
-): Session {
+  { account, token, keys, teeSignerSource, tag, sync }: AccountSessionDeps,
+): Promise<Session> {
   const address = account.getAddress().toString()
+  const prefix = `activity/${address}/`
+  await page.database.write(async (w) =>
+    stageIdentity(w, prefix, { address, handle: tag, claimedAt: page.now() }),
+  )
   const auth: MobileAuth = {
     // No record names a payer: the account pays its own batches.
     accountRecord: async () => undefined,
@@ -141,19 +391,20 @@ export function openAccountSession(
     recordFeePayer: refuse("fee payer record"),
   }
   return openSession({
-    namespace: { id: address, prefix: `activity/${address}/` },
+    namespace: { id: address, prefix },
     database: page.database,
     leaving: page.leaving,
     wallet: page.wallet,
     contractService: page.contractService,
     visible: page.visible,
-    catchUp: createCatchUp(),
+    // The transfer scan holds this one while it catches up, and Activity reads it.
+    catchUp: syncCatchUp,
     teeSignerSource,
     sinceLoad: () => performance.now(),
     // No older build of the app kept records anywhere else.
     storagePrefixes: { root: "legacy/", sipaSlots: "legacy/sipa-slots/" },
     openedAddress: () => address,
-    custody: () => memoryStore(false).readonly,
+    custody: () => NO_CUSTODY,
     signIn: {
       storageId: address,
       auth: refuse("auth service"),
@@ -164,7 +415,18 @@ export function openAccountSession(
       upgrades: UpgradeActivity.get({ getItem: async () => null, setItem: refuse("upgrade runs") }),
       oldVersionWithdrawals: () => memoryStore({ records: [], hydrated: true }).readonly,
     },
-    features: sessionTasks(page, mobileFront(page, auth)),
+    features: sessionTasks(
+      page,
+      mobileFront(
+        page,
+        auth,
+        {
+          token,
+          scope: balanceScope(page.config.network, account.getCompleteAddress().toString()),
+        },
+        sync,
+      ),
+    ),
     page,
   })
 }

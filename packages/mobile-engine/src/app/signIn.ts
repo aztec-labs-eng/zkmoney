@@ -3,13 +3,13 @@
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
-  deriveBootstrapKey,
-  matchWireNameHash,
+  claimedTag,
+  collectingDeriver,
+  generationFactories,
   readInstalledPasskeyKey,
   registryCandidateProbe,
-  requireVerifiedIdentity,
-  resolveOxideIdentity,
-  resolveRecoveredMsk,
+  signIn as verifyAnswer,
+  UnverifiedOxideIdentityError,
   type OxideIdentityDeps,
   type OxideL1Reader,
 } from "@obsidion/front-core/headless"
@@ -70,11 +70,7 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
   const keys = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
 
   const { identity } = chain
-  const factories = [
-    ...new Map(
-      identity.catalog.map((g) => [g.accountFactory.toLowerCase(), g.accountFactory]),
-    ).values(),
-  ]
+  const factories = generationFactories(identity)
   // With no factory to predict an account from, finding none says nothing about the passkey.
   if (factories.length === 0)
     throw new WalletError("wallet.notReady", "no account factory to predict an account from")
@@ -89,36 +85,24 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
     throw new WalletError("account.unlockFailed", "the account lists more keys than were read")
   const { passkeys, pubkeyHex } = installed
 
-  // Each candidate's address is asked for more than once, and deriving one builds its contract.
-  const derived = new Map<string, Promise<string>>()
-  const deriveAddress = (msk: Fr) => {
-    const key = msk.toString()
-    const address = derived.get(key) ?? chain.deriveAddress(msk, passkeys)
-    derived.set(key, address)
-    return address
-  }
-  const resolved = await resolveRecoveredMsk(
+  const step = await verifyAnswer(
+    {
+      deriveAddress: collectingDeriver((msk) => chain.deriveAddress(msk, passkeys)).derive,
+      tiers: [{ name: "registry", probes: [registryCandidateProbe(identity)] }],
+      identity,
+      ensDomain: chain.ensDomain,
+    },
     {
       candidates,
       preferredSlot: preferredSlot(assertion.authenticatorAttachment),
       candidateSource: "webauthn",
+      names: [decodeUserHandle(assertion.userHandle)],
     },
-    deriveAddress,
-    [{ name: "registry", probes: [registryCandidateProbe(identity)] }],
   )
-  if (resolved.kind === "unknown") throw new NoWalletForPasskeyError()
-  if (resolved.kind === "ambiguous") throw new AmbiguousPasskeyError()
-  const { msk } = resolved
-  const address = await deriveAddress(msk)
-  // The probe verified this identity; it is read again for the name it registered.
-  const owner = deriveBootstrapKey(msk).address
-  const verified = requireVerifiedIdentity(await resolveOxideIdentity(identity, owner, address))
-  if (!verified) throw new NoWalletForPasskeyError()
-
-  const name = (typed: string | undefined) =>
-    matchWireNameHash(typed, chain.ensDomain, verified.nameHash) ?? undefined
-  // The passkey carries the name it was created with. One the web made before 2026-09-27 carries
-  // 32 random bytes, and one made under a name the account did not register carries another.
-  const tag = name(decodeUserHandle(assertion.userHandle))
-  return { msk, address, pubkeyHex, passkeys, ...(tag && { tag }), name }
+  if (step.kind === "ambiguous") throw new AmbiguousPasskeyError()
+  if (step.kind === "unverified") throw new UnverifiedOxideIdentityError(step.accounts)
+  if (step.kind !== "claimed") throw new NoWalletForPasskeyError()
+  const { key, identity: claim, tag } = step
+  const name = (typed: string | undefined) => claimedTag([typed], chain.ensDomain, claim.nameHash)
+  return { msk: key.msk, address: key.address, pubkeyHex, passkeys, ...(tag && { tag }), name }
 }

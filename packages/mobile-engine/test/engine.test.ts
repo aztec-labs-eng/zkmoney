@@ -1,12 +1,9 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { createPace } from "@obsidion/core/cadence"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import {
   matchWireNameHash,
-  memoryBackend,
   memoryStore,
-  openDatabase,
-  queries,
   type OperationRecord,
   type QueryState,
   type ReadonlyStore,
@@ -17,7 +14,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
   type BootedWallet,
-  type DepositPass,
   type Engine,
   type EngineDeps,
   type FoundAccount,
@@ -26,14 +22,14 @@ import {
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { createPaymentStage } from "../src/app/paymentStage"
-import { openPayments } from "../src/app/payments"
+import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type { BridgedSession } from "../src/app/bridged"
 import type {
-  ActivityItem,
   AppEvent,
   EngineActivity,
+  EngineBalance,
   EngineContacts,
   EnginePrefs,
   EngineState,
@@ -65,12 +61,7 @@ const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
-const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): AccountActivity => ({
-  scan: () => Promise.resolve((scan(), true)),
-  links: () => Promise.resolve(true),
-  list,
-  transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
-})
+const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({ list })
 
 /** The Session's payments, each made at once unless `over` says otherwise. */
 const bridged = (
@@ -104,10 +95,11 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
   },
-  replayDeposits: () => Promise.resolve("stored"),
-  balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
+  balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
+  refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
@@ -143,7 +135,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 4, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 6, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -166,7 +158,6 @@ function running(
   /** Each time the page told the app its work began, true, and that the last of it ended. */
   const holds: boolean[] = []
   const lifecycle = createLifecycle(pace, (held) => holds.push(held))
-  const { visible } = lifecycle
   const now = Date.now
   const payment = createPaymentStage(now)
   let reloads = 0
@@ -175,15 +166,8 @@ function running(
   const engine = createEngine({
     ...facts,
     boot,
-    query: queries({ pace, visible, now }),
     lifecycle,
-    runtime: {
-      db: openDatabase(memoryBackend()),
-      visible,
-      pace,
-      now,
-      sinceLoad: () => performance.now(),
-    },
+    now,
     removeData,
     reload: () => void reloads++,
     postStores: (values) => stored.push(JSON.parse(values)),
@@ -203,6 +187,13 @@ function running(
   const settled = () => vi.waitFor(() => expect(states.at(-1)?.wallet).not.toBe("loading"))
   const request = async (method: string, params = "null") =>
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
+  /** The value the page last posted for the subscription `id`. */
+  const posted = (id: string) =>
+    [...stored].reverse().find((batch) => id in (batch as object)) as
+      | Record<string, unknown>
+      | undefined
+  const subscribe = (id: string, store: string) =>
+    request("storeSubscribe", JSON.stringify({ id, store }))
   const balance = () => states.at(-1)?.account?.balance
   const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
   return {
@@ -211,6 +202,8 @@ function running(
     stop,
     settled,
     request,
+    posted,
+    subscribe,
     balance,
     hear,
     holds,
@@ -301,20 +294,10 @@ describe("engine state", () => {
 })
 
 describe("engine account", () => {
-  it("shows the account and its balance, complete while the last pass stored every deposit", async () => {
+  it("shows the account and its balance, and bridges the activity and contacts its Session read", async () => {
     vi.useFakeTimers()
-    let endFirst!: (pass: DepositPass) => void
-    const passes: Promise<DepositPass>[] = [
-      new Promise((resolve) => (endFirst = resolve)),
-      Promise.resolve("settling"),
-      Promise.resolve("stored"),
-      Promise.resolve("short"),
-    ]
-    const held = account({
-      tag: "ada",
-      replayDeposits: () => passes.shift() ?? Promise.resolve("stored"),
-    })
-    const page = (open = running(holding(held)))
+    const figure = memoryStore<EngineBalance | undefined>(undefined)
+    const page = (open = running(holding(account({ tag: "ada", balance: figure.readonly }))))
     await vi.advanceTimersByTimeAsync(0)
     expect(await page.request("signIn", SIGN_IN)).toEqual({
       ok: true,
@@ -325,65 +308,14 @@ describe("engine account", () => {
       address: ADDRESS,
       tag: "ada",
       openedAt: Date.now(),
-      balance: { ...DAI, complete: false },
-      activity: NOTHING_YET,
-      contacts: NOBODY,
     })
-    // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
-    endFirst("short")
-    await vi.advanceTimersByTimeAsync(20_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: false })
-    await vi.advanceTimersByTimeAsync(20_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: true })
-    // The pass a minute later falls short, so a deposit may be missing again.
-    await vi.advanceTimersByTimeAsync(50_000)
+    await page.subscribe("a", "activity")
+    await page.subscribe("c", "contacts")
+    await vi.advanceTimersByTimeAsync(0)
+    expect([page.posted("a")?.a, page.posted("c")?.c]).toEqual([NOTHING_YET, NOBODY])
+    figure.set({ ...DAI, complete: false })
     expect(page.balance()).toEqual({ ...DAI, complete: false })
   })
-
-  it.each([
-    { name: "on the first pass", storingPass: 1, readFails: false },
-    // The balance stays unread through the pass after it, which finds nothing new to store.
-    { name: "on a later pass, with the balance unread", storingPass: 2, readFails: true },
-  ])(
-    "calls no balance complete over a figure older than a deposit stored $name",
-    async ({ storingPass, readFails }) => {
-      vi.useFakeTimers()
-      let passes = 0
-      let stored = false
-      let failing = false
-      let statesAtStore = Infinity
-      const held = account({
-        async balance() {
-          if (failing) throw new WalletError("balance.unread")
-          return { atomic: stored ? 100n : 0n, symbol: "DAI", decimals: 18 }
-        },
-        async replayDeposits(_signal, reread) {
-          passes++
-          if (passes > storingPass + 1) failing = false
-          if (passes !== storingPass) return "stored"
-          stored = true
-          failing = readFails
-          statesAtStore = page.states.length
-          // As the claim does: a balance it cannot read leaves its pass short.
-          const read = await bestEffort(
-            "balance.unread",
-            reread().then(() => true),
-          )
-          return read ? "stored" : "short"
-        },
-      })
-      const page = running(holding(held))
-      open = page
-      await vi.advanceTimersByTimeAsync(0)
-      await page.request("signIn", SIGN_IN)
-      await vi.advanceTimersByTimeAsync(180_000)
-      expect(page.balance()).toEqual({ ...DAI, atomic: "100", complete: true })
-      const complete = page.states
-        .slice(statesAtStore)
-        .flatMap((s) => (s.account?.balance?.complete ? [s.account.balance.atomic] : []))
-      expect(new Set(complete)).toEqual(new Set(["100"]))
-    },
-  )
 
   /** Each step a sign-in posted, once per step. */
   const stepsOf = (states: EngineState[]) =>
@@ -558,6 +490,10 @@ describe("engine sign-in with a passkey that carries no tag", () => {
         fetchTokenInformation: () =>
           Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
       },
+      requests: {
+        add: () => Promise.resolve(),
+        cancel: () => Promise.resolve(),
+      } as unknown as PaymentsDeps["requests"],
       resolveTag: () => Promise.resolve({ status: "notFound" }),
       tag,
       networkId: ROLLUP,
@@ -660,6 +596,7 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    { method: "readScan", params: '{"text":"bob"}', value: { kind: "searchTag", tag: "bob" } },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
     const page = (open = running(holding(account())))
     await page.settled()
@@ -866,63 +803,29 @@ describe("engine payments", () => {
     })
   })
 
-  it("reads the balance and the activity again once an Operation ends, ahead of their cadence", async () => {
+  it("reads the balance again once an Operation ends, ahead of the scan's cadence", async () => {
     vi.useFakeTimers()
-    const figures = [ATOMIC, 7n]
-    const list = memoryStore<EngineActivity>({ items: [], complete: false })
-    const sent: ActivityItem = {
-      id: SENT.txHash,
-      ts: 1,
-      direction: "out",
-      pending: false,
-      kind: "transfer",
-      state: "success",
-      counterparty: { tag: "bob" },
-    }
-    let chain: ActivityItem[] = []
+    const figure = memoryStore<EngineBalance | undefined>({ ...DAI, complete: true })
     const ops = memoryStore<readonly OperationRecord[]>([
       { operationId: "send-1", state: "sent" } as OperationRecord,
     ])
     const held = account({
       running: ops.readonly,
-      balance: () =>
-        Promise.resolve({ atomic: figures.shift() ?? 7n, symbol: "DAI", decimals: 18 }),
-      activity: activity(list.readonly, () => list.set({ items: chain, complete: true })),
+      balance: figure.readonly,
+      refresh: async () => figure.set({ ...DAI, atomic: "7", complete: true }),
     })
     const page = (open = running(holding(held)))
     await vi.advanceTimersByTimeAsync(0)
     await page.request("signIn", SIGN_IN)
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()?.atomic).toBe(ATOMIC.toString())
-    expect(page.states.at(-1)?.account?.activity).toEqual({ items: [], complete: true })
-    chain = [sent]
     ops.set([])
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()?.atomic).toBe("7")
-    expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
   })
 })
 
 describe("engine lifecycle", () => {
-  it("pauses the balance's poll while the app is in the background, and reads it once on return", async () => {
-    vi.useFakeTimers()
-    let reads = 0n
-    const held = account({
-      balance: () => Promise.resolve({ atomic: ++reads, symbol: "DAI", decimals: 18 }),
-    })
-    const page = (open = running(holding(held)))
-    await vi.advanceTimersByTimeAsync(0)
-    await page.request("signIn", SIGN_IN)
-    await vi.advanceTimersByTimeAsync(0)
-    page.hear("background")
-    const hidden = BigInt(page.balance()!.atomic)
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(page.balance()?.atomic).toBe(hidden.toString())
-    page.hear("foreground")
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(page.balance()?.atomic).toBe((hidden + 1n).toString())
-  })
-
   it.each([
     { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },

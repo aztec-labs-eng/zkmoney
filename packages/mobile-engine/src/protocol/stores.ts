@@ -1,4 +1,6 @@
 // The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
+import type { EngineActivity } from "./activity"
+import type { EngineContacts } from "./contacts"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 
 /**
@@ -28,6 +30,8 @@ export interface BridgedStores {
   operations: RecordsView<OperationView>
   /** The payment the page runs, or ran last. Undefined before the first. */
   paymentRun: PaymentRun | undefined
+  activity: EngineActivity
+  contacts: EngineContacts
 }
 
 export type StoreName = keyof BridgedStores

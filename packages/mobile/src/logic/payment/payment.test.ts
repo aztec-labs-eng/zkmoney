@@ -15,6 +15,7 @@ import {
   followPayment,
   holdsNext,
   INCLUDED_WAIT_MS,
+  linkConfirmation,
   onWallet,
   paymentFigure,
   paymentNotice,
@@ -23,6 +24,7 @@ import {
   paymentSince,
   queuePayment,
   SENT_NOTE_MS,
+  shownLink,
   sheetBeat,
   SLOW_PREPARING_MS,
   slowFor,
@@ -47,7 +49,8 @@ const transfer: ActivityItem = {
   ts: NOW,
   direction: "out",
   pending: false,
-  amount: { atomic: "25000000", decimals: 6 },
+  title: "@leo",
+  amount: "-$25.00",
   tx: { hash: HASH, url: "https://explorer.test/tx" },
   kind: "transfer",
   state: "success",
@@ -68,7 +71,7 @@ test("the sheet follows only a payment that began after it asked for one", () =>
   assert.equal(paymentSince(ours, NOW), ours)
 })
 
-test("Wallet carries a send once the passkey answered, and a paylink once the node has it", () => {
+test("Wallet carries a payment once the passkey answered", () => {
   const cases: [EnginePayment, boolean][] = [
     [at("preparing"), false],
     [at("passkey"), false],
@@ -81,10 +84,12 @@ test("Wallet carries a send once the passkey answered, and a paylink once the no
     [failed("passkey"), false],
     [failed("proving"), true],
     [failed("sent"), true],
-    [at("proving", {}, LINK), false],
-    [at("sending", {}, LINK), false],
+    [at("passkey", {}, LINK), false],
+    [at("proving", {}, LINK), true],
+    [at("sending", {}, LINK), true],
     [at("sent", { txHash: HASH }, LINK), true],
-    [failed("proving", LINK), false],
+    [failed("passkey", LINK), false],
+    [failed("proving", LINK), true],
     [failed("sent", LINK), true],
   ]
   for (const [payment, carried] of cases)
@@ -245,6 +250,36 @@ test("the sheet's beat is the payment's step, and stays on Sending once the node
   assert.equal(sheetBeat(failed("passkey")), "passkey")
 })
 
+test("a paylink's sheet reads it pending until its block, and failed once the node drops it", () => {
+  // The reply with the link can come before the page posts that the node has it.
+  assert.equal(linkConfirmation(at("sending", {}, LINK)), "pending")
+  assert.equal(linkConfirmation(at("sent", { txHash: HASH }, LINK)), "pending")
+  // Past five minutes with no block, the page still watches it.
+  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: false }, LINK)), "pending")
+  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: true }, LINK)), "confirmed")
+  assert.equal(linkConfirmation(failed("sent", LINK)), "failed")
+  assert.equal(linkConfirmation(MINED), undefined)
+  assert.equal(linkConfirmation(undefined), undefined)
+})
+
+test("a paylink's sheet shows its link once the passkey answered, until it lands or fails", () => {
+  const URL = "https://wallet.test/link#p1"
+  const named = { ...LINK, url: URL }
+  for (const step of ["preparing", "passkey"] as const)
+    assert.equal(shownLink(at(step, {}, named)), undefined, step)
+  for (const step of ["proving", "sending"] as const)
+    assert.equal(shownLink(at(step, {}, named)), URL)
+  assert.equal(shownLink(at("sent", { txHash: HASH }, named)), URL)
+  assert.equal(shownLink(at("settled", { txHash: HASH, inBlock: true }, named)), URL)
+  // A failure after the passkey answered is the link's, which the sheet says didn't go through.
+  assert.equal(shownLink(failed("proving", named)), URL)
+  assert.equal(shownLink(failed("passkey", named)), undefined)
+  // A page that names no link early leaves the sheet waiting for its reply.
+  assert.equal(shownLink(at("proving", {}, LINK)), undefined)
+  assert.equal(shownLink(at("proving", { url: URL })), undefined)
+  assert.equal(shownLink(undefined), undefined)
+})
+
 test("a slow Preparing says how long it has run, from 20 s on", () => {
   const since = NOW - SLOW_PREPARING_MS
   assert.equal(slowFor("preparing", since + 1, NOW), undefined)
@@ -270,6 +305,14 @@ test("Wallet's notice names the beat while the page proves and sends", () => {
   })
   assert.equal(paymentNotice(at("passkey"), NOTHING, false, NOW), undefined)
   assert.equal(paymentNotice(undefined, NOTHING, false, NOW), undefined)
+  // A paylink's sheet can close once its link shows, and Wallet carries it from there, payee-less.
+  assert.deepEqual(paymentNotice(at("proving", {}, LINK), NOTHING, false, NOW), {
+    kind: "running",
+    beat: "proving",
+    paused: false,
+    amount: "$25.00",
+  })
+  assert.equal(paymentNotice(at("passkey", {}, LINK), NOTHING, false, NOW), undefined)
   // As the sheet showed it, with its thousands.
   const large = at("proving", {}, { ...SEND, amount: "1234.50" })
   assert.equal(paymentNotice(large, NOTHING, false, NOW)?.amount, "$1,234.50")
@@ -310,8 +353,11 @@ test("a send's row leads Wallet's activity from its proof until the page lists i
     tone: "pending",
   })
   assert.equal(paymentRow(at("passkey"), NOTHING, NOW), undefined)
-  // No second row once the page lists the transfer.
+  // No second row once the page lists the transfer, or the Operation's row before its hash.
   assert.equal(paymentRow(SENT, LISTED, NOW), undefined)
+  const proving = at("proving", { operationId: "send-1" })
+  const operationRow = { ...transfer, id: "send-1", pending: true, state: "pending" } as const
+  assert.equal(paymentRow(proving, { items: [operationRow], complete: true }, NOW), undefined)
   assert.equal(paymentRow(at("sent", { txHash: HASH }, LINK), NOTHING, NOW), undefined)
 })
 
@@ -352,17 +398,20 @@ test("a payment follows the page's run until its Operation holds the transaction
   assert.equal(paymentOf(undefined, undefined, sentAt, NOW), undefined)
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
+    operationId: "send-1",
     step: "proving",
     since: RUN.since,
   })
   assert.deepEqual(paymentOf(RUN, op("sent"), sentAt, NOW), {
     ...SEND,
+    operationId: "send-1",
     step: "sent",
     since: sentAt,
     txHash: HASH,
   })
   assert.deepEqual(paymentOf(RUN, op("settled", { endedAt: NOW }), sentAt, NOW), {
     ...SEND,
+    operationId: "send-1",
     step: "settled",
     since: NOW,
     txHash: HASH,
@@ -372,6 +421,7 @@ test("a payment follows the page's run until its Operation holds the transaction
     paymentOf(RUN, op("failed", { endedAt: NOW, failure: { code: "tx.dropped" } }), sentAt, NOW),
     {
       ...SEND,
+      operationId: "send-1",
       step: "failed",
       since: NOW,
       during: "sent",
@@ -392,6 +442,7 @@ test("a payment gives up on its block five minutes after the node has it, and ke
   } as const
   assert.deepEqual(paymentOf(link, op("sent", { flow: "paylink-create" }), sentAt, NOW), {
     ...LINK,
+    operationId: "send-1",
     url: link.url,
     step: "settled",
     since: NOW,
@@ -452,7 +503,13 @@ test("the payment Store joins the run with its own Operation alone, and moves on
     })
     assert.equal(payment.get()?.step, "proving")
     operations.set({ records: [op("sent")], loaded: true, failed: false })
-    assert.deepEqual(payment.get(), { ...SEND, step: "sent", since: NOW, txHash: HASH })
+    assert.deepEqual(payment.get(), {
+      ...SEND,
+      operationId: "send-1",
+      step: "sent",
+      since: NOW,
+      txHash: HASH,
+    })
     mock.timers.tick(INCLUDED_WAIT_MS)
     assert.deepEqual(
       seen.map((p) => p && [p.step, "inBlock" in p && p.inBlock]),

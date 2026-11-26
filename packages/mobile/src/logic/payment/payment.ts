@@ -40,6 +40,8 @@ export type EnginePayment = {
   url?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
+  /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
+  operationId?: string
 } & (
   | {
       step: PaymentRunningStep
@@ -90,6 +92,7 @@ export function paymentOf(
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
     ...(run.url && { url: run.url }),
+    ...(operation && { operationId: operation.operationId }),
   }
   const txHash = operation?.txHash
   if (operation && operation.state !== "local" && txHash) {
@@ -190,14 +193,20 @@ const reached = (payment: EnginePayment) =>
   payment.step === "failed" ? payment.during : payment.step
 
 /**
- * Wallet carries the payment, and its sheet has closed: a send once the passkey has answered, and
- * a paylink once the node has it, since its sheet holds the link until then.
+ * Wallet carries the payment once the passkey has answered: a send's sheet closes then, and a
+ * paylink's sheet shows its link and leaves the rest to Wallet once it closes.
  */
 export function onWallet(payment: EnginePayment): boolean {
   const step = reached(payment)
-  if (payment.kind === "createPaylink") return step === "sent" || step === "settled"
   return step !== "preparing" && step !== "passkey"
 }
+
+/**
+ * The link a paylink's sheet shows, from when the passkey has answered, as the web wallet does. The
+ * create named it before the passkey asked, and it stays the same link once the node has it.
+ */
+export const shownLink = (payment: EnginePayment | undefined) =>
+  payment?.kind === "createPaylink" && onWallet(payment) ? payment.url : undefined
 
 /**
  * The page takes no payment until the last one's transaction is in a block, or the payment failed.
@@ -276,11 +285,27 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
-/** The page lists the payment's transaction in its activity. */
+/** Where a paylink stands once its sheet shows the link. */
+export type LinkConfirmation = "pending" | "confirmed" | "failed"
+
+/**
+ * A paylink's standing, from the payment that made it: pending until its transaction is in a block,
+ * also past the five minutes after which the page still watches it, and failed once its Operation
+ * failed. Nothing for a payment that is no paylink.
+ */
+export function linkConfirmation(payment: EnginePayment | undefined): LinkConfirmation | undefined {
+  if (payment?.kind !== "createPaylink") return undefined
+  if (payment.step === "failed") return "failed"
+  return payment.step === "settled" && payment.inBlock ? "confirmed" : "pending"
+}
+
+/** The page lists the payment in its activity: its Operation's row, or its transaction's. */
 const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
-  "txHash" in payment &&
-  !!payment.txHash &&
-  !!activity?.items.some((item) => item.tx?.hash === payment.txHash)
+  !!activity?.items.some(
+    (item) =>
+      (payment.operationId !== undefined && item.id === payment.operationId) ||
+      ("txHash" in payment && !!payment.txHash && item.tx?.hash === payment.txHash),
+  )
 
 /** Who and what a payment's words name. */
 export interface PaymentAbout {

@@ -3,11 +3,12 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import type { ActivityItem, EngineState } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { paymentNotice, paymentRow } from "../payment/payment.ts"
 import { copy } from "./demo.copy.ts"
 import { createDemoEngineClient, REFUSED, STEPS, type DemoClock } from "./demoEngine.ts"
-import { ACCOUNT, FAILING_TAG, PEOPLE } from "./demoState.ts"
+import { ACCOUNT, FAILING_TAG, figureOf, PEOPLE, titleOf } from "./demoState.ts"
+import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = Date.UTC(2026, 10, 23, 12)
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -50,7 +51,7 @@ function demo() {
   return { client, tick, account, steps }
 }
 
-const balanceOf = (state: EngineState | undefined) => BigInt(state!.account!.balance!.atomic)
+const balanceOf = (state: WalletState | undefined) => BigInt(state!.account!.balance!.atomic)
 
 /** Every link the demo shows: on a host that resolves nowhere, with no name or address in it. */
 function assertDemoLink(url: string) {
@@ -91,7 +92,8 @@ test("a send runs its steps on timers, answers once the node would have it, then
       ts: 0,
       direction: "out",
       pending: false,
-      amount: { atomic: "24000000000000000000", decimals: 18 },
+      title: titleOf("ada-lumen"),
+      amount: figureOf("24.00", "-"),
       kind: "transfer",
       state: "success",
       counterparty: { tag: "ada-lumen", address: PEOPLE[0]!.address },
@@ -101,6 +103,19 @@ test("a send runs its steps on timers, answers once the node would have it, then
   // Wallet shows the landed transfer's row alone, not the payment's beside it.
   assert.equal(paymentRow(client.payment.get(), account().activity, NOW), undefined)
   assert.equal(account().contacts!.recent[0], "ada-lumen")
+})
+
+test("a demo paylink carries its link from its first step, the one its reply holds", async () => {
+  const { client, tick } = demo()
+  const reply = client.requestSigned("createPaylink", { amount: "5.00" })
+  await tick()
+  const early = client.payment.get()?.url
+  assert.ok(early)
+  assertDemoLink(early)
+  await tick(STEPS.length)
+  const answer = await reply
+  assert.ok(answer.ok)
+  assert.equal(answer.value.url, early)
 })
 
 test("the passkey step is simulated: the demo has no module to ask, and steps through it", async () => {
