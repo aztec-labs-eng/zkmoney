@@ -14,6 +14,7 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - sirasistant: &sirasistant "U04HT16PGP4"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -36,3 +37,12 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2285: the Savings page held two savings-balance elements at once on one CI run, and the strict locator refused
+  # them. On another (CI3 5347d6c51fe50010) the warm-up's first Savings load showed no savings balance within 240 s,
+  # though a cold load in CI's container takes about 20 s. Both reruns passed. Remove this entry once the deflake finds
+  # why two Home trees were in the DOM and why the warm-up load stalled.
+  - regex: 'web-wallet test/browser/sheetScrollLock\.browser\.mjs'
+    error_regex: 'strict mode violation: getByTestId\(''savings-balance''\) resolved to 2 elements|waiting for getByTestId\(''savings-balance''\) to be visible'
+    retry: true
+    channel: *ci_channel
+    owners: [*sirasistant]

@@ -149,8 +149,10 @@ describe("demo flag", () => {
 
 describe("explorer links", () => {
   const l1TxUrl = async () =>
-    (await import("../../src/ui/detailRows")).l1Links({ config: (await bootConfig()).config, demo })
-      .l1TxUrl
+    (await import("../../src/ui/parts/detailRows")).l1Links({
+      config: (await bootConfig()).config,
+      demo,
+    }).l1TxUrl
 
   it("links L1 hashes in demo mode, where the chain carries no explorer", async () => {
     window.history.replaceState({}, "", "/?demo=activity")

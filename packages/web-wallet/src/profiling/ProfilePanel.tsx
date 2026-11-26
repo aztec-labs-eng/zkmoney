@@ -21,7 +21,7 @@ import { serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
 import { useSession } from "../session/session"
-import { useDomEffect } from "../ui/useDomEffect"
+import { useDomEffect } from "../ui/parts/useDomEffect"
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 /** The factory, the table and the subsidy as the wallet reads them for a sweep route. */
 import { describe, expect, it, vi } from "vitest"
-import { ForwardingTableAbi, SipaIntent } from "@oxide/l1-contracts"
+import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
   ContractFunctionRevertedError,
   createPublicClient,

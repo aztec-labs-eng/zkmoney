@@ -3,7 +3,7 @@ import {
   findMigrationFeature,
   type DeploymentFeature,
   type MigrationFeature,
-} from "@oxide/l1-contracts/migration.js"
+} from "@obsidion/l1-contracts/migration.js"
 import type { Address } from "viem"
 
 export type { MigrationFeature }

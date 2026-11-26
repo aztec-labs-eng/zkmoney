@@ -1,0 +1,35 @@
+{
+  "name": "@obsidion/resolver-lib",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The TypeScript mirror of the resolver circuit's stealth resolution: the shared secret, the recipient hash and the recovery address",
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/l1-contracts": "workspace:*",
+    "@oxide/oxide-lib": "workspace:*",
+    "secp256k1": "^5.0.1"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@obsidion/oxide-build": "workspace:*",
+    "@types/node": "^22.19.6",
+    "@types/secp256k1": "^4.0.6",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}

@@ -19,7 +19,7 @@ import type {
 } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts"
+import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { type Address, parseAbi } from "viem"
 
 import { createL1PublicClient } from "./clients.js"

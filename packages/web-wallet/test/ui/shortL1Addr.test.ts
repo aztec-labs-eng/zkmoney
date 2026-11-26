@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { shortL1Addr } from "../../src/ui/format"
+import { shortL1Addr } from "../../src/ui/parts/format"
 
 describe("shortL1Addr", () => {
   it("checksums and keeps MetaMask's 7 leading and 5 trailing characters", () => {

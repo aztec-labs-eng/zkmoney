@@ -14,12 +14,12 @@ vi.mock("../../../src/config/env", () => ({
     ),
   }),
 }))
-vi.mock("../../../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../src/ui/PxeBoot", () => ({
+vi.mock("../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
+vi.mock("../../../src/ui/shell/PxeBoot", () => ({
   usePxeBoot: () => ({ bootStatus: h.bootStatus }),
 }))
 
-const { InvitationChrome } = await import("../../../src/features/onboarding/InvitationChrome")
+const { InvitationChrome } = await import("../../../src/ui/onboarding/InvitationChrome")
 const config = () =>
   ({
     endpoints: Object.fromEntries(

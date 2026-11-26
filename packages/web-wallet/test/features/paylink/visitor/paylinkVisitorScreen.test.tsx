@@ -71,13 +71,13 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   useLocation: () => ({ state: route.state }),
 }))
-vi.mock("../../../../src/features/paylink/ClaimProgressModal", () => ({
+vi.mock("../../../../src/ui/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: ({ record }: { record: { localId: string } }) => (
     <div data-testid="receipt">{record.localId}</div>
   ),
   hasClaimReceipt: (record: { phase: string }) => record.phase === "done",
 }))
-vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
+vi.mock("../../../../src/ui/shell/NotificationsBell/NotificationsBell", () => ({
   NotificationsBell: (props: typeof bell) => {
     Object.assign(bell, props)
     return <div data-testid="bell" />
@@ -86,10 +86,10 @@ vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
 vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   cashOutLink: vi.fn(),
 }))
-vi.mock("../../../../src/ui/screens/WithdrawalDetailModal", () => ({
+vi.mock("../../../../src/ui/withdraw/WithdrawalDetailModal", () => ({
   withdrawalStatus: () => ({ label: "Releasing on Ethereum", badge: "pending" }),
 }))
-vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
+vi.mock("../../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({
     actions,
     children,
@@ -103,7 +103,7 @@ vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
     </div>
   ),
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", () => ({
+vi.mock("../../../../src/ui/onboarding/OnboardingScreen/OnboardingScreen", () => ({
   OnboardingScreen: ({
     inviteHeader,
     onExit,
@@ -119,7 +119,7 @@ vi.mock("../../../../src/features/onboarding/OnboardingScreen/OnboardingScreen",
     </div>
   ),
 }))
-vi.mock("../../../../src/features/paylink/ClaimToL1Modal", () => ({
+vi.mock("../../../../src/ui/paylink/ClaimToL1Modal", () => ({
   ClaimToL1Modal: ({
     onClose,
     onClaimInstead,
@@ -154,9 +154,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { PaylinkVisitorScreen } = await import(
-  "../../../../src/features/paylink/PaylinkVisitorScreen"
-)
+const { PaylinkVisitorScreen } = await import("../../../../src/ui/paylink/PaylinkVisitorScreen")
 const { closeTestSession, pageRoot } = await import("../../../support/page")
 const { testAnalytics } = await import("../../../support/analytics")
 const { openTestSession } = await import("../../../support/session")

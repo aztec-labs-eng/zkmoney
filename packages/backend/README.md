@@ -33,7 +33,7 @@ pnpm script:remove-jwk      # Remove specific JWK key
 
 ## Images
 
-`Dockerfile.service` builds any service in `images.json` (entry point, kind, migrations and size ceiling per service); the deploy workflows read that file for their build and roll matrices. `Dockerfile.service.dockerignore` filters the repository-root build context.
+`Dockerfile.service` builds any service in `images.json` (entry point, kind, migrations and size ceiling per service); the deploy workflows read that file for their build and roll matrices. `Dockerfile.service.dockerignore` filters the repository-root build context. A service whose image needs another recipe names it in `dockerfile` and `target`: the Oxide periphery services (oxide-relayer, resolver-service, l1-observer) build from `Dockerfile.oxide-periphery`, which keeps each one's runtime as Oxide ran it.
 
 ## Contract deployment and the local sandbox
 

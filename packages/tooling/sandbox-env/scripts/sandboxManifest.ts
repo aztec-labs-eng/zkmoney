@@ -6,7 +6,6 @@ import {
   SKY_ROLES,
   bridgeUnderlying,
   extractPinnedOxideEnvTuple,
-  oxideManifestEntries,
   oxideManifestGroups,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -17,80 +16,26 @@ const ZERO_L1 = "0x" + "0".repeat(40)
 const FULL_SHA = /^[0-9a-f]{40}$/
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
-/** One bridge of a deployment, with the deployment's fields beside its own. */
-type SandboxDeployment = Record<string, unknown> & { portal: string }
+/** One bridge of a deployment: the fields of the bridge alone. */
+type SandboxBridgeEntry = Record<string, unknown> & { portal: string }
 
-/** The sandbox edits one entry per bridge, a schema 4 document; it serves {@link sandboxManifestDocument}. */
-interface SandboxManifest {
-  schemaVersion: "4"
+/** A schema 5 deployment: its own fields and its bridges. */
+export type SandboxDeployment = Record<string, unknown> & {
+  label: string
+  bridges: SandboxBridgeEntry[]
+}
+
+/** The manifest the sandbox writes and serves, a schema 5 document. */
+export interface SandboxManifest {
+  schemaVersion: "5"
   deployments: SandboxDeployment[]
 }
 
-/** The fields one bridge of a schema 5 deployment carries; the rest are the deployment's. */
-const BRIDGE_FIELDS = new Set([
-  "bridgeId",
-  "deployedAtBlock",
-  "token",
-  "underlying",
-  "portal",
-  "l2Token",
-  "fpcFunder",
-  "fpcBeneficiary",
-  "fpcBeneficiarySalt",
-  "proverSubsidy",
-  "withdrawalSubsidy",
-  "plainWithdrawalExecutor",
-  "stablecoinWithdrawalExecutor",
-  "stablecoinWithdrawalSubsidy",
-  "firstProverProofSubmitter",
-  "frozenNotesRefundVerifier",
-  "frozenDepositsRefundVerifier",
-  "unprocessedDepositRefundVerifier",
-  "frozenNotesRefundVkSha256",
-  "frozenDepositsRefundVkSha256",
-  "unprocessedDepositRefundVkSha256",
-  "depositSubsidy",
-])
-
-const sharedFields = (entry: SandboxDeployment): [string, unknown][] =>
-  Object.entries(entry).filter(([key]) => !BRIDGE_FIELDS.has(key))
-
-const bridgeFields = (entry: SandboxDeployment): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(entry).filter(([key]) => BRIDGE_FIELDS.has(key)))
-
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
-/**
- * The manifest the sandbox serves: schema 5, the entries of one label as the bridges of one deployment, in entry
- * order. The entries of a label must agree on every deployment field.
- */
-export function sandboxManifestDocument(manifest: SandboxManifest): {
-  schemaVersion: "5"
-  deployments: Record<string, unknown>[]
-} {
-  const groups = new Map<unknown, SandboxDeployment[]>()
-  for (const entry of manifest.deployments) {
-    groups.set(entry.label, [...(groups.get(entry.label) ?? []), entry])
-  }
-  return {
-    schemaVersion: "5",
-    deployments: [...groups.values()].map((entries) => {
-      const shared = Object.fromEntries(sharedFields(entries[0]!))
-      for (const entry of entries.slice(1)) {
-        const differs = sharedFields(entry).find(([key, value]) => !same(shared[key], value))
-        if (differs || sharedFields(entry).length !== Object.keys(shared).length) {
-          throw new Error(
-            `sandbox deployment ${String(entry.label)}: bridge ${entry.portal} disagrees with ` +
-              `${entries[0]!.portal} on ${differs?.[0] ?? "its deployment fields"}`,
-          )
-        }
-      }
-      return {
-        ...shared,
-        bridges: entries.map(bridgeFields),
-      }
-    }),
-  }
+const deploymentFields = (deployment: SandboxDeployment): Record<string, unknown> => {
+  const { bridges: _bridges, ...fields } = deployment
+  return fields
 }
 
 /** One forwarding-table row's Portal and the periphery bound to it. */
@@ -109,6 +54,9 @@ export type SandboxBridgeOutputs = {
   /** The Portal's second executor and the subsidy that relays its withdrawals: the fee token's bridge has them. */
   stablecoinWithdrawalExecutor?: string
   stablecoinWithdrawalSubsidy?: string
+  /** The bridge's FPC funder and first-prover gadget, where a root deployed them. */
+  fpcFunder?: string
+  firstProverProofSubmitter?: string
 }
 
 /** Contracts that serve bridges beside their Portals, as oxide's deployment entry lists them. */
@@ -179,6 +127,8 @@ export type OxideSandboxOutputs = {
   plainWithdrawalExecutor: string
   stablecoinWithdrawalExecutor?: string
   stablecoinWithdrawalSubsidy?: string
+  fpcFunder?: string
+  firstProverProofSubmitter?: string
   operationExecutor: string
   registrationController?: string
   namePortal?: string
@@ -204,6 +154,8 @@ interface SandboxDeploymentMeta {
   ensDomain: string
   ensNode: string
   resolverGatewayUrl: string
+  /** The resolver operator's record owner. */
+  resolverOperator: string
   accountServiceUrl: string
   fpcBeneficiary: string
   fpcBeneficiarySalt: string
@@ -267,6 +219,8 @@ const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs =>
   plainWithdrawalExecutor: outputs.plainWithdrawalExecutor,
   stablecoinWithdrawalExecutor: outputs.stablecoinWithdrawalExecutor,
   stablecoinWithdrawalSubsidy: outputs.stablecoinWithdrawalSubsidy,
+  fpcFunder: outputs.fpcFunder,
+  firstProverProofSubmitter: outputs.firstProverProofSubmitter,
 })
 
 /** Every bridge of the deployment, the fee token's last. */
@@ -276,13 +230,14 @@ export const deploymentBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOu
 ]
 
 /**
- * The deployment's entries, one per bridge. The fee token's bridge is last, so a reader that takes the newest entry
- * finds the bridge that registrations settle in.
+ * The schema 5 deployment of the outputs: the deployment's fields, and one entry per bridge with the fields of that
+ * bridge. The fee token's bridge is last, so a reader that takes the newest bridge finds the one registrations settle
+ * in.
  */
 export function sandboxDeployment(
   outputs: OxideSandboxOutputs,
   meta: SandboxDeploymentMeta,
-): SandboxDeployment[] {
+): SandboxDeployment {
   const now = new Date().toISOString()
   const gitSha = (meta.gitSha ?? "").toLowerCase()
   const label = meta.label ?? SANDBOX_LABEL
@@ -295,7 +250,7 @@ export function sandboxDeployment(
     const unknown = Object.values(feature.bridges).find((row) => !keys.has(row))
     if (unknown) throw new Error(`feature ${key} binds ${unknown}, which is no bridge of ${label}`)
   }
-  const shared = {
+  return {
     label,
     deployedAt: now,
     updatedAt: now,
@@ -351,36 +306,37 @@ export function sandboxDeployment(
     ensDomain: meta.ensDomain,
     ensNode: meta.ensNode,
     resolverGatewayUrl: meta.resolverGatewayUrl,
+    resolverOperator: meta.resolverOperator,
     accountServiceUrl: meta.accountServiceUrl,
+    bridges: bridges.map((bridge) => ({
+      portal: bridge.portal,
+      bridgeId: bridgeId(bridge.key, label),
+      deployedAtBlock: bridge.deployedAtBlock ?? meta.deployedAtBlock,
+      token: bridge.token,
+      underlying: bridge.token,
+      l2Token: bridge.l2Token,
+      frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier ?? ZERO_L1,
+      frozenDepositsRefundVerifier: outputs.frozenDepositsRefundVerifier ?? ZERO_L1,
+      unprocessedDepositRefundVerifier: outputs.unprocessedDepositRefundVerifier ?? ZERO_L1,
+      frozenNotesRefundVkSha256: bareHex(meta.frozenNotesRefundVkSha256, 64),
+      frozenDepositsRefundVkSha256: bareHex(meta.frozenDepositsRefundVkSha256, 64),
+      unprocessedDepositRefundVkSha256: bareHex(meta.unprocessedDepositRefundVkSha256, 64),
+      depositSubsidy: requireContract(bridge, "depositSubsidy"),
+      withdrawalSubsidy: requireContract(bridge, "withdrawalSubsidy"),
+      proverSubsidy: requireContract(bridge, "proverSubsidy"),
+      plainWithdrawalExecutor: requireContract(bridge, "plainWithdrawalExecutor"),
+      ...stablecoinContracts(bridge),
+      ...optional("firstProverProofSubmitter", bridge.firstProverProofSubmitter),
+      // The relayer's manifest reader requires the key; a deployment without a root has no FPCFunder.
+      fpcFunder: bridge.fpcFunder ?? ZERO_L1,
+      fpcBeneficiary: meta.fpcBeneficiary,
+      fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
+    })),
   }
-  return bridges.map((bridge) => ({
-    portal: bridge.portal,
-    ...shared,
-    bridgeId: bridgeId(bridge.key, label),
-    deployedAtBlock: bridge.deployedAtBlock ?? meta.deployedAtBlock,
-    token: bridge.token,
-    underlying: bridge.token,
-    l2Token: bridge.l2Token,
-    frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier ?? ZERO_L1,
-    frozenDepositsRefundVerifier: outputs.frozenDepositsRefundVerifier ?? ZERO_L1,
-    unprocessedDepositRefundVerifier: outputs.unprocessedDepositRefundVerifier ?? ZERO_L1,
-    frozenNotesRefundVkSha256: bareHex(meta.frozenNotesRefundVkSha256, 64),
-    frozenDepositsRefundVkSha256: bareHex(meta.frozenDepositsRefundVkSha256, 64),
-    unprocessedDepositRefundVkSha256: bareHex(meta.unprocessedDepositRefundVkSha256, 64),
-    depositSubsidy: requireContract(bridge, "depositSubsidy"),
-    withdrawalSubsidy: requireContract(bridge, "withdrawalSubsidy"),
-    proverSubsidy: requireContract(bridge, "proverSubsidy"),
-    plainWithdrawalExecutor: requireContract(bridge, "plainWithdrawalExecutor"),
-    ...stablecoinContracts(bridge),
-    // The relayer's manifest reader requires the key; the sandbox runs no FPCFunder.
-    fpcFunder: ZERO_L1,
-    fpcBeneficiary: meta.fpcBeneficiary,
-    fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
-  }))
 }
 
 export function sandboxManifest(deployments: SandboxDeployment[]): SandboxManifest {
-  return { schemaVersion: "4", deployments }
+  return { schemaVersion: "5", deployments }
 }
 
 const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
@@ -392,69 +348,78 @@ const MUTABLE_FIELDS = new Set([
   "enclaveUrl",
   "pcr0",
   "resolverGatewayUrl",
+  "resolverOperator",
   "accountServiceUrl",
   "relayerAddress",
   "firstProverProofSubmitter",
 ])
 const SENTINEL_FIELDS = new Set(["namePortal", "zkTranscriptLib", "ensDomain", "ensNode"])
 
-function assertFrozenFields(previous: SandboxDeployment, next: SandboxDeployment): void {
+function assertFrozenFields(
+  previous: Record<string, unknown>,
+  next: Record<string, unknown>,
+  what: string,
+): void {
   for (const key of Object.keys(previous)) {
     if (MUTABLE_FIELDS.has(key) || same(previous[key], next[key])) continue
     if (SENTINEL_FIELDS.has(key) && isZero(previous[key])) continue
     throw new Error(
-      `sandbox deployment ${next.portal} republish moves frozen field ${key} ` +
+      `sandbox ${what} republish moves frozen field ${key} ` +
         `(${JSON.stringify(previous[key])} → ${JSON.stringify(next[key])})`,
     )
   }
 }
 
-/** Whether two entries are bridges of one deployment. */
-const sameDeployment = (a: SandboxDeployment, b: SandboxDeployment): boolean =>
-  sharedFields(a).every(([key, value]) => MUTABLE_FIELDS.has(key) || same(value, b[key]))
+const hasPortal = (deployment: SandboxDeployment, portal: string): boolean =>
+  deployment.bridges.some((bridge) => sameAddress(bridge.portal, portal))
 
 /**
- * The manifest with `entry` replacing the entry of its portal in place, or appended. The other bridges of its label
- * take its deployment fields, keeping the deployment's first `deployedAt`.
+ * The manifest with `deployment` replacing the deployment of its label in place, or appended. A republish keeps every
+ * bridge, the deployment's first `deployedAt`, and every frozen field; a bridge belongs to one deployment.
  */
 export function upsertDeployment(
   manifest: SandboxManifest,
-  entry: SandboxDeployment,
+  deployment: SandboxDeployment,
 ): SandboxManifest {
-  const others = manifest.deployments.filter((d) => !sameAddress(d.portal, entry.portal))
-  // A label is one deployment, with one bridge per token.
-  const sameLabel = others.find(
-    (d) =>
-      d.label === entry.label &&
-      (!sameDeployment(d, entry) || sameAddress(String(d.token), String(entry.token))),
-  )
-  if (sameLabel) {
+  const previous = manifest.deployments.find((d) => d.label === deployment.label)
+  for (const bridge of deployment.bridges) {
+    const owner = manifest.deployments.find((d) => d !== previous && hasPortal(d, bridge.portal))
+    if (owner) {
+      throw new Error(
+        `sandbox deployment ${deployment.label} lists bridge ${bridge.portal} of deployment ${owner.label}`,
+      )
+    }
+  }
+  if (!previous) return sandboxManifest([...manifest.deployments, deployment])
+  if (!previous.bridges.some((bridge) => hasPortal(deployment, bridge.portal))) {
     throw new Error(
-      `sandbox deployment ${entry.portal} takes label ${String(entry.label)} from ${
-        sameLabel.portal
-      }`,
+      `sandbox deployment of ${deployment.bridges.at(-1)?.portal} takes label ${
+        deployment.label
+      } ` + `from the deployment of ${previous.bridges.at(-1)?.portal}`,
     )
   }
-  const previous = manifest.deployments.find((d) => sameAddress(d.portal, entry.portal))
-  if (previous) assertFrozenFields(previous, entry)
-  const deployedAt = (previous ?? others.find((d) => d.label === entry.label))?.deployedAt
-  const placed = deployedAt === undefined ? entry : { ...entry, deployedAt }
-  const shared = Object.fromEntries(sharedFields(placed))
-  const deployments = previous
-    ? manifest.deployments.map((d) => (d === previous ? placed : d))
-    : [...others, placed]
-  return sandboxManifest(
-    deployments.map((d) =>
-      d !== placed && d.label === entry.label
-        ? ({ ...shared, ...bridgeFields(d) } as SandboxDeployment)
-        : d,
-    ),
+  for (const bridge of previous.bridges) {
+    const next = deployment.bridges.find((b) => sameAddress(b.portal, bridge.portal))
+    if (!next) {
+      throw new Error(
+        `sandbox deployment ${deployment.label} republish drops bridge ${bridge.portal}`,
+      )
+    }
+    assertFrozenFields(bridge, next, `bridge ${next.portal}`)
+  }
+  assertFrozenFields(
+    deploymentFields(previous),
+    deploymentFields(deployment),
+    `deployment ${deployment.label}`,
   )
+  const placed = { ...deployment, deployedAt: previous.deployedAt }
+  return sandboxManifest(manifest.deployments.map((d) => (d === previous ? placed : d)))
 }
 
 /**
- * The manifest with `feature` (its bridges are bridge ids, as an entry lists them) as feature `id` of deployment `label`, on every bridge of the label. The label's other
- * features stay. `replaces` picks the label's features that `id` replaces, so a feature can move to a new id.
+ * The manifest with `feature` (its bridges are bridge ids, as a deployment lists them) as feature `id` of deployment
+ * `label`. The label's other features stay. `replaces` picks the label's features that `id` replaces, so a feature can
+ * move to a new id.
  */
 export function withDeploymentFeature(
   manifest: SandboxManifest,
@@ -463,12 +428,12 @@ export function withDeploymentFeature(
   feature: SandboxFeature,
   replaces: (id: string, feature: SandboxFeature) => boolean = () => false,
 ): SandboxManifest {
-  const entries = manifest.deployments.filter((d) => d.label === label)
-  if (entries.length === 0) throw new Error(`sandbox manifest has no deployment ${label}`)
-  const bridgeIds = new Set(entries.map((d) => d.bridgeId))
+  const deployment = manifest.deployments.find((d) => d.label === label)
+  if (!deployment) throw new Error(`sandbox manifest has no deployment ${label}`)
+  const bridgeIds = new Set(deployment.bridges.map((bridge) => bridge.bridgeId))
   const unknown = Object.values(feature.bridges).find((bridge) => !bridgeIds.has(bridge))
   if (unknown) throw new Error(`feature ${id} binds ${unknown}, which is no bridge of ${label}`)
-  const current = (entries[0]!.features ?? {}) as Record<string, SandboxFeature>
+  const current = (deployment.features ?? {}) as Record<string, SandboxFeature>
   const features = {
     ...Object.fromEntries(
       Object.entries(current).filter(([key, value]) => key !== id && !replaces(key, value)),
@@ -476,7 +441,7 @@ export function withDeploymentFeature(
     [id]: feature,
   }
   return sandboxManifest(
-    manifest.deployments.map((d) => (d.label === label ? { ...d, features } : d)),
+    manifest.deployments.map((d) => (d === deployment ? { ...d, features } : d)),
   )
 }
 
@@ -488,20 +453,9 @@ export function nextSandboxLabel(manifest: SandboxManifest): string {
   return `${SANDBOX_LABEL}-${n}`
 }
 
-/**
- * A manifest for the oxide reader. A schema 4 document — the sandbox's own, whose bridges share a label — reads as the
- * schema 5 document it serves.
- */
-export function readable(manifest: unknown): unknown {
-  const doc = manifest as Partial<SandboxManifest>
-  return doc?.schemaVersion === "4" && Array.isArray(doc.deployments)
-    ? sandboxManifestDocument(doc as SandboxManifest)
-    : manifest
-}
-
 /** The fee token's bridge of the newest deployment, where registrations settle; else its last bridge. */
 export function newestPortal(manifest: unknown): string {
-  const newest = oxideManifestGroups(readable(manifest)).at(-1) ?? []
+  const newest = oxideManifestGroups(manifest).at(-1) ?? []
   const feeBridge = newest.find(
     (entry) =>
       typeof entry.feeToken === "string" &&
@@ -512,6 +466,7 @@ export function newestPortal(manifest: unknown): string {
   return portal
 }
 
+/** The sandbox manifest at `path`, a schema 5 document. */
 export function readSandboxManifest(path: string): SandboxManifest {
   const resolved = resolve(path)
   if (!existsSync(resolved)) {
@@ -520,11 +475,17 @@ export function readSandboxManifest(path: string): SandboxManifest {
     )
   }
   const doc: unknown = JSON.parse(readFileSync(resolved, "utf8"))
-  return sandboxManifest(oxideManifestEntries(doc) as SandboxDeployment[])
+  oxideManifestGroups(doc)
+  if ((doc as { schemaVersion?: unknown }).schemaVersion !== "5") {
+    throw new Error(
+      `sandbox manifest at ${resolved} is not schema 5 — run the sandbox oxide deploy again`,
+    )
+  }
+  return doc as SandboxManifest
 }
 
 export function sandboxTuple(manifest: unknown, portal: string): OxideEnvTuple {
-  return extractPinnedOxideEnvTuple(readable(manifest), { portal }).tuple
+  return extractPinnedOxideEnvTuple(manifest, { portal }).tuple
 }
 
 export function sandboxPortal(

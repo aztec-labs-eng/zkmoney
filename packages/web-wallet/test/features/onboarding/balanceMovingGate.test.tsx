@@ -22,7 +22,7 @@ vi.mock(
 vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
-vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
+vi.mock("../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
 const { showErrorModal } = vi.hoisted(() => ({ showErrorModal: vi.fn() }))

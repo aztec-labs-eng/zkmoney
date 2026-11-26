@@ -12,7 +12,7 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const { PasskeyRefusal } = await import("../../../src/features/identity/PasskeyRefusal")
+const { PasskeyRefusal } = await import("../../../src/ui/identity/PasskeyRefusal")
 const errors = await import("@obsidion/passkey-web")
 const { stashClaimLink } = await import("@obsidion/front-core")
 const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")

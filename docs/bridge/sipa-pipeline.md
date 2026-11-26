@@ -118,7 +118,7 @@ flowchart TD
   end
 ```
 
-Three session tasks run the pipeline (`features/deposit/sipaTasks.ts`), and each runs one kind of pass. The runtime paces them all: a run returns the delay to its next run, a failed run backs off, and while the page is hidden each waits at least 12 s between runs.
+Three session tasks run the pipeline (`wallet-features/src/flows/deposit/sipaTasks.ts`), and each runs one kind of pass. The runtime paces them all: a run returns the delay to its next run, a failed run backs off, and while the page is hidden each waits at least 12 s between runs.
 
 | Task | Runs while | Pass | Cadence |
 |---|---|---|---|

@@ -11,7 +11,7 @@
 
 import { formatUnits, type Hash, type Hex } from "viem"
 import type { Holding } from "@obsidion/core/oxide"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
   type ScannedWithdrawEvent,
