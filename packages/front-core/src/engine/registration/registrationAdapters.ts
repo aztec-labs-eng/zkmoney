@@ -21,6 +21,7 @@ import type {
 import type { RegistrationStore } from "./registrations"
 import type { SipaDeposits } from "../deposits/sipaDeposits"
 import type { Turn } from "../store/turns"
+import type { ReadonlyStore } from "../store/store"
 import type { Page } from "../page/page"
 import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
@@ -129,7 +130,8 @@ export async function registrationAddressDeps(
 export async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
-  page: Pick<RegistrationPage, "config" | "chain"> & Pick<Page, "now">,
+  page: Pick<RegistrationPage, "config" | "chain"> &
+    Pick<Page, "now" | "platform"> & { config: { rpId: string } },
   networkId: string,
   own: {
     registrations: RegistrationStore
@@ -137,10 +139,17 @@ export async function registrationSessionDeps(
     accountRecord: AccountOf
     signup: Pick<SignupStash, "grantToken">
     page: { registrationTurn: Turn }
+    device: ReadonlyStore<{ passkeyMap: string | null }>
   },
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
+  // A sign-up backup is in the account's passkey set, so the registration installs it beside the root.
+  const backup = page.platform.identityMap.accountBackupFor(
+    own.device.get().passkeyMap,
+    page.config.rpId,
+    l2Address,
+  )
   return {
     ...(await registrationAddressDeps(
       handle,
@@ -155,6 +164,13 @@ export async function registrationSessionDeps(
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),
+    ...(backup && {
+      backup: {
+        pubkey: pubkeyToR1KeyArg(backup.pubkeyHex),
+        credentialId: backup.credentialId,
+        envelope: backup.envelope,
+      },
+    }),
     registrations: own.registrations,
     turn: own.page.registrationTurn,
     onStage,

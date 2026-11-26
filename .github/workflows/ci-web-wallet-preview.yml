@@ -213,6 +213,8 @@ jobs:
           VITE_BACKUP_PASSKEY_SETTINGS:
             ${{ (needs.guard.outputs.target == 'staging' ||
             vars.WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS == 'true') && 'true' || 'false' }}
+          VITE_BACKUP_PASSKEY_SIGNUP:
+            ${{ needs.guard.outputs.target == 'staging' && 'true' || 'false' }}
           VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
         run: |
           pnpm --filter @obsidion/web-wallet build

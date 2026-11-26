@@ -13,6 +13,7 @@ import {
 import {
   isIdentitySettled,
   onboard,
+  passReadyCard,
   pendingRegistrationRecord,
   storedRegistrationTerms,
 } from "../support/onboarding"
@@ -82,6 +83,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       0,
     )
     await continuePastPhoneSteps(visitor)
+    await passReadyCard(visitor)
 
     // The reservation is the wizard's last step: "All set!" (transient), then Home, with nothing
     // to review and no deposit asked.
