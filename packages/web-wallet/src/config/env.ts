@@ -24,8 +24,6 @@ import {
   type EndpointOverrides,
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
-import { isDemoMode } from "../dev/demoFlag"
-import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
   CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
@@ -335,7 +333,6 @@ export function loadConfig(
     sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
-    swapChainId: import.meta.env.DEV && isDemoMode() ? Number(MAINNET_CHAIN_ID) : undefined,
     rpId: selectWebPasskeyRpId(env),
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",
@@ -373,6 +370,8 @@ export interface ResolveBootConfigInput {
   bakedFeatures?: unknown
   /** Demo mode: its own partition and an in-memory wallet database; nothing persistent is touched. */
   demoStorage?: boolean
+  /** The chain whose SIPA swap rule applies, where it is not the L1's: a dev demo shows mainnet's. */
+  swapChainId?: number
 }
 
 export interface WebBootConfig {
@@ -623,7 +622,7 @@ export async function resolveBootConfig(
   for (const { id, reason } of features.rejected)
     console.warn(`[bootConfig] feature "${id}" is off: ${reason}`)
 
-  const base = loadConfig(env)
+  const base = { ...loadConfig(env), swapChainId: input.swapChainId }
   const merged = mergeProfileConfig(
     env,
     base,

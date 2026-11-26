@@ -1,29 +1,29 @@
 /** Guards: no step mid-attempt, and the in-app way out leaks no secret and no stale copy error. */
 import { act, StrictMode, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { tabStash } from "../../../src/platform/storage/tabStash"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const { PasskeyRefusal } = await import("../../../src/features/identity/PasskeyRefusal")
-type RouteRefusal = import("../../../src/features/identity/PasskeyRefusal").RouteRefusal
+const { PasskeyRefusal } = await import("../../../src/ui/identity/PasskeyRefusal")
+type RouteRefusal = import("../../../src/ui/identity/PasskeyRefusal").RouteRefusal
 const errors = await import("@obsidion/passkey-web")
 const { stashClaimLink } = await import("@obsidion/front-core")
 const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")
 const { openTestSession } = await import("../../support/session")
-const { closeSession } = await import("../../../src/session/session")
 
 let container: HTMLDivElement
 let root: Root
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -92,7 +92,7 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
   }
 
   async function show(ui: ReactNode, state?: unknown, strict = false) {
-    closeSession()
+    closeTestSession()
     openTestSession()
     const tree = <MemoryRouter initialEntries={[{ pathname: "/", state }]}>{ui}</MemoryRouter>
     await act(async () => root.render(strict ? <StrictMode>{tree}</StrictMode> : tree))

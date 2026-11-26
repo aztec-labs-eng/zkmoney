@@ -77,18 +77,11 @@ export type BrowserPasskey = {
   reopen: SheetReopen
 }
 
-/** The browser's telemetry, which also knows what this page load has reported. */
-export interface BrowserTelemetry extends PlatformTelemetry {
-  /** True the first time this page load asks for `name`, and false after: a reload asks again. */
-  firstInPage(name: string): boolean
-}
-
 /** The browser's platform, and the page's theme, which only the web wallet's views read. */
 export interface BrowserPlatform extends WalletPlatform {
   theme: PageTheme
   passkey: PasskeyPolicy<BrowserPasskey, Pick<PasskeyTelemetry, "begin">>
   identityMap: IdentityMap<AccountKey>
-  telemetry: BrowserTelemetry
 }
 
 /** What the app composes over its session holder, screens and copy, and hands the platform. */

@@ -1,8 +1,9 @@
 // Guard: one handoff, no late Close, and an identity, route or scan change drops a pending scan.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { useScanShare } from "../../../src/features/scan/useScanShare"
+import { pageRoot } from "../../support/page"
+import { useScanShare } from "../../../src/ui/scan/useScanShare"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 let root: Root
@@ -23,7 +24,7 @@ beforeEach(() => {
   opener = document.createElement("button")
   fallback = document.createElement("button")
   document.body.append(host, opener, fallback)
-  root = createRoot(host)
+  root = pageRoot(host)
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList)
   options = {
     routeKey: "home",

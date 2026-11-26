@@ -170,7 +170,7 @@ Wait until Home shows the notes, then run this.`)
   if (!resolverGatewayUrl) {
     throw new Error("the retiring sandbox deployment carries no resolverGatewayUrl")
   }
-  await ensureSandboxResolver({
+  const resolverOperator = await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     forwardingTable: outputs.forwardingTable as Address,
@@ -189,6 +189,7 @@ Wait until Home shows the notes, then run this.`)
     ensDomain: str(retiring.ensDomain),
     ensNode: str(retiring.ensNode),
     resolverGatewayUrl,
+    resolverOperator,
     accountServiceUrl: str(retiring.accountServiceUrl),
     fpcBeneficiary: str(retiring.fpcBeneficiary),
     fpcBeneficiarySalt: str(retiring.fpcBeneficiarySalt),

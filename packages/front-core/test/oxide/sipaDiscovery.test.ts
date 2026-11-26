@@ -11,9 +11,8 @@ const { fetchRecordsMock, historicalRecordsMock, selectResolverMock, FAKE_ARTIFA
 )
 
 // package; the bundled artifact loader needs no real artifact here. AztecAddress
-// gets a minimal fromString/toString fake, and the per-network policy is stubbed so
-// the test pins that discovery THREADS it into the resolver selection. Registration
-// runs through the real `ensureContractRegisteredInPXE`.
+// gets a minimal fromString/toString fake. Registration runs through the real
+// `ensureContractRegisteredInPXE`.
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ensureContractRegisteredInPXE: (await importOriginal<typeof import("@obsidion/sdk")>())
     .ensureContractRegisteredInPXE,
@@ -23,21 +22,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   fetchHistoricalSipaResolverOperators: historicalRecordsMock,
   selectManifestResolverOperator: selectResolverMock,
   getBroadcasterArtifact: () => FAKE_ARTIFACT,
-  resolverSelectionPolicy: (network: string) =>
-    network === "mainnet"
-      ? { failOnAmbiguousMatch: true }
-      : {
-          preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30",
-          failOnAmbiguousMatch: false,
-        },
-  Network: { TESTNET: "testnet", SANDBOX: "sandbox", MAINNET: "mainnet" },
 }))
 vi.mock("@aztec-labs/aztec.js/addresses", () => ({
   AztecAddress: {
     fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
 }))
-import { Network } from "@obsidion/sdk"
 import { setupSipaDiscovery as setup } from "../../src/oxide/sipaDiscovery"
 import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
 import { createPace } from "@obsidion/core/cadence"
@@ -55,8 +45,6 @@ let scans = deploymentScans(
 const setupSipaDiscovery = (deps: Omit<Parameters<typeof setup>[0], "scans">) =>
   setup({ ...deps, scans })
 
-const PREFERRED_RESOLVER_OWNER = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
-
 const DEPLOY_BLOCK = 900n
 const HEAD = 1_000n
 const BLOCK_SEC = 12
@@ -69,6 +57,7 @@ const TUPLE = {
   forwardingTable: "0xfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb",
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   accountMetadataRegistry: "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+  resolverOperator: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
   l2Broadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
 } as unknown as OxideEnvTuple
 
@@ -87,7 +76,6 @@ const CLIENT = {
     timestamp: BigInt(blockNumber) * BigInt(BLOCK_SEC),
   }),
 } as never
-const SANDBOX = Network.SANDBOX
 
 function makePxe() {
   return {
@@ -124,7 +112,6 @@ describe("setupSipaDiscovery", () => {
       node,
       publicClient: CLIENT,
       tuple: TUPLE,
-      network: SANDBOX,
     })
 
     expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.accountMetadataRegistry, {
@@ -133,9 +120,8 @@ describe("setupSipaDiscovery", () => {
     })
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
       forwardingTable: TUPLE.forwardingTable,
+      resolverOperator: TUPLE.resolverOperator,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
-      preferredOwner: PREFERRED_RESOLVER_OWNER,
-      failOnAmbiguousMatch: false,
     })
 
     expect(pxe.registerTaggingSecretSource).toHaveBeenCalledTimes(1)
@@ -161,7 +147,6 @@ describe("setupSipaDiscovery", () => {
       node: makeNode(),
       publicClient: CLIENT,
       tuple: TUPLE,
-      network: SANDBOX,
       sponsorFpc: "fpc-marker" as never,
     })
 
@@ -187,7 +172,6 @@ describe("setupSipaDiscovery", () => {
       node: makeNode(),
       publicClient: client,
       tuple: TUPLE,
-      network: SANDBOX,
       historical: true,
       scanHead: 980n,
     })
@@ -210,7 +194,6 @@ describe("setupSipaDiscovery", () => {
       node: makeNode(),
       publicClient: CLIENT,
       tuple: TUPLE,
-      network: SANDBOX,
       historical: true,
     })
     expect(
@@ -237,7 +220,6 @@ describe("setupSipaDiscovery", () => {
         node: makeNode(),
         publicClient: CLIENT,
         tuple: TUPLE,
-        network: SANDBOX,
         historical: true,
       }),
     ).rejects.toThrow("no historical resolver matches")
@@ -255,7 +237,6 @@ describe("setupSipaDiscovery", () => {
         node: makeNode(),
         publicClient: CLIENT,
         tuple: TUPLE,
-        network: SANDBOX,
       }),
     ).rejects.toThrow(/no resolver record/)
   })
@@ -270,7 +251,6 @@ describe("setupSipaDiscovery", () => {
           node: makeNode(),
           publicClient: CLIENT,
           tuple,
-          network: SANDBOX,
         }),
       ).rejects.toThrow(/SIPA surface/)
       expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
@@ -282,7 +262,7 @@ describe("setupSipaDiscovery", () => {
     const pxe = makePxe()
     const tuple = { ...TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
     await expect(
-      setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple, network: SANDBOX }),
+      setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple }),
     ).rejects.toThrow(/lacks forwardingTable/)
     expect(selectResolverMock).not.toHaveBeenCalled()
     expect(pxe.registerTaggingSecretSource).not.toHaveBeenCalled()
@@ -296,7 +276,6 @@ describe("setupSipaDiscovery", () => {
         node: makeNode(null),
         publicClient: CLIENT,
         tuple: TUPLE,
-        network: SANDBOX,
       }),
     ).rejects.toThrow(/Contract not found on-chain/)
     expect(pxe.registerContract).not.toHaveBeenCalled()
@@ -310,7 +289,7 @@ describe("setupSipaDiscovery", () => {
     }
     const node = makeNode()
 
-    await setupSipaDiscovery({ pxe, node, publicClient: CLIENT, tuple: TUPLE, network: SANDBOX })
+    await setupSipaDiscovery({ pxe, node, publicClient: CLIENT, tuple: TUPLE })
 
     expect(node.getContract).not.toHaveBeenCalled()
     expect(pxe.registerContractClass).not.toHaveBeenCalled()

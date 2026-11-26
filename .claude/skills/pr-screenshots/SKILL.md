@@ -50,7 +50,7 @@ For a state that needs clicks or typed text, run a plan from `scripts/ui-capture
 
 ## 2. Capture a screen that no demo route opens
 
-Some screens have no demo route, for example the upgrade sheets in `src/features/cutover/sheets.tsx`. Mount such a screen on its own page, in `packages/web-wallet`, and capture that page with `pnpm ui:capture`.
+Some screens have no demo route, for example the upgrade sheets in `src/ui/cutover/sheets.tsx`. Mount such a screen on its own page, in `packages/web-wallet`, and capture that page with `pnpm ui:capture`.
 
 Do not commit the two files that these steps write.
 
@@ -59,7 +59,7 @@ Do not commit the two files that these steps write.
 
    ```tsx
    import { createRoot } from "react-dom/client"
-   import { MoveFundsSheet } from "./src/features/cutover/sheets"
+   import { MoveFundsSheet } from "./src/ui/cutover/sheets"
    import "../design/web/src/styles/styles.css"
    import "../design/web/src/styles/cards-modals.css"
 

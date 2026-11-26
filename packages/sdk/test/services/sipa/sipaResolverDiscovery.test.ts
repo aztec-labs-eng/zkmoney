@@ -5,12 +5,14 @@
  * no PXE.
  */
 
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import type { PublicClient } from "viem"
 import {
   fetchHistoricalResolverKeys,
+  fetchHistoricalSipaResolverOperators,
   readAccountResolution,
   readSipaResolverOperatorEvents,
+  resetResolverOperatorHistoryForTests,
   selectManifestResolverOperator,
   sipaResolverOperatorsOf,
   type SipaResolverOperatorRecord,
@@ -156,129 +158,134 @@ describe("readSipaResolverOperatorEvents and sipaResolverOperatorsOf", () => {
   })
 })
 
+const SQUATTER = "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+const URL_OLD = "https://gw.old/{sender}/{data}.json"
+const URL_NEW = "https://gw.live/{sender}/{data}.json"
+const URL_NEXT = "https://gw.next/{sender}/{data}.json"
+
+const recordOf = (
+  owner: string,
+  forwardingTable: string,
+  url: string,
+  l2Address: string,
+): SipaResolverOperatorRecord => ({
+  owner: owner as SipaResolverOperatorRecord["owner"],
+  l2Address: l2Address as SipaResolverOperatorRecord["l2Address"],
+  url,
+  forwardingTable: forwardingTable as SipaResolverOperatorRecord["forwardingTable"],
+  resolverPublicKey: RESOLVER_KEY,
+})
+
 describe("selectManifestResolverOperator", () => {
-  const records: SipaResolverOperatorRecord[] = [
-    {
-      owner: OWNER_STALE,
-      l2Address: L2_STALE,
-      url: "https://gw.stale/{sender}/{data}.json",
-      forwardingTable: TABLE_STALE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
-    {
-      owner: OWNER_LIVE,
-      l2Address: L2_LIVE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
-  ]
+  const live = recordOf(OWNER_LIVE, TABLE_LIVE, URL_NEW, L2_LIVE)
+  const stale = recordOf(OWNER_STALE, TABLE_STALE, URL_OLD, L2_STALE)
+  // Copies every field of the live record but its owner, and registered first.
+  const squatter = { ...live, owner: SQUATTER as SipaResolverOperatorRecord["owner"] }
 
-  it("picks the record matching the manifest forwarding table, skipping stale ones", () => {
-    const chosen = selectManifestResolverOperator(records, { forwardingTable: TABLE_LIVE })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-    expect(chosen.l2Address).toBe(L2_LIVE)
+  it.each([
+    [
+      "the named owner, past a squatter with its table and URL",
+      [squatter, stale, live],
+      { forwardingTable: TABLE_LIVE, resolverOperator: OWNER_LIVE, resolverGatewayUrl: URL_NEW },
+    ],
+    [
+      "the named owner when the manifest's URL differs from its record's",
+      [squatter, live],
+      {
+        forwardingTable: TABLE_LIVE.toLowerCase(),
+        resolverOperator: OWNER_LIVE.toLowerCase(),
+        resolverGatewayUrl: URL_OLD,
+      },
+    ],
+    [
+      "the one owner matching table and URL when the manifest names none",
+      [stale, live],
+      { forwardingTable: TABLE_LIVE.toLowerCase(), resolverGatewayUrl: URL_NEW },
+    ],
+  ])("picks %s", (_, records, manifest) => {
+    expect(selectManifestResolverOperator(records, manifest)).toEqual(live)
   })
 
-  it("matches case-insensitively (manifest vs checksummed record casing)", () => {
-    const chosen = selectManifestResolverOperator(records, {
-      forwardingTable: TABLE_LIVE.toLowerCase(),
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("throws when no record matches the live deployment", () => {
-    expect(() =>
-      selectManifestResolverOperator(records, {
-        forwardingTable: "0x9999999999999999999999999999999999999999",
-      }),
-    ).toThrow(/no resolver-operator record matches/)
-  })
-
-  it("also matches the gateway URL when the manifest carries one", () => {
-    expect(() =>
-      selectManifestResolverOperator(records, {
-        forwardingTable: TABLE_LIVE,
-        resolverGatewayUrl: "https://gw.other/{sender}/{data}.json",
-      }),
-    ).toThrow(/no resolver-operator record matches/)
-    const chosen = selectManifestResolverOperator(records, {
-      forwardingTable: TABLE_LIVE,
-      resolverGatewayUrl: "https://gw.live/{sender}/{data}.json",
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("prefers the known operator over an earlier squatter with identical record fields", () => {
-    const squatter: SipaResolverOperatorRecord = {
-      owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
-      l2Address: L2_STALE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    }
-    const chosen = selectManifestResolverOperator([squatter, ...records], {
-      forwardingTable: TABLE_LIVE,
-      preferredOwner: OWNER_LIVE.toLowerCase(),
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-    // without the preference, ordering would have picked the squatter
-    const unpreferred = selectManifestResolverOperator([squatter, ...records], {
-      forwardingTable: TABLE_LIVE,
-    })
-    expect(unpreferred.owner).toBe(squatter.owner)
+  it.each([
+    [
+      "the named owner has no record for the table",
+      [squatter, stale],
+      { forwardingTable: TABLE_LIVE, resolverOperator: OWNER_LIVE },
+      /no resolver-operator record/,
+    ],
+    [
+      "no record matches the table and URL of a manifest that names no owner",
+      [live, stale],
+      { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_OLD },
+      /no resolver-operator record/,
+    ],
+    [
+      "two owners match a manifest that names none",
+      [squatter, live],
+      { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_NEW },
+      /anti-squatter fail-closed/,
+    ],
+  ])("throws when %s", (_, records, manifest, error) => {
+    expect(() => selectManifestResolverOperator(records, manifest)).toThrow(error)
   })
 })
 
-describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-closed)", () => {
-  const twoMatching: SipaResolverOperatorRecord[] = [
-    {
-      owner: OWNER_LIVE,
-      l2Address: L2_LIVE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
-    {
-      owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
-      l2Address: L2_STALE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
+describe("fetchHistoricalSipaResolverOperators", () => {
+  afterEach(() => resetResolverOperatorHistoryForTests())
+
+  const L2_ROTATED = `0x${"12".repeat(32)}`
+  const L2_SQUATTER = `0x${"34".repeat(32)}`
+  const entry = (oxidePortal: string, url: string, l2Address: string): Entry => ({
+    publicKey: RESOLVER_KEY,
+    l2Address,
+    url,
+    oxidePortal,
+  })
+  // The operator serves another table, then this one, then rotates its sender as it moves its
+  // gateway. A squatter copies its table and each URL.
+  const operator = [
+    written(OWNER_LIVE, entry(TABLE_STALE, URL_OLD, L2_STALE), 1n),
+    written(OWNER_LIVE, entry(TABLE_LIVE, URL_OLD, L2_LIVE), 2n),
+    written(OWNER_LIVE, entry(TABLE_LIVE, URL_NEW, L2_ROTATED), 4n),
+  ]
+  const squatter = [
+    written(SQUATTER, entry(TABLE_LIVE, URL_OLD, L2_SQUATTER), 3n),
+    written(SQUATTER, entry(TABLE_LIVE, URL_NEW, L2_SQUATTER), 5n),
   ]
 
-  it("fails closed on multiple manifest-matching candidates with no preferred owner", () => {
-    expect(() =>
-      selectManifestResolverOperator(twoMatching, {
-        forwardingTable: TABLE_LIVE,
-        failOnAmbiguousMatch: true,
-      }),
-    ).toThrow(/anti-squatter fail-closed/)
-  })
+  it.each([
+    [
+      "names its owner, and a URL no record carries yet",
+      [...operator, ...squatter],
+      { forwardingTable: TABLE_LIVE, resolverOperator: OWNER_LIVE, resolverGatewayUrl: URL_NEXT },
+    ],
+    [
+      "names no owner, and one owner's record matches its table and URL",
+      operator,
+      { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_OLD },
+    ],
+  ])(
+    "keeps the operator's senders across a URL change when the manifest %s",
+    async (_, logs, manifest) => {
+      const senders = await fetchHistoricalSipaResolverOperators(
+        stubClient(logs),
+        METADATA_REGISTRY,
+        RANGE,
+        manifest,
+      )
+      expect(senders.map((record) => record.l2Address)).toEqual([L2_LIVE, L2_ROTATED])
+    },
+  )
 
-  it("returns the sole candidate under failOnAmbiguousMatch when unambiguous", () => {
-    const chosen = selectManifestResolverOperator([twoMatching[0]!], {
-      forwardingTable: TABLE_LIVE,
-      failOnAmbiguousMatch: true,
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("still honors a matching preferred owner even with failOnAmbiguousMatch set", () => {
-    const chosen = selectManifestResolverOperator(twoMatching, {
-      forwardingTable: TABLE_LIVE,
-      preferredOwner: OWNER_LIVE,
-      failOnAmbiguousMatch: true,
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("first-matches (no throw) when failOnAmbiguousMatch is off — testnet behavior", () => {
-    const chosen = selectManifestResolverOperator(twoMatching, {
-      forwardingTable: TABLE_LIVE,
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
+  it("refuses to pick between two owners when the manifest names none", async () => {
+    await expect(
+      fetchHistoricalSipaResolverOperators(
+        stubClient([...operator, ...squatter]),
+        METADATA_REGISTRY,
+        RANGE,
+        { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_OLD },
+      ),
+    ).rejects.toThrow(/anti-squatter fail-closed/)
   })
 })
 

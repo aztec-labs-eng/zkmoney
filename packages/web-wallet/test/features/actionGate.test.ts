@@ -1,6 +1,6 @@
 import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
+import { closeTestSession, pageRoot } from "../support/page"
 import { setIdentity } from "../support/identity"
 import type { WalletAction as Action } from "@obsidion/wallet-features/actionGate"
 import { memoryStore } from "@obsidion/front-core"
@@ -29,13 +29,13 @@ const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
 const { platformStorage } = await import("../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
-const { closeSession, useSession } = await import("../../src/session/session")
+const { useSession } = await import("../../src/session/session")
 let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   session = openTestSession()
   await setIdentity({ address: "0xabc", handle: "taga" })
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
@@ -51,7 +51,7 @@ describe("starting an action from a press", () => {
       guard = useActionGuard(useSession(), false)
       return null
     }
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     act(() => root.render(createElement(Probe)))
     const run = vi.fn()
     act(() => guard(action, run, options))

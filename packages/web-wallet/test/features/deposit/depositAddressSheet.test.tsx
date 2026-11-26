@@ -1,6 +1,6 @@
 /** Guards: an over-limit or uncapacitated deposit waits; failed reads show; closed sheets stop. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
@@ -9,7 +9,7 @@ import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
 import { fmt } from "../../../src/lib/fmt"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
@@ -21,7 +21,6 @@ const depositAddress = vi.fn(async () => ({ address: ADDRESS, name: "alice.oxide
 const gateway = { depositAddress }
 
 const navigate = vi.hoisted(() => vi.fn())
-const fireEvent = vi.hoisted(() => vi.fn())
 // What the rail observes at the address, in DAI units: the coin it settles in.
 const held = vi.hoisted(() => vi.fn(async () => 0n))
 // Plenty of shared capacity, read from a fake bucket instead of the network.
@@ -38,11 +37,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent,
-}))
-vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
+vi.mock("../../../src/ui/parts/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
@@ -62,7 +57,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
@@ -81,7 +76,6 @@ const sheet = depositAddressSheet
 /** The spotted stage's block on show; the others only reserve its height. */
 const shownBlock = () => sheet()!.querySelector("[data-testid='deposit-spotted'] [data-active]")
 
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
@@ -92,7 +86,7 @@ beforeEach(
       sipaAddresses: gateway,
     }).registrations.ready,
 )
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen with the address sheet", () => {
   let container: HTMLDivElement
@@ -128,7 +122,7 @@ describe("DepositScreen with the address sheet", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {

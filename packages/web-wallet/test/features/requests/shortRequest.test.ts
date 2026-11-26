@@ -30,12 +30,12 @@ import {
   publishCode,
   requestLinkSummary,
 } from "@obsidion/wallet-features/flows/requests/shortRequest"
-import { closeSession } from "../../../src/session/session"
-import { requestAmountLabel } from "../../../src/ui/format"
+import { requestAmountLabel } from "../../../src/ui/parts/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
 import { checksHolding } from "../../support/sponsors"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
+import { closeTestSession } from "../../support/page"
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
@@ -118,7 +118,7 @@ const handle = (operationId = "op-1"): OperationHandle => ({
 
 /** The pinned tuple the request link's ENS name comes from. */
 const primed = { tuple: { rollupVersion: "1", ensDomain: "zk.money" } as never }
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("codePayload", () => {
   const code = (fragment: string) => ({

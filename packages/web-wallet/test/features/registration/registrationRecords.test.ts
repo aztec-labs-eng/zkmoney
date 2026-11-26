@@ -4,8 +4,7 @@
  * close that retracts the identity in the same write.
  */
 import { act, createElement } from "react"
-import { testCore, testPage, defaultConfig } from "../../support/page"
-import { createRoot } from "react-dom/client"
+import { testCore, testPage, defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import {
   WalletError,
@@ -21,7 +20,6 @@ import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { setIdentity } from "../../support/identity"
 import {
   activeNamespace,
-  closeSession,
   followSavedSession,
   switchSession,
   useSession,
@@ -36,7 +34,6 @@ import {
   registrationCustody,
   registrationTagConfirmed,
 } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { useOwedRegistration } from "@obsidion/wallet-features/flows/registration/useOwedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
@@ -74,7 +71,7 @@ async function open(blob?: string) {
 let unwatch = () => {}
 afterEach(() => {
   unwatch()
-  closeSession()
+  closeTestSession()
 })
 
 const seed = (over: Partial<PendingRegistrationRecord> = {}) =>
@@ -122,7 +119,7 @@ describe("a view over the registrations", () => {
     await switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
       .registrations.ready
     let pending: boolean | undefined
-    const root = createRoot(document.createElement("div"))
+    const root = pageRoot(document.createElement("div"))
     const Probe = () => {
       pending = useTagPresentationPending(useSession())
       return null
@@ -395,18 +392,11 @@ describe("openRegistration and custody", () => {
     await setIdentity(identity)
     await seed({ route: "random" })
     await holdAtSipa(SIPA, 10n ** 21n)
-    let owed: ReturnType<typeof useOwedRegistration> = null
-    const root = createRoot(document.createElement("div"))
-    const Probe = () => {
-      owed = useOwedRegistration(useSession())
-      return null
-    }
-    await act(async () => root.render(createElement(Probe)))
+    const { owedRegistration } = openTestSession()
     // The deposit screen spots it first.
-    expect(owed).toMatchObject({ needsCheck: false })
-    await act(async () => void (await seed({ route: "random", phase: "funded" })))
-    expect(owed).toMatchObject({ needsCheck: true })
-    await act(async () => root.unmount())
+    expect(owedRegistration.get()).toMatchObject({ needsCheck: false })
+    await seed({ route: "random", phase: "funded" })
+    expect(owedRegistration.get()).toMatchObject({ needsCheck: true })
   })
 })
 

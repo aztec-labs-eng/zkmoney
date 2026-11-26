@@ -2,7 +2,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { SignInStart } from "../../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
+import type { SignInStart } from "../../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
 
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
@@ -30,7 +30,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => <i />,
   IconCircle: () => <i />,
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingCard", () => ({
+vi.mock("../../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ onClose, children }: { onClose?: () => void; children?: React.ReactNode }) => (
     <div>
       {onClose && <button type="button" data-testid="card-close" onClick={onClose} />}
@@ -40,7 +40,7 @@ vi.mock("../../../../src/features/onboarding/OnboardingCard", () => ({
 }))
 
 const { ConfirmTagModal } = await import(
-  "../../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
+  "../../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
 )
 
 let container: HTMLDivElement

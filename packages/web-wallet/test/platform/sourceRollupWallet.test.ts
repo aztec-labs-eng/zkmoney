@@ -29,8 +29,10 @@ const { SessionChangedError } = await import("../../src/platform/auth/sessionErr
 const session = () => ({ secretKey: {}, authProvider: {} })
 const accountOn = (authProvider: unknown) => ({ getAuthProvider: () => authProvider } as never)
 const auth = { sessionKeys: h.sessionKeys }
+/** The session's wallet: the source rollup's reads its token immutables from it. */
+const active = { tokenImmutables: {} }
 const open = (node: string, account: never) =>
-  openSourceRollupWallet(config, node, { account } as never, auth)
+  openSourceRollupWallet(config, node, { account, wallet: active } as never, auth)
 
 let nodes = 0
 function setup(keys: ReturnType<typeof session>) {
@@ -57,6 +59,7 @@ describe("the source rollup wallet", () => {
     expect(resigned.account.getAuthProvider()).toBe(bob.authProvider)
     expect(h.createObsidionAccount).toHaveBeenLastCalledWith(bob.secretKey, bob.authProvider)
     expect(h.create).toHaveBeenCalledTimes(1)
+    expect(h.create.mock.calls[0]![3].tokenImmutables).toBe(active.tokenImmutables)
     expect(await open(node, accountOn(bob.authProvider))).toBe(resigned)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(2)
   })
