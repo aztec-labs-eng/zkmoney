@@ -18,5 +18,7 @@ resolver_load_namespace() {
     echo 'OPERATOR_ID must be a lowercase DNS label, at most 32 characters' >&2
     return 2
   }
-  resolver_scopes=('module.oxide_periphery.module.resolver[0]' 'aws_ssm_parameter.release["resolver"]')
+  # The resolver's first release adds its gateway to the collector's producers, and with it this ingress rule.
+  resolver_scopes=('module.oxide_periphery.module.resolver[0]' 'aws_ssm_parameter.release["resolver"]'
+    'module.oxide_periphery.module.otel_collector.aws_vpc_security_group_ingress_rule.otlp_from_producer["resolver-gateway"]')
 }

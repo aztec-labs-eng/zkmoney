@@ -63,10 +63,12 @@ periphery_apply() {
 }
 
 # periphery_output JQ_PATH FILE: writes one service's outputs in the shape that oxide's per-service roots gave,
-# {name: {value}}, which the deployer's commands read. An absent service writes {}.
+# {name: {value}}, which the deployer's commands read. JQ_PATH runs through the root outputs' values, since
+# terraform output -json wraps each root output as {sensitive, type, value}. An absent service writes {}.
 periphery_output() {
   terraform -chdir="$periphery_project" output -json \
-    | jq --arg path "$1" 'getpath($path | split(".")) // {} | with_entries(.value |= {value: .})' > "$2"
+    | jq --arg path "$1" 'map_values(.value) | getpath($path | split(".")) // {} | with_entries(.value |= {value: .})' \
+    > "$2"
 }
 
 # periphery_recorded NAME: the release that the root recorded for NAME, or null.
