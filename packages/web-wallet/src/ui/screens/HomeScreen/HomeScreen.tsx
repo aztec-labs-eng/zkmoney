@@ -613,6 +613,7 @@ function Home() {
             <SavingsCards
               onVault={(vault) => setSheet({ vault })}
               onCalculator={() => setSheet("calculator")}
+              vaultSwapping={feed.arriving.vaultSwapping}
             />
           </div>
         ) : (
@@ -725,6 +726,7 @@ function Home() {
           onAdd={() => openVaultMove("in", sheet.vault)}
           onMoveOut={() => openVaultMove("out", sheet.vault)}
           onClose={() => setSheet(null)}
+          vaultSwapping={feed.arriving.vaultSwapping}
         />
       )}
       {sheet !== null && typeof sheet === "object" && "move" in sheet && (
