@@ -17,7 +17,7 @@ import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   predictSIPA,
-  type BackupR1KeyArg,
+  type AuthKeyEntry,
   type RegistrationIntent,
   type SipaDeployArgs,
 } from "@oxide/l1-contracts"
@@ -554,7 +554,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
       }
       type RegistrationSipa = Awaited<ReturnType<typeof registrationSipa>>
-      const publish = async (sipa: RegistrationSipa, backups?: BackupR1KeyArg[]) =>
+      const publish = async (sipa: RegistrationSipa, backup?: AuthKeyEntry) =>
         buildSipaSweepBroadcasts(sandbox.tokenContract, broadcaster, {
           recipient: fresh.getAddress(),
           sharedSecretSalt: sipa.messageSecret,
@@ -582,10 +582,10 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
                   key: { qx: keccak256(toBytes("qx")), qy: keccak256(toBytes("qy")) },
                   metadata: toHex("voucher-batch-credential"),
                 },
+                ...(backup ? [backup] : []),
               ],
               signature: await sign("install"),
             },
-            ...(backups && { backups }),
           }),
           operationExecutor,
           chainId: 31337n,
@@ -658,7 +658,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         envelope: toHex(new Uint8Array(62).fill(9)),
       })
       const withBackup = await registrationSipa(4244)
-      const backupCalls = await publish(withBackup, [{ ...backup.key, metadata: backup.metadata }])
+      const backupCalls = await publish(withBackup, backup)
       const broadcastNames = await Promise.all(
         backupCalls.map(async (call) => (await call.request()).calls[0]!.name),
       )
