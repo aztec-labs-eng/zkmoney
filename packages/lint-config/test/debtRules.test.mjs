@@ -108,6 +108,56 @@ test("a value builtin or an instance made per call is not module state", async (
     assert.equal(await moduleState(code), 0, code)
 })
 
+test("an engine file the config lets keep module state still follows the engine's other rules", async () => {
+  const engine = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: [
+      ...migrated({
+        tsconfigRootDir: import.meta.dirname,
+        debt: true,
+        engine: ["src/engine/**"],
+        moduleStateIgnores: ["src/engine/store.ts"],
+      }),
+      // The probe files sit in no tsconfig, so the type-aware rule is off.
+      {
+        files: ["src/engine/**"],
+        languageOptions: { parserOptions: { projectService: false } },
+        rules: { "@typescript-eslint/no-floating-promises": "off" },
+      },
+    ],
+  })
+  const code = 'export let depth = 0\nexport const f = () => {\n  throw new Error("x")\n}\n'
+  const reports = async (file) => {
+    const [result] = await engine.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return by(result.messages, "no-restricted-syntax").map((m) => m.message)
+  }
+  const [kept, thrown] = await reports("src/engine/other.ts")
+  assert.match(kept, /module level/)
+  assert.deepEqual(await reports("src/engine/store.ts"), [thrown])
+})
+
+test("a React file the config lets keep module state still follows the React files' other rules", async () => {
+  const react = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/dev/**"],
+      moduleStateIgnores: ["src/dev/fake.ts"],
+    }),
+  })
+  const code = 'export let depth = 0\nexport const f = () => {\n  throw new Error("x")\n}\n'
+  const reports = async (file) => {
+    const [result] = await react.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return by(result.messages, "no-restricted-syntax").map((m) => m.message)
+  }
+  const [kept, thrown] = await reports("src/dev/other.ts")
+  assert.match(kept, /module level/)
+  assert.deepEqual(await reports("src/dev/fake.ts"), [thrown])
+})
+
 test("the contract service's static instance is a page singleton through any import", async () => {
   for (const code of [
     'import { ContractService } from "@obsidion/sdk"\nexport const s = () => ContractService.getInstance()\n',

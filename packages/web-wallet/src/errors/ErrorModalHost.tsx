@@ -8,8 +8,7 @@ import { isWalletConnectChainSwitchError } from "./walletConnectError"
 import type { Network } from "@obsidion/core/constants"
 
 const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const BROWSER_NOTICES = new Set([
+const BROWSER_NOTICES: ReadonlySet<string> = new Set([
   "Script error.",
   "ResizeObserver loop completed with undelivered notifications.",
 ])

@@ -781,6 +781,7 @@ const local = {
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
+ * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
 export function migrated({
   tsconfigRootDir,
@@ -799,6 +800,7 @@ export function migrated({
   effectPrimitives = [],
   pageTime = [],
   allowBarrels = false,
+  moduleStateIgnores = [],
 }) {
   const all = [...engine, ...react, ...hooks, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
@@ -938,6 +940,9 @@ export function migrated({
       },
     },
     ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
+    ...exempting(moduleStateIgnores, "no-restricted-syntax", (storage) =>
+      syntax([...NO_SWALLOW, ...NO_THROW])(storage).filter((option) => option.message !== MODULE),
+    ),
     views.length > 0 && { files: views, ignores: copyBaseline, rules: { "local/view-copy": "error" } },
     tests.length > 0 && {
       files: tests,
