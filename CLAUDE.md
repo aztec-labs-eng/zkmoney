@@ -310,8 +310,8 @@ new code touches .nr / Noir / contract codegen / artifact loader
 calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
-a domain's view Selector, screen flow, Task or copy that
-  the mobile app also runs                                  → wallet-features
+a domain's view Selector, screen flow, copy, or a Task
+  that drives a flow                                        → wallet-features
 a domain's React hook, beside its flows                     → wallet-features/src/flows
 opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet
@@ -378,9 +378,10 @@ never the reverse.
    hits the gateway HTTP endpoint and then runs business logic is front-core, not sdk. Only contract
    method calls justify sdk placement.
 
-2. **A store belongs where the data lives, not where the consumer lives.** The **Stores** live in
-   front-core's `engine/`, and the **Session** that owns them builds them. A platform implements
-   only `DatabaseBackend`. A hook over a browser-only adapter lives in `web-wallet/src/`.
+2. **A store belongs where the data lives, not where the consumer lives.** The **Stores** that
+   outlive a screen live in front-core's `engine/`, and the **Session** that owns them builds them.
+   A platform implements only `DatabaseBackend`. A hook over a browser-only adapter lives in
+   `web-wallet/src/`.
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
    don't call contracts.

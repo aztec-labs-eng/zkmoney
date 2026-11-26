@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -58,8 +58,8 @@ copy/  errors/  telemetry/  dev/
 
 - Features are ranked, lowest first. A feature imports only features below it, and nothing adds an import cycle. The order: `token`, `fees`, `identity`, `sipa`, `registration`, `invite`, `cutover`, `allowance`, `operations`, `limits`, `deposit`, `withdraw`, `savings`, `broadcasts`, `migration`, `paylink`, `contacts`, `onboarding`, `backupPasskey`, `requests`, `donate`, `receive`, `scan`, `notifications`, then `home`, `activity`, `settings` and `upgrade`. A slice may reorder two features once it removes the imports that forced the order, and it updates this list.
 - `registration` holds the headless registration rail (rails, sponsorship, `webRegistration`, terms, resume), and `onboarding` holds the onboarding screens. `sipa` holds the low-level SIPA L1 code that registration and deposit share.
-- `session/` reaches features through `app/sessionTasks.ts`. `platform/` may also import workspace packages. Production code imports nothing from `dev/` except `dev/demoFlag.ts`.
-- Move what you convert. Every file a slice converts or substantially rewrites moves to its target path. Every component it touches moves into its folder (`Foo/Foo.tsx`, `Foo.module.css`, `Foo.copy.ts`), with its copy and its own CSS rules extracted. Make each move a pure `git mv` commit before the commit that edits the file, so review and rebases follow the rename. Update every importer, lint list, ui-capture fixture and doc path in the same PR.
+- `session/` reaches the features only through `app/`, which builds each **Session**'s **Tasks** and parts with wallet-features and adds the parts that only the web has. `platform/` may also import workspace packages. Production code imports nothing from `dev/` except `dev/demoFlag.ts`.
+- Move what you convert. Every file a slice converts or substantially rewrites moves to its target path. Every component it touches moves into its folder (`Foo/Foo.tsx`, `Foo.module.css`), with its own CSS rules extracted. A feature view's words move to the feature's copy file in wallet-features, and a presentational part's or a page-level view's words move to `Foo.copy.ts` in its folder. Make each move a pure `git mv` commit before the commit that edits the file, so review and rebases follow the rename. Update every importer, lint list, ui-capture fixture and doc path in the same PR.
 
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
 
