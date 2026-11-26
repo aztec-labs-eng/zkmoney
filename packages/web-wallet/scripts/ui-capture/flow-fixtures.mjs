@@ -90,12 +90,13 @@ export function flowFixturePlugin(walletDir) {
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session's front prices a move and a swap through the savings fixture.
+      // The session's front prices a move and a swap through the savings fixture, and the bell reads
+      // the backup fixture's saved attempt through the account's rotation records.
       if (
         source === "@obsidion/front-core/headless" &&
         owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
       ) {
-        return path.join(fixtures, "savings-quotes.ts")
+        return path.join(fixtures, "session-front.ts")
       }
       // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
       // capacity fixture's reads too.
@@ -104,13 +105,6 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "../wallet-features/src/flows/pageChain.ts")
       ) {
         return path.join(fixtures, "withdraw-quote.ts")
-      }
-      // The bell reads the backup fixture's saved attempt through the account's rotation records.
-      if (
-        source === "@obsidion/front-core/headless" &&
-        owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
-      ) {
-        return path.join(fixtures, "backup-rotations.ts")
       }
       if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")

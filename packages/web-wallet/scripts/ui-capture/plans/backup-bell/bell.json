@@ -18,6 +18,10 @@
       "exact": false
     },
     {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Adding your backup')"
+    },
+    {
       "action": "screenshot",
       "file": "bell-adding.png",
       "state": "Bell during an add: Step 3 of 4, waiting for confirmation"
@@ -37,6 +41,10 @@
       "exact": false
     },
     {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Adding your backup')"
+    },
+    {
       "action": "screenshot",
       "file": "bell-moving.png",
       "state": "Bell while the funds move: Step 4 of 4"
@@ -54,6 +62,10 @@
       "role": "button",
       "name": "Notifications",
       "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__title:text-is('Your account is protected')"
     },
     {
       "action": "screenshot",
