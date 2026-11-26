@@ -1,4 +1,3 @@
-export * from "./shortenAddr"
 export * from "./explorer"
 export * from "./compAddrToAztecAddr"
 export * from "./validate"

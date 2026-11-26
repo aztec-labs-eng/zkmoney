@@ -1,5 +1,4 @@
-import { BN254_FR_MODULUS, MSK_PRF_SALT } from "@obsidion/core/constants"
-import { bytesToHex, hexToBytes } from "./ceremony/bytes.js"
+import { MSK_PRF_SALT } from "@obsidion/core/constants"
 
 /**
  * WebAuthn PRF contextualization `K(x) = SHA-256("WebAuthn PRF" ‖ 0x00 ‖ x)`: the transform a
@@ -24,24 +23,4 @@ export type PrfSalts = { prfFirstSalt: Uint8Array; prfSecondSalt: Uint8Array }
 /** Both salts every ceremony sends: the canonical salt in `first`, its contextualisation in `second`. */
 export async function prfSalts(): Promise<PrfSalts> {
   return { prfFirstSalt: MSK_PRF_SALT, prfSecondSalt: await contextualize(MSK_PRF_SALT) }
-}
-
-/**
- * The master key from a PRF output: 32 uniformly random bytes reduced into the BN254 scalar field
- * (the modulo bias is cryptographically negligible), as 32 big-endian bytes. Exactly 32 bytes in:
- * a shorter value is not a PRF output and a longer one is a malformed slot, and neither may reduce
- * into a derivable-but-wrong key. Pinned to the sdk's `Fr` derivation by the shared vectors.
- */
-export function deriveMskFromPrf(prfOutput: Uint8Array): Uint8Array {
-  if (prfOutput.length !== 32) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`PRF output must be exactly 32 bytes, got ${prfOutput.length}`)
-  }
-  const scalar = BigInt(`0x${bytesToHex(prfOutput)}`) % BN254_FR_MODULUS
-  return hexToBytes(scalar.toString(16).padStart(64, "0"))
-}
-
-/** `deriveMskFromPrf` as the 0x-prefixed 64-digit hex `Fr.toString()` yields. */
-export function deriveMskHexFromPrf(prfOutput: Uint8Array): `0x${string}` {
-  return `0x${bytesToHex(deriveMskFromPrf(prfOutput))}`
 }
