@@ -325,6 +325,7 @@ export async function runRegistrationSweep(
     derivation.sipaArgs.implementation,
     record.r1Key,
     record.credentialId,
+    record.backup,
   )
 
   const channel = await deps.channel()

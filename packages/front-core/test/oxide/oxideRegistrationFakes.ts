@@ -65,6 +65,11 @@ export const ENV: OxideRegistrationEnv = {
 
 export const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex }
 export const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
+export const BACKUP = {
+  pubkey: { qx: `0x${"b1".repeat(32)}` as Hex, qy: `0x${"b2".repeat(32)}` as Hex },
+  credentialId: `0x${"c3".repeat(20)}` as Hex,
+  envelope: `0x01${"e4".repeat(61)}` as Hex,
+}
 /** A registration SIPA built with other R1 install limits than this source's. */
 export const EARLIER_R1_GAS = {
   verification: 50_000n,
