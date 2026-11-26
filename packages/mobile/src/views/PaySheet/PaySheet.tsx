@@ -532,9 +532,11 @@ function Ready({
   const [copied, setCopied] = useState(false)
   const lead = fill(copy.ready.lead, { amount })
   const shown = url.replace(/^https?:\/\//, "")
+  const line = demo ? copy.demo.ready.note : pending ? copy.ready.pending : copy.ready.note
+  // Said again when the network confirms it, as the line under the buttons changes then.
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead}`)
-  }, [lead])
+    AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead} ${line}`)
+  }, [lead, line])
   const onShare = async () => {
     try {
       const { action } = await Share.share({
@@ -592,7 +594,7 @@ function Ready({
         </View>
       </View>
       <Text variant="fine" tone="secondary" align="center">
-        {demo ? copy.demo.ready.note : pending ? copy.ready.pending : copy.ready.note}
+        {line}
       </Text>
       {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
     </>
