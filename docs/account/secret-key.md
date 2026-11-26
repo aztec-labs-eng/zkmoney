@@ -168,11 +168,8 @@ The wallet defines the label, the salt bytes, and the accepted-provider AAGUIDs 
 [`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), with the salt
 pinned by core's own test. The wallet runs the ceremony
 and the contextualization from [`@obsidion/passkey-web`](../../packages/passkey-web/README.md).
-The reduction exists twice: the SDK's `Fr`-typed `deriveMskFromPrfOutput`, which the wallet uses,
-and the package's Aztec-free `deriveMskFromPrf`, which the launch campaign used and no consumer has
-called since the campaign closed; a shared fixture
-([`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)) pins the two to
-the same vectors.
+The SDK's `Fr`-typed `deriveMskFromPrfOutput` reduces the PRF output to the master key, and a shared
+fixture ([`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)) pins it to fixed vectors.
 
 ---
 
@@ -1141,7 +1138,7 @@ The SIPA checks nothing about the record before the operation runs: only the acc
 | Concern                                                                                        | File                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Salt label and bytes, accepted-provider AAGUIDs, RP name, `PrfSlot` type                       | [`core/constants`](../../packages/core/src/constants/index.ts) (salt pinned by core's test), [`core/types`](../../packages/core/src/types/index.ts)                                                                                                                                                                  |
-| `K(x)` contextualize, both salts, Aztec-free MSK reduction                                     | [`passkey-web/src/derivation.ts`](../../packages/passkey-web/src/derivation.ts); pinned to sdk's `Fr` derivation in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                        |
+| `K(x)` contextualize, both salts                                                               | [`passkey-web/src/derivation.ts`](../../packages/passkey-web/src/derivation.ts); pinned to sdk's contextualization in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                      |
 | Route → slot, route rules, security-key class, transports and hints                            | [`passkey-web/src/rules/slotRule.ts`](../../packages/passkey-web/src/rules/slotRule.ts)                                                                                                                                                                                                                             |
 | Laptop creation: which laptops may create on their own manager, with which, and the withdrawals | [`passkey-web/src/rules/laptopCreation.ts`](../../packages/passkey-web/src/rules/laptopCreation.ts)                                                                                                                                                                                                                 |
 | Backup passkeys: admitted providers, candidates, slot, same-manager, telemetry facts            | [`passkey-web/src/rules/backupAdmission.ts`](../../packages/passkey-web/src/rules/backupAdmission.ts); events in [`backupPasskeyTelemetry.ts`](../../packages/web-wallet/src/lib/backupPasskeyTelemetry.ts)                                                                                                       |

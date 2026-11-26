@@ -34,7 +34,7 @@ export function RequestContactPicker({
       (query.trim()
         ? filterContacts(contacts, query)
         : recentPeople(contacts, sources, RECENT_COUNT)
-      ).filter((c) => c.addressKind !== "ethereum-l1"),
+      ).filter((c) => c.addressKind === "aztec-l2"),
     [contacts, sources, query],
   )
   const typed = normalizeTag(query)
