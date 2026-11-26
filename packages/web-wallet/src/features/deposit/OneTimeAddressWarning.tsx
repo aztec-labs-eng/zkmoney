@@ -3,6 +3,8 @@ import { useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
+import copy from "@obsidion/wallet-features/deposit/OneTimeAddressWarning/OneTimeAddressWarning.copy"
+import { fmt } from "../../lib/fmt"
 
 export interface OneTimeAddressPoint {
   id: "loss" | "rotates" | "single-use"
@@ -13,25 +15,11 @@ export interface OneTimeAddressPoint {
 
 /** What a payer has to know about a single-use SIPA address, wherever one is shown. */
 export function oneTimeAddressPoints(symbol: string): OneTimeAddressPoint[] {
+  const { loss, rotates, singleUse } = copy.points
   return [
-    {
-      id: "loss",
-      icon: "coins",
-      title: "Risk of loss",
-      body: `Only send ${symbol} on Ethereum. Sending anything else requires manual recovery.`,
-    },
-    {
-      id: "rotates",
-      icon: "history-clock",
-      title: "This address changes every time",
-      body: "A new address is generated each time you open this screen. Don't save it for future use.",
-    },
-    {
-      id: "single-use",
-      icon: "shield-check",
-      title: "Keep it single use",
-      body: "Sending to this address more than once reduces your privacy. Use it only one time.",
-    },
+    { id: "loss", icon: "coins", title: loss.title, body: fmt(loss.body, { symbol }) },
+    { id: "rotates", icon: "history-clock", ...rotates },
+    { id: "single-use", icon: "shield-check", ...singleUse },
   ]
 }
 
@@ -69,12 +57,7 @@ export function OneTimeAddressWarning({
   if (capacityWarning && capacityWarning !== shownWarning) setShownWarning(capacityWarning)
 
   return (
-    <Modal
-      variant="bare"
-      label="Network capacity" // debt-check-ignore: existing label, unmigrated component
-      className="ww-deposit-warning"
-      onClose={onClose}
-    >
+    <Modal variant="bare" label={copy.label} className="ww-deposit-warning" onClose={onClose}>
       <div className="ww-deposit-warning__close">
         <CornerButton kind="close" onClick={onClose} />
       </div>
@@ -82,7 +65,7 @@ export function OneTimeAddressWarning({
         <Icon name="alert-triangle" size={32} color="#fff" />
       </span>
       <GradientText size={24} weight={700}>
-        Before you share this address
+        {copy.title}
       </GradientText>
       {shownWarning && (
         <div
@@ -96,7 +79,7 @@ export function OneTimeAddressWarning({
       )}
       <div className="ww-deposit-warning__actions">
         <PrimaryGradientButton
-          title="Got it!"
+          title={copy.gotIt}
           onClick={onGotIt}
           style={{ width: 166, height: 48 }}
         />
