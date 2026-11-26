@@ -1,7 +1,6 @@
 export default {
   ready: {
     title: "Your passkey is ready",
-    fundAccount: "Fund account",
     signup: "Sign-up passkey",
     backup: "Backup passkey",
     backupFree: "Free now during setup.\nAdding it later has a fee.",

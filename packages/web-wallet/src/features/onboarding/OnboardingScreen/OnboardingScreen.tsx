@@ -98,7 +98,6 @@ import { pendingEntry } from "../../registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
-import signupCopy from "../steps/SignupBackup/SignupBackup.copy"
 import styles from "./OnboardingScreen.module.css"
 import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
@@ -846,8 +845,10 @@ export function OnboardingScreen({
       : undefined
   // A ticket signup holds its link's binding, so its backup sheets close only through their buttons.
   const backupClose = fromPaylink || s.backupBusy ? undefined : flow.closeToInvite
-  const signupContinueLabel = fromPaylink ? copy.claimPayment : signupCopy.ready.fundAccount
-  const stepDir = useStepDir(step, STEP_DEPTH[step])
+  const signupContinueLabel = fromPaylink ? copy.claimPayment : copy.activate
+  // The creation sheet running the claim is the deposit's first step: it comes in forward.
+  const activating = step === "create" && s.modalBusy && s.busyPhase === "claim"
+  const stepDir = useStepDir(step, STEP_DEPTH[activating ? "claim" : step])
   const modals = step !== "invite" && (
     <HostedFrame
       label={copy.sheetLabel}
