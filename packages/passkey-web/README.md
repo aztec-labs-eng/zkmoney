@@ -1,14 +1,14 @@
 # @obsidion/passkey-web
 
-The browser passkey policy for the web wallet: which device may answer a ceremony, which PRF slot becomes the master key, the backup and provider gates, the typed refusals and their copy, and the WebAuthn ceremony wrapper that produces the evidence those rules read. Only the web wallet composes it.
+The browser passkey policy for the web wallet: which device may answer a ceremony, which PRF slot becomes the master key, the backup and provider gates, the typed refusals and their copy, and the WebAuthn ceremony wrapper that produces the evidence those rules read. The web wallet and the mobile app's engine (`packages/mobile-engine`, which lives on the mobile app's branches) take it.
 
 ## Why it sits beside the layering chain, not in it
 
-The chain is `core → contracts → sdk → front-core → wallet-features → web-wallet`. This package sits directly on `core` (the salt, the provider ids, the `PrfSlot` type) plus `@noble/curves` for P-256 public-key recovery, and nothing in the chain imports it. It became a leaf for the launch campaign, a second web front that could not take `sdk`: sdk compiles the contract artifacts into whatever builds it, and `front-core` sits on sdk. The campaign has closed, so only the web wallet composes the package now. It still carries no Aztec, no React, no `viem`, and no `Buffer`; SHA-256 comes from WebCrypto.
+The chain is `core → contracts → sdk → front-core → wallet-features → web-wallet`. This package sits directly on `core` (the salt, the provider ids, the `PrfSlot` type) plus `@noble/curves` for P-256 public-key recovery, and nothing in the chain imports it. It became a leaf for the launch campaign, a second web front that could not take `sdk`: sdk compiles the contract artifacts into whatever builds it, and `front-core` sits on sdk. The campaign has closed. The web wallet and the mobile app's engine take the package now. It still carries no Aztec, no React, no `viem`, and no `Buffer`; SHA-256 comes from WebCrypto.
 
-The package holds the browser passkey policy and its refusal words until AZT-366, a slice after S1, folds it into the web wallet's `platform/`. Its refusals then become error codes, and their words move to `wallet-features` with every other error code's words. Until then, new passkey code still goes here.
+Moving its platform-neutral rules into `front-core` is deferred (Gregorio, 26 Nov). Until then, new passkey code still goes here.
 
-**May import it:** the web wallet. **Must not import it:** `sdk` and `front-core`, until the fold. sdk derives the master key with its `Fr`-typed derivation; the shared fixture in `test/fixtures/mskPrfParity.json` pins this package's PRF salts to the sdk's.
+**May import it:** the web wallet and the mobile app's engine. **Must not import it:** `sdk` and `front-core`. sdk derives the master key with its `Fr`-typed derivation; the shared fixture in `test/fixtures/mskPrfParity.json` pins this package's PRF salts to the sdk's.
 
 ## Layers
 
