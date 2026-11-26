@@ -1,5 +1,6 @@
 import { protectionLevel } from "@obsidion/passkey-web"
-import { Icon, KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
+import { KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
+import { fmt } from "../../../../lib/fmt"
 import protectionCopy from "../../../identity/AccountProtection/AccountProtection.copy"
 import { protectionSentence } from "../../../identity/AccountProtection/AccountProtection"
 import { OnboardingCard } from "../../OnboardingCard"
@@ -8,9 +9,22 @@ import copy from "./SignupBackup.copy"
 import styles from "./SignupBackup.module.css"
 import { signupPasskeyManager, signupPasskeyRow } from "./signupPasskeyRow"
 
+function sentence(
+  passkey: SignupPasskey,
+  level: ReturnType<typeof protectionLevel>,
+  offered: boolean,
+): string {
+  const manager = signupPasskeyManager(passkey)
+  if (level === "poor" && passkey.securityKey) return copy.ready.poorKey
+  if (level === "good" && offered)
+    return manager ? fmt(copy.ready.goodBackup, { manager }) : copy.ready.goodBackupUnknown
+  return protectionSentence({ level, passkeys: 1, manager, securityKey: passkey.securityKey })
+}
+
 /**
- * A3s: the passkey the signup just made and how well it protects the account. A synced one goes
- * on to the wallet, with a quiet backup row; one on a single device leads with the backup.
+ * A3s: the passkey the signup just made and how well it protects the account, as one list: the
+ * protection, the sign-up passkey, then the backup slot the registration can still fill for free.
+ * Every level goes on to the wallet; a poor one opens its protection to say why a backup matters.
  */
 export function PasskeyReadyStep({
   passkey,
@@ -35,9 +49,6 @@ export function PasskeyReadyStep({
   onClose?: () => void
 }) {
   const level = protectionLevel({ passkeys: 1, deviceBound: passkey.deviceBound })
-  const leadsWithBackup = offered && level === "poor"
-  const row = signupPasskeyRow(passkey)
-  const next = { label: continueLabel, onClick: onContinue, loading: busy }
   return (
     <OnboardingCard
       className="ww-modal--create"
@@ -47,61 +58,46 @@ export function PasskeyReadyStep({
       <SheetShell
         hero="ready"
         title={copy.ready.title}
-        primary={
-          leadsWithBackup
-            ? { label: copy.ready.addBackup, onClick: onAdd, testId: "signup-ready-backup" }
-            : { ...next, testId: "signup-ready-continue" }
-        }
-        {...(leadsWithBackup && {
-          secondary: {
-            label: copy.ready.withoutBackup,
-            onClick: onContinue,
-            loading: busy,
-            testId: "signup-ready-continue",
-          },
-        })}
+        primary={{
+          label: continueLabel,
+          onClick: onContinue,
+          loading: busy,
+          testId: "signup-ready-continue",
+        }}
       >
-        <div className={styles.card} data-testid="signup-passkey-ready" data-level={level}>
-          <div className={styles.passkey}>
-            <KeyStatusRow name={row.name} detail={row.detail} />
-          </div>
-          <div>
-            <ProtectionCard
-              level={level}
-              title={copy.ready.protection}
-              levelLabel={protectionCopy.levels[level]}
-              defaultOpen={level === "poor"}
-              pill
-              flush
-              testId="signup-protection"
-            >
-              {protectionSentence({
-                level,
-                passkeys: 1,
-                manager: signupPasskeyManager(passkey),
-                securityKey: passkey.securityKey,
-              })}
-            </ProtectionCard>
-          </div>
-          {offered && !leadsWithBackup && (
-            <div className={styles.add}>
-              <button
-                type="button"
-                className={`zkm-btn-reset ${styles.link}`}
-                onClick={onAdd}
-                disabled={busy}
-                data-testid="signup-ready-add"
-              >
-                <Icon name="plus" size={14} />
-                {copy.ready.addBackup}
-              </button>
-              <p className={`zkm-type-caption ${styles.note}`}>{copy.ready.addNote}</p>
-            </div>
+        <div className={styles.list} data-testid="signup-passkey-ready" data-level={level}>
+          <ProtectionCard
+            level={level}
+            title={protectionCopy.title}
+            levelLabel={protectionCopy.levels[level]}
+            defaultOpen={level === "poor"}
+            pill
+            flush
+            testId="signup-protection"
+          >
+            {sentence(passkey, level, offered)}
+          </ProtectionCard>
+          <hr className={styles.divider} />
+          <KeyStatusRow
+            name={copy.ready.signup}
+            detail={signupPasskeyRow(passkey).name}
+            icon={passkey.securityKey ? "security-key" : "passkey"}
+            status="added"
+          />
+          {offered && (
+            <KeyStatusRow
+              name={copy.ready.backup}
+              detail={copy.ready.backupFree}
+              status="empty"
+              action={{
+                label: copy.ready.add,
+                onClick: onAdd,
+                disabled: busy,
+                testId: "signup-ready-backup",
+              }}
+            />
           )}
         </div>
-        {leadsWithBackup && (
-          <p className={`zkm-type-caption ${styles.note}`}>{copy.ready.addNote}</p>
-        )}
       </SheetShell>
     </OnboardingCard>
   )

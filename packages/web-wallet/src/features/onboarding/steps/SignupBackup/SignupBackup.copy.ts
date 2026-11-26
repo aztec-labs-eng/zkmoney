@@ -1,12 +1,17 @@
 export default {
   ready: {
     title: "Your passkey is ready",
-    protection: "Protection",
-    addBackup: "Add a backup passkey",
     fundAccount: "Fund account",
-    withoutBackup: "Continue without a backup",
-    // Proposed copy, pending review.
-    addNote: "Adding a backup after your account is created moves it to a new address.",
+    signup: "Sign-up passkey",
+    backup: "Backup passkey",
+    backupFree: "Free now during setup.\nAdding it later has a fee.",
+    add: "Add",
+    goodBackup: "If you lose access to {manager}, a backup passkey still opens your wallet.",
+    // Proposed copy, pending review: a synced passkey whose manager the browser didn't name.
+    goodBackupUnknown:
+      "If you lose access to your password manager, a backup passkey still opens your wallet.",
+    poorKey:
+      "Your only passkey is on this security key. Lose it and you lose your account and your money.",
   },
   passkey: {
     securityKey: "Security key",

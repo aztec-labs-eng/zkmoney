@@ -1,50 +1,17 @@
-/* The passkey-ready card: the passkey, then its protection, then the backup row. */
-.card {
+/* The passkey-ready list: the protection, a divider, then the sign-up and backup passkeys. */
+.list {
   display: flex;
   flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-16);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-16);
   background: var(--surface-card);
 }
-.card > * + * {
-  border-top: 1px solid var(--border-hairline);
-}
-.passkey {
-  padding: var(--space-12) var(--space-16);
-}
-.add {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-4);
-  padding: var(--space-12) var(--space-16);
-}
-/* Two classes, to win over the button reset. */
-.add .link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4);
-  border-radius: var(--radius-4);
-  font-family: var(--font-body);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.add .link:disabled {
-  color: var(--text-secondary);
-}
-.add .link:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 2px;
-}
-@media (hover: hover) {
-  .add .link:hover:not(:disabled) {
-    text-decoration: underline;
-  }
-}
-.note {
+.divider {
+  width: 100%;
+  height: 1px;
   margin: 0;
-  color: var(--text-secondary);
+  border: 0;
+  background: var(--border-hairline);
 }
