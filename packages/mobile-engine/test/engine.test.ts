@@ -848,6 +848,24 @@ describe("engine payments", () => {
     expect(run(page)).toBeUndefined()
   })
 
+  it("runs no flow once the payment's preparation refuses it, as while network fees are high", async () => {
+    const send = vi.fn(() => Promise.resolve(SENT))
+    const refused = new WalletError("sponsorship.feesTooHigh", "network fees are above the cap")
+    const prepare = () => Promise.reject(refused)
+    const page = (open = running(holding(account({ bridged: { ...bridged({ send }), prepare } }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toMatchObject({
+      ok: false,
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
+    expect(send).not.toHaveBeenCalled()
+    expect(run(page)).toMatchObject({
+      step: "preparing",
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
+  })
+
   it("reads the balance and the activity again once an Operation ends, ahead of their cadence", async () => {
     vi.useFakeTimers()
     const figures = [ATOMIC, 7n]
