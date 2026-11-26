@@ -39,13 +39,10 @@ import {
   useRegistrationEscalated,
   useTagPresentationPending,
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
-import { useOwedRegistration } from "@obsidion/wallet-features/flows/registration/useOwedRegistration"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
-import { useRegistrationDepositTarget } from "@obsidion/wallet-features/flows/registration/useRegistrationDepositTarget"
-import {
-  RegistrationAskLine,
-  useRegistrationAsk,
-} from "../../registration/RegistrationAskLine/RegistrationAskLine"
+import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
+import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
 import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
@@ -200,7 +197,7 @@ export function DepositScreen(props: {
   start?: DepositStart
 }) {
   const session = useSession()
-  const owed = useOwedRegistration(session) !== null
+  const owed = useStore(session.owedRegistration) !== null
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
   const open = useOpenRegistration(session)
   const known = open === null || open.stage !== undefined
@@ -249,12 +246,11 @@ function DepositScreenBody({
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending(session)
   const escalated = useRegistrationEscalated(session)
-  const owedRegistration = useOwedRegistration(session)
+  const owedRegistration = useStore(session.owedRegistration)
   const owed = owedRegistration !== null
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
   const tagConfirmed = useRegistrationTagConfirmed(session, registration)
-  const registrationAsk = useRegistrationAsk()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const { sipaAddresses } = session
@@ -283,6 +279,7 @@ function DepositScreenBody({
         passedAt: session.sipaPipeline?.passedAt,
         owed: registrationOwed(session),
         quotes: session.page.depositQuote,
+        target: registrationDepositTarget(session),
         friendlyError,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the
         // privacy step. The default pick, when Main offers it: a pinned product row is never offered.
@@ -310,7 +307,7 @@ function DepositScreenBody({
   const entry = selectEntry(screen, startKey)
   const step = screen.awaiting ? "awaiting" : "address"
 
-  const target = useRegistrationDepositTarget(registration, handle, registrationAsk)
+  const target = useStore(steps.target)
   const addresses = (walletBuilt && contracts && !claiming && sipaAddresses) || undefined
   const { handOut } = steps
   const handedOut = useStore(handOut.state)
@@ -390,7 +387,7 @@ function DepositScreenBody({
   // a sent deposit's detail is open, the next address waits for the user to come back to the sheet.
   const opens =
     !target && !deposit && !capped && !resolveFailed && !busy && !sent && hold.status === "none"
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945 the owed registration's address is read in React
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945 the view, not the flow, starts the pool read on open
   useEffect(() => {
     if (opens) void handOut.handOut(0)
   }, [opens, handle, addresses, handOut])
@@ -623,9 +620,7 @@ function DepositScreenBody({
     ),
   }
 
-  // The ask is priced in the settlement token; any stablecoin funds it one to one, in its own units.
-  const settledToToken = (settled: bigint) =>
-    (settled * 10n ** BigInt(token.decimals)) / 10n ** BigInt(settlement.decimals)
+  const decimals = { coin: token.decimals, settlement: settlement.decimals }
 
   // `l1.connect` only opens the wallet picker; the account lands later, so the click that asked to
   // fund would otherwise stop at "Wallet connected" and need a second one. A successful pick cannot
@@ -640,10 +635,9 @@ function DepositScreenBody({
     handle,
     account: identity?.address,
     addresses,
-    target,
     demo,
     watching: !!qrToken && !(import.meta.env.DEV && demoMode.active()),
-    decimals: { coin: token.decimals, settlement: settlement.decimals },
+    decimals,
     leave: () => (onClose ? onClose() : navigate("/", { replace: true })),
   }
   Object.assign(screenInputs, latestScreen)
@@ -705,8 +699,9 @@ function DepositScreenBody({
   const targetMinimum =
     target?.floor !== undefined && target.fee !== undefined
       ? formatUnits(
-          settledToToken(
+          settledInCoin(
             target.floor - target.fee - held > 0n ? target.floor - target.fee - held : 0n,
+            decimals,
           ),
           token.decimals,
         )
@@ -862,7 +857,7 @@ function DepositScreenBody({
       canCopy={ready}
       copied={screen.copied}
       onCopy={copyAddress}
-      balance={settledToToken(watched.balance)}
+      balance={settledInCoin(watched.balance, decimals)}
       lastReadAt={watched.readAt ?? lastReadAt}
       checking={refreshing}
       onCheck={refresh}

@@ -87,7 +87,7 @@ function addressSource() {
 
 function world(
   initial: Partial<DepositScreenState> = {},
-  inputs: Partial<DepositScreenInputs> = {},
+  { target, ...inputs }: Partial<DepositScreenInputs> & { target?: DepositTarget } = {},
   owing = false,
 ) {
   const wallet = memoryStore<L1WalletView>(disconnected)
@@ -145,6 +145,7 @@ function world(
       passedAt: passedAt.readonly,
       owed: owed.readonly,
       quotes,
+      target: memoryStore(target).readonly,
       friendlyError: String,
     },
     latest,
