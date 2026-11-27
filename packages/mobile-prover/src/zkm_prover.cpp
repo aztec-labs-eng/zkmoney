@@ -21,7 +21,7 @@ void prove(const std::filesystem::path& inputs,
     const std::lock_guard<std::mutex> lock(turn);
 
     std::filesystem::create_directories(out);
-    set_slow_low_memory(low_memory);
+    slow_low_memory = low_memory;
     bb::srs::init_net_crs_factory(crs);
     bb::API::Flags flags;
     flags.scheme = "chonk";
