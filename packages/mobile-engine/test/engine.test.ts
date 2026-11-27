@@ -150,7 +150,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 7, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 8, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
