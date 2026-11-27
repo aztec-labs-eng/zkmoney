@@ -1711,6 +1711,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     }
 
     const pubkeyCandidates = await candidatePubkeys(assertion)
+    const userHandle = decodeUserHandle(assertion.userHandle)
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
       if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
@@ -1733,6 +1734,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       credentialId: assertion.credentialId,
       pubkeyCandidates,
       observed: this.observationOf(assertion, steered),
+      ...(userHandle ? { userHandle } : {}),
+      adopt: (account) => this.settleOnAccount(assertion, account, steered),
       settle: async (pubkey?: string, attempt?: AbortSignal, passkeys?: readonly string[]) => {
         if (pubkey !== undefined) {
           const wanted = normalKey(pubkey)
@@ -1796,7 +1799,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
   ): Promise<RecoverResult> {
     const posture = this.posture()
-    const { account, keys, chosen } = hint
+    const { keys, chosen } = hint
     const rawIds = candidateCredentialIds(keys)
     if (chosen !== undefined && !rawIds.includes(chosen)) throw new HintedKeyMismatchError()
     const named = chosen !== undefined ? [chosen] : rawIds
@@ -1812,8 +1815,20 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     if (chosen !== undefined && assertion.credentialId !== chosen) {
       throw new WalletError("passkey.unasked")
     }
+    return this.settleOnAccount(assertion, hint, hint.phone === true)
+  }
+
+  /**
+   * An assertion settled against an account's installed keys: the answering credential must name
+   * one of them and its signature must carry that key. A raw-id key derives the master key from the
+   * PRF, a hash-named one opens its envelope.
+   */
+  private async settleOnAccount(
+    assertion: PasskeyAssertResult,
+    { account, keys }: AccountPasskeys,
+    steered: boolean,
+  ): Promise<RecoverResult> {
     const record = await this.openingRecord(assertion.credentialId)
-    const steered = hint.phone === true
     const answer = answeringKey(keys, assertion.credentialId)
     if (!answer) throw new HintedKeyMismatchError()
     const wanted = normalKey(answer.key.pubkeyHex)

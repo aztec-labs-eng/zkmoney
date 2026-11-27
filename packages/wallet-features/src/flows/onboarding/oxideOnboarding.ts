@@ -12,6 +12,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
+  answeringKey,
   activeWithdrawalFee,
   type AccountPasskeys,
   type AnchorTier,
@@ -57,6 +58,7 @@ import {
 import { bestEffort } from "@obsidion/core/errors"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import type { AskRules } from "../../registration/registrationAsk"
+import { lookupPasskeyByTag, type PasskeyByTagLookup, type TagPage } from "./findPasskeyByTag"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import { GateCancelledError, type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
 import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
@@ -243,6 +245,23 @@ async function withinBudget<T>(
  * end the attempt as ambiguous, and a holding account whose set could not be read in full ends it
  * as unread, both before any second prompt. A cancel is reported by the caller's own check.
  */
+/**
+ * The backup key of the account the passkey's user handle names, settled and its envelope opened
+ * from the one assertion. Undefined when the name reads no account that installed this credential
+ * as a backup, or the read fails: the sign-in goes on as a root's.
+ */
+async function backupNamedByHandle(
+  recovered: UnsettledRecovery,
+  userHandle: string,
+  lookup: (tag: string) => Promise<PasskeyByTagLookup>,
+): Promise<RecoverResult | undefined> {
+  const found = await bestEffort("unknown", lookup(userHandle))
+  if (found?.kind !== "resolved") return undefined
+  if (answeringKey(found.keys, recovered.credentialId)?.by !== "hash") return undefined
+  const { account, l2Address, keys } = found
+  return recovered.adopt({ account, l2Address, keys })
+}
+
 async function installedKeyFor(
   passkey: Pick<WalletPlatform["passkey"], "ambiguousPasskey">,
   recovered: UnsettledRecovery,
@@ -436,7 +455,7 @@ type EnterPage = RegistrationPage &
       WalletPlatform,
       "passkey" | "errors" | "authErrors" | "identityMap" | "telemetry"
     >
-  }
+  } & Pick<TagPage, "chain">
 
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
@@ -481,6 +500,8 @@ export async function enterWithPasskey(
     restoreCache?: boolean
     /** The attempt this sign-in runs as, so its requests are reported as that attempt's. */
     own?: unknown
+    /** Reads a tag's installed keys; a backup's user handle names its account through it. */
+    lookup?: (tag: string) => Promise<PasskeyByTagLookup>
   },
 ): Promise<EnterResult> {
   // Set once a backup passkey's envelope opened: every end after that is this backup sign-in's.
@@ -534,6 +555,7 @@ async function enterOnce(
   // candidate is derived, because the address depends on it.
   const generations = await generationsRead
   let installedKey: InstalledKey | undefined
+  let backupKey: RecoverResult | undefined
   if (isUnsettled(begun)) {
     throwIfEnded()
     const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
@@ -546,8 +568,16 @@ async function enterOnce(
       cancels,
     )
     throwIfEnded()
+    // A backup's PRF derives no account; the account its handle names may hold it as a backup.
+    const { userHandle } = begun
+    if (!installedKey && userHandle) {
+      const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
+      backupKey = await backupNamedByHandle(begun, userHandle, lookup)
+      throwIfEnded()
+    }
   }
-  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
+  const recovered =
+    backupKey ?? (await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey))
   backup.facts = recovered.backupFacts
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
