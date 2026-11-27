@@ -7,6 +7,7 @@ import type {
   PlatformErrors,
   PlatformTelemetry,
   ReadonlyStore,
+  Usage,
   WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
@@ -34,31 +35,46 @@ function absent<T extends object>(capability: string, present: Partial<NoInfer<T
   }) as T
 }
 
-/** The page logs what a web screen would show: the app words a request's failure itself. */
-const errors: PlatformErrors = {
-  logoutFailed: (error) => log.error(`sign-out failed: ${toFailure(error).code}`),
-  // A page serves one account, and a sign-out reloads it.
-  sessionChanged: () => new WalletError("invariant", "the session changed"),
-  passkeyMismatch: () => new WalletError("passkey.unasked", "another passkey answered"),
-  report: (error, context) => log.error(`${context}: ${toFailure(error).code}`),
-  notice: ({ title }) => log.warn(title),
-  send: async () => false,
-  message: (error) => toFailure(error).code,
-  words: () => undefined,
+/**
+ * The page logs what a web screen would show: the app words a request's failure itself, and its
+ * Report sends the reply's failure (`sendReport`). A report a flow sends goes as the web's does.
+ */
+function pageErrors(usage: Pick<Usage, "report">, origin: string): PlatformErrors {
+  return {
+    logoutFailed: (error) => log.error(`sign-out failed: ${toFailure(error).code}`),
+    // A page serves one account, and a sign-out reloads it.
+    sessionChanged: () => new WalletError("invariant", "the session changed"),
+    passkeyMismatch: () => new WalletError("passkey.unasked", "another passkey answered"),
+    report: (error, context) => log.error(`${context}: ${toFailure(error).code}`),
+    notice: ({ title }) => log.warn(title),
+    send: (report) => usage.report({ ...report, origin }),
+    message: (error) => toFailure(error).code,
+    words: () => undefined,
+  }
 }
 
-/** The page sends no analytics. */
-const telemetry: PlatformTelemetry = {
-  keyCommitted: () => {},
-  event: () => {},
-  onboardingEvent: () => {},
-  analyticsEnabled: () => false,
-  paylinkEvent: () => {},
-  landing: () => {},
-  firstInTab: () => false,
-  firstInPage: () => false,
-  signingFlow: () => () => {},
-  backupSignIn: () => {},
+/**
+ * The web wallet's events, through the page's usage sends. The page is the app's one tab, and a
+ * sign-out reloads it, so a count once per tab starts again then. The app has no passkey ceremony
+ * the page could time, and no backup passkey.
+ */
+function pageTelemetry(usage: Usage): PlatformTelemetry {
+  const asked = new Set<string>()
+  const firstInPage = (key: string) => !asked.has(key) && !!asked.add(key)
+  return {
+    keyCommitted: () => {},
+    event: (name, props) => usage.event(name, props),
+    onboardingEvent: (name, props) => usage.signupEvent(name, props),
+    analyticsEnabled: () => usage.enabled(),
+    paylinkEvent: (event) => usage.paylinkEvent(event),
+    landing: (page) => {
+      if (firstInPage("landing_viewed")) usage.signupEvent("landing_viewed", { page })
+    },
+    firstInTab: firstInPage,
+    firstInPage,
+    signingFlow: () => () => {},
+    backupSignIn: () => {},
+  }
 }
 
 export interface MobilePlatformDeps {
@@ -70,11 +86,15 @@ export interface MobilePlatformDeps {
   now: () => number
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** Where the page's events and the reports a flow sends go. */
+  usage: Usage
+  /** The page's own origin, whose scripts' frames a report keeps. */
+  origin: string
 }
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
-  const { network, databaseBackend, visible, pace, now, linkOrigin } = deps
+  const { network, databaseBackend, visible, pace, now, linkOrigin, usage, origin } = deps
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -93,8 +113,8 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     generations: absent("generations"),
     sourceChainOpener: () => refuse("sourceChainOpener"),
     startProver: refuse("startProver"),
-    errors,
-    telemetry,
+    errors: pageErrors(usage, origin),
+    telemetry: pageTelemetry(usage),
     messaging: { broadcaster: () => null, unavailableCode: () => "messaging.unsupported" },
     provers: absent("provers"),
     googleSignIn: absent("googleSignIn"),

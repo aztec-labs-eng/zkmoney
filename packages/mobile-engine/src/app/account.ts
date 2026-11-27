@@ -11,6 +11,7 @@ import {
   accountContacts,
   within,
   type ReadonlyStore,
+  type Usage,
 } from "@obsidion/front-core/headless"
 import {
   TokenService,
@@ -61,6 +62,10 @@ export interface PageDeps {
   sign?: NativeSign
   /** Hears the account's signer, which moves the payment's stage. */
   payment: Pick<PaymentStage, "hear">
+  /** Where the page's events and the reports a flow sends go. */
+  usage: Usage
+  /** The page's own origin, whose scripts' frames a report keeps. */
+  origin: string
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */

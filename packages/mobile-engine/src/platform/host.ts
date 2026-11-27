@@ -47,6 +47,35 @@ export function nativeHold(scope: WebKitScope): ((held: boolean) => void) | unde
     void bestEffort("unknown", handler.postMessage({ kind: "work", body: held ? "start" : "end" }))
 }
 
+/** What the app is, which the page's usage data and error reports name. */
+export interface AppRelease {
+  platform: "ios" | "android"
+  /** The version the stores show, such as `1.0.0`. */
+  version: string
+  /** The build number: the minute it was built, as iOS and Android each write it. */
+  build: string
+}
+
+/** Asks the app what it is. A plain browser has no app. */
+export function nativeRelease(scope: WebKitScope): (() => Promise<AppRelease>) | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  return async () => {
+    // The app replies with JSON text, as it takes the page's.
+    const reply = JSON.parse(String(await handler.postMessage({ kind: "app" }))) as AppRelease
+    if (
+      (reply.platform !== "ios" && reply.platform !== "android") ||
+      !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(reply.version) ||
+      !/^\d{1,16}$/.test(reply.build)
+    )
+      throw new WalletError(
+        "invariant",
+        "the app's release is not a platform, a version and a build",
+      )
+    return reply
+  }
+}
+
 /** The signed-in passkey's signature over `hash`, or nothing when the user closed its sheet. */
 export type NativeSign = (hash: Uint8Array) => Promise<PasskeySignature | undefined>
 

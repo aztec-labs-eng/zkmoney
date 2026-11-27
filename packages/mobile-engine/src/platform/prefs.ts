@@ -11,8 +11,14 @@ export function pagePrefs(storage?: Storage) {
   return {
     read(): EnginePrefs {
       try {
-        const saved: unknown = JSON.parse((storage ?? localStorage).getItem(KEY) ?? "{}")
-        return { hideBalances: (saved as Partial<EnginePrefs>).hideBalances === true }
+        const saved = (JSON.parse((storage ?? localStorage).getItem(KEY) ?? "{}") ??
+          {}) as Partial<EnginePrefs>
+        return {
+          hideBalances: saved.hideBalances === true,
+          ...(typeof saved.analyticsConsent === "boolean" && {
+            analyticsConsent: saved.analyticsConsent,
+          }),
+        }
       } catch {
         return { hideBalances: false }
       }

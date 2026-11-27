@@ -119,6 +119,9 @@ jobs:
           VITE_L1_RPC_URL:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: staging
+          # Usage data and error reports go to staging's proxy; the build refuses another tier's.
+          VITE_METRICS_ENVIRONMENT: staging
+          VITE_ZKMONEY_API_URL: https://wallet.staging.zk.money/svc/usage
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
             echo "::error::Set the MOBILE_STAGING_NODE_API_KEY secret: the mobile app's own staging gateway key, not the web wallet's (packages/mobile/README.md#sign-in-with-a-passkey)."
@@ -137,6 +140,8 @@ jobs:
           VITE_NODE_API_KEY: ${{ secrets.MOBILE_PRODUCTION_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.MOBILE_PRODUCTION_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: production
+          VITE_METRICS_ENVIRONMENT: production
+          VITE_ZKMONEY_API_URL: https://wallet.zk.money/svc/usage
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
             echo "::error::Set the MOBILE_PRODUCTION_NODE_API_KEY secret: the mobile app's own production gateway key, not the web wallet's (packages/mobile/README.md#build-the-production-version)."

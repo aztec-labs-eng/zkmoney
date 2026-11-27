@@ -23,7 +23,13 @@ describe("page prefs", () => {
     expect(pagePrefs(kept).read()).toEqual({ hideBalances: true })
   })
 
-  it.each([undefined, "{", "null", '{"hideBalances":"yes"}'])(
+  it("reads the person's answer to sharing usage data", () => {
+    const kept = storage()
+    pagePrefs(kept).write({ hideBalances: false, analyticsConsent: false })
+    expect(pagePrefs(kept).read()).toEqual({ hideBalances: false, analyticsConsent: false })
+  })
+
+  it.each([undefined, "{", "null", '{"hideBalances":"yes"}', '{"analyticsConsent":"yes"}'])(
     "reads %s as nothing set",
     (saved) => {
       expect(pagePrefs(storage(saved)).read()).toEqual({ hideBalances: false })
