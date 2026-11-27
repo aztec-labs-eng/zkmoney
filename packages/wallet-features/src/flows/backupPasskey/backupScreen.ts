@@ -295,6 +295,8 @@ export type BackupScreen =
   | {
       id: "keys"
       keys: readonly BackupKey[]
+      /** How many keys the chain lists, rows that did not decode included. */
+      count: number
       add: BackupAddState
       cost?: IntroCost
       /** In seconds, once the release is read. */
@@ -586,6 +588,7 @@ function startScreen(
     return {
       id: "keys",
       keys: rowsOf(keys),
+      count: typeof keys === "object" ? keys.count : 0,
       add,
       ...(cost && { cost }),
       ...(eta !== undefined && { eta }),

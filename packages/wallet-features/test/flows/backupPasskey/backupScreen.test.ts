@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** The Passkeys sheet's screen for an add the wallet refused before any prompt. */
+/** The Passkeys sheet's key list, and its screen for an add the wallet refused before any prompt. */
 import { WalletError } from "@obsidion/core/errors"
 import type { AllowanceSnapshot } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
@@ -79,5 +79,22 @@ describe("an add refused on an unfinished upgrade", () => {
       id: "blocked",
       blocks: expect.arrayContaining([{ id: "upgrade", done: false, action: "migration" }]),
     })
+  })
+})
+
+describe("the key list", () => {
+  it("counts every key the chain lists, a row that did not decode included", () => {
+    const screen = selectBackupScreen({
+      keys: { keys: [{ pubkeyHex: "aa", role: "sign-up", signsHere: true }], count: 2 },
+      saved: null,
+      deps: "ready",
+      passkey: PASSKEY,
+      addable: true,
+      laptop: false,
+      busy: false,
+      cancelled: false,
+      now: 0,
+    })
+    expect(screen).toMatchObject({ id: "keys", count: 2 })
   })
 })

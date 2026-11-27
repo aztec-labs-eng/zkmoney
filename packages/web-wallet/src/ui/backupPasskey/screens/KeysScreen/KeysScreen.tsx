@@ -24,7 +24,7 @@ const keyDetail = (key: BackupKey): string =>
 
 /** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
-  const { keys, add, busy, cost, eta } = screen
+  const { keys, count, add, busy, cost, eta } = screen
   const { telemetry } = useSession().page.platform
   // Without the redesign the modal lists these keys itself.
   if (!backupPasskeySettingsEnabled)
@@ -35,7 +35,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
     ) : null
   return (
     <div className={styles.screen}>
-      <KeysHead passkeys={Math.max(1, keys.length)} />
+      <KeysHead passkeys={Math.max(1, count)} />
       {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
       {keys.length === 0 ? (
         // An account not registered yet: its keys aren't on the chain to list.
