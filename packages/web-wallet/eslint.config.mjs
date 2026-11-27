@@ -21,9 +21,9 @@ export default migrated({
     "src/ui/cutover/withdrawSheets.tsx",
     "src/ui/migration/OldVersionLeftoversNotice.tsx",
     // ZKM-1941
-    "src/ui/receive/PrintedCard.tsx",
+    "src/ui/receive/PrintedCard/PrintedCard.tsx",
     "src/ui/receive/ReceiveCodeFace.tsx",
-    "src/ui/receive/ReceiveScreen.tsx",
+    "src/ui/receive/ReceiveScreen/ReceiveScreen.tsx",
     "src/ui/requests/NonContactRequestsScreen.tsx",
     // ZKM-1942
     "src/ui/paylink/ClaimProgressModal.tsx",
