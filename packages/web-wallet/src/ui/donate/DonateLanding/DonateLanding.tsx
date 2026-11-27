@@ -7,6 +7,7 @@ import { useState } from "react"
 import { Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { wholeDollars } from "@obsidion/wallet-features/donate/donationAmounts"
+import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
@@ -26,9 +27,10 @@ export function DonateLanding() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const session = useSession()
+  const device = useStore(session.device)
   const entered = enteredIdentity(
     useStore(session.identity),
-    useStore(session.device).passkeyMap,
+    device.passkeyMap,
     session.page.config.rpId,
   )
   const [signup, setSignup] = useState(false)
@@ -50,6 +52,7 @@ export function DonateLanding() {
         <DonateScreen
           {...found}
           visitor={{
+            inApp: walletInAppUpFront(device, session.page.config.rpId),
             onLogIn: (dollars) =>
               navigate("/enter", { state: { next: `/d/give${withAmount(search, dollars)}` } }),
             onCreate: (dollars) => {

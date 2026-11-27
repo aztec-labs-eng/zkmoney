@@ -61,12 +61,9 @@ The features compose those primitives into what a user does: a screen's flow and
 composition of each **Session**. They live in `wallet-features`, and they hold no value that
 outlives a screen.
 
-When code could sit on either side, ask who relies on it. If the engine or more than one feature
-does, it is engine. The withdrawal limit, which both the withdrawal gateways and the withdrawal
-sheets check, is engine, and so is `operationsSettle`, the **Task** that settles every feature's
-**Operations**. If only one feature does, it belongs to that feature, like a screen flow's
-**Transition**, a view **Selector**, or `backupReports`, a **Task** that only the backup passkey
-feature needs.
+The engine defines the building blocks: **Stores** and their **Transitions**, **Services**,
+**Queries**, **Coordinators** and the **Runtime**. Anything that combines them is a feature, however
+many features use it.
 
 Everything the engine needs is passed in when it is built. There are no singletons and no
 module-level state, such as a top-level `Map` or a `let`, in the engine or the features. Time is an

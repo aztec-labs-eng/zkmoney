@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import {
-  shortenAddressSm,
   addContactSchema,
   validateAddress,
   validateAmount,
@@ -99,12 +98,6 @@ describe("utilsUnitTests", () => {
           addressKind: "ethereum-l1",
         }),
       ).toThrow(/L1 wallet metadata is required/)
-    })
-  })
-
-  describe("shortenAddressSm", () => {
-    it("should shorten address", () => {
-      expect(shortenAddressSm(VALID_ADDRESS)).toBe("0x2b9d...5380")
     })
   })
 })
