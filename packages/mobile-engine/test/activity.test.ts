@@ -211,6 +211,19 @@ describe("activityItems", () => {
     expect(unread.amount).toBe(DETECTING_AMOUNT)
   })
 
+  it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {
+    const fundingTxHash = "0xf00d"
+    const [mainnet, local] = activityItems(
+      [
+        deposit({ phase: "claimed", fundingTxHash, l1ChainId: 1 }),
+        deposit({ phase: "claimed", fundingTxHash, l1ChainId: 31337 }),
+      ],
+      url,
+    )
+    expect(mainnet.tx).toEqual({ hash: fundingTxHash, url: "https://etherscan.io/tx/0xf00d" })
+    expect(local.tx).toBeUndefined()
+  })
+
   it("reads a deposit's amounts in its own token's units", () => {
     const usd = 10n ** 6n
     const [swapped, ownToken] = activityItems(

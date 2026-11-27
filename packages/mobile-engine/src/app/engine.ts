@@ -40,6 +40,7 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { BridgedSession } from "./bridged"
@@ -62,6 +63,7 @@ export interface OpenedAccount extends Payments {
   refresh(): Promise<void>
   activity: AccountActivity
   contacts: AccountContacts
+  deposits: AccountDeposits
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<ScanReading>
   /** The account's Operations still running, this page's or an earlier page's. */
@@ -135,7 +137,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 6
+const PROTOCOL: ProtocolVersion = 7
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -299,6 +301,7 @@ export function createEngine(deps: EngineDeps): Engine {
             paymentRun: deps.payment.run,
             activity: held.activity.list,
             contacts: held.contacts.list,
+            deposits: held.deposits.list,
           },
           actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
         }
@@ -435,6 +438,8 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     readScan: async ({ text }) => signedIn().readScan(text),
+    depositTokens: async () => signedIn().deposits.tokens(),
+    depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
   return {
     state,

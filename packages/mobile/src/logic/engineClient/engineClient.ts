@@ -17,7 +17,7 @@ import type {
 import { followPayment, type EnginePayment } from "../payment/payment.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 6
+export const PROTOCOL: ProtocolVersion = 7
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
