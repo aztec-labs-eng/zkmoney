@@ -78,7 +78,7 @@ import {
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
-import { sessionManager } from "../useProtection"
+import { sessionAaguid } from "../useProtection"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
@@ -134,13 +134,13 @@ function EntryReads({
   const device = useStore(page.userAgent)
   const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
   const reach = reachRead.status === "ready" ? reachRead.value : undefined
-  const signUpManager = useStore(session.device, sessionManager)
+  const signUpAaguid = useStore(session.device, sessionAaguid)
   const place = useMemo(
     () =>
       laptop && reach
-        ? backupAddSheetOptions({ reach, ...(signUpManager && { signUpManager }) })
+        ? backupAddSheetOptions({ reach, ...(signUpAaguid && { signUpAaguid }) })
         : undefined,
-    [laptop, reach, signUpManager],
+    [laptop, reach, signUpAaguid],
   )
   const entry: EntryInput = {
     allowance: allowance.snapshot,

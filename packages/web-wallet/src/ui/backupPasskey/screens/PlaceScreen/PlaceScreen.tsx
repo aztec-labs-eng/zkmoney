@@ -35,7 +35,7 @@ function optionHelp({ managersLink, keyWarning }: BackupAddOption) {
 /** A3: where the backup lives, another device first, and the button that creates it there. */
 export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
   const { place, device, busy } = screen
-  const { signUpManager: manager } = place
+  const { signUpManager: manager, signUpProvider } = place
   const group = useId()
   const { telemetry } = useSession().page.platform
   const option = place.options.find((o) => o.id === place.selected)
@@ -44,7 +44,7 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
   const advice = [...(option?.advice ?? []), ...(windows10 ? [windows10] : [])]
   const managerLine = !manager
     ? picker.manager.unnamed
-    : manager === "1Password"
+    : signUpProvider === "1password"
     ? fmt(picker.manager.notNamed, { manager })
     : fmt(picker.manager.named, { manager })
   return (

@@ -15,9 +15,11 @@ import { useSession } from "../../session/session"
 const sessionRecord = ({ credentialId, passkeyMap }: DeviceState) =>
   credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined
 
-/** The session passkey's manager, where this browser recorded it: a fact of its record alone. */
-export const sessionManager = (device: DeviceState): string | undefined =>
-  providerNameFor(sessionRecord(device)?.prfAaguid)
+/** The session passkey's authenticator, where this browser recorded it: a fact of its record alone. */
+export const sessionAaguid = (device: DeviceState): string | undefined =>
+  sessionRecord(device)?.prfAaguid
+
+const sessionManager = (device: DeviceState) => providerNameFor(sessionAaguid(device))
 
 /**
  * The session account's protection; `passkeys` is the chain's count where the caller read it.
