@@ -31,7 +31,6 @@ export default {
   "contact.cannotReceive": "This contact can't receive requests yet",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
-  "connect.scanInFlight": "Already processing a scan",
   "request.undelivered": "Request delivery failed: {reason}",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
