@@ -16,11 +16,12 @@ import { useOpened } from "../ui/useScreenFlow"
 import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
+import { HomeScreen } from "../ui/screens/HomeScreen/HomeScreen"
 import { claimChosenName } from "../features/onboarding/oxideOnboarding"
 import { onboardingMockLinks, type OnboardingMockName } from "../dev/mockOnboarding"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay"
+export type MockArea = "deposit" | "withdraw" | "pay" | "home"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -217,6 +218,14 @@ const PAY_MOCKS = {
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
 } satisfies Record<string, MockListing>
 
+const LOADING = "Banners with a loader"
+
+const HOME_MOCKS = {
+  "ticket-sent": { group: LOADING, about: "A paylink's ticket is on its way to the address" },
+  "deposit-detected": { group: LOADING, about: "The deposit reached the address" },
+  "claiming": { group: LOADING, about: "Funds are in, the name is being claimed" },
+} satisfies Record<string, MockListing>
+
 const PASSKEY = "Passkey"
 const BACKUP = "Backup passkey"
 const CLAIM = "Claim and deposit"
@@ -251,11 +260,13 @@ const ONBOARDING_MOCKS = {
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
+export type HomeMockName = keyof typeof HOME_MOCKS
 
 const LISTS: Record<MockArea, Record<string, MockListing>> = {
   deposit: DEPOSIT_MOCKS,
   withdraw: WITHDRAW_MOCKS,
   pay: PAY_MOCKS,
+  home: HOME_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -263,7 +274,7 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay)\/([^/]+)\/?$/.exec(pathname)
+  const match = /^\/dev\/mock\/(deposit|withdraw|pay|home)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -291,6 +302,7 @@ export function DevMock({
   if (area === "deposit")
     return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
+  if (area === "home") return <HomeScreen />
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }
 
