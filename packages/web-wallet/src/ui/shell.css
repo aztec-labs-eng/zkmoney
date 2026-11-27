@@ -7117,8 +7117,10 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
 }
 
-/* On a phone a sheet's main action stays in reach while its content fades under it. The fade
-   ends above a clear gap as tall as the sheet's bottom padding, so the group sits centered. */
+/* On a phone a sheet's main action stays in reach while its content fades under it. The fade fills
+   the whole gap above the action, which no gap in the content reaches, so content that scrolls
+   always shows under it. The gap is the fade plus the sheet's bottom padding, so the group sits
+   centered. */
 @media (max-width: 640px) {
   .ww-sheet__actions {
     --sheet-actions-fade: 16px;
@@ -7136,7 +7138,7 @@ details[open] .ww-withdraw__warning-chevron {
     background: linear-gradient(
       to bottom,
       transparent,
-      var(--surface-sheet) var(--sheet-actions-fade)
+      var(--surface-sheet) calc(var(--sheet-actions-fade) + var(--sheet-actions-pad))
     );
   }
   /* While the keyboard is up the field it scrolled to stays clear: the action waits in place. */

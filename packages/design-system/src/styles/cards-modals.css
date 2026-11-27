@@ -568,13 +568,15 @@
   padding-bottom: var(--sheet-actions-inset, 0px);
   background: var(--surface-sheet);
 }
-/* Fades what scrolls under the bar; a press on the fade reaches the content beneath. */
+/* Fades what scrolls under the bar; a press on the fade reaches the content beneath. As tall as the
+   gap above the bar, which no gap in the content reaches, so content that scrolls always shows
+   under it. */
 .zkm-sheet-shell__actions::before {
   position: absolute;
   right: 0;
   bottom: 100%;
   left: 0;
-  height: 16px;
+  height: 24px;
   background: linear-gradient(to bottom, transparent, var(--surface-sheet));
   content: "";
   pointer-events: none;
