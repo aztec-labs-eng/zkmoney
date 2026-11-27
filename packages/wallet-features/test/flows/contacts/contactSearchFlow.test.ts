@@ -134,6 +134,17 @@ describe("the contact search's save", () => {
     },
   )
 
+  it("adds the contact when an edit types the same tag back before the fresh read", async () => {
+    const fresh = deferred<RegistryTagResolution>()
+    const w = world({ resolveFresh: () => fresh.promise })
+    const saving = w.flow.save("alice", FOUND)
+    w.type("bob")
+    w.type("alice")
+    fresh.resolve(resolved("0xalice"))
+    expect(await saving).toEqual({ tag: "alice", address: "0xalice" })
+    expect(w.book.map((c) => [c.tag, c.address])).toEqual([["alice", "0xalice"]])
+  })
+
   it("runs one save at a time", async () => {
     const fresh = deferred<RegistryTagResolution>()
     const w = world({ resolveFresh: () => fresh.promise })

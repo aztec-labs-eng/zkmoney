@@ -80,9 +80,10 @@ export function openContactSearchFlow(deps: ContactSearchDeps, latest: () => Con
     },
 
     /**
-     * Saves `tag` at the address `found` showed, one save at a time. It adds nothing once the query
-     * changes, the field is dismissed or the view goes before the fresh read lands. "changed": the
-     * Registry moved on since `found`, so the search reads the tag again.
+     * Saves `tag` at the address `found` showed, one save at a time. It adds nothing if, when the
+     * fresh read lands, the field holds another query, was dismissed or the view has gone. An edit
+     * that types the same query back by then still saves: the contact matches the field. "changed":
+     * the Registry moved on since `found`, so the search reads the tag again.
      */
     async save(
       tag: string,

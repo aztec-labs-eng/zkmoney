@@ -35,6 +35,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 let current: ReturnType<typeof useInlineContactSearch>
+let seen: string[] = []
 const rows: [] = []
 function Probe({ query }: { query: string }) {
   const session = useSession()
@@ -42,6 +43,7 @@ function Probe({ query }: { query: string }) {
     openContactSearchFlow(contactSearchFlowDeps(session), latest),
   )
   current = useInlineContactSearch(session, search, rows, query)
+  seen.push(`${query}:${current.panel.kind}`)
   return (
     <p>
       {current.panel.kind} {current.isSaving ? "busy" : "ready"} {current.saveError}
@@ -78,6 +80,7 @@ describe("shared inline contact verification", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    seen = []
     mocks.resolve.mockResolvedValue(hit())
     mocks.fresh.mockResolvedValue(hit())
     add.mockResolvedValue(undefined)
@@ -122,6 +125,19 @@ describe("shared inline contact verification", () => {
       expect(add).not.toHaveBeenCalled()
     },
   )
+
+  it("keeps showing a typed-back tag's answer while it is read again", async () => {
+    await resolveQuery("alice")
+    const reread = deferred<RegistryTagResolution>()
+    mocks.resolve.mockReturnValue(reread.promise)
+    await resolveQuery("alicex")
+    seen = []
+    await resolveQuery("alice")
+    expect(mocks.resolve.mock.calls.map(([tag]) => tag)).toEqual(["alice", "alicex", "alice"])
+    await act(async () => reread.resolve(hit()))
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.filter((s) => s !== "alice:add-offer")).toEqual([])
+  })
 
   it("keeps the latest result across repeated edits with an earlier lookup in flight", async () => {
     const earlier = deferred<RegistryTagResolution>()
