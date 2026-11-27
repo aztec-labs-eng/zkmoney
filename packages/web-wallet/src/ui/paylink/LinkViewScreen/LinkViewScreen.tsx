@@ -17,7 +17,7 @@ import { enteredIdentity } from "../../../session/account"
 import { OnboardingLayout } from "../../parts/OnboardingLayout"
 import { BootSplash } from "../../shell/PxeBoot"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { PaylinkVisitorScreen } from "../PaylinkVisitorScreen"
+import { PaylinkVisitorScreen } from "../PaylinkVisitorScreen/PaylinkVisitorScreen"
 import {
   EmailPaylinkUnsupportedError,
   emitLinkOpened,
