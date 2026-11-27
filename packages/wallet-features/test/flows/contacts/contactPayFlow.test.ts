@@ -1,6 +1,11 @@
 /** The contact pay screen's flow: who it pays, when it leaves unpaid, and how a submit ends. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { memoryStore, TxInFlightError, type Contact } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  TxInFlightError,
+  WalletError,
+  type Contact,
+} from "@obsidion/front-core/headless"
 import { RecipientNotUpgradedError, type PayStage } from "../../../src/flows/contacts/contactPay"
 import {
   openContactPayFlow,
@@ -46,6 +51,7 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
     book: async () => [ALICE],
     lookUp: async () => UNSAVED,
     upgraded: async () => true,
+    ready: async () => {},
     self: () => "me",
     pay: (args, onStage) =>
       new Promise((resolve, reject) => {
@@ -76,7 +82,6 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
     amount: "5",
     parsed: 5,
     note: "  dinner ",
-    built: true,
     outcome: {
       start: () => {},
       updateStage: () => {},
@@ -129,20 +134,20 @@ describe("who the screen pays", () => {
       over: { book: async () => [] },
       entry: null,
     },
-    {
-      name: "nobody when the book can't be read",
-      route: {},
-      over: {
-        book: async () => {
-          throw new Error("closed")
-        },
-      },
-      entry: null,
-    },
   ])("finds $name", async ({ route, over, entry }) => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
     const w = await opened(world(route, over))
     expect(w.flow.state.get().entry).toEqual(entry)
+  })
+
+  it("finds nobody when the book can't be read, and logs the failure under its code", async () => {
+    const closed = new Error("closed")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const book = async (): Promise<readonly Contact[]> => {
+      throw closed
+    }
+    const w = await opened(world({}, { book }))
+    expect(w.flow.state.get().entry).toBeNull()
+    expect(warn).toHaveBeenCalledWith("[contact.unavailable]", closed)
   })
 
   it.each([
@@ -180,6 +185,35 @@ describe("who the screen pays", () => {
 })
 
 describe("a submit", () => {
+  it("waits for the services before it pays", async () => {
+    let built!: () => void
+    const ready = () => new Promise<void>((resolve) => (built = resolve))
+    const w = await opened(world({}, { ready }))
+    const done = w.flow.submit()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(w.flow.state.get().phase).toBe("working")
+    expect(w.paying).toEqual([])
+    built()
+    await vi.waitFor(() => expect(w.paying).toHaveLength(1))
+    w.paying[0]!.resolve({ txHash: "0x1" })
+    await done
+  })
+
+  it("pays nothing and reports nothing when the screen goes while a service rebuilds", async () => {
+    const ready = (signal?: AbortSignal) =>
+      new Promise<void>((_, reject) =>
+        signal?.addEventListener("abort", () => reject(new WalletError("aborted"))),
+      )
+    const w = await opened(world({}, { ready }))
+    const done = w.flow.submit()
+    w.shown.abort()
+    await done
+    expect(w.paying).toEqual([])
+    expect(w.reported).toEqual([])
+    expect(w.ended).toEqual(["cancelled"])
+    expect(w.events.map((e) => e.name)).not.toContain("action_failed")
+  })
+
   it("sends a request, holds its success beat, then finishes", async () => {
     const w = await opened(world({ mode: "request" }))
     const { done, paying } = await submitted(w)

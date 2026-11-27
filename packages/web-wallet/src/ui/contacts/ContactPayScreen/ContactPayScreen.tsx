@@ -67,17 +67,15 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const outcome = useProvingOutcome("send")
 
   const parsed = parseAmount(amount)
-  const flow = useScreenFlow(
-    { amount, parsed, note, built: allBuilt, outcome, navigate },
-    (latest) =>
-      openContactPayFlow(
-        contactPayFlowDeps(
-          session,
-          { ...routerState, mode, idOrTag: idOrTag ?? "" },
-          resolveAssetConstants(session.network).DAI,
-        ),
-        latest,
+  const flow = useScreenFlow({ amount, parsed, note, outcome, navigate }, (latest) =>
+    openContactPayFlow(
+      contactPayFlowDeps(
+        session,
+        { ...routerState, mode, idOrTag: idOrTag ?? "" },
+        resolveAssetConstants(session.network).DAI,
       ),
+      latest,
+    ),
   )
   const s = useStore(flow.state)
   const { entry, phase, stage, refused } = s

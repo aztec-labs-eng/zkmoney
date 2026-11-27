@@ -5,7 +5,9 @@
  */
 import {
   accountContacts,
+  accountKitOf,
   amountBucket,
+  bestEffort,
   memoryStore,
   requestAmountBucket,
   TxInFlightError,
@@ -61,6 +63,11 @@ export interface ContactPayDeps {
   lookUp(idOrTag: string): Promise<Contact | null>
   /** Whether `tag` has upgraded off a retired rollup. */
   upgraded(tag: string): Promise<boolean>
+  /**
+   * Settles once the wallet, account, token and contract services are ready. Rejects when `signal`
+   * aborts.
+   */
+  ready(signal?: AbortSignal): Promise<unknown>
   /** The signed-in user's tag. */
   self(): string | undefined
   pay(args: ContactPayArgs, onStage: (stage: PayStage) => void): Promise<{ txHash?: string }>
@@ -90,6 +97,7 @@ export function contactPayFlowDeps(
     lookUp: (idOrTag) =>
       lookUpUnsavedContact(session, idOrTag, session.identity.get().value?.handle),
     upgraded: (tag) => recipientUpgraded(session, tag),
+    ready: (signal) => accountKitOf(session, signal),
     self: () => session.identity.get().value?.handle,
     pay: (args, onStage) => runContactPay({ ...args, session }, onStage),
     walletAsset,
@@ -104,8 +112,6 @@ export interface ContactPayInputs {
   amount: string
   parsed: number
   note: string
-  /** The wallet, account, token and contract services are all ready. */
-  built: boolean
   outcome: ProvingOutcome
   navigate: Navigate & ((delta: -1) => void)
 }
@@ -134,16 +140,13 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
   /** Finishing replaces the flow, so the next back reaches the true origin. */
   const finish = () => leaveTo(s().entry ? `/contacts/${route.idOrTag}` : "/activity")
 
-  const find = async (): Promise<Contact | null> => {
-    try {
-      const found = findContactEntry(await deps.book(), route.idOrTag)
-      // A fulfilling send pays the request's tag: it needs no unsaved lookup.
-      return found ?? (route.request ? null : await deps.lookUp(route.idOrTag))
-    } catch (e) {
-      console.warn(e)
-      return null
-    }
+  const lookUp = async (): Promise<Contact | null> => {
+    const found = findContactEntry(await deps.book(), route.idOrTag)
+    // A fulfilling send pays the request's tag: it needs no unsaved lookup.
+    return found ?? (route.request ? null : await deps.lookUp(route.idOrTag))
   }
+  /** A failed read is logged under its code and finds nobody. */
+  const find = async () => (await bestEffort("contact.unavailable", lookUp())) ?? null
 
   /**
    * A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
@@ -221,7 +224,8 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
     },
 
     async submit() {
-      const { amount, parsed, note, built, outcome } = latest()
+      const { amount, parsed, note, outcome } = latest()
+      const signal = shown
       if (s().failedOnce) telemetry.event("retry_clicked", { flow: isSend ? "send" : "request" })
       if (isSend) outcome.start("resolving")
       dispatch({ type: "working" })
@@ -241,8 +245,9 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         const tag = contactPayTarget(s(), route)
         // Behind WalletGate, which already applied the stricter onboarded-identity read.
         const senderTag = deps.self()
-        // The confirm CTA gates on `ready`, so the wallet, account and services are present here.
-        if (!tag || !senderTag || !built) throw new WalletError("contact.unavailable")
+        if (!tag || !senderTag) throw new WalletError("contact.unavailable")
+        // The confirm CTA gates on the services' status, and one rebuilding since is waited for.
+        await deps.ready(signal)
         const typed = { tag, senderTag, amountDisplay: amount, note: note.trim() || undefined }
         const result = await deps.pay(
           isSend
@@ -292,7 +297,9 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         })
         shown.addEventListener("abort", () => beat?.(), { once: true })
       } catch (e) {
-        if (e === cancellation || passkey.isCancelled(e)) {
+        // The screen went while a service rebuilt: nothing was sent.
+        const gone = signal?.aborted === true && e instanceof WalletError && e.code === "aborted"
+        if (e === cancellation || passkey.isCancelled(e) || gone) {
           outcome.cancel()
           dispatch({ type: "cancelled" })
           return
