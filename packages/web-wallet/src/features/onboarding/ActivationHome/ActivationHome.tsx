@@ -1,5 +1,5 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { protectionLevel } from "@obsidion/passkey-web"
+import { PHONE_STEPS_COPY, protectionLevel } from "@obsidion/passkey-web"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
@@ -13,6 +13,7 @@ import {
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fireOnboardingEvent } from "../../../lib/analytics"
+import { PASSKEYS_DOCS_URL } from "../../../lib/links"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
 import { usdFigure, shortL1Addr } from "../../../ui/format"
 import {
@@ -313,6 +314,16 @@ function AccountPasskeys(props: {
           </button>
         )}
       </div>
+      <a
+        className="ww-activation__docs"
+        data-testid="activation-passkeys-docs"
+        href={`${PASSKEYS_DOCS_URL}#${PHONE_STEPS_COPY.local.docs.anchor}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <span>{PHONE_STEPS_COPY.local.docs.label}</span>
+        <Icon name="share-box" size={12} color="currentColor" />
+      </a>
     </div>
   )
 }

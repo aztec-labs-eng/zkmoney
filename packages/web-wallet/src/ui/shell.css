@@ -1190,6 +1190,23 @@
 .ww-activation__key[data-missing] > span:first-of-type b {
   color: var(--text-secondary);
 }
+/* The passkeys help page, at the step's bottom right: the sign-up sheet's docs link, with its icon. */
+.ww-activation__docs {
+  display: inline-flex;
+  align-self: flex-end;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-activation__docs > span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ww-activation__docs:hover {
+  color: var(--text-primary);
+}
 @media (max-width: 640px) {
   .ww-activation__key {
     flex-wrap: wrap;
