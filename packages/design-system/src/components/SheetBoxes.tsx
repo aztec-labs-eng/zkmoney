@@ -29,30 +29,11 @@ export interface FactBoxProps {
   layout?: "split" | "columns"
 }
 
-export interface HelpHintProps {
-  /** Accessible name of the icon button. */
-  label: string
-  title: string
-  /** The tip's lines under its title. */
-  children?: ReactNode
-  /** Opens above the icon, for a hint whose content below must stay readable. */
-  above?: boolean
-  icon?: "information-line" | "question-circle"
-  testId?: string
-}
-
 /**
- * An icon button whose tip explains what it sits beside. Opens on mouse hover, and stays open after
- * a tap, click or Enter until a press or focus lands elsewhere.
+ * Opens on mouse hover, and stays open after a tap, click or Enter until a press or focus lands
+ * elsewhere.
  */
-export function HelpHint({
-  label,
-  title,
-  children,
-  above,
-  icon = "information-line",
-  testId,
-}: HelpHintProps) {
+function FactHintButton({ hint }: { hint: FactHint }) {
   const [hovered, setHovered] = useState(false)
   const [pinned, setPinned] = useState(false)
   const root = useRef<HTMLSpanElement>(null)
@@ -102,7 +83,6 @@ export function HelpHint({
     <span
       ref={root}
       className="zkm-fact-hint"
-      data-testid={testId}
       onPointerEnter={(e) => {
         if (e.pointerType !== "mouse") return
         clearTimeout(unhover.current)
@@ -117,40 +97,31 @@ export function HelpHint({
       <button
         type="button"
         className="zkm-btn-reset zkm-fact-hint__button"
-        aria-label={label}
+        aria-label={hint.label}
         aria-expanded={open}
         aria-controls={tip}
         aria-describedby={tip}
         onClick={() => setPinned((p) => !p)}
       >
-        <Icon name={icon} size={12} />
+        <Icon name="information-line" size={12} />
       </button>
       <span
         id={tip}
         role="tooltip"
-        className={`zkm-fact-hint__tip${above ? " zkm-fact-hint__tip--above" : ""}`}
+        className={`zkm-fact-hint__tip${hint.above ? " zkm-fact-hint__tip--above" : ""}`}
         // Stays mounted while closed, so screen readers read it as the button's description.
         hidden={!open}
       >
-        <span className="zkm-fact-hint__title">{title}</span>
-        {children}
+        <span className="zkm-fact-hint__title">{hint.title}</span>
+        {hint.rows.map((row, i) => (
+          <span key={i} className="zkm-fact-hint__row">
+            <span className="zkm-fact-hint__row-label">{row.label}</span>
+            <span>{row.value}</span>
+          </span>
+        ))}
+        {hint.note && <span>{hint.note}</span>}
       </span>
     </span>
-  )
-}
-
-/** A fact's breakdown, behind the info icon beside its label. */
-function FactHintButton({ hint }: { hint: FactHint }) {
-  return (
-    <HelpHint label={hint.label} title={hint.title} {...(hint.above && { above: true })}>
-      {hint.rows.map((row, i) => (
-        <span key={i} className="zkm-fact-hint__row">
-          <span className="zkm-fact-hint__row-label">{row.label}</span>
-          <span>{row.value}</span>
-        </span>
-      ))}
-      {hint.note && <span>{hint.note}</span>}
-    </HelpHint>
   )
 }
 
@@ -250,8 +221,6 @@ export interface ChoiceCardProps {
   description?: string
   /** Pill after the label, e.g. "Recommended". */
   badge?: string
-  /** Help beside the label, e.g. a `HelpHint`; its controls don't pick the card. */
-  hint?: ReactNode
   disabled?: boolean
   /** Help under the description, e.g. a `SheetLink`; its controls don't pick the card. */
   children?: ReactNode
@@ -266,11 +235,9 @@ export function ChoiceCard({
   label,
   description,
   badge,
-  hint,
   disabled,
   children,
 }: ChoiceCardProps) {
-  const id = useId()
   return (
     <div
       className={[
@@ -281,41 +248,26 @@ export function ChoiceCard({
         .filter(Boolean)
         .join(" ")}
     >
-      {/* The words and the help sit beside the label, which may hold no button; they name the radio. */}
-      <div className="zkm-choice-card__row">
-        <label className="zkm-choice-card__choice">
-          <input
-            type="radio"
-            className="zkm-choice-card__input"
-            name={name}
-            value={value}
-            checked={checked}
-            disabled={disabled}
-            onChange={() => onChange(value)}
-            aria-labelledby={badge ? `${id}-label ${id}-badge` : `${id}-label`}
-            {...(description && { "aria-describedby": `${id}-description` })}
-          />
-          <span className="zkm-choice-card__radio" aria-hidden />
-        </label>
+      {/* The help can't sit inside the label: a label may hold no button. */}
+      <label className="zkm-choice-card__choice">
+        <input
+          type="radio"
+          className="zkm-choice-card__input"
+          name={name}
+          value={value}
+          checked={checked}
+          disabled={disabled}
+          onChange={() => onChange(value)}
+        />
+        <span className="zkm-choice-card__radio" aria-hidden />
         <span className="zkm-choice-card__text">
           <span className="zkm-choice-card__title-row">
-            <span id={`${id}-label`} className="zkm-choice-card__label">
-              {label}
-            </span>
-            {badge && (
-              <span id={`${id}-badge`} className="zkm-choice-card__badge">
-                {badge}
-              </span>
-            )}
-            {hint}
+            <span className="zkm-choice-card__label">{label}</span>
+            {badge && <span className="zkm-choice-card__badge">{badge}</span>}
           </span>
-          {description && (
-            <span id={`${id}-description`} className="zkm-choice-card__description">
-              {description}
-            </span>
-          )}
+          {description && <span className="zkm-choice-card__description">{description}</span>}
         </span>
-      </div>
+      </label>
       {children && <div className="zkm-choice-card__help">{children}</div>}
     </div>
   )

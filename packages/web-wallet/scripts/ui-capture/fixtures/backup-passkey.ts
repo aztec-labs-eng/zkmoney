@@ -142,6 +142,14 @@ const PLACE: BackupAddOptions = backupAddOptionsFor({
   os: "macos",
   signUpManager: "iCloud Keychain",
 })
+const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
+  reach: "ok",
+  extension: "bitwarden",
+  protonKept: false,
+  ignoresHints: false,
+  os: "macos",
+  signUpManager: "iCloud Keychain",
+})
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   allowance: ALLOWANCE,
   facts: FACTS,
@@ -410,6 +418,12 @@ export const BACKUP_FIXTURES = {
     input: start({ start: "intro", release: undefined, entry: entry({ facts: UNQUOTED }) }),
   },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
+  // A3 with the security key picked, where a password manager's extension answers passkeys.
+  "place-key": {
+    screen: "place",
+    keys: [SIGN_UP],
+    input: start({ start: "place", picked: "key", entry: entry({ place: PLACE_EXTENSION }) }),
+  },
   // B1-B4
   "blocked": {
     screen: "blocked",
