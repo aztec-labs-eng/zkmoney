@@ -51,6 +51,7 @@ import {
   type ExecutorReads,
   type PageChainCore,
   type SponsorParts,
+  INTENTS_PER_SIGNATURE,
 } from "@obsidion/front-core/headless"
 import {
   assertBackupSweepProfitable,
@@ -823,8 +824,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         const user = keys.account.getAddress()
         const chainInfo = await chainInfoFields(wallet)
         // Each further signature is one more prompt now; a closed one leaves its moves and the rest to ask later.
-        for (let at = 3; at < moves.length; at += 4) {
-          const intents = moves.slice(at, at + 4).map((m) => m.intent)
+        for (let at = INTENTS_PER_SIGNATURE - 1; at < moves.length; at += INTENTS_PER_SIGNATURE) {
+          const intents = moves.slice(at, at + INTENTS_PER_SIGNATURE).map((m) => m.intent)
           const witness = await bestEffort(
             "unknown",
             signIntents(keys.account.getAuthProvider(), user, chainInfo, intents),
@@ -896,7 +897,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
                   operationId: op.operationId,
                   onTxHash: (hash, meta) =>
                     onTxHash(hash, meta, preauth?.sends.length ? preauth : undefined),
-                  alsoAuthorize: moves.slice(0, 3).map((m) => m.intent),
+                  alsoAuthorize: moves.slice(0, INTENTS_PER_SIGNATURE - 1).map((m) => m.intent),
                   onAuthorized,
                 },
               ),
