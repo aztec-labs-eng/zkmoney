@@ -1733,6 +1733,22 @@ describe("POST /events", () => {
         ])
       })
 
+      it("keeps whether a completed signup resumed an earlier visit's passkey, as a boolean only", async () => {
+        for (const resumed of [true, false, "yes"]) {
+          const res = await postHandoff({
+            event: "onboarding_completed",
+            platform: "web-signup",
+            props: { total_duration_ms: 1200, named: true, resumed },
+          })
+          expect(res.status).toBe(204)
+        }
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { total_duration_ms: 1200, named: true, resumed: true },
+          { total_duration_ms: 1200, named: true, resumed: false },
+          { total_duration_ms: 1200, named: true },
+        ])
+      })
+
       it("keeps a ticket signup's entry on its start and its passkey requests, and drops an unknown entry", async () => {
         await postHandoff({
           event: "onboarding_started",
