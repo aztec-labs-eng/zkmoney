@@ -211,7 +211,6 @@ packages/
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests.
-  web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
