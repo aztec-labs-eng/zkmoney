@@ -1,6 +1,6 @@
-import { fmt } from "../../../../lib/fmt"
-import type { BackupProgress } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import { fmt } from "../../../fmt"
+import type { BackupProgress } from "../../../flows/backupPasskey/backupScreen"
+import copy from "./AddTracker.copy"
 
 /** "Step N of 4", N the tracker's current row (`BackupProgress.step`). */
 export const stepCounter = ({ step }: Pick<BackupProgress, "step">) => fmt(copy.progress, { step })

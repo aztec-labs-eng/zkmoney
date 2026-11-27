@@ -27,7 +27,10 @@ import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
-import { rowLabels, stepCounter } from "../backupPasskey/screens/AddTracker/trackerSteps"
+import {
+  rowLabels,
+  stepCounter,
+} from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/trackerSteps"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   operationText,

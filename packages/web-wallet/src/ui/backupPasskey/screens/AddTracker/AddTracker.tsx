@@ -13,7 +13,10 @@ import type {
   Tracked,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import { rowLabels, stepCounter } from "./trackerSteps"
+import {
+  rowLabels,
+  stepCounter,
+} from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/trackerSteps"
 import styles from "./AddTracker.module.css"
 
 const MINUTE = 60_000
