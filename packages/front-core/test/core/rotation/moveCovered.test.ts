@@ -13,7 +13,7 @@ import {
   retryMove,
   type SendAuth,
 } from "../../../src/core/rotation/backupRotationFlow"
-import type { BackupRotationRecord, MovePreauth } from "../../../src/engine/backupRotations"
+import type { BackupRotationRecord, MovePreauth } from "../../../src/engine/backup/backupRotations"
 import { WalletError } from "../../../src/engine/errors"
 import { funding, OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
 import { DAI, harness, receipt, reopen } from "./rotationFlowHarness"
