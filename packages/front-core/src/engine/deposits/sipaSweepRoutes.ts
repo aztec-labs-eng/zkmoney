@@ -1,7 +1,7 @@
 import type { Address } from "viem"
 import { sipaGenerationOf, type SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SipaSweepDeployArgs, SipaSweepRoute } from "@obsidion/sdk"
+import { isIntentDeployArgs, type SipaSweepDeployArgs, type SipaSweepRoute } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { sipaSweepRoutes } from "../../oxide/sipaSweepRoutes"
 import { WalletError } from "../errors"
@@ -34,12 +34,11 @@ export async function getSipaSweepRoutes(
       },
     ]
   }
-  const forwardingTable =
-    "forwardingTable" in sipaArgs
-      ? sipaArgs.forwardingTable
-      : sipaFactory
-      ? sipaGenerationOf(tuple, { sipaFactory })?.forwardingTable
-      : tuple.forwardingTable
+  const forwardingTable = isIntentDeployArgs(sipaArgs)
+    ? sipaArgs.forwardingTable
+    : sipaFactory
+    ? sipaGenerationOf(tuple, { sipaFactory })?.forwardingTable
+    : tuple.forwardingTable
   if (!forwardingTable) {
     throw new WalletError("config.invalid", "the SIPA's set publishes no forwarding table")
   }

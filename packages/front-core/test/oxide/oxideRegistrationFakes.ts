@@ -67,7 +67,7 @@ export const ENV: OxideRegistrationEnv = {
 
 export const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex }
 export const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
-/** A controller deployed before oxide raised the R1 install limits. */
+/** A registration SIPA implementation built before oxide raised the R1 install limits. */
 export const EARLIER_R1_GAS = {
   verification: 50_000n,
   callBase: 85_000n,

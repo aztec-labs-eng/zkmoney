@@ -88,8 +88,3 @@ export function sipaRecordRoute(
     rowKey: origin.protocol === "factory" ? origin.sipaFactory : intent,
   }
 }
-
-/** One cache key per row. */
-export function sipaRouteKey(route: SipaRecordRoute): string {
-  return `${route.forwardingTable.toLowerCase()}:${String(route.rowKey).toLowerCase()}`
-}

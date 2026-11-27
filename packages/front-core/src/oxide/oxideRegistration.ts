@@ -2,11 +2,11 @@ import type { Pace } from "@obsidion/core/cadence"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
- * consent; a relayer sweeps the deposit, and the sweep runs `RegistrationController.register` — writing the
- * name, paying the fee to the selected beneficiary, deploying the owner's 4337 account, installing the
- * owner's passkey (r1) key, and bridging the rest. The wallet runs no bundler and pays no gas: it signs
- * a zero-fee install UserOp with the bootstrap key, carried in the proofs, and the controller submits it
- * to the EntryPoint inside the sweep. `/domain/sign` is bootstrap-key gated, and custody is "the L1
+ * consent; a relayer sweeps the deposit, and the RegistrationSIPA deploys the owner's 4337 account,
+ * registers the name through the RegistrationController, installs the owner's passkey (r1) key, pays
+ * the fee to the forwarding table's beneficiary and bridges the rest. The wallet runs no bundler and
+ * pays no gas: it signs a zero-fee install UserOp with the bootstrap key, carried in the proofs, and
+ * the SIPA submits it to the EntryPoint inside the sweep. `/domain/sign` is bootstrap-key gated, and custody is "the L1
  * deposit landed and was swept."
  *
  * One machine, two entry points. `startOxideRegistrationSession` prechecks the name, derives the

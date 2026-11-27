@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
-import type { PersistedRotation } from "@obsidion/sdk"
+import { isIntentDeployArgs, type PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
@@ -172,10 +172,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
       metadata,
     })),
     implementation: rotation.implementation,
-    deployArgs:
-      "forwardingTable" in deployArgs
-        ? { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() }
-        : deployArgs,
+    deployArgs: isIntentDeployArgs(deployArgs)
+      ? { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() }
+      : deployArgs,
     sipa: rotation.sipa,
     add: {
       pubkey: { qx: rotation.add.pubkey.qx, qy: rotation.add.pubkey.qy },
@@ -185,8 +184,6 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
     signature: rotation.signature,
   }
 }
-
-const sameAddress = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
 
 /**
  * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the
@@ -208,7 +205,9 @@ export function rotationDepositOrigin(
   }
   if (deployArgs.rollupVersion !== undefined) {
     const generation = deployment.generations.find(
-      (g) => g.sipaFactory && sameAddress(g.forwardingTable, deployArgs.forwardingTable),
+      (generation) =>
+        generation.sipaFactory &&
+        sameAddress(generation.forwardingTable, deployArgs.forwardingTable),
     )
     if (!generation?.sipaFactory) {
       throw new WalletError("config.invalid", "no intent factory serves the rotation's table")
@@ -221,8 +220,8 @@ export function rotationDepositOrigin(
       forwardingTable: deployArgs.forwardingTable,
     }
   }
-  const generation = deployment.generations.find((g) =>
-    sameAddress(g.addPasskeySIPAImplementation, deployArgs.implementation),
+  const generation = deployment.generations.find((generation) =>
+    sameAddress(generation.addPasskeySIPAImplementation, deployArgs.implementation),
   )
   if (!generation?.addPasskeySIPAFactory || !generation.forwardingTable) {
     throw new WalletError("config.invalid", "no add-passkey factory clones the rotation's SIPA")
@@ -492,6 +491,8 @@ const oneOf = <T extends string>(set: readonly T[], v: unknown): v is T => set.i
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v)
 const arrayOf = <T>(v: unknown, check: (v: unknown) => v is T): v is T[] =>
   Array.isArray(v) && v.every(check)
+const sameAddress = (left: string | undefined, right: string) =>
+  left?.toLowerCase() === right.toLowerCase()
 
 function isPlan(v: unknown): v is BackupRotationPlan {
   return (

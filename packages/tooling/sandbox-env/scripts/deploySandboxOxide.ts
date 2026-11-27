@@ -1233,7 +1233,7 @@ async function bindNameCore(
     publicClient,
     c.registrationController,
     c.factories.registrationSIPAFactory,
-    true,
+    true, // allowed
   )
   await updateRegistrationController(
     walletClient as any,

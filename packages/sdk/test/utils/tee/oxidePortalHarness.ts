@@ -322,7 +322,7 @@ export async function deploySandboxOxidePortalStack(
       publicClient,
       registrationController,
       registrationSIPAFactory,
-      true,
+      true, // allowed
     )
     await updateRegistrationController(
       walletClient,

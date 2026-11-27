@@ -1028,7 +1028,7 @@ interface SyncRunContext {
   registrationImplementation: () => Promise<EthAddress>
   /** Every add-passkey implementation the factory has blessed, the current one first. */
   addPasskeyImplementations: () => Promise<EthAddress[]>
-  /** The first SIPA set's factory that cloned `clone`, and the intent it cloned it for; else null. */
+  /** The first SIPA set whose factory cloned `clone`, and the intent it cloned it for; else null. */
   vouchedClone: (
     clone: Address,
   ) => Promise<{ intent: SipaDeposit["intent"]; generation: SipaGeneration } | null>

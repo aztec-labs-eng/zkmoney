@@ -40,13 +40,22 @@ describe("readSipaPortalTerms", () => {
   })
 
   it("keys an intent-factory table's row by the intent", async () => {
-    const { client: c, readContract } = client({
-      [`${forwardingTable}.rowFor`]: [portal, `0x${"33".repeat(20)}`, 2n, 5n],
-      [`${portal}.TX_AMOUNT_CAP`]: 9n,
-    })
-    await readSipaPortalTerms(c, { forwardingTable, token, rowKey: SipaIntent.Deposit })
-    const row = readContract.mock.calls.find(([call]) => call.functionName === "rowFor")
-    expect((row?.[0] as unknown as { args: unknown[] }).args).toEqual([token, SipaIntent.Deposit])
+    const readContract = async (call: {
+      address: string
+      functionName: string
+      args?: unknown[]
+    }) => {
+      if (call.functionName === "TX_AMOUNT_CAP" && call.address === portal) return 9n
+      const [rowToken, rowKey] = call.args ?? []
+      if (call.functionName === "rowFor" && rowToken === token && rowKey === SipaIntent.Deposit) {
+        return [portal, `0x${"33".repeat(20)}`, 2n, 5n]
+      }
+      throw new ContractFunctionRevertedError({ abi: [], functionName: call.functionName })
+    }
+    const c = { readContract } as unknown as PublicClient
+    await expect(
+      readSipaPortalTerms(c, { forwardingTable, token, rowKey: SipaIntent.Deposit }),
+    ).resolves.toEqual({ portal, token, depositFee: 7n, txAmountCap: 9n })
   })
 
   it("refuses a token or intent the table does not route", async () => {

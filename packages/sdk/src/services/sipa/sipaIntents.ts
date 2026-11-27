@@ -47,7 +47,12 @@ import {
 } from "@obsidion/l1-contracts/intent_sipa.js"
 import { sipaFactoryFor } from "@obsidion/core/oxide"
 import type { SipaGeneration } from "@obsidion/core/types"
-import { INTENT_NAMES, sipaFactoryOf, type TypedIntent } from "./sipaGeneration.js"
+import {
+  INTENT_NAMES,
+  isIntentDeployArgs,
+  sipaFactoryOf,
+  type TypedIntent,
+} from "./sipaGeneration.js"
 import {
   readForwardingTableRow,
   type ForwardingTableRow,
@@ -192,6 +197,12 @@ export async function readBlessedImplementations(
   return blessed
 }
 
+const TYPED_INTENTS = [
+  OxideSipaIntent.Deposit,
+  OxideSipaIntent.Registration,
+  OxideSipaIntent.AddPasskey,
+] as const
+
 /**
  * The intent a deployed clone was cloned for, as `generation`'s factories derive it from the clone's
  * own code and arguments: `None` for an address that is not one of their clones.
@@ -217,12 +228,6 @@ export async function readSipaIntent(
   }
   return OxideSipaIntent.None
 }
-
-const TYPED_INTENTS = [
-  OxideSipaIntent.Deposit,
-  OxideSipaIntent.Registration,
-  OxideSipaIntent.AddPasskey,
-] as const
 
 /**
  * The implementation a deployed clone delegates to, read from the clone's own code. The zero address
@@ -290,7 +295,7 @@ export function predictSipaAddress(
   args: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs,
 ): Promise<Address> {
   if ("recoveryAddress" in args) return predictLegacySIPA(publicClient, sipaFactory, args)
-  return "forwardingTable" in args
+  return isIntentDeployArgs(args)
     ? predictIntentSIPA(publicClient, sipaFactory, args)
     : predictSIPA(publicClient, sipaFactory, args)
 }
@@ -492,10 +497,7 @@ export type { RegistrationProofs, R1InstallArg } from "@obsidion/l1-contracts/in
 export type { K1PointArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */
-export {
-  encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
-} from "@obsidion/l1-contracts/intent.js"
+export { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
 
 export { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 export {
@@ -602,10 +604,9 @@ async function assertOneSubsidySweepsSipa(
   if (intentHash.toLowerCase() !== deployArgs.intentHash.toLowerCase()) {
     refuse(`the intent data hashes to ${intentHash}, not ${deployArgs.intentHash}`)
   }
-  const predicted =
-    "forwardingTable" in deployArgs
-      ? await predictIntentSipa(publicClient, { ...params, deployArgs }, refuse)
-      : await predictTypedSipa(publicClient, { ...params, deployArgs }, refuse)
+  const predicted = isIntentDeployArgs(deployArgs)
+    ? await predictIntentSipa(publicClient, { ...params, deployArgs }, refuse)
+    : await predictTypedSipa(publicClient, { ...params, deployArgs }, refuse)
   if (!sameAddress(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
 }
 
@@ -736,10 +737,9 @@ export function buildSipaSweepBroadcasts(
         : buildSipaDeployAndSweepOperation({
             ...sweep,
             sipaFactory: params.sipaFactory,
-            deployArgs:
-              "forwardingTable" in params.deployArgs
-                ? { ...params.deployArgs, intent: params.intent }
-                : params.deployArgs,
+            deployArgs: isIntentDeployArgs(params.deployArgs)
+              ? { ...params.deployArgs, intent: params.intent }
+              : params.deployArgs,
           })
     }),
   )

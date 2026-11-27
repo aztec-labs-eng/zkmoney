@@ -158,16 +158,17 @@ test("earlier sets are frozen with the tuple", () => {
   assert.ok(Object.isFrozen(priorSipaGenerations[0]))
 })
 
+const typed = {
+  depositSIPAFactory: a("t1"),
+  registrationSIPAFactory: a("t2"),
+  addPasskeySIPAFactory: a("t3"),
+  forwardingTable: a("t4"),
+  depositSIPAImplementation: a("t5"),
+  registrationSIPAImplementation: a("t6"),
+  addPasskeySIPAImplementation: a("t7"),
+}
+
 test("a publish of per-type factories keeps the intent factory's set as the earlier one", () => {
-  const typed = {
-    depositSIPAFactory: a("t1"),
-    registrationSIPAFactory: a("t2"),
-    addPasskeySIPAFactory: a("t3"),
-    forwardingTable: a("t4"),
-    depositSIPAImplementation: a("t5"),
-    registrationSIPAImplementation: a("t6"),
-    addPasskeySIPAImplementation: a("t7"),
-  }
   const doc = manifest(
     [
       {
@@ -187,4 +188,12 @@ test("a publish of per-type factories keeps the intent factory's set as the earl
   const origin = { sipaFactory: a("b1"), forwardingTable: a("b2") }
   assert.deepEqual(sipaGenerationOf(tupleOf(doc), origin), prior)
   assert.deepEqual(sipaGenerationOf(tupleOf(doc), { sipaFactory: a("t2") }), current)
+})
+
+test("an intent factory's set undone from per-type factories has no per-type factories", () => {
+  const doc = manifest([{ updatedAt: "2026-11-01T00:00:00.000Z", ...set("b") }], typed)
+  const [, prior] = sipaGenerations(tupleOf(doc))
+  assert.equal(prior.sipaFactory, a("b1"))
+  for (const field of ["depositSIPAFactory", "registrationSIPAFactory", "addPasskeySIPAFactory"])
+    assert.equal(field in prior, false, field)
 })

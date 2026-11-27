@@ -245,10 +245,10 @@ const placeless = <T extends { blockNumber: bigint; txHash: string; logIndex: nu
 describe("the fake L1 against the L1 sim", () => {
   it("answers each factory's implementation as the factory does", async () => {
     const reads: ((c: PublicClient) => Promise<unknown>)[] = [
-      (c: PublicClient) => readDepositSIPAImplementation(c, generation),
-      (c: PublicClient) => readRegistrationSIPAImplementation(c, generation),
-      (c: PublicClient) => readAddPasskeySIPAImplementation(c, generation),
-      (c: PublicClient) => readBlessedImplementations(c, generation, SipaIntent.AddPasskey, 0n),
+      (client) => readDepositSIPAImplementation(client, generation),
+      (client) => readRegistrationSIPAImplementation(client, generation),
+      (client) => readAddPasskeySIPAImplementation(client, generation),
+      (client) => readBlessedImplementations(client, generation, SipaIntent.AddPasskey, 0n),
     ]
     for (const read of reads) {
       const [real, faked] = await both(read)
@@ -281,11 +281,11 @@ describe("the fake L1 against the L1 sim", () => {
       const [real, faked] = await both((c) => readForwardingTableRow(c, table, token, key))
       expect(faked).toEqual(real)
     }
-    for (const [t, key] of [
+    for (const [rowToken, key] of [
       [UNLISTED, factories.depositSIPAFactory],
       [token, UNLISTED],
     ] as const) {
-      const [real, faked] = await both((c) => readForwardingTableRow(c, table, t, key))
+      const [real, faked] = await both((c) => readForwardingTableRow(c, table, rowToken, key))
       expect(real).toBeUndefined()
       expect(faked).toBeUndefined()
     }
