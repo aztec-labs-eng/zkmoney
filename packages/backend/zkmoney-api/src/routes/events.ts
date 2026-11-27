@@ -936,10 +936,14 @@ export function forwardedDistinctId(sessionId: string | undefined): string {
  * semver release such as the mobile app's `0.0.1`, so a new release needs no change here. Any
  * other value, including the baked 40-hex commit SHA, drops: shape rules can't tell a SHA from an
  * unprefixed address, and a hex pass-through, even truncated, is a chunked-exfiltration channel
- * (five 8-hex events reassemble an address under one analytics id). A release is three numbers of
- * at most four digits: no address or SHA fits that shape, and it carries no more than one forwarded
- * int prop can (FORWARDED_INT_MAX). Build identity for deployed SHAs lives in Postgres only. The mobile app declares its release with its build number as build metadata
- * (`0.0.1+202611271002`): the release forwards, and the build number stays in Postgres.
+ * (five 8-hex events reassemble an address under one analytics id). A release is digits only:
+ * three numbers and an optional alpha, beta or rc number, each of at most four digits, so no
+ * address or SHA fits that shape. Its at most 16 chosen digits are more than one forwarded int prop
+ * holds (below FORWARDED_INT_MAX, 13 digits), but a consented event can already carry every int
+ * prop in FORWARDED_PROPS, so a release gives a client no new kind of room. Build identity for
+ * deployed SHAs lives in Postgres only. The mobile app declares its release with its build number
+ * as build metadata (`0.0.1+202611271002`): the release forwards, and the build number stays in
+ * Postgres.
  */
 export const FORWARDED_APP_VERSION =
   /^(?:dev|1|(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?)(?:\+\d{1,16})?)$/
