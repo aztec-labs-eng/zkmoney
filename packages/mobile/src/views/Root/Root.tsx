@@ -354,7 +354,6 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           const to = back(where)
           if (to) goBack(to)
         }}
-        toEnd={!!person}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
