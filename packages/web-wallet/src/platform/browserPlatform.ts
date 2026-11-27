@@ -38,12 +38,9 @@ import {
 import { proverBackend } from "./barretenberg"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { browserGoldenTicketProver } from "./goldenTicketProver"
-import { browserGoogleSignIn } from "./googleRelay"
-import { MskWebCryptoProvider } from "./storage/MskWebCryptoProvider"
 import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
-import { WebZkJwtProver } from "./zkJwtProver"
 
 /** Whether the tab is shown: the page's polls pause while it is not. */
 export const documentVisible: ReadonlyStore<boolean> = {
@@ -116,13 +113,8 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
 
 /** The page's circuit provers, over its witness wasm; a proof reports on `telemetry`. */
 export const browserProvers = (wasm: NoirWasm, telemetry: PlatformTelemetry): PlatformProvers => ({
-  zkJwt: new WebZkJwtProver(wasm),
   goldenTicket: browserGoldenTicketProver(wasm, telemetry),
 })
-
-/** Seals an account's proofs with WebCrypto, under its key for the domain. */
-export const browserProofSealer: WalletPlatform["proofSealer"] = (auth, domain) =>
-  new MskWebCryptoProvider(auth, domain)
 
 /** What this browser's auth service puts on the errors a sign-in ends in. */
 export const browserAuthErrors: AuthErrors = {
@@ -138,8 +130,6 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     ...host,
     identityMap: browserIdentityMap,
     authErrors: browserAuthErrors,
-    googleSignIn: browserGoogleSignIn,
-    proofSealer: browserProofSealer,
     generations: sourceGenerations,
     sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,

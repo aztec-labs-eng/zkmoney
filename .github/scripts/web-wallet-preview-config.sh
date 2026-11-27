@@ -14,7 +14,6 @@ for name in NETWORK NODE_URL NODE_API_KEY CONFIG_PROFILE_URL CONFIG_EXPECTED_PRO
   var="WEB_WALLET_PREVIEW_${name}"
   case "${!var:-}" in ""|REPLACE_ME_*) missing="${missing} ${var}" ;; esac
 done
-case "${WEB_WALLET_GOOGLE_CLIENT_ID:-}" in ""|REPLACE_ME_*) missing="${missing} WEB_WALLET_GOOGLE_CLIENT_ID" ;; esac
 [ -z "${missing}" ] || {
   echo "::error::preview environment variables unset or placeholders:${missing}"
   exit 1

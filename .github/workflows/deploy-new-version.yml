@@ -342,7 +342,6 @@ jobs:
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Optional; "true" shows the add-a-backup-passkey entry in settings.
           VITE_BACKUP_PASSKEY_SETTINGS: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SETTINGS }}
           # Optional; "true" mints short links on the network's zk.money apex.
