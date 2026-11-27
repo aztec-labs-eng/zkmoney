@@ -93,6 +93,7 @@ async function settled(
   id: string,
   pace: Pick<Pace, "wait">,
 ) {
+  // eslint-disable-next-line local/timer-in-view -- ZKM-1943
   for (const end = page.now() + CONFIRM_TIMEOUT_MS; ; await pace.wait(POLL_MS)) {
     const record = await settleOldVersionWithdrawal(page, moves, id)
     if (record?.phase === "done") return record

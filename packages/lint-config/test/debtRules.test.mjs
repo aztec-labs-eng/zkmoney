@@ -399,6 +399,33 @@ test("framework-free code, a test and another object's every are no view timer",
     assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
 })
 
+test("a flow, a Task or engine code starts no timer or pace poll, but a timer owner may", async () => {
+  const owned = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      timerFree: ["src/flows/**/*.ts"],
+      timerOwners: ["src/flows/runtime/**"],
+    }),
+  })
+  const at = async (file, code) => {
+    const [result] = await owned.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return count(result.messages, TIMER)
+  }
+  for (const code of [
+    "export const later = () => setTimeout(() => {}, 1)\n",
+    "export const tick = (pace: any) => pace.every(1, () => {})\n",
+  ]) {
+    assert.equal(await at("src/flows/send/sendFlow.ts", code), 1, code)
+    assert.equal(await at("src/flows/runtime/runtime.ts", code), 0, code)
+    assert.equal(await at("src/ticks.ts", code), 0, code)
+  }
+  assert.equal(await at("test/flows/sendFlow.test.ts", "setTimeout(() => {}, 1)\n"), 0)
+})
+
 const MESSAGE = "local/message-in-state"
 test("a view reads no error's message into state or onto the screen", async () => {
   for (const code of [
