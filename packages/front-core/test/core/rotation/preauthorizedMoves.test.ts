@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { SpendShape } from "@obsidion/sdk"
-import { payApprovals, planPreauthorizedMoves } from "../../../src/core/rotation/preauthorizedMoves"
+import {
+  payApprovals,
+  planPreauthorizedMoves,
+  preauthorizedTransfers,
+} from "../../../src/core/rotation/preauthorizedMoves"
 
 const DAI = 10n ** 18n
 const shape = (notes: bigint[]): SpendShape => ({
@@ -26,6 +30,16 @@ describe("planPreauthorizedMoves", () => {
       { token: "0xmain", amount: 2n * DAI },
       { token: "0xshares", amount: 3n * DAI },
     ])
+  })
+
+  it("plans the transfers over the balance the pay leaves, across a chunk boundary", () => {
+    // 3 DAI held is two chunks at a cap of 2 DAI; after a 1 DAI pay, 2 DAI is one.
+    const transfers = preauthorizedTransfers({
+      pay: { token: "0xmain", amount: DAI },
+      holdings: [{ token: "0xmain", shape: shape([3n * DAI]), cap: 2n * DAI }],
+      refunds: [],
+    })
+    expect(transfers).toEqual([{ token: "0xmain", amount: 2n * DAI }])
   })
 
   it("moves nothing of a holding the pay empties", () => {
