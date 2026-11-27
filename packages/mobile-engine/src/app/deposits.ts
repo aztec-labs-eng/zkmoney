@@ -15,6 +15,7 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core/headless"
 import { usdFigure } from "@obsidion/wallet-features/format"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { formatUnits } from "viem"
 import type {
   DepositOffer,
@@ -53,6 +54,15 @@ export function engineDeposit(record: SipaDeposit): EngineDeposit {
   }
 }
 
+/** `address` while no funds reached it, so it can be shown again. */
+export function unfunded(address: string | undefined, records: readonly SipaDeposit[]) {
+  const lower = address?.toLowerCase()
+  const funded = records.some(
+    (r) => r.sipaAddress.toLowerCase() === lower && depositStage(r) !== "waiting",
+  )
+  return funded ? undefined : address
+}
+
 export interface AccountDeposits {
   tokens(): Promise<DepositToken[]>
   address(token: string): Promise<DepositOffer>
@@ -63,6 +73,18 @@ export function openDeposits(session: Session, tag: string): AccountDeposits {
   const { page, sipaAddresses, sipaPipeline } = session
   if (!sipaAddresses || !sipaPipeline)
     throw new WalletError("invariant", "the Session hands out no deposit address")
+  /**
+   * The address handed out last. It is shown again, for any token, until funds reach it: each new
+   * address owes a proof, and the account may hold only a few unpublished.
+   */
+  let shown: string | undefined
+  /** A derivation in flight, which a second ask joins rather than deriving its own. */
+  let deriving: Promise<string> | undefined
+  const derive = () =>
+    (deriving ??= sipaAddresses
+      .depositAddress(tag)
+      .then(({ address }) => address)
+      .finally(() => (deriving = undefined)))
   return {
     async tokens() {
       const { offered } = await loadDepositTokens(page)
@@ -73,16 +95,18 @@ export function openDeposits(session: Session, tag: string): AccountDeposits {
       const picked = tokens.offered.find((t) => t.address.toLowerCase() === token.toLowerCase())
       if (!picked) throw new WalletError("invariant", `no deposit takes ${token}`)
       const row = settlementOf(tokens, picked)
-      const [{ address }, facts, grid] = await Promise.all([
-        sipaAddresses.depositAddress(tag),
+      // Reads first: a failed read leaves no derived address unseen.
+      const [facts, grid] = await Promise.all([
         loadDepositDisplayFacts(page, picked),
         session.wallet.ready().then((wallet) => loadArrivalGrid(wallet.node)),
       ])
+      const address = unfunded(shown, session.sipaDeposits.view.get().records) ?? (await derive())
+      shown = address
       const seconds = depositArrivalSeconds({ nowSeconds: page.now() / 1000, ...grid })
       return {
         address,
         fee: usdFigure(facts.fee),
-        max: usdFigure(formatUnits(facts.txAmountCap, row.decimals)),
+        max: usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals)),
         minutes: depositArrivalMinutes(seconds),
       }
     },
