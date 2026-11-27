@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.core.os.bundleOf
+import androidx.fragment.app.FragmentActivity
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -136,20 +137,43 @@ class WalletEngineModule : Module() {
       runCatching { KeptAccount.shared(context).forget() }
     }
 
-    /** Whether the phone keeps an account that opens without its passkey. Read at once, so the
+    /** Whether the phone keeps an account that opens with a fingerprint or face. Read at once, so the
      * launch knows whether to show the passkey sheet. */
     Function("keepsAccount") {
       KeptAccount.shared(context).keeps()
     }
 
-    /** Hands the account the phone kept to the page's `reopen`, once the page has loaded: the account
-     * opens without its passkey, and its passkey signs its payments. Null when the phone keeps none.
-     * The kept key goes from the Keystore to the page, never to JavaScript. */
+    /** How this phone checks its owner, `{ kind, ready }`, or null with no fingerprint or face sensor. */
+    Function("unlockMethod") {
+      UnlockMethod.current(context)
+    }
+
+    /** Asks for a fingerprint or face once the app is in front, then hands the account the phone kept
+     * to the page's `reopen`, once the page has loaded: the account opens without its passkey, and
+     * its passkey signs its payments. `{ outcome, reply }`: `opened` with the page's reply, or
+     * `none`, `cancelled`, `fallback` or `invalidated`. The kept key goes from the Keystore to the
+     * page, never to JavaScript. */
     AsyncFunction("openKeptAccount") Coroutine { ->
       withContext(Dispatchers.Main) {
         val host = started()
-        val kept = KeptAccount.shared(context)
-        val record = withContext(Dispatchers.IO) { kept.read() } ?: return@withContext null
+        val window = activity() as? FragmentActivity ?: throw EngineException(
+          "WalletEngineNoWindow", "The app has no window to show the fingerprint sheet in.")
+        val tag = RememberedAccount.read(context)?.tag
+        val prompt = UnlockPrompt(window)
+        // The Keystore may sit in StrongBox, whose calls are slow for the main thread; the sheet
+        // needs it.
+        val opening = withContext(Dispatchers.IO) {
+          KeptAccount.shared(context).open { cipher ->
+            withContext(Dispatchers.Main) { prompt.check(cipher, tag) }
+          }
+        }
+        val record = when (opening) {
+          is KeptOpening.Record -> opening.record
+          KeptOpening.None -> return@withContext mapOf("outcome" to "none")
+          KeptOpening.Cancelled -> return@withContext mapOf("outcome" to "cancelled")
+          KeptOpening.Fallback -> return@withContext mapOf("outcome" to "fallback")
+          KeptOpening.Invalidated -> return@withContext mapOf("outcome" to "invalidated")
+        }
         host.untilLoaded()
         val reply = host.request("reopen", record)
         val id = KeptAccount.credential(record)
@@ -158,7 +182,7 @@ class WalletEngineModule : Module() {
           host.signer.credential = credential
           remember(reply, id)
         }
-        reply
+        mapOf("outcome" to "opened", "reply" to reply)
       }
     }
 

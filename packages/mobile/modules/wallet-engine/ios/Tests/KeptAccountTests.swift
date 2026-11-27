@@ -6,25 +6,30 @@ import XCTest
 import Security
 #endif
 
-/// A phone's Keychain as the kept account sees it: iOS deletes the item with the passcode, refuses
-/// one while there is none, and gives nothing while the phone is locked. The rules are the same on
+/// A phone's Keychain and Face ID as the kept account sees them: iOS makes the item unreadable when
+/// a face or finger changes, and the check answers as the person did. The rules are the same on
 /// Android (`KeptAccountTest.kt`).
 private final class Phone: KeptAccountVault {
-  var passcode = true {
-    didSet { if !passcode { saved = nil } }
-  }
-  var locked = false
+  /// Face ID or Touch ID is set up, and the app may use it.
+  var biometry = true
+  /// How the person answers the check.
+  var answer: KeptAccountFound?
+  /// iOS dropped the item: its faces or fingers changed.
+  var dropped = false
   var saved: Data?
+  private(set) var checks = 0
 
-  func read() throws -> KeptAccountFound {
-    if locked { return .locked }
-    return saved.map { .record($0) } ?? .none
+  func ready() -> Bool { biometry }
+
+  func read() async throws -> KeptAccountFound {
+    guard let saved, !dropped else { return .none }
+    checks += 1
+    return answer ?? .record(saved)
   }
 
   func write(_ data: Data) throws {
-    saved = nil
-    guard passcode else { throw NSError(domain: "Phone", code: 1) }
     saved = data
+    dropped = false
   }
 
   func delete() throws { saved = nil }
@@ -49,42 +54,106 @@ final class KeptAccountTests: XCTestCase {
     XCTAssertFalse(kept.keeps())
     try kept.keep(record)
     XCTAssertTrue(kept.keeps())
-    let read = try await kept.read()
-    XCTAssertEqual(read, record)
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .record(record))
     try kept.forget()
     XCTAssertFalse(kept.keeps())
-    let after = try await kept.read()
-    XCTAssertNil(after)
+    let after = try await kept.open()
+    XCTAssertEqual(after, .none)
   }
 
   func testAKeepReplacesTheAccountKeptBefore() async throws {
     let kept = KeptAccount(vault: Phone(), defaults: defaults)
     try kept.keep(record)
     try kept.keep(#"{"credentialId":"b2"}"#)
-    let read = try await kept.read()
-    XCTAssertEqual(read, #"{"credentialId":"b2"}"#)
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .record(#"{"credentialId":"b2"}"#))
   }
 
-  func testAPhoneWithNoPasscodeKeepsNone() async throws {
+  func testNoCheckRunsWhenNothingIsKept() async throws {
     let phone = Phone()
-    phone.passcode = false
-    let kept = KeptAccount(vault: phone, defaults: defaults)
-    XCTAssertThrowsError(try kept.keep(record))
-    XCTAssertFalse(kept.keeps())
-    let read = try await kept.read()
-    XCTAssertNil(read)
+    let opened = try await KeptAccount(vault: phone, defaults: defaults).open()
+    XCTAssertEqual(opened, .none)
+    XCTAssertEqual(phone.checks, 0)
   }
 
-  func testRemovingThePasscodeForgetsTheAccount() async throws {
+  func testAClosedCheckKeepsTheAccountForTheNextTry() async throws {
     let phone = Phone()
     let kept = KeptAccount(vault: phone, defaults: defaults)
     try kept.keep(record)
-    phone.passcode = false
-    // The flag outlives the item, so the launch tries, finds nothing, and asks for the passkey.
+    phone.answer = .cancelled
+    let closed = try await kept.open()
+    XCTAssertEqual(closed, .cancelled)
     XCTAssertTrue(kept.keeps())
-    let read = try await kept.read()
-    XCTAssertNil(read)
+    phone.answer = nil
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .record(record))
+  }
+
+  func testChoosingThePasskeyKeepsTheAccount() async throws {
+    let phone = Phone()
+    let kept = KeptAccount(vault: phone, defaults: defaults)
+    try kept.keep(record)
+    phone.answer = .fallback
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .fallback)
+    XCTAssertTrue(kept.keeps())
+  }
+
+  func testAPhoneThatCannotCheckNowForgetsTheAccount() async throws {
+    let phone = Phone()
+    let kept = KeptAccount(vault: phone, defaults: defaults)
+    try kept.keep(record)
+    phone.answer = .unavailable
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .none)
+    XCTAssertNil(phone.saved)
     XCTAssertFalse(kept.keeps())
+  }
+
+  func testANewFaceForgetsTheAccount() async throws {
+    let phone = Phone()
+    let kept = KeptAccount(vault: phone, defaults: defaults)
+    try kept.keep(record)
+    // The flag outlives the item, so the launch learns the passkey is needed once.
+    phone.dropped = true
+    XCTAssertTrue(kept.keeps())
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .invalidated)
+    XCTAssertEqual(phone.checks, 0)
+    XCTAssertFalse(kept.keeps())
+  }
+
+  func testAnItemThatFailsAfterThePassedCheckIsForgotten() async throws {
+    let phone = Phone()
+    let kept = KeptAccount(vault: phone, defaults: defaults)
+    try kept.keep(record)
+    phone.answer = .invalidated
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .invalidated)
+    XCTAssertNil(phone.saved)
+  }
+
+  func testAPhoneWithNoFaceIDKeepsNone() async throws {
+    let phone = Phone()
+    let kept = KeptAccount(vault: phone, defaults: defaults)
+    try kept.keep(record)
+    phone.biometry = false
+    XCTAssertThrowsError(try kept.keep(record))
+    XCTAssertNil(phone.saved)
+    XCTAssertFalse(kept.keeps())
+  }
+
+  func testTurningFaceIDOffForgetsTheAccount() async throws {
+    let phone = Phone()
+    let kept = KeptAccount(vault: phone, defaults: defaults)
+    try kept.keep(record)
+    phone.biometry = false
+    XCTAssertFalse(kept.keeps())
+    XCTAssertNil(phone.saved)
+    phone.biometry = true
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .none)
   }
 
   func testAReinstallFindsNoAccountAndDeletesTheOldItem() async throws {
@@ -98,26 +167,16 @@ final class KeptAccountTests: XCTestCase {
     let kept = KeptAccount(vault: phone, defaults: fresh)
     XCTAssertFalse(kept.keeps())
     XCTAssertNil(phone.saved)
-    let read = try await kept.read()
-    XCTAssertNil(read)
-  }
-
-  func testAReadWaitsForTheUnlock() async throws {
-    let phone = Phone()
-    let kept = KeptAccount(vault: phone, defaults: defaults)
-    try kept.keep(record)
-    phone.locked = true
-    let read = Task { try await kept.read() }
-    try await Task.sleep(for: .milliseconds(300))
-    phone.locked = false
-    let value = try await read.value
-    XCTAssertEqual(value, record)
+    let opened = try await kept.open()
+    XCTAssertEqual(opened, .none)
+    XCTAssertEqual(phone.checks, 0)
   }
 
   func testForgettingFirstDropsTheFlag() throws {
     final class Stuck: KeptAccountVault {
       var saved: Data? = Data("kept".utf8)
-      func read() throws -> KeptAccountFound { saved.map { .record($0) } ?? .none }
+      func ready() -> Bool { true }
+      func read() async throws -> KeptAccountFound { saved.map { .record($0) } ?? .none }
       func write(_ data: Data) throws { saved = data }
       func delete() throws { throw NSError(domain: "Stuck", code: 1) }
     }
@@ -134,14 +193,14 @@ final class KeptAccountTests: XCTestCase {
     XCTAssertNil(KeptAccount.credential(in: "not json"))
   }
 
-  #if canImport(Security)
-  func testTheKeychainItemStaysOnThisPhoneWhileItHasAPasscode() {
-    let attributes = KeychainVault.attributes(Data())
-    XCTAssertEqual(
-      attributes[kSecAttrAccessible as String] as? String,
-      kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly as String)
+  #if canImport(Security) && canImport(LocalAuthentication)
+  func testTheKeychainItemOpensForTheFacesSetUpWhenKeptAlone() throws {
+    let attributes = try KeychainVault.attributes(Data())
+    XCTAssertNotNil(attributes[kSecAttrAccessControl as String])
+    XCTAssertNil(attributes[kSecAttrAccessible as String])
     XCTAssertEqual(attributes[kSecAttrSynchronizable as String] as? Bool, false)
     XCTAssertEqual(attributes[kSecAttrService as String] as? String, "money.zk.wallet.kept-account")
+    XCTAssertEqual(attributes[kSecAttrAccount as String] as? String, "v2")
   }
   #endif
 }

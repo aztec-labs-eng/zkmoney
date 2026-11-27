@@ -3,7 +3,7 @@ import { test } from "node:test"
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { afterSignIn, asking, IDLE, type SignIn } from "../signIn/signIn.ts"
 import { LONG_SYNC_MS, SLOW_FIND_MS, wayIn } from "../wayIn/wayIn.ts"
-import { walletFirst, type WalletFirst } from "./walletFirst.ts"
+import { walletFirst, type KeptMissed, type WalletFirst } from "./walletFirst.ts"
 import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
@@ -14,7 +14,7 @@ const page = {
   network: "staging",
   threads: true,
   prover: "native",
-  prefs: { hideBalances: false, askPasskeyOnOpen: false },
+  prefs: { hideBalances: false, biometricUnlock: true },
 } as const
 const LOADING: WalletState = { ...page, wallet: "loading" }
 const READY: WalletState = { ...page, wallet: "ready" }
@@ -47,9 +47,13 @@ const opened = (ago: number, balance?: true): WalletState => ({
 function show(
   state: WalletState | undefined,
   signIn: SignIn,
-  { remembered = TAG as string | null, askingSoon = false } = {},
+  {
+    remembered = TAG as string | null,
+    askingSoon = false,
+    unlock = undefined as KeptMissed | undefined,
+  } = {},
 ): WalletFirst {
-  return walletFirst(wayIn(state, signIn, NOW), remembered ?? undefined, askingSoon)
+  return walletFirst(wayIn(state, signIn, NOW), remembered ?? undefined, askingSoon, unlock)
 }
 
 const AVATAR = { kind: "avatar", tag: TAG } as const
@@ -195,6 +199,29 @@ test("an account the phone kept opens with no word of a passkey, and no sheet of
     kind: "starting",
     confirmed: false,
   })
+})
+
+test("Welcome back tells why Face ID didn't open the account the phone kept, and a first run never does", () => {
+  const closed = { kind: "cancelled", method: "faceID" } as const
+  assert.deepEqual(show(READY, IDLE, { unlock: closed }).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: false,
+    unlock: closed,
+  })
+  const changed = { kind: "invalidated", method: "biometrics" } as const
+  assert.deepEqual(show(READY, CLOSED, { unlock: changed }).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: true,
+    unlock: changed,
+  })
+  assert.deepEqual(show(READY, IDLE, { remembered: null, unlock: closed }).sheet, {
+    kind: "firstRun",
+    closed: false,
+  })
+  // While Face ID is up, as while a passkey is about to be asked, no sheet shows.
+  assert.equal(show(READY, IDLE, { askingSoon: true, unlock: closed }).sheet, undefined)
 })
 
 test("Receive opens with the account while the sync runs, Send waits, and a long first sync shows its time", () => {

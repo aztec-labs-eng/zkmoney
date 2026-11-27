@@ -1,5 +1,16 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { UnlockMethod } from "../engineClient/engineClient.ts"
 import type { WayIn } from "../wayIn/wayIn.ts"
+
+/**
+ * Why Face ID or a fingerprint didn't open the account the phone kept, by how the phone checks its
+ * owner: the person closed the check, which Welcome back offers again, or the phone's faces or
+ * fingers changed, so the passkey keeps the account once more.
+ */
+export interface KeptMissed {
+  kind: "cancelled" | "invalidated"
+  method: UnlockMethod["kind"]
+}
 
 /** What Wallet's notice says on the way in, under Receive and Send. */
 export type WalletNotice =
@@ -21,8 +32,17 @@ export type WalletNotice =
 
 /** The app's own sheet over Wallet, for a way in that waits on the person. */
 export type WalletSheet =
-  /** The phone remembers `tag`: log in as it, with another passkey, or as someone else. */
-  | { kind: "welcomeBack"; tag: string; closed: boolean; failure?: EngineFailure }
+  /**
+   * The phone remembers `tag`: log in as it, with another passkey, or as someone else. `unlock`
+   * after Face ID or a fingerprint didn't open the account the phone kept.
+   */
+  | {
+      kind: "welcomeBack"
+      tag: string
+      closed: boolean
+      failure?: EngineFailure
+      unlock?: KeptMissed
+    }
   /** The passkey opens no wallet. */
   | { kind: "noWallet"; tag?: string; failure: EngineFailure }
   /** The phone remembers no account: log in, or create one. */
@@ -53,9 +73,14 @@ export interface WalletFirst {
  * page's ask for the @tag with the remembered one, or waits for the page to name its network, so
  * no sheet shows. The app's sheet shows only once the way in waits on the person: before anyone
  * asked, after the passkey sheet closed, while the page asks for the @tag, and after a sign-in
- * failed.
+ * failed. `unlock` says why the account the phone kept didn't open, which Welcome back tells.
  */
-export function walletFirst(way: WayIn, remembered: string | undefined, askingSoon: boolean): WalletFirst {
+export function walletFirst(
+  way: WayIn,
+  remembered: string | undefined,
+  askingSoon: boolean,
+  unlock?: KeptMissed,
+): WalletFirst {
   const page = {
     mark: remembered ? ({ kind: "avatar", tag: remembered } as const) : ({ kind: "tile" } as const),
     receive: way.account === "done",
@@ -90,15 +115,20 @@ export function walletFirst(way: WayIn, remembered: string | undefined, askingSo
     return { ...page, notice: trouble ?? { kind: "passkey", starting: way.boot !== "done" } }
   }
   if (askingSoon) return { ...page, notice: trouble ?? { kind: "starting", confirmed: false } }
-  return { ...page, ...(trouble && { notice: trouble }), sheet: sheetFor(way, remembered) }
+  return { ...page, ...(trouble && { notice: trouble }), sheet: sheetFor(way, remembered, unlock) }
 }
 
-function sheetFor({ error, passkey }: WayIn, remembered: string | undefined): WalletSheet {
+function sheetFor(
+  { error, passkey }: WayIn,
+  remembered: string | undefined,
+  unlock: KeptMissed | undefined,
+): WalletSheet {
   if (error?.kind === "noWallet") {
     return { kind: "noWallet", ...(remembered && { tag: remembered }), failure: error.failure }
   }
   // Asked for the remembered account's passkey, Android's "none" means that passkey alone.
   if (error?.kind === "noPasskey" && !remembered) return { kind: "noPasskey" }
   const said = { closed: passkey === "closed", ...(error && { failure: error.failure }) }
-  return remembered ? { kind: "welcomeBack", tag: remembered, ...said } : { kind: "firstRun", ...said }
+  if (!remembered) return { kind: "firstRun", ...said }
+  return { kind: "welcomeBack", tag: remembered, ...said, ...(unlock && { unlock }) }
 }

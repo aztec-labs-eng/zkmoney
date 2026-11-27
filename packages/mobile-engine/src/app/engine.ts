@@ -333,13 +333,13 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopEndings = () => {}
   let stopBalance = () => {}
   /**
-   * The app keeps the signed-in account's key unless the person asked for the passkey at each
-   * launch. A phone with no screen lock keeps none, and the account stays open either way.
+   * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
+   * turned that off. A phone with neither set up keeps none, and the account stays open either way.
    */
   const keepFor = async (held: OpenedAccount | undefined) => {
     const { keeper } = deps
     if (!keeper) return
-    if (prefs.get().askPasskeyOnOpen) await bestEffort("unknown", keeper.forget())
+    if (!prefs.get().biometricUnlock) await bestEffort("unknown", keeper.forget())
     else if (held) await bestEffort("unknown", keeper.keep(held.kept))
   }
   /**
@@ -469,7 +469,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const next = { ...before, ...changes }
       prefs.set(next)
       bestEffortSync(() => deps.prefs.write(next), undefined)
-      if (next.askPasskeyOnOpen !== before.askPasskeyOnOpen) await keepFor(opened.get())
+      if (next.biometricUnlock !== before.biometricUnlock) await keepFor(opened.get())
       return null
     },
     readScan: async ({ text }) => signedIn().readScan(text),

@@ -97,18 +97,33 @@ public final class WalletEngineModule: Module {
       try? KeptAccount.shared.forget()
     }
 
-    /// Whether the phone keeps an account that opens without its passkey. Read at once, so the
+    /// Whether the phone keeps an account that opens with Face ID or Touch ID. Read at once, so the
     /// launch knows whether to show the passkey sheet.
     Function("keepsAccount") { () -> Bool in
       KeptAccount.shared.keeps()
     }
 
-    /// Hands the account the phone kept to the page's `reopen`, once the page has loaded: the
-    /// account opens without its passkey, and its passkey signs its payments. Nil when the phone
-    /// keeps none. The kept key goes from the Keychain to the page, never to JavaScript.
-    AsyncFunction("openKeptAccount") { @MainActor () async throws -> String? in
+    /// How this phone checks its owner, `{ kind, ready }`, or nil without Face ID or Touch ID.
+    Function("unlockMethod") { () -> [String: Any]? in
+      UnlockMethod.current()
+    }
+
+    /// Asks for Face ID or Touch ID once the app is in front, then hands the account the phone kept
+    /// to the page's `reopen`, once the page has loaded: the account opens without its passkey, and
+    /// its passkey signs its payments. `{ outcome, reply }`: `opened` with the page's reply, or
+    /// `none`, `cancelled`, `fallback` or `invalidated`. The kept key goes from the Keychain to the
+    /// page, never to JavaScript.
+    AsyncFunction("openKeptAccount") { @MainActor () async throws -> [String: String] in
       let host = try Self.started()
-      guard let record = try await KeptAccount.shared.read() else { return nil }
+      await Self.untilActive()
+      let record: String
+      switch try await KeptAccount.shared.open() {
+      case .record(let opened): record = opened
+      case .none: return ["outcome": "none"]
+      case .cancelled: return ["outcome": "cancelled"]
+      case .fallback: return ["outcome": "fallback"]
+      case .invalidated: return ["outcome": "invalidated"]
+      }
       try await host.untilLoaded()
       let reply = try await host.request(method: "reopen", params: record)
       if Self.accepted(reply), let id = KeptAccount.credential(in: record),
@@ -117,7 +132,7 @@ public final class WalletEngineModule: Module {
         host.signer.credential = credential
         Self.remember(reply, id)
       }
-      return reply
+      return ["outcome": "opened", "reply": reply]
     }
 
     /// The look the app's Settings picked, as the app wrote it in JSON, or nil. Read at once, so the
@@ -222,6 +237,16 @@ public final class WalletEngineModule: Module {
     let host = EngineHost(window: window, page: page)
     Self.host = host
     return host
+  }
+
+  /// Returns once the app is in front: Face ID asks nothing of an app in the background, as when
+  /// iOS replaced the page while the app was away.
+  @MainActor
+  private static func untilActive() async {
+    let active = NotificationCenter.default.notifications(
+      named: UIApplication.didBecomeActiveNotification)
+    guard UIApplication.shared.applicationState != .active else { return }
+    for await _ in active { return }
   }
 
   @MainActor

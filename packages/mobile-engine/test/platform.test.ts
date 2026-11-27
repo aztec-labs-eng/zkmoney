@@ -56,7 +56,7 @@ describe("native host", () => {
       wallet: "loading",
       threads: false,
       prover: "wasm",
-      prefs: { hideBalances: false, askPasskeyOnOpen: false },
+      prefs: { hideBalances: false, biometricUnlock: true },
     }
     nativeHost({ webkit: { messageHandlers: { zkmEngine } } })!(state)
     expect(posted.map(({ kind, body }) => ({ kind, state: JSON.parse(body) }))).toEqual([

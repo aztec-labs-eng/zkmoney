@@ -19,23 +19,23 @@ function storage(saved?: string): Storage {
 describe("page prefs", () => {
   it("reads what it wrote", () => {
     const kept = storage()
-    pagePrefs(kept).write({ hideBalances: true, askPasskeyOnOpen: true })
-    expect(pagePrefs(kept).read()).toEqual({ hideBalances: true, askPasskeyOnOpen: true })
+    pagePrefs(kept).write({ hideBalances: true, biometricUnlock: false })
+    expect(pagePrefs(kept).read()).toEqual({ hideBalances: true, biometricUnlock: false })
   })
 
-  it("reads a setting saved before the ask for the passkey as no ask", () => {
+  it("reads a setting saved before Face ID's switch as Face ID on", () => {
     expect(pagePrefs(storage('{"hideBalances":true}')).read()).toEqual({
       hideBalances: true,
-      askPasskeyOnOpen: false,
+      biometricUnlock: true,
     })
   })
 
-  it.each([undefined, "{", "null", '{"hideBalances":"yes","askPasskeyOnOpen":1}'])(
+  it.each([undefined, "{", "null", '{"hideBalances":"yes","biometricUnlock":1}'])(
     "reads %s as nothing set",
     (saved) => {
       expect(pagePrefs(storage(saved)).read()).toEqual({
         hideBalances: false,
-        askPasskeyOnOpen: false,
+        biometricUnlock: true,
       })
     },
   )

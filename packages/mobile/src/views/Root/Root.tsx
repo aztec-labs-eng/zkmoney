@@ -29,7 +29,7 @@ import {
   type Tab,
   type Where,
 } from "../../logic/stack/stack"
-import { walletFirst } from "../../logic/walletFirst/walletFirst"
+import { walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
@@ -94,6 +94,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const askedEarly = useRef(false)
   /** The kept account's turn on this page: the launch's page, and each one iOS or Android replaced. */
   const [keptTurn, setKeptTurn] = useState<KeptTurn>("due")
+  /** Why Face ID or a fingerprint didn't open the kept account, until one signs in or out. */
+  const [missed, setMissed] = useState<KeptMissed["kind"]>()
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
@@ -128,10 +130,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const autoTag = rememberedTag(state?.signIn, signIn, remembered)
   // The phone may open the remembered account by itself, so no sheet offers a passkey before then.
   const keptSoon = keptTurn === "opening" || (keptTurn === "due" && !!remembered)
+  const method = engine.unlockMethod()
   const page = walletFirst(
     wayIn(state, signIn, Date.now()),
     remembered?.tag,
     askingSoon || keptSoon || !state || !!autoTag,
+    missed && method && { kind: missed, method: method.kind },
   )
 
   useEffect(() => {
@@ -155,23 +159,43 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
         : await engine.signInWithPasskey(credentialId)
-    if (reply?.ok) setSignOut(SIGNED_IN)
+    if (reply?.ok) {
+      setSignOut(SIGNED_IN)
+      setMissed(undefined)
+    }
     setSignIn((current) => settle(current, asked, reply))
   }
 
   /**
-   * Opens the account the phone kept, without its passkey. A key that opens nothing leaves the way
-   * in to the passkey, as if none was kept.
+   * Asks Face ID or a fingerprint, and opens the account the phone kept without its passkey. A
+   * key that opens nothing leaves the way in to the passkey, as if none was kept. The person's
+   * choice of their passkey asks for it at once. A closed check, or a key that no longer opens,
+   * waits on Welcome back, which says so.
    */
   const onReopen = async () => {
     setKeptTurn("opening")
-    const reply = await engine.openKeptAccount()
-    if (reply?.ok) {
-      // The reply may land before the state that holds the account: no passkey is asked for it.
-      setMayAskEarly(false)
-      setSignOut(SIGNED_IN)
-    }
+    setMissed(undefined)
+    const opening = await engine.openKeptAccount()
     setKeptTurn("over")
+    switch (opening.outcome) {
+      case "opened":
+        if (!opening.reply.ok) return
+        // The reply may land before the state that holds the account: no passkey is asked for it.
+        setMayAskEarly(false)
+        setSignOut(SIGNED_IN)
+        return
+      case "fallback":
+        askedEarly.current = true
+        if (remembered) void onSignIn(remembered.credentialId)
+        return
+      case "cancelled":
+      case "invalidated":
+        setMayAskEarly(false)
+        setMissed(opening.outcome)
+        return
+      case "none":
+        return
+    }
   }
 
   useEffect(() => {
@@ -201,13 +225,14 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const onSignOut = async () => {
     setMayAskEarly(false)
     setKeptTurn("over")
+    setMissed(undefined)
     setSignIn(IDLE)
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))
   }
 
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
-  const onAskPasskey = (ask: boolean) => void engine.request("savePrefs", { askPasskeyOnOpen: ask })
+  const onUnlock = (on: boolean) => void engine.request("savePrefs", { biometricUnlock: on })
   const closePay = useCallback(() => setPaying(undefined), [])
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
@@ -303,6 +328,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         route={route?.kind}
         dataStayed={signOut.dataStayed}
         onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onUnlock={() => void onReopen()}
         onAnotherPasskey={() => void onSignIn()}
         onForget={() => engine.forgetRemembered()}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -433,8 +459,9 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   onLook={appearance.set}
                   hidden={hidden}
                   onHide={onHide}
-                  askPasskey={!!state?.prefs?.askPasskeyOnOpen}
-                  onAskPasskey={onAskPasskey}
+                  unlock={method}
+                  unlockOn={state?.prefs?.biometricUnlock !== false}
+                  onUnlock={onUnlock}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}

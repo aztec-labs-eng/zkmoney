@@ -147,7 +147,7 @@ const facts = {
   threads: true,
   prover: "wasm",
 } as const
-const NONE_SET: EnginePrefs = { hideBalances: false, askPasskeyOnOpen: false }
+const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
 const posted = { protocol: 6, ...facts, prefs: NONE_SET } as const
 
@@ -286,16 +286,16 @@ describe("engine state", () => {
   it("tells the app the phone's settings, and keeps those the app changes", async () => {
     const page = (open = running(() => Promise.resolve(booted()), undefined, {
       hideBalances: true,
-      askPasskeyOnOpen: true,
+      biometricUnlock: false,
     }))
     await page.settled()
-    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true, askPasskeyOnOpen: true })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true, biometricUnlock: false })
     expect(await page.request("savePrefs", JSON.stringify({ hideBalances: false }))).toEqual({
       ok: true,
       value: null,
     })
-    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: false, askPasskeyOnOpen: true })
-    expect(page.written).toEqual([{ hideBalances: false, askPasskeyOnOpen: true }])
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: false, biometricUnlock: false })
+    expect(page.written).toEqual([{ hideBalances: false, biometricUnlock: false }])
   })
 
   it("keeps the settings the app changes while the phone cannot store them", async () => {
@@ -518,16 +518,16 @@ describe("engine kept account", () => {
     expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS })
   })
 
-  it("keeps no key while the person asks for the passkey at each launch, and forgets one kept", async () => {
+  it("keeps no key while the person turned off Face ID, and forgets one kept", async () => {
     const { keeper, asked } = keeping()
-    const asks = { ...NONE_SET, askPasskeyOnOpen: true }
+    const asks = { ...NONE_SET, biometricUnlock: false }
     const page = (open = running(holding(account({ tag: "ada" })), undefined, asks, false, keeper))
     await page.settled()
     expect(await page.request("signIn", SIGN_IN)).toEqual(signedIn)
     expect(asked).toEqual(["forget"])
   })
 
-  it("forgets the key when the person turns on the ask, and keeps it again when they turn it off", async () => {
+  it("forgets the key when the person turns off Face ID, and keeps it again when they turn it on", async () => {
     const { keeper, asked } = keeping()
     const page = (open = running(
       holding(account({ tag: "ada" })),
@@ -538,18 +538,18 @@ describe("engine kept account", () => {
     ))
     await page.settled()
     await page.request("signIn", SIGN_IN)
-    await page.request("savePrefs", JSON.stringify({ askPasskeyOnOpen: true }))
+    await page.request("savePrefs", JSON.stringify({ biometricUnlock: false }))
     await page.request("savePrefs", JSON.stringify({ hideBalances: true }))
-    await page.request("savePrefs", JSON.stringify({ askPasskeyOnOpen: false }))
+    await page.request("savePrefs", JSON.stringify({ biometricUnlock: true }))
     expect(asked).toEqual([["keep", KEPT], "forget", ["keep", KEPT]])
   })
 
-  it("keeps nothing when the ask is turned off with no account open", async () => {
+  it("keeps nothing when Face ID is turned on with no account open", async () => {
     const { keeper, asked } = keeping()
-    const asks = { ...NONE_SET, askPasskeyOnOpen: true }
+    const asks = { ...NONE_SET, biometricUnlock: false }
     const page = (open = running(() => Promise.resolve(booted()), undefined, asks, false, keeper))
     await page.settled()
-    await page.request("savePrefs", JSON.stringify({ askPasskeyOnOpen: false }))
+    await page.request("savePrefs", JSON.stringify({ biometricUnlock: true }))
     expect(asked).toEqual([])
   })
 

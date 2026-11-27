@@ -43,6 +43,16 @@ export interface RememberedAccount {
   credentialId: string
 }
 
+/** How the phone checks its owner: Face ID or Touch ID on iOS, `biometrics` on Android. */
+export interface UnlockMethod {
+  kind: "faceID" | "touchID" | "biometrics"
+  /** One is set up, and the app may use it. */
+  ready: boolean
+}
+
+/** Why the account the phone kept didn't open, when the check ended before the page had its key. */
+export type KeptMiss = "none" | "cancelled" | "fallback" | "invalidated"
+
 /** What the client needs of the native module, so a test can stand in for it. */
 export interface EngineNative {
   start(): Promise<string | null>
@@ -54,7 +64,8 @@ export interface EngineNative {
   forgetRememberedAccount(): void
   signInWithPasskey(credentialId: string | null): Promise<string | null>
   keepsAccount(): boolean
-  openKeptAccount(): Promise<string | null>
+  unlockMethod(): UnlockMethod | null
+  openKeptAccount(): Promise<{ outcome: "opened"; reply: string } | { outcome: KeptMiss }>
   addListener(
     event: "onState",
     listener: (event: { state: string | null }) => void,
@@ -120,16 +131,20 @@ export interface EngineClient {
    */
   signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
   /**
-   * Whether the phone keeps an account that opens without its passkey. Asked of the phone each
-   * time: a sign-in, a sign-out, Settings and iOS or Android itself change it.
+   * Whether the phone keeps an account that opens with Face ID or a fingerprint. Asked of the phone
+   * each time: a sign-in, a sign-out, Settings and iOS or Android itself change it.
    */
   keepsAccount(): boolean
+  /** How the phone checks its owner, asked each time: the person may set one up while away. */
+  unlockMethod(): UnlockMethod | undefined
   /**
-   * Opens the account the phone kept, without its passkey. It starts the page, and the kept key
-   * goes from the phone to the page, never through here. Never rejects. Undefined when the phone
-   * keeps none.
+   * Asks for Face ID or a fingerprint and opens the account the phone kept, without its passkey.
+   * It starts the page, and the kept key goes from the phone to the page, never through here.
+   * Never rejects: a failure is a reply.
    */
-  openKeptAccount(): Promise<EngineReply<"reopen"> | undefined>
+  openKeptAccount(): Promise<
+    { outcome: "opened"; reply: EngineReply<"reopen"> } | { outcome: KeptMiss }
+  >
   /**
    * The signed-in account's Store named `name`. The page sends its value while something
    * subscribes, and the same object comes back for the same name.
@@ -332,14 +347,17 @@ export function createEngineClient(native: EngineNative): EngineClient {
       }
     },
     keepsAccount: () => native.keepsAccount(),
+    unlockMethod: () => native.unlockMethod() ?? undefined,
     async openKeptAccount() {
       try {
         await start()
-        const reply = await native.openKeptAccount()
-        return reply === null ? undefined : JSON.parse(reply)
+        const opened = await native.openKeptAccount()
+        if (opened.outcome !== "opened") return { outcome: opened.outcome }
+        return { outcome: "opened", reply: JSON.parse(opened.reply) }
       } catch (e) {
         const code = SIGN_IN_FAILURES[String((e as { code?: unknown } | null)?.code)]
-        return { ok: false, failure: { code: code ?? "wallet.notReady", detail: String(e) } }
+        const failure = { code: code ?? "wallet.notReady", detail: String(e) }
+        return { outcome: "opened", reply: { ok: false, failure } }
       } finally {
         reread()
       }

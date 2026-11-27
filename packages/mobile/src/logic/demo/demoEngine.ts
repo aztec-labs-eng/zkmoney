@@ -11,6 +11,7 @@ import type {
 import type {
   EngineClient,
   EngineStore,
+  UnlockMethod,
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
@@ -93,8 +94,12 @@ const saved = ({ tag, name, address }: EngineContact): EngineContact => ({ tag, 
  * The wallet as the screens read it, for the demo: a sample account served from memory. It takes
  * no native module, so it can't reach the signer or the phone's storage, and it makes no network
  * call. A payment runs its steps on timers and moves the balance and the activity once it lands.
+ * `unlockMethod` is how the phone checks its owner, which Settings names on its switch.
  */
-export function createDemoEngineClient(clock: DemoClock = realClock): EngineClient {
+export function createDemoEngineClient(
+  clock: DemoClock = realClock,
+  unlockMethod: () => UnlockMethod | undefined = () => undefined,
+): EngineClient {
   let state: WalletState = demoState(clock.now())
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
@@ -260,7 +265,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     async savePrefs(changes) {
       set({
         ...state,
-        prefs: { hideBalances: false, askPasskeyOnOpen: false, ...state.prefs, ...changes },
+        prefs: { hideBalances: false, biometricUnlock: true, ...state.prefs, ...changes },
       })
       return null
     },
@@ -297,9 +302,10 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
-    // The demo's sample wallet opens without one.
+    // The demo's sample wallet opens without one, and Settings shows the phone's own switch.
     keepsAccount: () => false,
-    openKeptAccount: async () => undefined,
+    unlockMethod,
+    openKeptAccount: async () => ({ outcome: "none" }),
     demo: true,
   }
 }

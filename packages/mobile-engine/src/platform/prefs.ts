@@ -2,7 +2,7 @@ import type { EnginePrefs } from "../protocol"
 
 const KEY = "zkm.prefs"
 
-const NONE_SET: EnginePrefs = { hideBalances: false, askPasskeyOnOpen: false }
+const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 
 /**
  * The phone's settings in the page's local storage, or in `storage`, which a sign-out leaves: it
@@ -18,7 +18,7 @@ export function pagePrefs(storage?: Storage) {
         ) as Partial<EnginePrefs>
         return {
           hideBalances: saved.hideBalances === true,
-          askPasskeyOnOpen: saved.askPasskeyOnOpen === true,
+          biometricUnlock: saved.biometricUnlock !== false,
         }
       } catch {
         return NONE_SET
