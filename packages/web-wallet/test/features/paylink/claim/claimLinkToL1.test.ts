@@ -521,6 +521,26 @@ describe("a sponsored claim's preparation", () => {
     expect(await claim).toMatchObject({ cause: { code: "timeout" } })
   })
 
+  it("starts no step once a slow payout has spent the budget", async () => {
+    vi.useFakeTimers()
+    noteRead.failsAfterMs = 100_000
+    const d = deps()
+    const { session } = d as unknown as { session: { page: object } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session, {
+      token: fixed("token", {
+        fetchTokenInformation: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ symbol: "DAI", decimals: 18 }), 15_000),
+          ),
+      }),
+    })
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
   it("fails with a step's own error inside the budget", async () => {
     const refused = new Error("rail refused")
     const d = deps()
