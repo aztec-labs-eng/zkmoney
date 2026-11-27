@@ -89,7 +89,7 @@ const fakeCreate = async (
   const [deps, amount, onStage, opts] = args
   onStage?.("building")
   const fragments = demoClaimFragments()
-  const fragment = opts?.email ? fragments.email : fragments.direct
+  const fragment = fragments.direct
   const params = decodePaylinkInline(fragment)
   const { txHash } = await fixtureIdentity("paylink-create", demoFundingTxHash(fragment))
   // Synthetic fields for rendering; no escrow or funding transaction is created.
@@ -97,7 +97,6 @@ const fakeCreate = async (
   const link = {
     ...actual.decodeLink(deps.session.page, encodePaylinkInline(prepared)),
     amount,
-    email: opts?.email,
     memo: opts?.memo,
   }
   const now = Math.floor(Date.now() / 1000)
@@ -108,7 +107,6 @@ const fakeCreate = async (
     networkId: ROLLUP,
     flavor: link.flavor,
     kind: "paylink-create" as const,
-    to: opts?.email,
     token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
     obsidionAccountAddress: signerOf(deps).getAddress().toString(),
@@ -149,12 +147,10 @@ async function fakeClaim(
   op: OperationHandle,
   ...args: Parameters<typeof actual.claimSponsoredLink>
 ) {
-  const [deps, fragment, onStage, zkProof] = args
+  const [deps, fragment, onStage] = args
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
   const link = actual.decodeLink(deps.session.page, fragment)
-  if (link.flavor === "email" && !zkProof)
-    throw new Error("This link is locked to an email — sign in first to prove ownership")
   const { txHash } = await fixtureIdentity("paylink-claim", demoFundingTxHash(fragment))
   // Capture has no PXE note; this fragment is ours, so its amount is the demo escrow.
   const amount = demoEscrowAmount(fragment)

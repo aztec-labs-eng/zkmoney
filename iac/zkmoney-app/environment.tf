@@ -40,12 +40,6 @@ data "aws_sns_topic" "prod_us_east_1_alerts" {
   name     = "obsidion-prod-alerts-us-east-1"
 }
 
-# The cloud-console ECS task role that both tiers' reader roles trust (README.md, "cloud-console reader").
-# While null, the checked-in reader settings on the module call create no reader.
-locals {
-  cloud_console_task_role_arn = null
-}
-
 # A thin instantiation of modules/app-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
@@ -179,27 +173,4 @@ module "app_tier" {
   # MANIFEST_AZTEC_VERSION. Pin the expected identity separately so a wrong URL fails at boot.
   config_profile_generation  = "v6"
   config_expected_profile_id = "${var.environment}-v6"
-
-  # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
-  # deployed reader. A tier set to null gets no reader from them.
-  cloud_console_reader = (
-    !var.cloud_console_reader_enabled ? null :
-    var.cloud_console_reader != null ? var.cloud_console_reader :
-    local.cloud_console_task_role_arn == null ? null :
-    {
-      dev = null
-      staging = {
-        console_task_role_arn     = local.cloud_console_task_role_arn
-        parameter_name            = "/cloud-console-reader/staging/zkmoney-api"
-        console_environment_id    = "staging"
-        console_environment_label = "Staging"
-      }
-      prod = {
-        console_task_role_arn     = local.cloud_console_task_role_arn
-        parameter_name            = "/cloud-console-reader/production/zkmoney-api"
-        console_environment_id    = "production"
-        console_environment_label = "Production"
-      }
-    }[var.environment]
-  )
 }

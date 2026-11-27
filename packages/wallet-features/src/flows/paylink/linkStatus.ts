@@ -116,8 +116,8 @@ export function seededLink(page: LinkPage & StashPage, fragment: string): Paymen
  * Read a link's status, then keep re-reading while an unclaimed link's note is unread: the PXE
  * trails the tip, so a fresh escrow's note becomes readable only a few blocks after creation, and
  * `from_claimable` lives in that note. A read that misses the note keeps what an earlier read
- * found, since the note never changes, but reads on for what was not kept (the token, the email
- * and its commitment). `onLink` fires per read; the returned function cancels.
+ * found, since the note never changes, but reads on for what was not kept (the token). `onLink`
+ * fires per read; the returned function cancels.
  */
 export function watchLink(
   deps: StashLinkDeps,
@@ -126,8 +126,8 @@ export function watchLink(
   onError: (e: unknown) => void,
   /**
    * Runs once reads stop, so another escrow registration can safely start. `noteRead`: a read here
-   * found an unclaimed link's note itself, so its token and an email link's email and commitment are
-   * known, not only what this tab read before.
+   * found an unclaimed link's note itself, so its token is known, not only what this tab read
+   * before.
    */
   onSettled?: (noteRead: boolean) => void,
   view = viewLink,
@@ -149,6 +149,7 @@ export function watchLink(
         } else writeRead(stash, fragment, null)
         onLink(link)
         if (missed && attempt < NOTE_RETRIES) {
+          // eslint-disable-next-line local/timer-in-view -- ZKM-1942
           timer = setTimeout(() => read(attempt + 1), NOTE_RETRY_MS)
         } else {
           onSettled?.(!missed)

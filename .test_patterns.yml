@@ -14,6 +14,7 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - madztheo: &madztheo "U0AS0NYGHM5"
   - sirasistant: &sirasistant "U04HT16PGP4"
 
 tests:
@@ -37,6 +38,15 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2229: a deposit's claim failed three times in one run and was not retried before the spec's 300 s wait ran out,
+  # so Home kept showing "Crediting". It failed on #4658 in the deposit spec (CI3 cf7a6b49e359169d) and in the withdraw
+  # spec, which deposits first (CI3 bc4fba298bf07e45); #4658 does not touch the SIPA claim.
+  # Remove this entry once the claim task retries a failed sweep on its backoff (#4551, ZKM-2276).
+  - regex: 'web-wallet e2e/bridge/(deposit|withdraw)\.spec\.ts'
+    error_regex: 'getByText\(''Crediting'', \{ exact: true \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*madztheo]
   # ZKM-2285: the Savings page held two savings-balance elements at once on one CI run, and the strict locator refused
   # them. On another (CI3 5347d6c51fe50010) the warm-up's first Savings load showed no savings balance within 240 s,
   # though a cold load in CI's container takes about 20 s. Both reruns passed. Remove this entry once the deflake finds
@@ -51,14 +61,6 @@ tests:
   # keep one copy. Remove it once the deflake finds why Home stalled.
   - regex: 'web-wallet test/browser/shellHeader\.browser\.mjs'
     error_regex: 'waiting for locator\(''\.ww-shell-header \+ \*''\) to be visible'
-    retry: true
-    channel: *ci_channel
-    owners: [*Thunkar]
-  # ZKM-2309: the paylink claim dialog never showed "Claim to an Ethereum wallet instead" within 180 s on one CI run
-  # of #4635 (CI3 f9cdd94378f66198). #4636 carries the same change and passed it. Remove this entry once the deflake
-  # finds why the dialog stalled.
-  - regex: 'web-wallet e2e/paylink-swap/claim\.spec\.ts'
-    error_regex: 'waiting for getByRole\(''dialog'', \{ name: ''Claim your payment'' \}\)'
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]

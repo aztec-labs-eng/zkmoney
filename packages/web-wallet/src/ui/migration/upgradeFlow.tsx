@@ -114,8 +114,8 @@ export function UpgradeChoose(props: {
   onUpgrade: () => void
   /** Absent while a stopped run holds the funds. */
   onWithdraw?: () => void
-  /** The network has no proven checkpoint yet, so the upgrade waits until about `until`. */
-  waiting?: { until: string }
+  /** The network has no proven checkpoint yet, so the upgrade waits. */
+  waiting?: boolean
   /** The check that offers the upgrade is still running, so neither choice can start yet. */
   checking?: boolean
   /** The offer is on screen, its check answered. */
@@ -170,7 +170,7 @@ export function UpgradeChoose(props: {
           </div>
         }
       >
-        <Title>{waiting ? chooseCopy.waitingTitle(waiting.until) : chooseCopy.title}</Title>
+        <Title>{waiting ? chooseCopy.waitingTitle : chooseCopy.title}</Title>
         <BalanceCard
           label={chooseCopy.balance}
           {...shown}

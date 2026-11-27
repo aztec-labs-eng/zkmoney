@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Alias-friendly key name. Becomes alias/<name>. Conventionally <project>-<tier>-<purpose>, e.g. obsidion-staging-ens-gateway-signer."
+  description = "Alias-friendly key name. Becomes alias/<name>. Conventionally <project>-<tier>-<purpose>, e.g. obsidion-staging-account-service-domain-owner."
   type        = string
 }
 

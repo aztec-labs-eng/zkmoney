@@ -3,12 +3,13 @@ import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-cor
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, useAnalytics } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { ManualExitSheet } from "./ManualExitSheet"
 import { selfRefundOldVersion } from "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
 import { useSession } from "../../session/session"
 import { refundedMoves } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 
 const EXPLAINER =
   "No relayer has sent this withdrawal from the old version. You can send it yourself instead of waiting for one to pick it up."

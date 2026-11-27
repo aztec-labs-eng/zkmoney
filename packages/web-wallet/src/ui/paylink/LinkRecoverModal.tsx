@@ -15,6 +15,7 @@ import {
   PAYLINK_ALREADY_SPENT_MESSAGE,
   TxInFlightError,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
@@ -22,7 +23,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
-import { failureCode, useAnalytics } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
