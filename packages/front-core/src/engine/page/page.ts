@@ -204,7 +204,7 @@ export interface SessionHolder {
   /** Stops the open session's tasks. */
   stopSession(): void
   /** Removes the session from every other rollup's database, and any copy an older build left. */
-  clearSessionEverywhere(rollupVersion: string): Promise<void>
+  clearSessionEverywhere(): Promise<void>
   /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
   stageSignedOutKeys(w: Write, keepPointers: boolean): void
   /** The session over `account` that a sign-in hands off to: the page makes it current. */

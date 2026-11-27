@@ -141,14 +141,14 @@ export function NewLinkScreen() {
   // The voucher is read on the review sheet: only there can the link itself be promised.
   const grantsTicket = linkTicketEligibility(offer, amountUnits, voucher === true) === "eligible"
 
-  // Input complete (amount + options), review sheet next. No link is email-locked any more.
+  // Input complete (amount + options), review sheet next.
   const toConfirm = () => {
-    analytics.fireEvent("paylink_create_amount_confirmed", { email_locked: false })
+    analytics.fireEvent("paylink_create_amount_confirmed")
     setPhase("confirm")
   }
 
   const create = async () => {
-    analytics.fireEvent("paylink_create_submitted", { email_locked: false })
+    analytics.fireEvent("paylink_create_submitted")
     if (failedOnce) analytics.fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
