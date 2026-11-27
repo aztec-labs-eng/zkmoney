@@ -866,7 +866,7 @@ const sendOpen = (c: MoveSend<string>) =>
   (c.state === "included" && c.effect === "reverted")
 
 /**
- * What the node shows of a send's transaction now, as the send's events; nothing is read for a send
+ * What the node shows of a send's transaction now, as the send's event; nothing is read for a send
  * with no hash, and one saved with no expiry ends by receipt alone. A claim reads as released,
  * which plans it again when it is from another life of the wallet.
  */
@@ -874,37 +874,35 @@ async function sendRead(
   deps: RotationFlowDeps,
   send: MoveSend<string>,
   at: MoveSendAt,
-): Promise<MoveSendEvent[]> {
-  if (send.state === "claimed") return [{ type: "released", send: at, session: deps.session }]
-  if (!send.txHash || send.state === "mined") return []
+): Promise<MoveSendEvent | undefined> {
+  if (send.state === "claimed") return { type: "released", send: at, session: deps.session }
+  if (!send.txHash || send.state === "mined") return undefined
   const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now())
   const read = { send: at, txHash: send.txHash }
   switch (outcome.kind) {
     case "included":
-      return [
-        {
-          ...read,
-          type: "included",
-          inclusion: { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash },
-          reverted: outcome.effect === "reverted",
-          checkpointed: outcome.checkpointed,
-        },
-      ]
+      return {
+        ...read,
+        type: "included",
+        inclusion: { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash },
+        reverted: outcome.effect === "reverted",
+        checkpointed: outcome.checkpointed,
+      }
     case "mined":
-      return [{ ...read, type: "mined" }]
+      return { ...read, type: "mined" }
     case "reverted":
     case "dead":
-      return [{ ...read, type: "dropped" }]
+      return { ...read, type: "dropped" }
     case "pending":
-      return [{ ...read, type: "pending" }]
+      return { ...read, type: "pending" }
     default:
-      return []
+      return undefined
   }
 }
 
 /** `record` with `events` applied in order; one that does not apply leaves it as it is. */
-const applied = (record: BackupRotationRecord, events: readonly MoveSendEvent[]) =>
-  events.reduce((r, event) => moveSendTransition(r, event) ?? r, record)
+const applied = (record: BackupRotationRecord, events: readonly (MoveSendEvent | undefined)[]) =>
+  events.reduce((r, event) => (event && moveSendTransition(r, event)) || r, record)
 
 /** `record` with the latest run's chunks, or the paylink refunds, read again (`sendRead`). */
 async function readSends(
@@ -917,7 +915,7 @@ async function readSends(
   const events = await Promise.all(
     list.map((send, i) => sendRead(deps, send, sends === "chunks" ? { chunk: i } : { refund: i })),
   )
-  return applied(record, events.flat())
+  return applied(record, events)
 }
 
 type Covered = MoveSend<string> & { preauth?: number }
@@ -1243,7 +1241,7 @@ async function readSentChunk(deps: RotationFlowDeps, record: BackupRotationRecor
   const stored = await deps.store.get(record.owner)
   const sent = stored?.move?.runs.at(-1)?.chunks[at]
   if (!stored || sent?.state !== "submitted" || !sent.txHash) return
-  const events = await sendRead(deps, sent, { chunk: at })
+  const events = [await sendRead(deps, sent, { chunk: at })]
   const seen = applied(stored, events).move?.runs.at(-1)?.chunks[at]
   if (!seen || !sendDone(seen)) return
   await save(
