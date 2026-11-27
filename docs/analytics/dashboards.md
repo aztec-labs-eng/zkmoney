@@ -50,7 +50,9 @@ Nothing here can be recovered by replaying earlier behavior after consent, and t
 
 When it fires. Once per account session, as soon as the account opens, without waiting for the first balance. A link's visitor, a wallet with no account, a locked wallet whose account never opens, and demo mode send nothing. The wallet keeps one device key on its wallet database, the UTC date it last sent the ping, and saves the day before it sends, so a browser sends at most one a day.
 
-What it carries. Only its name, `platform: "web-signup"` and the build version, on the onboarding stream's footing: no session id, no cookie, no viewport, no user agent and no props. The API stores it at the UTC hour with the build version, which stays in Postgres, and adds no geography. The hourly job sends it from the API under `distinct_id: "anonymous"`, with GeoIP off and no person profile, so PostHog never sees the browser's IP address and adds no location.
+What it carries. Only its name, the platform and the build version, on the onboarding stream's footing: no session id, no cookie, no viewport, no user agent and no props. The API stores it at the UTC hour with the build version, which stays in Postgres, and adds no geography. The hourly job sends it from the API under `distinct_id: "anonymous"`, with GeoIP off and no person profile, so PostHog never sees the browser's IP address and adds no location.
+
+Which front sent it. The web wallet sends `platform: "web-signup"`. The mobile app's wallet page sends the same ping with `platform: "ios"` or `"android"` and its semver build version, through the same `/svc/usage` path, so filtering `platform` compares daily wallets on web and mobile. An app install counts like a browser.
 
 How to count it. A day's count is `SELECT toDate(timestamp) AS day, count(DISTINCT uuid) FROM events WHERE event = 'wallet_opened' GROUP BY day`. Count distinct `uuid`, not events, because the hourly send can repeat an hour. Unique users mean nothing here: every row has the same distinct id.
 
