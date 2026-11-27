@@ -64,10 +64,10 @@ import {
   RevertingSweepError,
   UnprofitableSweepError,
 } from "../../src/oxide/tip/l1OperationQuote.js"
+import { sameAddress } from "../../src/oxide/address.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
-const sameAddress = (a: unknown, b: string) => String(a).toLowerCase() === b.toLowerCase()
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const OWNER = addr("a0")
 const REGISTRY = addr("4e6")
@@ -224,11 +224,11 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
           }).toString()
         }
         case "$sweepGasCeilings":
-          return [state.listed && sameAddress(args[0], FACTORY), 278_000n]
+          return [state.listed && sameAddress(String(args[0]), FACTORY), 278_000n]
         case "$depositConfig":
           return state.config
         case "rowFor":
-          if (!sameAddress(args[1], FACTORY)) {
+          if (!sameAddress(String(args[1]), FACTORY)) {
             throw new Error(`rowFor asked for row key ${String(args[1])}`)
           }
           if (!state.row) {
@@ -745,7 +745,7 @@ describe("verifyPersistedRotation", () => {
       expect(await corrupt({ intent: { ...intent, ...change } })).toBe("the intent hash")
     }
     expect(await corrupt({ deployArgs: { ...deployArgs, resweepable: true } })).toBe(
-      "the deploy args' plumbing",
+      "the deploy args are resweepable",
     )
     const sipaOf = (args: typeof deployArgs) =>
       computeSIPAAddress({

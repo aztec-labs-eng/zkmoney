@@ -27,7 +27,7 @@ import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@o
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
 import type { DeploymentScans } from "./resolverOperatorRecords"
-import type { SipaDeposits } from "../engine/deposits/sipaDeposits"
+import { sipaOriginOf, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import {
   MAX_NONCE,
   SipaSelfResolver,
@@ -241,7 +241,10 @@ export function createRegistrationSipaDeriver(deps: {
   const predict = deps.predict ?? predictSIPA
   // The NameRegistry's controller takes only the per-type factory's registration SIPAs.
   if (isIntentGeneration(deps.tuple)) {
-    throw new WalletError("config.invalid", "the deployment publishes no registration SIPA factory")
+    throw new WalletError(
+      "config.invalid",
+      "the deployment has the intent factory, whose registration SIPAs the controller refuses",
+    )
   }
   const sipaFactory = sipaFactoryOf(deps.tuple, OxideSipaIntent.Registration)
   const forwardingTable = requireNonZeroL1Address(
@@ -307,14 +310,11 @@ export function createRegistrationSipaDeriver(deps: {
       sipaAddress,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
-      origin: {
-        protocol: "factory",
-        sipaFactory,
-        ...sipaArgs,
-        forwardingTable,
+      origin: sipaOriginOf(sipaFactory, sipaArgs, {
         recoveryAccount: input.owner,
         accountFactory: deps.env.factory,
-      },
+        forwardingTable,
+      }),
       registrationData,
       recordData,
       registration,

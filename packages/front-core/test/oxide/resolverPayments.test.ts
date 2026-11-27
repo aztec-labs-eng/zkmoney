@@ -81,7 +81,7 @@ const deployment = (asset: "DAI" | "sUSDS"): ResolverDeployment =>
     ? {
         portal: DAI_PORTAL as Address,
         sipaFactory: DAI_FACTORY as Address,
-        intentFactory: true,
+        protocol: "account",
         forwardingTable: DAI_TABLE as Address,
         implementation: DAI_IMPLEMENTATION as Address,
         rollupVersion: ROLLUP_VERSION,
@@ -93,7 +93,7 @@ const deployment = (asset: "DAI" | "sUSDS"): ResolverDeployment =>
     : {
         portal: SUSDS_PORTAL as Address,
         sipaFactory: SUSDS_FACTORY as Address,
-        intentFactory: true,
+        protocol: "account",
         forwardingTable: SUSDS_TABLE as Address,
         implementation: SUSDS_IMPLEMENTATION as Address,
         rollupVersion: ROLLUP_VERSION,

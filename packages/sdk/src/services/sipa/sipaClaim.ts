@@ -21,8 +21,6 @@ import {
 } from "@obsidion/l1-contracts/intent_sipa.js"
 import {
   encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
-  type LegacyR1InstallArg,
   type R1InstallArg,
   type SignedTermsArg,
 } from "@obsidion/l1-contracts/intent.js"
@@ -39,6 +37,7 @@ import {
   type SipaRecoveryArgs,
 } from "@obsidion/l1-contracts/sipa_recovery.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
+import { isIntentDeployArgs } from "./sipaGeneration.js"
 import { readSipaPortalTerms, type SipaRoute } from "../../oxide/portal/sipaPortalTerms.js"
 import { readSipaEvents, type SipaEvent } from "@obsidion/app-client/sipa_event_calls.js"
 import type { PrivateEventFilter, Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -483,7 +482,7 @@ export type SipaSweepDeployArgs = SipaDeployArgs | IntentSipaDeployArgs | Legacy
 /** The `deploySIPA` calldata of the factory that `args` belongs to. */
 function encodeSipaDeploy(args: SipaSweepDeployArgs): Hex {
   if ("recoveryAddress" in args) return encodeLegacySipaDeploy(args)
-  return "forwardingTable" in args ? encodeIntentDeploySIPA(args) : encodeDeploySIPA(args)
+  return isIntentDeployArgs(args) ? encodeIntentDeploySIPA(args) : encodeDeploySIPA(args)
 }
 
 export function buildSipaSweepCall(params: {
@@ -537,8 +536,8 @@ export function buildRegistrationSweepCall(params: {
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
-  /** The passkey install the sweep bundles through the EntryPoint: the single-key one on a legacy SIPA. */
-  r1Install: R1InstallArg | LegacyR1InstallArg
+  /** The passkey install the sweep bundles through the EntryPoint. */
+  r1Install: R1InstallArg
   token: Address
   /** Credited the deposit fee — the user's own L1 address for a self-sweep. */
   relayer: Address
@@ -553,28 +552,10 @@ export function buildRegistrationSweepCall(params: {
       token: params.token,
       relayer: params.relayer,
       intentData: params.registrationData,
-      proofs: registrationProofs(params),
+      proofs: encodeRegistrationProofs(params),
     },
     multicall3: params.multicall3,
   })
-}
-
-function registrationProofs(params: {
-  deployArgs: SipaSweepDeployArgs
-  consentSig: Hex
-  bootstrap: Address
-  domainAuth: DomainAuthArg
-  signedTerms: SignedTermsArg
-  r1Install: R1InstallArg | LegacyR1InstallArg
-}): Hex {
-  const { r1Install, ...proofs } = params
-  const legacy = "recoveryAddress" in params.deployArgs
-  if (legacy !== "qx" in r1Install) {
-    throw new Error("A legacy registration SIPA takes the single-key passkey install, and only it")
-  }
-  return "qx" in r1Install
-    ? encodeLegacyRegistrationProofs({ ...proofs, r1Install })
-    : encodeRegistrationProofs({ ...proofs, r1Install })
 }
 
 /**

@@ -1,6 +1,6 @@
 import { protectionLevel } from "@obsidion/passkey-web"
 import { Icon, KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
-import levels from "../../../../backupPasskey/protectionLevels.copy"
+import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { protectionSentence } from "../../../../identity/protectionSentence"
 import { OnboardingCard } from "../../../OnboardingCard"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"

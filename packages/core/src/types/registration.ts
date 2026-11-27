@@ -39,7 +39,7 @@ export interface UserRecord {
  *   claimed.
  * - `fee` — the fee the sweep pays, in the fee token. Must equal the controller's schedule fee (or
  *   the signed terms' fee).
- * - `beneficiary` — the allowlisted funder the fee goes to. Irrelevant when `fee` is zero.
+ * - `beneficiary` — the forwarding table's beneficiary, which receives the fee.
  * - `recipientCommitment` — the owner's L2 recipient the SIPA base bridges the post-fee remainder to.
  * - `namePortalRecipient` — the L2 address the NamePortal reports the claimed name to. Zero notifies
  *   nobody, which is what a deployment with no registration-gated rail commits to.
