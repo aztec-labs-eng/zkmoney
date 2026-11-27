@@ -1,4 +1,5 @@
-import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
@@ -35,12 +36,14 @@ import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { TagSearch } from "../TagSearch/TagSearch"
+import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
 const bare = (page: Page) =>
   page === "request" || page === "send" || page === "contacts" || page === "settings"
+
+const NONE: readonly never[] = []
 
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
@@ -59,8 +62,16 @@ interface Props {
   onTab(tab: Tab): void
   /** Opens someone the top bar's search found. */
   onOpen(person: Person): void
-  /** Opens Contacts. */
-  onContacts(): void
+  /** Opens Send with a tag in its search, for a pasted pay link. */
+  onSend(tag: string): void
+  /** Opens the pay sheet for a send typed into the search. */
+  onPay(tag: string, amount: string): void
+  /** Opens Receive for a request typed into the search. */
+  onRequest(amount: string): void
+  /** Opens an activity item the search found. */
+  onDetail(item: ActivityItem): void
+  /** Opens a page the search found. */
+  onAction(action: SearchAction): void
   /** Opens the scanner. */
   onScan(): void
   /** A swipe from the left edge can take the open page back, on iOS. */
@@ -102,7 +113,11 @@ export function Shell({
   pages,
   onTab,
   onOpen,
-  onContacts,
+  onSend,
+  onPay,
+  onRequest,
+  onDetail,
+  onAction,
   onScan,
   swipeBack,
   onSwipedBack,
@@ -154,9 +169,13 @@ export function Shell({
       },
     ])
   }
-  const topBar = (scrolled: boolean, onSearching: (searching: boolean) => void) => (
+  const topBar = (
+    scrolled: boolean,
+    searching: boolean,
+    onSearching: (searching: boolean) => void,
+  ) => (
     <TopBar scrolled={scrolled}>
-      {!account ? (
+      {searching ? null : !account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
         ) : (
@@ -174,27 +193,35 @@ export function Shell({
           onPress={openMenu}
         />
       )}
-      <TagSearch
+      <UniversalSearch
         key={account?.tag}
         engine={engine}
-        contacts={account?.contacts?.all ?? []}
+        contacts={account?.contacts?.all ?? NONE}
+        recent={account?.contacts?.complete ? account.contacts.recent : undefined}
+        activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
         onOpen={onOpen}
-        onAll={onContacts}
-        onFocusChange={onSearching}
+        onSend={onSend}
+        onPay={onPay}
+        onRequest={onRequest}
+        onDetail={onDetail}
+        onAction={onAction}
+        onOpenChange={onSearching}
         disabled={!account}
       />
-      <RoundButton
-        big
-        icon="qr-code"
-        iconSize={size.menuIcon}
-        label={copy.scan}
-        disabled={!account}
-        onPress={() => {
-          Keyboard.dismiss()
-          onScan()
-        }}
-      />
+      {!searching && (
+        <RoundButton
+          big
+          icon="qr-code"
+          iconSize={size.menuIcon}
+          label={copy.scan}
+          disabled={!account}
+          onPress={() => {
+            Keyboard.dismiss()
+            onScan()
+          }}
+        />
+      )}
     </TopBar>
   )
   return (
@@ -262,7 +289,11 @@ function Page({
   demo: boolean
   onEnd?(): void
   toEnd: boolean
-  topBar?(scrolled: boolean, onSearching: (searching: boolean) => void): ReactNode
+  topBar?(
+    scrolled: boolean,
+    searching: boolean,
+    onSearching: (searching: boolean) => void,
+  ): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
@@ -278,6 +309,9 @@ function Page({
       <Backdrop />
       <ScrollView
         ref={scroll}
+        // The search's panel covers the page.
+        accessibilityElementsHidden={searching}
+        importantForAccessibility={searching ? "no-hide-descendants" : "auto"}
         style={[styles.page, { marginBottom: keyboard }]}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
@@ -325,7 +359,7 @@ function Page({
           onPress={() => Keyboard.dismiss()}
         />
       )}
-      {topBar?.(scrolled, setSearching)}
+      {topBar?.(scrolled, searching, setSearching)}
     </>
   )
 }

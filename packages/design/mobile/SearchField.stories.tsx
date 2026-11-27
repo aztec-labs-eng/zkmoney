@@ -10,11 +10,14 @@ function Search({
   focused: startFocused,
   found,
   alone = false,
+  open = false,
 }: {
   focused: boolean
   found: boolean
   /** As a page shows it: a capsule with no button beside it, which a Clear capsule empties. */
   alone?: boolean
+  /** As the top bar's search opens: a Cancel capsule, and a panel that fills the page. */
+  open?: boolean
 }) {
   const [query, setQuery] = useState(found ? "alice" : "")
   const [focused, setFocused] = useState(startFocused)
@@ -28,6 +31,8 @@ function Search({
         label="Search"
         placeholder={alone ? "Search for a @tag" : "Search"}
         clear={alone ? { label: "Clear", onPress: () => setQuery("") } : undefined}
+        cancel={open ? { label: "Cancel", onPress: () => setQuery("") } : undefined}
+        fill={open ? 140 : undefined}
         alone={alone}
         results={
           found && (
@@ -41,7 +46,7 @@ function Search({
           )
         }
       />
-      {!alone && <View style={styles.button} />}
+      {!alone && !open && <View style={styles.button} />}
     </View>
   )
 }
@@ -60,6 +65,8 @@ export const Empty: Story = {}
 export const Focused: Story = { args: { focused: true } }
 
 export const Found: Story = { args: { focused: true, found: true } }
+
+export const Open: Story = { args: { focused: true, found: true, open: true } }
 
 export const OnContacts: Story = { args: { focused: true, found: true, alone: true } }
 
