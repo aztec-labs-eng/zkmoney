@@ -102,7 +102,7 @@ export function openLinkPageFlow(
       // A failed read keeps the decoded link but tells the user its status is unverified.
       (e) =>
         page.platform.errors.report(e, "paylink:status", {
-          message: fmt(copy.statusFailed, { reason: e instanceof Error ? e.message : String(e) }),
+          message: fmt(copy.statusFailed, { reason: page.platform.errors.message(e) }),
         }),
       (noteRead) => dispatch({ type: "settled", noteRead }),
     )
