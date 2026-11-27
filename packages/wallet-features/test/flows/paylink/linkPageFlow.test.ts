@@ -2,13 +2,19 @@
 // The link codec's byte checks need one realm, which jsdom splits.
 /**
  * The link page's flow: the hand-off of a signed-in browser, the link-opened report, and the status
- * reads it starts once the network and the contracts are up, again on Retry and when they rebuild.
+ * reads it starts once the network is known, again on Retry.
  */
 import { beforeEach, expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
-import { memoryStore, service as realService } from "@obsidion/front-core/headless"
+import {
+  linkStatuses,
+  memoryStore,
+  queries,
+  service as realService,
+} from "@obsidion/front-core/headless"
 import { openLinkPageFlow, type LinkPageSession } from "../../../src/flows/paylink/linkPageFlow"
-import type { watchLink } from "../../../src/flows/paylink/linkStatus"
+import { readLinkStatus, type LinkStatus } from "../../../src/flows/paylink/linkStatus"
 import type { PaymentLink } from "../../../src/paylink/types"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 
@@ -59,26 +65,36 @@ function world() {
       telemetry: { paylinkEvent },
       errors: { report: vi.fn(), message: () => "" },
     },
+    chain: { resolveTag: vi.fn() },
     networkId,
     noirWasm: () => Promise.resolve(),
   }
-  const session = { page, wallet: service({}), contractService: service({}) }
-  /** Each status watch the flow started, with the contracts it read through. */
-  const watches: {
-    contractService: unknown
-    onLink: (link: PaymentLink) => void
-    onSettled?: (noteRead: boolean) => void
-    stopped: boolean
-  }[] = []
-  const watch = ((deps, _fragment, onLink, _onError, onSettled) => {
-    const w = { contractService: deps.contractService, onLink, onSettled, stopped: false }
-    watches.push(w)
-    return () => void (w.stopped = true)
-  }) as typeof watchLink
+  /** Each read of the link's escrow, with the contracts it read through. */
+  const reads: { contractService: unknown; answer: (link: PaymentLink) => void }[] = []
+  const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
+  const session = {
+    page,
+    wallet: service({}),
+    contractService: service({}),
+    linkStatus: linkStatuses<LinkStatus>(
+      query,
+      (fragment, held, signal): Promise<LinkStatus> =>
+        readLinkStatus(
+          session as never,
+          fragment,
+          held,
+          signal,
+          (deps) =>
+            new Promise<PaymentLink>((answer) =>
+              reads.push({ contractService: deps.contractService, answer }),
+            ),
+        ),
+    ),
+  }
   const home = vi.fn()
   const open = (visitor = true, fragment = PAYLINK_FRAGMENT) => {
     const flow = openLinkPageFlow(
-      { session: session as unknown as LinkPageSession, fragment, visitor, watch },
+      { session: session as unknown as LinkPageSession, fragment, visitor },
       () => ({ home }),
     )
     const leave = new AbortController()
@@ -91,7 +107,12 @@ function world() {
     session.contractService.up()
     await vi.advanceTimersByTimeAsync(0)
   }
-  return { session, watches, home, paylinkEvent, open, up }
+  /** The last read answers. */
+  const answer = async (link: PaymentLink) => {
+    reads.at(-1)!.answer(link)
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  return { session, reads, home, paylinkEvent, open, up, answer }
 }
 
 beforeEach(() => {
@@ -106,7 +127,7 @@ it("stashes the link and goes Home in a signed-in browser, and reads nothing", a
   expect(flow.state.get().handoff).toBe(true)
   expect([...tab.values()]).toContain(PAYLINK_FRAGMENT)
   expect(w.home).toHaveBeenCalledOnce()
-  expect(w.watches).toHaveLength(0)
+  expect(w.reads).toHaveLength(0)
   expect(w.paylinkEvent).not.toHaveBeenCalled()
 })
 
@@ -116,44 +137,42 @@ it("shows a fragment that does not decode as no link, even in a signed-in browse
   await w.up()
   expect(flow.state.get()).toMatchObject({ link: null, unsupported: false, handoff: false })
   expect(w.home).not.toHaveBeenCalled()
-  expect(w.watches).toHaveLength(0)
+  expect(w.reads).toHaveLength(0)
 })
 
-it("reads the status once the network and the contracts are up, and keeps what the reads find", async () => {
+it("reads the status once the network is known and the contracts are up, and keeps what it finds", async () => {
   const w = world()
   const { flow } = w.open()
   w.session.wallet.up()
   w.session.contractService.up()
   await vi.advanceTimersByTimeAsync(0)
-  expect(w.watches).toHaveLength(0)
+  expect(w.reads).toHaveLength(0)
   await w.up()
-  expect(w.watches).toHaveLength(1)
+  expect(w.reads).toHaveLength(1)
   const claimed = { ...flow.state.get().link!, status: "claimed" as const }
-  w.watches[0].onLink(claimed)
-  w.watches[0].onSettled?.(false)
-  expect(flow.state.get()).toMatchObject({ link: claimed, statusSettled: true, noteMissed: true })
+  await w.answer(claimed)
+  expect(flow.state.get()).toMatchObject({ link: claimed, statusSettled: true, noteMissed: false })
   await vi.waitFor(() => expect(w.paylinkEvent).toHaveBeenCalledOnce())
 })
 
-it("reads again on Retry and on the rebuilt contracts, and stops when the page goes", async () => {
+it("reads again on Retry through the contracts as they are then, and not on a rebuild alone", async () => {
   const w = world()
-  const { flow, leave } = w.open()
+  const { flow } = w.open()
   await w.up()
-  w.watches[0].onSettled?.(true)
-  flow.retryStatus()
-  expect(w.watches[0].stopped).toBe(true)
-  expect(flow.state.get()).toMatchObject({ statusSettled: false, noteMissed: false })
+  const claimed = { ...flow.state.get().link!, status: "claimed" as const }
+  await w.answer(claimed)
   const rebuilt = {}
   w.session.contractService.rebuild(rebuilt)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(w.reads).toHaveLength(1)
+  flow.retryStatus()
+  expect(flow.state.get()).toMatchObject({ statusSettled: false, noteMissed: false })
   await vi.advanceTimersByTimeAsync(0)
-  expect(w.watches[1].stopped).toBe(true)
-  expect(w.watches).toHaveLength(3)
-  expect(w.watches[2].contractService).toBe(rebuilt)
-  leave()
-  expect(w.watches[2].stopped).toBe(true)
+  expect(w.reads).toHaveLength(2)
+  expect(w.reads[1].contractService).toBe(rebuilt)
 })
 
-it("reports the link's opening once, across a restart of the page", async () => {
+it("reports the link's opening once, and reads again, across a restart of the page", async () => {
   const w = world()
   const { flow, leave } = w.open()
   await w.up()
@@ -162,5 +181,5 @@ it("reports the link's opening once, across a restart of the page", async () => 
   flow.start(again.signal)
   await vi.advanceTimersByTimeAsync(0)
   await vi.waitFor(() => expect(w.paylinkEvent).toHaveBeenCalledOnce())
-  expect(w.watches).toHaveLength(2)
+  expect(w.reads).toHaveLength(2)
 })
