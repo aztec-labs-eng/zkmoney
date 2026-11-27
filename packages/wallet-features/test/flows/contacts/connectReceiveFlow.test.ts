@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import { toFailure, type ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "@obsidion/front-core/headless"
 import type { ConnectStash } from "../../../src/connectStash"
-import copy from "../../../src/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import type {
   ConnectConfirmResult,
   ConnectPreview,
@@ -17,6 +16,7 @@ import {
 const STASH: ConnectStash = { hash: "#packet" }
 const ALICE: Contact = { name: "alice", tag: "alice", address: "0x22", addressKind: "aztec-l2" }
 const PREVIEW = { contact: ALICE } as ConnectPreview
+const DOWN = new Error("down")
 
 /** The fake platform's words for a code. */
 const wordsFor = (code: ErrorCode) => `words for ${code}`
@@ -112,9 +112,9 @@ describe("the connect landing", () => {
     },
     {
       name: "a failed read",
-      end: (w: ReturnType<typeof world>) => w.previewing.reject(new Error("down")),
+      end: (w: ReturnType<typeof world>) => w.previewing.reject(DOWN),
       sheet: { kind: "error", code: "unknown" },
-      report: { context: "contacts:connect-preview", message: copy.unreadable },
+      report: { context: "contacts:connect-preview", error: DOWN },
     },
   ])("reports $name and leaves through the error sheet", async ({ end, sheet, report }) => {
     const w = world()
