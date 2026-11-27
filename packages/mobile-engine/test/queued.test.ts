@@ -26,3 +26,11 @@ it("keeps no payment the person cancelled, or one the app asked for", async () =
   await second.asked()
   expect((await openQueued(db)).dropped.get()).toBeUndefined()
 })
+
+it("opens the account with nothing to say when the kept payment cannot be read", async () => {
+  const db = openDatabase(memoryBackend())
+  await db.write(async (w) => w.put("mobile/queued", "{not json"))
+  expect((await openQueued(db)).dropped.get()).toBeUndefined()
+  await db.write(async (w) => w.put("mobile/queued", JSON.stringify({ kind: "swap", amount: 5 })))
+  expect((await openQueued(db)).dropped.get()).toBeUndefined()
+})

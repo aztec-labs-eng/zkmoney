@@ -1,7 +1,7 @@
 // The payment the app queues behind the last one, kept with the account's records so that a
 // restart of the page or the app that drops it can say so (docs/mobile/README.md, "Paying and
 // requesting").
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type Database, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { QueuedPayment } from "../protocol"
 
@@ -34,7 +34,7 @@ export interface QueuedPayments {
  * The account's queued payment, in `db`, its Session's records. A page opens one account, so the
  * payment it finds there as it opens was queued under an earlier page, which the page or the app
  * ended before the payment went. It takes that one out as it reads it, so only this page says it.
- * A read that fails says nothing, since the account opens without it.
+ * A read that fails, or finds no payment it can read, says nothing, since the account opens without it.
  */
 export async function openQueued(db: Database): Promise<QueuedPayments> {
   const keep = (payment: QueuedPayment | undefined) =>
@@ -44,7 +44,9 @@ export async function openQueued(db: Database): Promise<QueuedPayments> {
     })
   const left = await bestEffort("unknown", db.get(KEY))
   if (left !== undefined) await bestEffort("unknown", keep(undefined))
-  const dropped = memoryStore(left === undefined ? undefined : (JSON.parse(left) as QueuedPayment))
+  const dropped = memoryStore(
+    left === undefined ? undefined : bestEffortSync(() => queuedOf(JSON.parse(left)), undefined),
+  )
   return {
     dropped: dropped.readonly,
     hold: keep,
