@@ -121,6 +121,7 @@ function Pulse() {
 export function DepositScreen({ engine, token, onBack }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
+  const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
   const { color } = usePalette()
   // Subscribing makes the page watch L1 for the address's funds.
@@ -137,7 +138,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
     return () => {
       current = false
     }
-  }, [engine, token.address])
+  }, [engine, token.address, attempt])
 
   const deposit = offer && deposits?.records.find((r) => r.address === offer.address.toLowerCase())
   const view = depositView(copied, deposit)
@@ -182,7 +183,15 @@ export function DepositScreen({ engine, token, onBack }: Props) {
           {fill(words.lead, { minutes })}
         </Text>
       </View>
-      {failure && <FailureMessage failure={failure} />}
+      {failure && (
+        <FailureMessage
+          failure={failure}
+          onRetry={() => {
+            setFailure(undefined)
+            setAttempt((n) => n + 1)
+          }}
+        />
+      )}
       {!offer && !failure && (
         <View style={styles.hero}>
           <GradientSpinner />

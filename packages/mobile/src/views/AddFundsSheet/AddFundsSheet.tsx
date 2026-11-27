@@ -45,6 +45,7 @@ interface Props {
 export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose }: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
+  const [attempt, setAttempt] = useState(0)
   const [network, setNetwork] = useState<Network>("ethereum")
   const [choosing, setChoosing] = useState(false)
   const [query, setQuery] = useState("")
@@ -59,7 +60,7 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
     return () => {
       current = false
     }
-  }, [engine])
+  }, [engine, attempt])
   const { color } = usePalette()
   const shown = tokens && searchTokens(tokens, query)
   const name = copy.networks[network]
@@ -134,7 +135,15 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
             <GradientSpinner />
           </View>
         )}
-        {failure && <FailureMessage failure={failure} />}
+        {failure && (
+          <FailureMessage
+            failure={failure}
+            onRetry={() => {
+              setFailure(undefined)
+              setAttempt((n) => n + 1)
+            }}
+          />
+        )}
       </View>
       {network !== "ethereum" && (
         <Notice icon="info" tone="warn" title={fill(copy.walletOnly, { network: name })}>
