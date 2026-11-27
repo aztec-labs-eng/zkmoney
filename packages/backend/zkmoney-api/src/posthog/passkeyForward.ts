@@ -17,8 +17,10 @@ import { structuredLogRecord } from "@obsidion/service-runtime/logging"
 
 import type { Pool } from "../db/pool.js"
 import {
+  APP_PLATFORMS,
   FORWARDED_EVENTS,
   ONBOARDING_EVENT_PROPS,
+  ONBOARDING_PLATFORMS,
   PASSKEY_CEREMONY_EVENT,
   PASSKEY_SIGNUP_PLATFORM,
   forwardedEnvelope,
@@ -133,14 +135,18 @@ function toPosthogEvent(row: PasskeyRow, hour: Date, key: string): PosthogEvent 
     timestamp: hour.toISOString(),
   }
   if (ONBOARDING_EVENT_PROPS.has(row.event)) {
-    // Stored only on the signup platform or none; its build version stays in Postgres.
-    const platform = row.platform === PASSKEY_SIGNUP_PLATFORM ? row.platform : undefined
+    // Stored only on an onboarding platform or none. The signup front's build version stays in
+    // Postgres; the app's leaves as its listed release, without the build number.
+    const platform =
+      row.platform !== null && ONBOARDING_PLATFORMS.has(row.platform) ? row.platform : undefined
+    const version =
+      platform && APP_PLATFORMS.has(platform) ? row.app_version ?? undefined : undefined
     return {
       ...sent,
       event: row.event,
       properties: {
         ...projectOnboardingProps(row.event, row.payload),
-        ...forwardedEnvelope(platform, undefined),
+        ...forwardedEnvelope(platform, version),
       },
     }
   }

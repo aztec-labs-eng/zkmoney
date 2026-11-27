@@ -10,9 +10,6 @@ import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 export type FailureCode =
   | "tag_taken"
   | "tag_mismatch"
-  | "signin_cancelled"
-  | "signin_timeout"
-  | "popup_blocked"
   | "wallet_locked"
   | "wallet_not_ready"
   | "passkey_no_key_material"
@@ -85,9 +82,6 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/is already taken/, "tag_taken"],
-  [/sign-in was cancelled/, "signin_cancelled"],
-  [/sign-in timed out/, "signin_timeout"],
-  [/popup was blocked/, "popup_blocked"],
   [/wallet not ready/, "wallet_not_ready"],
   [/returned no key material/, "passkey_no_key_material"],
   [/state lost|without claim artifacts/, "state_lost"],

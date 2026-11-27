@@ -38,7 +38,6 @@ import { registrationAsks } from "./askRules"
 import {
   backupPasskeySettingsEnabled,
   e2ePaylinkGraceSeconds,
-  emailLockedLinksEnabled,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
@@ -200,7 +199,6 @@ export function browserHost(
         return location.origin
       },
       linkHost: zkMoneyLinkHostEnabled,
-      emailLocked: emailLockedLinksEnabled,
       ...(e2ePaylinkGraceSeconds ? { claimGraceSeconds: BigInt(e2ePaylinkGraceSeconds) } : {}),
       requestOrigin: (network) => requestLinkOrigin(location.origin, network),
     },

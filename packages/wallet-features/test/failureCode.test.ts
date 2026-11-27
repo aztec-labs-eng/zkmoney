@@ -14,7 +14,7 @@ describe("failureCode", () => {
   })
 
   it("accepts non-Error throws", () => {
-    expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
+    expect(failureCode("@alice is already taken")).toBe("tag_taken")
   })
 
   it("names a locked wallet by its code", () => {

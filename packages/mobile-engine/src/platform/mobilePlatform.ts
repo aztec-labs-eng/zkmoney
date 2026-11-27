@@ -117,12 +117,9 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     telemetry: pageTelemetry(usage),
     messaging: { broadcaster: () => null, unavailableCode: () => "messaging.unsupported" },
     provers: absent("provers"),
-    googleSignIn: absent("googleSignIn"),
-    proofSealer: () => absent("proofSealer"),
     links: {
       origin: linkOrigin,
       linkHost: false,
-      emailLocked: false,
       requestOrigin: () => linkOrigin,
     },
     identityMap: absent("identityMap"),

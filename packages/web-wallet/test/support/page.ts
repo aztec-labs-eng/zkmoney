@@ -36,10 +36,8 @@ import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/brow
 import {
   browserAuthErrors,
   browserIdentityMap,
-  browserProofSealer,
   browserProvers,
 } from "../../src/platform/browserPlatform"
-import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
 import { signInDeps } from "../../src/app/signInDeps"
 import { signupFront } from "../../src/app/signupFront"
@@ -303,8 +301,6 @@ export function testPage(
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
       provers,
-      googleSignIn: browserGoogleSignIn,
-      proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
       generations: sourceGenerations,
       sourceChainOpener: browserSourceChainOpener,
@@ -342,7 +338,7 @@ export function testPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet.wallet),
-    chainClock: chainClock(query, wallet.wallet),
+    chainClock: chainClock(query, wallet.wallet, now),
     // A suite's page reads no slot grid.
     slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
     depositTokens: depositTokenReads(query, { config, chain }),

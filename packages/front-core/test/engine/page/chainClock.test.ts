@@ -3,16 +3,17 @@
 import { describe, expect, it } from "vitest"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createPace } from "@obsidion/core/cadence"
-import { chainClock } from "../../../src/engine/page/chainClock"
+import { chainClock, chainLead, chainSeconds } from "../../../src/engine/page/chainClock"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
 
 const TIP = { block: 31, seconds: 1_794_004_842 }
 
-/** A node at `TIP` whose reads wait for `release` while `held`, and fail while `down`. */
+/** A node at `tip` whose reads wait for `release` while `held`, and fail while `down`. */
 function fakeNode() {
   const node = {
+    tip: TIP,
     held: false,
     down: false,
     blockReads: 0,
@@ -24,12 +25,11 @@ function fakeNode() {
       node.blockReads++
       if (node.held) await new Promise<void>((resolve) => node.waiting.push(resolve))
       if (node.down) throw new Error("node down")
-      return TIP.block
+      return node.tip.block
     },
     async getBlockData() {
-      return {
-        header: { globalVariables: { blockNumber: TIP.block, timestamp: BigInt(TIP.seconds) } },
-      }
+      const { block, seconds } = node.tip
+      return { header: { globalVariables: { blockNumber: block, timestamp: BigInt(seconds) } } }
     },
   }
   return node
@@ -41,7 +41,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 function clockOf(node: ReturnType<typeof fakeNode>, now = () => Date.now()) {
   const pace = createPace({ signalled: true })
   const query = queries({ pace, visible: memoryStore(true).readonly, now })
-  return { pace, clock: chainClock(query, fixed("wallet", { node: node as unknown as AztecNode })) }
+  const wallet = fixed("wallet", { node: node as unknown as AztecNode })
+  return { pace, clock: chainClock(query, wallet, now) }
 }
 
 describe("chainClock", () => {
@@ -65,7 +66,7 @@ describe("chainClock", () => {
     node.release()
     await settle()
 
-    expect(clock.get()).toBe(TIP.seconds)
+    expect(chainSeconds(clock.get())).toBe(TIP.seconds)
     offNext()
   })
 
@@ -78,7 +79,7 @@ describe("chainClock", () => {
     const { pace, clock } = clockOf(node, () => now)
     const off = clock.subscribe(() => {})
     await settle()
-    expect(clock.get()).toBe(TIP.seconds)
+    expect(chainSeconds(clock.get())).toBe(TIP.seconds)
     off()
 
     now += 60_000
@@ -91,7 +92,7 @@ describe("chainClock", () => {
     node.release()
     pace.wake()
     await settle()
-    expect(clock.get()).toBe(TIP.seconds)
+    expect(chainSeconds(clock.get())).toBe(TIP.seconds)
     offAgain()
   })
 
@@ -100,7 +101,7 @@ describe("chainClock", () => {
     const { pace, clock } = clockOf(node)
     const off = clock.subscribe(() => {})
     await settle()
-    expect(clock.get()).toBe(TIP.seconds)
+    expect(chainSeconds(clock.get())).toBe(TIP.seconds)
     node.down = true
     pace.wake()
     await settle()
@@ -108,8 +109,33 @@ describe("chainClock", () => {
     node.down = false
     pace.wake()
     await settle()
-    expect(clock.get()).toBe(TIP.seconds)
+    expect(chainSeconds(clock.get())).toBe(TIP.seconds)
     off()
+  })
+
+  it("measures how far a landing block leads the device clock, never on a subscription's first block", async () => {
+    const next = { block: TIP.block + 1, seconds: TIP.seconds + 36 }
+    let now = TIP.seconds * 1000
+    const node = fakeNode()
+    const { pace, clock } = clockOf(node, () => now)
+    const off = clock.subscribe(() => {})
+    await settle()
+    expect(chainLead(clock.get())).toBeUndefined()
+
+    node.tip = next
+    now = (next.seconds - 2) * 1000
+    pace.wake()
+    await settle()
+    expect(clock.get()).toEqual({ seconds: next.seconds, lead: 2 })
+    off()
+
+    // The first block a later subscription reads may have landed a slot ago.
+    node.tip = { block: next.block + 1, seconds: next.seconds + 36 }
+    now += 600_000
+    const offAgain = clock.subscribe(() => {})
+    await settle()
+    expect(clock.get()).toEqual({ seconds: next.seconds + 36, lead: undefined })
+    offAgain()
   })
 
   it("polls the node while subscribed and stops when the last subscriber leaves", async () => {

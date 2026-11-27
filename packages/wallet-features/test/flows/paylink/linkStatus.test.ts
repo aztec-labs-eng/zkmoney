@@ -16,7 +16,6 @@ const tabStash = {
 const links = {
   origin: "https://wallet.test",
   linkHost: false,
-  emailLocked: false,
   requestOrigin: () => "https://request.test",
 }
 const page = {
@@ -80,7 +79,6 @@ describe("the tab's read of a link", () => {
     memo: "Pizza dinner",
     senderTag: "river",
     txHash: "0xfund",
-    email: "never@cached.example",
     tokenAddress: "0xtoken",
   }
   beforeEach(() => {
@@ -109,10 +107,9 @@ describe("the tab's read of a link", () => {
       senderTag,
       txHash,
     })
-    expect(JSON.stringify([...tab])).not.toContain("never@cached.example")
 
     // Its read misses the note: the window stands, and the link is read again for what was not
-    // kept (the token, the email and its commitment).
+    // kept (the token).
     viewLink.mockResolvedValueOnce(unknownTiming).mockResolvedValueOnce(read)
     const onLink = vi.fn()
     const settled = vi.fn()

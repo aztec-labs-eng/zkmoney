@@ -14,14 +14,12 @@ import {
   shownQuote,
   SWAP_DEBOUNCE_MS,
   swapsTo,
-  swapTipIsHigh,
   type RouteKey,
   type SwapKey,
 } from "@obsidion/front-core"
 import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS, Network } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
-import { Warning } from "../parts/Warning"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../parts/format"
 import {
@@ -109,22 +107,6 @@ export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiar
       )}
       .
     </small>
-  )
-}
-
-export function SwapGasWarning({
-  state,
-  amountAtomic,
-}: {
-  state: WithdrawalQuoteState
-  amountAtomic?: bigint
-}) {
-  if (!swapTipIsHigh(state, amountAtomic)) return null
-  return (
-    <Warning title="L1 gas is over 20% of this amount">
-      It costs the same whatever you withdraw, so a larger amount loses less of it. Withdrawing DAI
-      costs less.
-    </Warning>
   )
 }
 

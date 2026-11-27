@@ -1,8 +1,8 @@
 import { Modal } from "../../parts/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
+import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -22,8 +22,8 @@ import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
-  voucherAvailable,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { selectNewLinkVoucher } from "@obsidion/wallet-features/paylink/newLinkVoucher"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import {
@@ -36,7 +36,6 @@ import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
-import { emailLockedLinksEnabled } from "../../../config/features"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -83,16 +82,12 @@ export function NewLinkScreen() {
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
-  const [protectEnabled, setProtectEnabled] = useState(false)
-  const [email, setEmail] = useState("")
-  const { identity, paylinkSweep, page } = useSession()
+  const { identity, paylinkSweep, page, voucherAvailable } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
   const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
-  // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
   const left = useRef(false)
@@ -116,12 +111,6 @@ export function NewLinkScreen() {
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
   const belowMin = Number.isFinite(parsed) && parsed < MIN_AMOUNT
-  const trimmedEmail = email.trim()
-  // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
-  const validEmail =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
-    new TextEncoder().encode(trimmedEmail).length <= 64
-  const emailLocked = protectEnabled && !!trimmedEmail
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount, and
   // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
@@ -130,23 +119,18 @@ export function NewLinkScreen() {
     !hasPendingDeposits(device) &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
   const canNext = balance.readThisSession && validAmount && !overspent
-  const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  // Resolved on the review sheet, so the row promises exactly what the create will do.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
-  useEffect(() => {
-    if (phase !== "confirm" || !deps) return
-    let stale = false
-    setVoucher(undefined)
-    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
-    return () => {
-      stale = true
-    }
-  }, [phase, deps])
+  // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
+  // Read on the review sheet, afresh each time it opens, so the row promises exactly what the create
+  // will do.
+  const voucher = useStore(
+    phase === "confirm" && deps ? voucherAvailable : UNREAD,
+    selectNewLinkVoucher,
+  )
   const voucherKnown = voucher !== undefined
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.
@@ -158,14 +142,14 @@ export function NewLinkScreen() {
   // The voucher is read on the review sheet: only there can the link itself be promised.
   const grantsTicket = linkTicketEligibility(offer, amountUnits, voucher === true) === "eligible"
 
-  // Input complete (amount + options), review sheet next — email_locked is decided by here.
+  // Input complete (amount + options), review sheet next.
   const toConfirm = () => {
-    analytics.fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
+    analytics.fireEvent("paylink_create_amount_confirmed")
     setPhase("confirm")
   }
 
   const create = async () => {
-    analytics.fireEvent("paylink_create_submitted", { email_locked: emailLocked })
+    analytics.fireEvent("paylink_create_submitted")
     if (failedOnce) analytics.fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
@@ -185,7 +169,6 @@ export function NewLinkScreen() {
           setStage(s)
         },
         {
-          email: emailLocked ? trimmedEmail : undefined,
           expiryDays,
           memo: note.trim() || undefined,
           senderTag,
@@ -345,44 +328,7 @@ export function NewLinkScreen() {
                     </div>
                   </div>
                 )}
-                {emailLockedLinksEnabled && (
-                  <div className="zkm-field">
-                    <span className="zkm-field__label" title={copy.protect.title}>
-                      {copy.protect.label}
-                    </span>
-                    <div className="ww-pay__summary">
-                      <div className={styles.payProtect}>
-                        <span>{copy.protect.toggle}</span>
-                        <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
-                      </div>
-                      {protectEnabled && (
-                        <TextField
-                          placeholder={copy.protect.placeholder}
-                          type="email"
-                          inputMode="email"
-                          autoFocus
-                          value={email}
-                          onChange={setEmail}
-                          error={trimmedEmail && !validEmail ? copy.protect.invalid : undefined}
-                          onSubmit={() => canConfirm && toConfirm()}
-                        />
-                      )}
-                      {protectEnabled && (
-                        <span
-                          className="zkm-type-body-sm"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          {copy.protect.google}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-                <PrimaryGradientButton
-                  title={copy.confirm}
-                  isDisabled={!canConfirm}
-                  onClick={toConfirm}
-                />
+                <PrimaryGradientButton title={copy.confirm} onClick={toConfirm} />
               </div>
             )}
 
@@ -398,9 +344,6 @@ export function NewLinkScreen() {
                       unit: expiryDays === 1 ? copy.day : copy.days,
                     })}
                   />
-                  {emailLocked && (
-                    <ConfirmationSheetDetailRow label={copy.rows.validation} value={trimmedEmail} />
-                  )}
                   {note.trim() && (
                     <ConfirmationSheetDetailRow label={copy.rows.note} value={note.trim()} />
                   )}
