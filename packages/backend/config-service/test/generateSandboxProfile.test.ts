@@ -255,7 +255,7 @@ describe("sandbox profile document", () => {
 
   it("carries an entry for every contract the wallet dereferences at boot", async () => {
     const { contracts } = liveVersion(await build())
-    // The initFPC pair plus the snapshot-fed reads. A schema-valid but sparse profile boots into
+    // The `boot` entries of the generator's table. A schema-valid but sparse profile boots into
     // missing addresses, which is what this pins.
     for (const name of [
       "sponsorFPC",

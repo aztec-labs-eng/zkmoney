@@ -101,7 +101,7 @@ export async function setupFeesTestHarness(
     throw new Error("Expected at least two initial Aztec test accounts")
   }
 
-  const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend, contractService)
+  const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend)
 
   const sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
     options.sponsoredFpcAddress ?? process.env.SPONSORED_FPC_ADDRESS,
