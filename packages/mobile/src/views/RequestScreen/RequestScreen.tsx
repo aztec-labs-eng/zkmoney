@@ -38,8 +38,8 @@ interface Props {
 export function RequestScreen({ engine, account, initialAmount = "", onBack }: Props) {
   const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")
-  /** The link made last, and the params it was made for. */
-  const [link, setLink] = useState<{ url: string; id: string; params: string }>()
+  /** The link made last, and the params and attempt it was made for. */
+  const [link, setLink] = useState<{ url: string; id: string; params: string; attempt: number }>()
   const [failure, setFailure] = useState<EngineFailure>()
   /** Bumped by Try again and Create new link, to make a link for the same params. */
   const [attempt, setAttempt] = useState(0)
@@ -61,7 +61,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
         void engine.request("createRequestLink", asked).then((reply) => {
           if (!current) return
           setFailure(reply.ok ? undefined : reply.failure)
-          if (reply.ok) setLink({ ...reply.value, params })
+          if (reply.ok) setLink({ ...reply.value, params, attempt })
         })
       },
       minted.current ? MINT_AFTER_MS : 0,
@@ -72,7 +72,8 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
     }
   }, [engine, named, params, attempt])
 
-  const current = link && link.params === params && !failure ? link.url : undefined
+  const current =
+    link && link.params === params && link.attempt === attempt && !failure ? link.url : undefined
   const isCopied = !!current && copied === current
   const asksAmount = checkAmount(amount) === "ok"
   const paid = paidRequest(account.activity?.items, link?.id)
