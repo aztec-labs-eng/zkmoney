@@ -5,7 +5,6 @@ import type {
   SendInteractionOptions,
 } from "@aztec-labs/aztec.js/contracts"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
-import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import type { FeeJuiceContract } from "@aztec-labs/noir-contracts.js/FeeJuice"
@@ -50,7 +49,6 @@ export interface FeesTestHarness {
   recipientAccount: BaseAccount
   contractService: ContractService
   fpcDeployer: FPCDeployer
-  sponsoredFeePaymentMethod: FeePaymentMethod
 }
 
 export interface FeesTestHarnessWithBridge extends FeesTestHarness {
@@ -103,7 +101,9 @@ export async function setupFeesTestHarness(
 
   const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend)
 
-  const sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+  // The test wallet pays every send that names no fee payer through Aztec's SponsoredFPC, which
+  // it finds only once the PXE knows it: the bridge's claim is one such send.
+  await fpcDeployer.registerAndGetExistingSponsoredFPC(
     options.sponsoredFpcAddress ?? process.env.SPONSORED_FPC_ADDRESS,
   )
 
@@ -115,7 +115,6 @@ export async function setupFeesTestHarness(
     recipientAccount,
     contractService,
     fpcDeployer,
-    sponsoredFeePaymentMethod,
   }
 
   return harness
