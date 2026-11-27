@@ -6,12 +6,12 @@ import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 6,
+  protocol: 7,
   build: "b",
   network: "staging",
   threads: true,
   prover: "native",
-  prefs: { hideBalances: false },
+  prefs: { hideBalances: false, biometricUnlock: true },
 } as const
 const LOADING: WalletState = { ...page, wallet: "loading" }
 const READY: WalletState = { ...page, wallet: "ready" }

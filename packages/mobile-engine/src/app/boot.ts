@@ -158,7 +158,10 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
-        page: mobilePage(engine),
+        page: mobilePage(engine, {
+          assets: profile.version.assets ?? [],
+          portals: profile.version.portals,
+        }),
       },
       page,
     )
@@ -170,6 +173,7 @@ export async function bootWallet(
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
+      reopen: accounts.reopen,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

@@ -17,6 +17,12 @@
       "import": "./dist/icons.js",
       "require": "./dist/icons.js"
     },
+    "./logos": {
+      "source": "./src/logos.ts",
+      "types": "./dist/logos.d.ts",
+      "import": "./dist/logos.js",
+      "require": "./dist/logos.js"
+    },
     "./fonts": {
       "source": "./src/fonts.ts",
       "types": "./dist/fonts.d.ts",

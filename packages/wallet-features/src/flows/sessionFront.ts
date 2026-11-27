@@ -6,7 +6,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  BroadcastDeferred,
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
@@ -28,7 +27,6 @@ import {
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
-  provingBusy,
   rebuildPaylinks,
   isMoveBurn,
   keyedService,
@@ -58,11 +56,9 @@ import {
   type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
-  type Prover,
   type ReadonlyStore,
   type Requests,
   type Task,
-  type SipaBroadcastsDeps,
   type SignInDeps,
   type SipaProcessingState,
   type Service,
@@ -134,6 +130,7 @@ import {
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
+import { broadcastGate } from "./broadcasts/broadcastGate"
 import { resolveTagForCommit } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
@@ -308,35 +305,6 @@ function views(
     },
   }
 }
-
-/**
- * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
- * local proving is single-flight, so an attempt never starts under another proof.
- */
-const broadcastGate = (
-  proving: Prover,
-  now: () => number,
-): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
-  // Checked in the same synchronous block that registers the proof, so a user flow raised during
-  // the attempt's reads makes it wait instead of colliding with it.
-  runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) throw new BroadcastDeferred(now())
-    let result!: Awaited<ReturnType<typeof attempt>>
-    await proving.runBackground(async () => {
-      result = await attempt()
-    })
-    return result
-  },
-  busy: () => provingBusy(proving.state.get()),
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
-})
 
 /** The groups a front picks the Tasks it runs by: each Task belongs to one. */
 export type TaskGroup =

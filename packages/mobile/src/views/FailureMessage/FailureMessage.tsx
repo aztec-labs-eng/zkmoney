@@ -1,21 +1,28 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native"
-import { Announced, space, Text } from "@obsidion/mobile-ds"
+import { Announced, space, Text, TextButton } from "@obsidion/mobile-ds"
 import { debugText, failureWords } from "../../logic/failure/failure"
-import { copy } from "./FailureMessage.copy"
+import { copy, tryAgain } from "./FailureMessage.copy"
 
-/** A failure in the app's words, and its debug text. */
+/** A failure in the app's words, its debug text, and Try again where the request can run again. */
 export function FailureMessage({
   failure,
+  onRetry,
   style,
 }: {
   failure: EngineFailure
+  onRetry?(): void
   style?: StyleProp<ViewStyle>
 }) {
   return (
     <View style={[styles.failure, style]}>
       <Announced tone="bad">{failureWords(failure, copy)}</Announced>
       <Debug text={debugText(failure)} />
+      {onRetry && (
+        <View style={styles.retry}>
+          <TextButton label={tryAgain} onPress={onRetry} />
+        </View>
+      )}
     </View>
   )
 }
@@ -29,4 +36,4 @@ export function Debug({ text }: { text: string }) {
   ) : null
 }
 
-const styles = StyleSheet.create({ failure: { gap: space[4] } })
+const styles = StyleSheet.create({ failure: { gap: space[4] }, retry: { alignSelf: "flex-start" } })

@@ -11,6 +11,7 @@ import type {
 import type {
   EngineClient,
   EngineStore,
+  UnlockMethod,
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
@@ -45,6 +46,28 @@ export const SETTLE_MS = 5_000
 
 /** How long a demo paylink can be claimed, were it real. */
 const CLAIMABLE_MS = 7 * 86_400_000
+
+/** The tokens the demo's deposit address takes. Its deposits never arrive: it reads no chain. */
+const DEMO_TOKENS = [
+  {
+    address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    symbol: "USDC",
+    name: "USD Coin",
+    decimals: 6,
+  },
+  {
+    address: "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    symbol: "USDT",
+    name: "Tether USD",
+    decimals: 6,
+  },
+  {
+    address: "0x6b175474e89094c44da98b954eedeac495271d0f",
+    symbol: "DAI",
+    name: "Dai",
+    decimals: 18,
+  },
+]
 
 /** The newest block, which nothing in the demo reads. */
 const BLOCK = 1_024
@@ -93,8 +116,12 @@ const saved = ({ tag, name, address }: EngineContact): EngineContact => ({ tag, 
  * The wallet as the screens read it, for the demo: a sample account served from memory. It takes
  * no native module, so it can't reach the signer or the phone's storage, and it makes no network
  * call. A payment runs its steps on timers and moves the balance and the activity once it lands.
+ * `unlockMethod` is how the phone checks its owner, which Settings names on its switch.
  */
-export function createDemoEngineClient(clock: DemoClock = realClock): EngineClient {
+export function createDemoEngineClient(
+  clock: DemoClock = realClock,
+  unlockMethod: () => UnlockMethod | undefined = () => undefined,
+): EngineClient {
   let state: WalletState = demoState(clock.now())
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
@@ -189,6 +216,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
   const handlers: Handlers = {
     blockNumber: async () => BLOCK,
     signIn: async () => refused(),
+    reopen: async () => refused(),
     signInAction: async () => refused(),
     signOut: async () => refused(),
     createPasskey: async () => refused(),
@@ -259,9 +287,20 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     },
     readScan: async ({ text }) => readDemoScan(text, account(), account().contacts.all),
     async savePrefs(changes) {
-      set({ ...state, prefs: { hideBalances: false, ...state.prefs, ...changes } })
+      set({
+        ...state,
+        prefs: { hideBalances: false, biometricUnlock: true, ...state.prefs, ...changes },
+      })
       return null
     },
+    depositTokens: async () => DEMO_TOKENS,
+    depositAddress: async () => ({
+      address: `0x${"de70".repeat(10)}`,
+      fee: "$0.50",
+      min: "$1",
+      max: "$5,000",
+      minutes: 7,
+    }),
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
   }
@@ -295,6 +334,10 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
+    // The demo's sample wallet opens without one, and Settings shows the phone's own switch.
+    keepsAccount: () => false,
+    unlockMethod,
+    openKeptAccount: async () => ({ outcome: "none" }),
     demo: true,
   }
 }

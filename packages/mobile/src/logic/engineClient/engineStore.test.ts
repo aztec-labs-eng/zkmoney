@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 6,
+  protocol: 7,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -27,6 +27,9 @@ function fakeNative() {
     rememberedAccount: () => null,
     forgetRememberedAccount: () => {},
     signInWithPasskey: () => Promise.resolve(null),
+    keepsAccount: () => false,
+    unlockMethod: () => null,
+    openKeptAccount: () => Promise.resolve({ outcome: "none" as const }),
     addListener(event: string, listener: (event: never) => void) {
       listeners[event] = listener
       return { remove() {} }

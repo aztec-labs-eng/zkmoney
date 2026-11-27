@@ -1,5 +1,6 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token and what it pays.
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
@@ -20,10 +21,11 @@ import {
 } from "@obsidion/sdk"
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
-import type { PasskeyAssertion } from "../protocol"
+import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
+import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
@@ -105,12 +107,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /**
    * The account in the PXE, with its token. A fresh PXE holds no token immutables, and reads a
-   * balance of zero without them.
+   * balance of zero without them. `credentialId` names the passkey that signs its payments.
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: SignedIn,
+    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys">,
     tag: string,
+    credentialId: string,
   ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
     const provider = new WebAuthnAlphaAuthProvider(
@@ -192,6 +195,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       running: session.operations.running,
       activity,
       contacts,
+      deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
         prepare: connected,
         feesTooHigh: ctx.page.highFees.aboveCap,
@@ -201,6 +205,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       feesTooHigh: ctx.page.highFees.aboveCap,
       address: recipient.toString(),
       tag,
+      kept: {
+        version: 1,
+        msk: found.msk.toString(),
+        address: recipient.toString(),
+        pubkeyHex: found.pubkeyHex,
+        passkeys: found.passkeys,
+        tag,
+        credentialId,
+      },
       readScan: async (text) =>
         readScan(text, {
           ownTag: tag,
@@ -223,7 +236,23 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         stale: held.some((other) => !same(other.address.toString(), found.address)),
         ...(found.tag && { tag: found.tag }),
         name: found.name,
-        open: (tag) => open(tuple, found, tag),
+        open: (tag) => open(tuple, found, tag, assertion.credentialId),
+      }
+    },
+    /** The account a sign-in kept: its key derives it again, and it opens without the chain. */
+    async reopen(kept: KeptAccount): Promise<FoundAccount> {
+      const tuple = await chain.oxideTuple.read()
+      const msk = Fr.fromHexString(kept.msk)
+      const derived = (await wallet.deriveAccountAddress(msk, kept.passkeys)).toString()
+      if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
+        throw new WalletError("account.unlockFailed", "the kept key derives another account")
+      const held = await wallet.pxe.getRegisteredAccounts()
+      const { pubkeyHex, passkeys, tag, credentialId } = kept
+      return {
+        stale: held.some((other) => !same(other.address.toString(), derived)),
+        tag,
+        name: () => undefined,
+        open: (named) => open(tuple, { msk, pubkeyHex, passkeys }, named, credentialId),
       }
     },
   }

@@ -36,11 +36,13 @@ import type {
   EngineContacts,
   EnginePrefs,
   EngineState,
+  KeptAccount,
   OperationView,
   PasskeyAssertion,
   PaymentRun,
   RecordsView,
 } from "../src/protocol"
+import type { AccountKeeper } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
@@ -56,6 +58,17 @@ const ASSERTION: PasskeyAssertion = {
   signature: "30",
 }
 const SIGN_IN = JSON.stringify(ASSERTION)
+/** What the app kept of the account a passkey opened. */
+const KEPT: KeptAccount = {
+  version: 1,
+  msk: `0x${"0a".repeat(32)}`,
+  address: ADDRESS,
+  pubkeyHex: "ab".repeat(64),
+  passkeys: ["ab".repeat(64)],
+  tag: "ada",
+  credentialId: "id",
+}
+const REOPEN = JSON.stringify(KEPT)
 
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
@@ -99,6 +112,11 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
   },
+  deposits: {
+    tokens: () => Promise.resolve([]),
+    address: () => Promise.reject(new Error("no deposit address")),
+    list: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+  },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
@@ -107,6 +125,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
+  kept: KEPT,
   queued: {
     dropped: memoryStore(undefined).readonly,
     hold: () => Promise.resolve(),
@@ -130,6 +149,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   identity: "l1",
   blockNumber: () => Promise.resolve(BLOCK),
   find: () => Promise.resolve(found()),
+  reopen: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
 })
@@ -144,8 +164,9 @@ const facts = {
   threads: true,
   prover: "wasm",
 } as const
+const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 6, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 7, ...facts, prefs: NONE_SET } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -158,9 +179,10 @@ const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
 function running(
   boot: () => Promise<BootedWallet>,
   removeData: () => Promise<void> = () => Promise.resolve(),
-  saved: EnginePrefs = { hideBalances: false },
+  saved: EnginePrefs = NONE_SET,
   /** The phone's storage refuses every write. */
   unwritable = false,
+  keeper?: AccountKeeper,
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -182,6 +204,7 @@ function running(
     reload: () => void reloads++,
     postStores: (values) => stored.push(JSON.parse(values)),
     ...BROWSER,
+    keeper,
     prefs: {
       read: () => saved,
       write: (prefs) => {
@@ -280,15 +303,16 @@ describe("engine state", () => {
   it("tells the app the phone's settings, and keeps those the app changes", async () => {
     const page = (open = running(() => Promise.resolve(booted()), undefined, {
       hideBalances: true,
+      biometricUnlock: false,
     }))
     await page.settled()
-    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true, biometricUnlock: false })
     expect(await page.request("savePrefs", JSON.stringify({ hideBalances: false }))).toEqual({
       ok: true,
       value: null,
     })
-    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: false })
-    expect(page.written).toEqual([{ hideBalances: false }])
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: false, biometricUnlock: false })
+    expect(page.written).toEqual([{ hideBalances: false, biometricUnlock: false }])
   })
 
   it("keeps the settings the app changes while the phone cannot store them", async () => {
@@ -298,7 +322,7 @@ describe("engine state", () => {
       ok: true,
       value: null,
     })
-    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(page.states.at(-1)?.prefs).toEqual({ ...NONE_SET, hideBalances: true })
     expect(page.written).toEqual([])
   })
 })
@@ -474,6 +498,249 @@ describe("engine account", () => {
     await page.settled()
     await page.request("signIn", SIGN_IN)
     expect(await page.request("signOut")).toEqual(reply)
+    expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("engine kept account", () => {
+  /** The app's keeper, with what the page asked of it in order. `refuse` names asks that reject. */
+  const keeping = (refuse: { keep?: boolean; forget?: boolean } = {}) => {
+    const asked: unknown[] = []
+    const keeper: AccountKeeper = {
+      keep: async (account) => {
+        asked.push(["keep", account])
+        if (refuse.keep) throw new Error("the phone has no screen lock")
+      },
+      forget: async () => {
+        asked.push("forget")
+        if (refuse.forget) throw new Error("the Keychain refused")
+      },
+    }
+    return { keeper, asked }
+  }
+  const signedIn = { ok: true, value: { address: ADDRESS, tag: "ada" } }
+
+  it("keeps the account a passkey opened, so a launch can open it without the passkey", async () => {
+    const { keeper, asked } = keeping()
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual(signedIn)
+    expect(asked).toEqual([["keep", KEPT]])
+  })
+
+  it("opens the account a phone with no screen lock could not keep", async () => {
+    const { keeper, asked } = keeping({ keep: true })
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual(signedIn)
+    expect(asked).toEqual([["keep", KEPT]])
+    expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS })
+  })
+
+  it("keeps no key while the person turned off Face ID, and forgets one kept", async () => {
+    const { keeper, asked } = keeping()
+    const asks = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(holding(account({ tag: "ada" })), undefined, asks, false, keeper))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual(signedIn)
+    expect(asked).toEqual(["forget"])
+  })
+
+  it("forgets the key when the person turns off Face ID, and keeps it again when they turn it on", async () => {
+    const { keeper, asked } = keeping()
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("savePrefs", JSON.stringify({ biometricUnlock: false }))
+    await page.request("savePrefs", JSON.stringify({ hideBalances: true }))
+    await page.request("savePrefs", JSON.stringify({ biometricUnlock: true }))
+    expect(asked).toEqual([["keep", KEPT], "forget", ["keep", KEPT]])
+  })
+
+  it("keeps nothing when Face ID is turned on with no account open", async () => {
+    const { keeper, asked } = keeping()
+    const asks = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(() => Promise.resolve(booted()), undefined, asks, false, keeper))
+    await page.settled()
+    await page.request("savePrefs", JSON.stringify({ biometricUnlock: true }))
+    expect(asked).toEqual([])
+  })
+
+  it("opens the kept account without a passkey, from the boot straight to opening", async () => {
+    vi.useFakeTimers()
+    let boot!: (wallet: BootedWallet) => void
+    const reopened: KeptAccount[] = []
+    const page = (open = running(() => new Promise((resolve) => (boot = resolve))))
+    const reply = page.request("reopen", REOPEN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.signIn?.step).toBe("waiting")
+    const ada = found(account({ tag: "ada" }))
+    boot(booted({ reopen: (kept) => (reopened.push(kept), Promise.resolve(ada)) }))
+    expect(await reply).toEqual(signedIn)
+    expect(reopened).toEqual([KEPT])
+    const steps = page.states.flatMap((state) => (state.signIn ? [state.signIn.step] : []))
+    expect([...new Set(steps)]).toEqual(["waiting", "opening"])
+    expect(page.states.every((state) => !state.signIn || state.signIn.kept)).toBe(true)
+    expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: "ada" })
+  })
+
+  it("opens one account for the page's life, kept or not", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toMatchObject({ ok: true })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(await page.request("reopen", REOPEN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it.each([
+    { name: "one that derives another account", params: REOPEN, refused: true },
+    {
+      name: "one this page cannot read",
+      params: JSON.stringify({ ...KEPT, version: 2 }),
+      refused: false,
+    },
+    {
+      name: "one with no master key",
+      params: JSON.stringify({ ...KEPT, msk: "0x" }),
+      refused: false,
+    },
+    { name: "nothing", params: "null", refused: false },
+  ])("deletes a kept key that opens no account here: $name", async ({ params, refused }) => {
+    const { keeper, asked } = keeping()
+    const reopen = refused
+      ? () => Promise.reject(new WalletError("account.unlockFailed", "another account"))
+      : () => Promise.resolve(found())
+    const page = (open = running(
+      () => Promise.resolve(booted({ reopen })),
+      undefined,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    expect(await page.request("reopen", params)).toMatchObject({
+      ok: false,
+      failure: { code: "account.unlockFailed" },
+    })
+    expect(asked).toEqual(["forget"])
+    expect(page.states.at(-1)?.signIn).toBeUndefined()
+    // The way in stays open to the passkey.
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+  })
+
+  it("opens no kept key while the person turned off Face ID, and forgets it", async () => {
+    const { keeper, asked } = keeping()
+    const reopened: KeptAccount[] = []
+    const asks = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(
+      () =>
+        Promise.resolve(
+          booted({ reopen: (kept) => (reopened.push(kept), Promise.resolve(found())) }),
+        ),
+      undefined,
+      asks,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toMatchObject({
+      ok: false,
+      failure: { code: "account.unlockFailed" },
+    })
+    expect(reopened).toEqual([])
+    expect(asked).toEqual(["forget"])
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+  })
+
+  it("keeps the key after a reopen that failed another way, for the next launch", async () => {
+    const { keeper, asked } = keeping()
+    const reopen = () => Promise.reject(new WalletError("unknown", "the manifest did not load"))
+    const page = (open = running(
+      () => Promise.resolve(booted({ reopen })),
+      undefined,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toMatchObject({
+      ok: false,
+      failure: { code: "unknown" },
+    })
+    expect(asked).toEqual([])
+  })
+
+  it("empties a PXE that holds another account before it opens the kept one", async () => {
+    let data = "another account's"
+    const boots = [
+      () => Promise.resolve(booted({ reopen: () => Promise.resolve(found(account(), true)) })),
+      () =>
+        Promise.resolve(booted({ reopen: () => Promise.resolve(found(account({ tag: "ada" }))) })),
+    ]
+    const page = (open = running(
+      () => boots.shift()!(),
+      async () => void (data = "none"),
+    ))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toEqual(signedIn)
+    expect(data).toBe("none")
+  })
+
+  it("a sign-out forgets the kept key before it deletes the data", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const page = (open = running(
+      () => Promise.resolve(booted()),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
+    expect(page.reloads()).toBe(1)
+  })
+
+  it("a sign-out deletes the data even when the key stayed, and says it failed", async () => {
+    const { keeper, asked } = keeping({ forget: true })
+    const removeData = async () => void asked.push("removeData")
+    const page = (open = running(
+      () => Promise.resolve(booted()),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toMatchObject({ ok: false })
+    expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
     expect(page.reloads()).toBe(1)
   })
 })
