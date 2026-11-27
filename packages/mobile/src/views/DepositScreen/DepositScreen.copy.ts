@@ -43,14 +43,8 @@ export const copy = {
     recovering: { title: exit.title.recover, lead: exit.stage.confirming },
     recovered: { title: exit.title.recovered, lead: exit.done.recovered },
   },
-  /** The stuck deposit's way back out, in the web wallet's words. */
-  exit: {
-    connect: exit.connect,
-    /** `{address}` is the connected wallet's. */
-    recoverTo: exit.recoverTo,
-    approve: exit.stage.recover.signing,
-    yourWallet: exit.done.yourWallet,
-  },
+  /** Where a recovery sent the funds. */
+  yourWallet: exit.done.yourWallet,
   /** Before the sweep names the figure. */
   addedNoFigure: "Funds added",
   steps: {

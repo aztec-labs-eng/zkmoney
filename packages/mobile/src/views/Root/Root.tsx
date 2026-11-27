@@ -49,6 +49,8 @@ import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { Shell } from "../Shell/Shell"
+import { figure } from "../../logic/activity/activity"
+import { RecoverScreen } from "../RecoverScreen/RecoverScreen"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
@@ -122,6 +124,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [scanning, setScanning] = useState(false)
   /** Receive's sheet: who the funds come from, then Add money's token, or the wallet to connect. */
   const [receiving, setReceiving] = useState<"whom" | "addFunds" | "wallet">()
+  /** The deposit whose recovery page is open. */
+  const [recovering, setRecovering] = useState<ActivityItem>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -327,6 +331,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           },
         }
       : undefined
+  const recovery =
+    recovering && (account?.activity?.items.find(({ id }) => id === recovering.id) ?? recovering)
   const sheet = paying ? (
     <PaySheet
       engine={engine}
@@ -339,7 +345,16 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       onWallet={payOnWallet}
     />
   ) : opened ? (
-    <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+    <TxDetailSheet
+      item={opened}
+      onClose={closeDetail}
+      contact={theirPage}
+      onRecover={() => {
+        setDetail(undefined)
+        setRecovering(opened)
+        open("recover")
+      }}
+    />
   ) : account && receiving ? (
     // One sheet for every step, so going back and forth moves inside it instead of presenting another.
     <Sheet onClose={() => setReceiving(undefined)}>
@@ -511,6 +526,16 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
+                  wallet={wallet?.address}
+                  onConnectWallet={() => connectWallet()}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "recover" && account && recovery?.kind === "deposit" && (
+                <RecoverScreen
+                  engine={engine}
+                  deposit={recovery.deposit}
+                  amount={figure(recovery)}
                   wallet={wallet?.address}
                   onConnectWallet={() => connectWallet()}
                   onBack={() => open("wallet")}

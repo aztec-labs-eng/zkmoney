@@ -64,6 +64,7 @@ test("a deposit's badge draws the tone of the web's label, and a detail sheet dr
     kind: "deposit",
     amount: "+$5",
     label: "Receiving",
+    deposit: { address: "0xs", stage: "arriving" },
   }
   assert.deepEqual(rowView(deposit).status, { label: "Receiving", tone: "pending" })
   assert.equal(figure(deposit), "$5")

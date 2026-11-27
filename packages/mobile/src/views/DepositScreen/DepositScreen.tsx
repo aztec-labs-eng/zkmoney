@@ -1,9 +1,4 @@
-import type {
-  DepositOffer,
-  DepositToken,
-  EngineDeposit,
-  EngineFailure,
-} from "@obsidion/mobile-engine/protocol"
+import type { DepositOffer, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Animated, Easing, StyleSheet, View } from "react-native"
@@ -27,6 +22,7 @@ import {
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
+import { DepositExit } from "../DepositExit/DepositExit"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./DepositScreen.copy"
 
@@ -159,7 +155,7 @@ export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }
   const lead =
     view === "stuck" && deposit?.exit
       ? deposit.exit.why
-      : fill(words.lead, { minutes, amount: deposit?.sent ?? "", target: copy.exit.yourWallet })
+      : fill(words.lead, { minutes, amount: deposit?.sent ?? "", target: copy.yourWallet })
   const onCopy = async () => {
     if (!offer) return
     await Clipboard.setStringAsync(offer.address)
@@ -227,7 +223,7 @@ export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }
         </Card>
       )}
       {offer && deposit && exiting && (
-        <ExitCard
+        <DepositExit
           engine={engine}
           deposit={deposit}
           wallet={wallet}
@@ -276,75 +272,6 @@ const styles = StyleSheet.create({
   stepText: { flex: 1, gap: space[2], paddingTop: space[2] },
   stepGap: { paddingBottom: space[16] },
 })
-
-/** A stuck deposit's recovery to the connected wallet, and its progress once sent. */
-function ExitCard({
-  engine,
-  deposit,
-  wallet,
-  onConnectWallet,
-  onBack,
-}: {
-  engine: EngineClient
-  deposit: EngineDeposit
-  wallet?: string
-  onConnectWallet(): void
-  onBack(): void
-}) {
-  const [asking, setAsking] = useState(false)
-  const [failure, setFailure] = useState<EngineFailure>()
-  const recover = async (from: string) => {
-    setFailure(undefined)
-    setAsking(true)
-    const reply = await engine.requestSigned("recoverDeposit", { address: deposit.address, from })
-    setAsking(false)
-    if (!reply.ok) setFailure(reply.failure)
-  }
-  const offered = deposit.stage === "stuck" && deposit.exit
-  return (
-    <Card padding={space[24]} style={styles.card}>
-      {failure && <FailureMessage failure={failure} />}
-      {offered && asking && (
-        <View style={styles.hero}>
-          <GradientSpinner />
-          <Text tone="secondary" align="center">
-            {copy.exit.approve}
-          </Text>
-        </View>
-      )}
-      {deposit.stage === "recovering" && (
-        <View style={styles.hero}>
-          <GradientSpinner />
-        </View>
-      )}
-      {offered && !asking && (
-        <View style={styles.button}>
-          {wallet ? (
-            <Button
-              buttonStyle="gradient"
-              title={fill(copy.exit.recoverTo, { address: shortAddress(wallet) })}
-              onPress={() => void recover(wallet)}
-            />
-          ) : (
-            <Button buttonStyle="gradient" title={copy.exit.connect} onPress={onConnectWallet} />
-          )}
-        </View>
-      )}
-      <View style={styles.button}>
-        <Button
-          buttonStyle={offered ? "secondary" : undefined}
-          title={copy.backToWallet}
-          onPress={onBack}
-        />
-      </View>
-    </Card>
-  )
-}
-
-const shortAddress = (address: string) => {
-  const { head, tail } = addressParts(address)
-  return `${head}…${tail}`
-}
 
 /** The address, its first and last characters standing out. */
 function AddressText({ address }: { address: string }) {

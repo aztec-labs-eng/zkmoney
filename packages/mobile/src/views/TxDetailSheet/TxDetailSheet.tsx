@@ -29,9 +29,12 @@ export function TxDetailSheet({
   item,
   onClose,
   contact,
+  onRecover,
 }: {
   item: ActivityItem
   onClose(): void
+  /** Opens a stuck deposit's recovery. */
+  onRecover?(): void
   /** The counterparty's contact page, which their avatar opens; absent when there is none to open. */
   contact?: { tag: string; open(): void }
 }) {
@@ -79,6 +82,9 @@ export function TxDetailSheet({
         ]
       : [[copy.row.amount, amount], ...note, [copy.row.date, date], hash, "divider", badge]
   const url = item.kind === "paylink" ? item.url : undefined
+  const recoverable =
+    item.kind === "deposit" &&
+    ((item.deposit.stage === "stuck" && !!item.deposit.exit) || item.deposit.stage === "recovering")
   const copyLink = async (link: string) => {
     await Clipboard.setStringAsync(link)
     onClose()
@@ -111,6 +117,9 @@ export function TxDetailSheet({
             <Button icon="copy" title={copy.copyPaylink} onPress={() => void copyLink(url)} />
           </View>
         </View>
+      )}
+      {recoverable && onRecover && (
+        <Button buttonStyle="gradient" title={copy.recover} onPress={onRecover} />
       )}
     </Sheet>
   )

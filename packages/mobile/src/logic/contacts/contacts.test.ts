@@ -95,6 +95,7 @@ const DEPOSIT = {
   title: "Deposit",
   amount: "+$5",
   kind: "deposit",
+  deposit: { address: "0xs", stage: "added" },
 } as const
 
 const transfer = (

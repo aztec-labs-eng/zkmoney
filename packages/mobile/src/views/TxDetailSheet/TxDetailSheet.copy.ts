@@ -1,3 +1,5 @@
+import exit from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+
 export const copy = {
   /** A value the transaction does not have yet. */
   noValue: "--",
@@ -14,4 +16,5 @@ export const copy = {
   openContact: "Open @{tag}",
   share: "Share",
   copyPaylink: "Copy paylink",
+  recover: exit.recover,
 }

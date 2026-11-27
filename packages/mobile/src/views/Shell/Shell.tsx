@@ -43,6 +43,7 @@ import { copy } from "./Shell.copy"
 const bare = (page: Page) =>
   page === "request" ||
   page === "deposit" ||
+  page === "recover" ||
   page === "send" ||
   page === "contacts" ||
   page === "settings"
