@@ -4,6 +4,7 @@
  */
 import {
   memoryStore,
+  type Page,
   type PaymentRequest,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
@@ -26,6 +27,8 @@ export interface RequestDetailDeps {
   cancel(id: string): Promise<boolean>
   /** Where a failed cancel's event and report go. */
   platform: Pick<WalletPlatform, "telemetry" | "errors">
+  /** The page's clock, which the cancelled beat waits on. */
+  clock: Pick<Page, "now" | "seconds">
 }
 
 /** The flow's services from the session it runs in. */
@@ -40,6 +43,7 @@ export function requestDetailFlowDeps(
     all: () => session.requests.all(),
     cancel: (id) => cancelRequestById(session, id),
     platform: session.page.platform,
+    clock: session.page,
   }
 }
 
@@ -82,10 +86,17 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
       try {
         if (await deps.cancel(deps.requestId)) {
           dispatch({ type: "cancelled" })
-          // The sheet going cancels the beat.
+          // The sheet going drops the beat.
           if (!shown || shown.aborted) return
-          const beat = setTimeout(() => latest().onClose(), CANCELLED_BEAT_MS)
-          shown.addEventListener("abort", () => clearTimeout(beat))
+          const { clock } = deps
+          const due = clock.now() + CANCELLED_BEAT_MS
+          let beat: (() => void) | undefined = clock.seconds.subscribe(() => {
+            if (clock.seconds.get() < due) return
+            beat?.()
+            beat = undefined
+            latest().onClose()
+          })
+          shown.addEventListener("abort", () => beat?.(), { once: true })
           return
         }
         // Lost the race to a terminal status: show what the row became.

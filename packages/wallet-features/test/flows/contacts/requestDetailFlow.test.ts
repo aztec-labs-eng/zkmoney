@@ -1,6 +1,6 @@
 /** The request detail sheet: the row it loads once, and the cancel chain's beat and races. */
-import { afterEach, describe, expect, it, vi } from "vitest"
-import type { PaymentRequest } from "@obsidion/front-core/headless"
+import { describe, expect, it, vi } from "vitest"
+import { memoryStore, type PaymentRequest } from "@obsidion/front-core/headless"
 import {
   openRequestDetailFlow,
   type RequestDetailDeps,
@@ -17,6 +17,13 @@ const ROW = {
 function world(over: Partial<RequestDetailDeps> = {}) {
   const reported: unknown[] = []
   let closed = 0
+  let now = 10_000
+  const seconds = memoryStore(now)
+  /** Moves the page's clock on, ticking its seconds as the page does. */
+  const pass = (ms: number) => {
+    now += ms
+    seconds.set(Math.floor(now / 1000) * 1000)
+  }
   const deps: RequestDetailDeps = {
     requestId: ROW.id,
     initialStep: "detail",
@@ -26,11 +33,12 @@ function world(over: Partial<RequestDetailDeps> = {}) {
       telemetry: { event: () => {}, failureCode: () => "unknown" },
       errors: { report: (error: unknown) => void reported.push(error) },
     } as unknown as RequestDetailDeps["platform"],
+    clock: { now: () => now, seconds: seconds.readonly },
     ...over,
   }
   const flow = openRequestDetailFlow(deps, () => ({ onClose: () => void closed++ }))
   const shown = new AbortController()
-  return { flow, shown, reported, closed: () => closed }
+  return { flow, shown, pass, reported, closed: () => closed }
 }
 
 async function opened(w: ReturnType<typeof world>) {
@@ -38,10 +46,6 @@ async function opened(w: ReturnType<typeof world>) {
   await vi.waitFor(() => expect(w.flow.state.get().row ?? w.closed()).toBeTruthy())
   return w
 }
-
-afterEach(() => {
-  vi.useRealTimers()
-})
 
 describe("the request detail sheet", () => {
   it.each([
@@ -67,14 +71,17 @@ describe("the request detail sheet", () => {
   })
 
   it("shows the cancelled beat, then closes; the sheet going drops the close", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     for (const leaves of [false, true]) {
       const w = await opened(world())
       w.flow.confirm()
       await w.flow.cancel()
       expect(w.flow.state.get()).toMatchObject({ step: "cancelled", busy: false })
+      w.pass(1000)
+      expect(w.closed()).toBe(0)
       if (leaves) w.shown.abort()
-      vi.advanceTimersByTime(1600)
+      w.pass(1000)
+      expect(w.closed()).toBe(leaves ? 0 : 1)
+      w.pass(1000)
       expect(w.closed()).toBe(leaves ? 0 : 1)
     }
   })
