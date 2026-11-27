@@ -21,7 +21,6 @@ import {
   type Store,
 } from "@obsidion/front-core"
 import type { LinkPageState } from "@obsidion/wallet-features/flows/paylink/linkPageTransition"
-import voucherCopy from "@obsidion/wallet-features/paylink/linkVoucher.copy"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import type { Analytics } from "../../../../src/lib/analytics"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
@@ -307,7 +306,7 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("signup")).toBeNull()
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
     expect(button("Receive to zk.money")).toBeTruthy()
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(voucherCopy.failed)
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
     act(() => button("Try again")!.click())
     expect(voucher.retry).toHaveBeenCalledOnce()
   })

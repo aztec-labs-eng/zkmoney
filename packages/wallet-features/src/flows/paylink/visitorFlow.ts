@@ -24,7 +24,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type { Network } from "@obsidion/core/constants"
 import { withExpiry } from "../../paylink/claimWindow"
-import { VOUCHER_ANSWER_MS, voucherAnswer } from "../../paylink/linkVoucher"
+import { VOUCHER_ANSWER_MS } from "../../paylink/linkVoucher"
 import { selectLinkWithdrawal } from "../../paylink/linkWithdrawal"
 import { shownOffer } from "../../paylink/ticketOffer"
 import { visitorChoice } from "../../paylink/visitorChoice"
@@ -130,22 +130,19 @@ export function openVisitorFlow(
   const read = () => {
     const link = shown()
     const { cashOut, voucher } = state.get()
-    const offered = shownOffer(session.page.ticketOffer.get())
-    // A ticket this browser already saw refused as spent is no ticket.
-    const offer = offered && ticketKnownSpent(session.device.get(), fragment) ? null : offered
-    const entry = voucher ? voucherEntry(voucher.token) : UNREAD
-    const { uses } = voucherAnswer(entry.get(), link.status === "unclaimed")
     const resumable = ticketSignupResumable(session, fragment)
     const amount = linkBaseUnits(link.amount, decimals)
     const choice = visitorChoice({
-      offer,
-      uses,
+      offered: shownOffer(session.page.ticketOffer.get()),
+      spent: ticketKnownSpent(session.device.get(), fragment),
+      voucher: (voucher ? voucherEntry(voucher.token) : UNREAD).get(),
+      unclaimed: link.status === "unclaimed",
       amount,
       withdrawal: selectLinkWithdrawal(session.withdrawals.list.get().records, withdrawalId),
       cashOut,
       resumable,
     })
-    return { ...choice, link, offer, resumable, amount }
+    return { ...choice, link, resumable, amount }
   }
 
   /**

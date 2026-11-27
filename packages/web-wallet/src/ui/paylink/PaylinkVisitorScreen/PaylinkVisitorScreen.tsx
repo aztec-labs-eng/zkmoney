@@ -59,7 +59,7 @@ import {
   openVisitorFlow,
   type VisitorAnalytics,
 } from "@obsidion/wallet-features/flows/paylink/visitorFlow"
-import { VOUCHER_ANSWER_MS, voucherAnswer } from "@obsidion/wallet-features/paylink/linkVoucher"
+import { VOUCHER_ANSWER_MS } from "@obsidion/wallet-features/paylink/linkVoucher"
 import voucherCopy from "@obsidion/wallet-features/paylink/linkVoucher.copy"
 import { visitorChoice } from "@obsidion/wallet-features/paylink/visitorChoice"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
@@ -132,8 +132,6 @@ export function PaylinkVisitorScreen({
   const voucherRead = useStore(
     voucher ? session.linkVouchers(link.fragment, voucher.token, VOUCHER_ANSWER_MS) : UNREAD,
   )
-  const { uses, failed } = voucherAnswer(voucherRead, link.status === "unclaimed")
-  const error = failed ? voucherCopy.failed : undefined
   const withdrawal = useLinkWithdrawal(session, link)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
@@ -153,8 +151,6 @@ export function PaylinkVisitorScreen({
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
   const { offer: offered, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer(session)
-  // A ticket this browser already saw refused as spent is no ticket.
-  const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
   useOpened(() => analytics.reportLanding("paylink"))
 
@@ -182,14 +178,17 @@ export function PaylinkVisitorScreen({
   const bell = <NotificationsBell openEntry={openEntry} place="page" scope={scope} />
 
   const decimals = tokenDecimalsForNetwork(config.network)
-  const { known, canCashOut, tracking, eligibility } = visitorChoice({
-    offer,
-    uses,
+  const { offer, failed, known, canCashOut, tracking, eligibility } = visitorChoice({
+    offered,
+    spent: ticketKnownSpent(device, link.fragment),
+    voucher: voucherRead,
+    unclaimed: link.status === "unclaimed",
     amount: linkBaseUnits(link.amount, decimals),
     withdrawal,
     cashOut,
     resumable: ticketSignupResumable(session, link.fragment),
   })
+  const error = failed ? voucherCopy.failed : undefined
   // A link with no voucher has one way through, the ordinary signup: the ticket signup's claim
   // batch is paid by the voucher, so a spent one cannot pay for the account.
   const voucherless = known && !canCashOut && !cashOut
