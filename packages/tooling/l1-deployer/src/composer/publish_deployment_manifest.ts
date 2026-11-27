@@ -241,8 +241,7 @@ export function writePublic(
 
 // publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION RECORDS_BUCKET MANIFEST_BUCKET ENVIRONMENT [--bump minor|patch]:
 // publishes the composed entry of an app deployment from the records bucket to the environment's app manifest in the
-// manifest bucket. Each environment's first manifest was a copy of Oxide's, made at its switch-over, so this command
-// updates a manifest that exists and never starts one.
+// manifest bucket. An environment with no manifest gets a new one, with this deployment as its first release.
 export function publishDeploymentManifest(args: string[]): void {
   const [deploymentId, majorVersion, recordsBucket, bucket, environment, ...extra] = args;
   requireValue(
@@ -278,26 +277,24 @@ export function publishDeploymentManifest(args: string[]): void {
       files.push({ key, name, before, value: next(before?.value) });
     };
     const environmentKey = `${publicEnvironmentPrefix(majorVersion, environment)}/releases.json`;
+    const empty: PublicReleases = { schemaVersion: '5', deployments: [] };
     // The category files: the release list its clients choose from, and the current selection marker.
     let release: PublicRelease | undefined;
     plan(`${prefix}/releases.json`, 'releases', before => {
-      requireValue(
-        before !== undefined,
-        `s3://${bucket}/${prefix}/releases.json is missing; this command never starts a manifest`,
-      );
-      const result = upsertRelease(before, entry, majorVersion, bump);
+      const result = upsertRelease(before ?? empty, entry, majorVersion, bump);
       release = result.release;
       return result.releases;
     });
     plan(`${prefix}/current.json`, 'current', () => release);
     // The environment file: every deployment with a channel, for relayers. It has no current marker.
-    plan(environmentKey, 'environment releases', before => {
-      requireValue(
-        before !== undefined,
-        `s3://${bucket}/${environmentKey} is missing; this command never starts a manifest`,
-      );
-      return upsertEnvironmentRelease(before, entry).releases;
-    });
+    plan(environmentKey, 'environment releases', before => upsertEnvironmentRelease(before ?? empty, entry).releases);
+    // A new manifest starts both release lists. If only one is missing, starting it again would lose the deployments
+    // it listed.
+    const [releases, , environmentReleases] = files;
+    requireValue(
+      (releases!.before === undefined) === (environmentReleases!.before === undefined),
+      `s3://${bucket}/${prefix}/releases.json and s3://${bucket}/${environmentKey} must both exist or both be missing`,
+    );
     for (const { key, name, before, value } of files) {
       const url = `s3://${bucket}/${key}`;
       if (same(before?.value, value)) {
