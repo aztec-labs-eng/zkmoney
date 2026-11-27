@@ -2,15 +2,18 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { toFailure, WalletError } from "@obsidion/core/errors"
-import type {
-  DatabaseBackend,
-  PlatformErrors,
-  PlatformL1Wallet,
-  PlatformTelemetry,
-  ReadonlyStore,
-  WalletPlatform,
+import {
+  walletExitChannel,
+  type DatabaseBackend,
+  type L1Exits,
+  type PlatformErrors,
+  type PlatformL1Wallet,
+  type PlatformTelemetry,
+  type ReadonlyStore,
+  type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
+import type { PublicClient } from "viem"
 
 const log = createLogger("mobile-engine:platform")
 
@@ -83,11 +86,27 @@ export interface MobilePlatformDeps {
   linkOrigin: string
   /** The wallet the app connected. A plain browser has none. */
   l1Wallet?: PlatformL1Wallet
+  l1ChainId: number
+  /** Polls an exit's receipt: a wallet behind WalletConnect may answer no reads. */
+  l1PublicClient: PublicClient
 }
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
   const { network, databaseBackend, visible, pace, now, linkOrigin, l1Wallet } = deps
+  // ponytail: no helper page in the app; the connected wallet is the only exit.
+  const l1 = absent<L1Exits>("l1", {
+    viaHelperPage: () => false,
+    ...(l1Wallet && {
+      walletChannel: (opts) =>
+        walletExitChannel(l1Wallet, {
+          chainId: deps.l1ChainId,
+          publicClient: deps.l1PublicClient,
+          pace,
+          ...opts,
+        }),
+    }),
+  })
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -121,7 +140,7 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     identityMap: absent("identityMap"),
     authErrors: absent("authErrors"),
     l1Wallet: l1Wallet ?? absent("l1Wallet"),
-    l1: absent("l1"),
+    l1,
     registrationAsks: absent("registrationAsks"),
   }
 }
