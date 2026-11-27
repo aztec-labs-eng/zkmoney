@@ -174,21 +174,6 @@ export function upsertRelease(
   return { releases: { schemaVersion: '5', deployments: releases.sort(byDeploymentId) }, release };
 }
 
-// The bytes of a public object, or undefined when the bucket has no object at the key.
-export function readPublicBytes(bucket: string, key: string, region: string, file: string): Buffer | undefined {
-  const result = run(
-    'aws',
-    ['s3api', 'get-object', '--bucket', bucket, '--key', key, '--region', region, '--output', 'json', '--no-cli-pager', file],
-    { allowFailure: true },
-  );
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    requireValue(/NoSuchKey|Not Found|404/.test(result.stderr), `cannot read ${key}: ${result.stderr}`);
-    return undefined;
-  }
-  return readFileSync(file);
-}
-
 export function readPublic(bucket: string, key: string, region: string, file: string): PublicObject | undefined {
   const result = run(
     'aws',
@@ -254,82 +239,9 @@ export function writePublic(
   putPublic(bucket, key, region, file, previous);
 }
 
-// The app manifest files of an environment, below its public prefix: the environment file that relayers, the wallet
-// and the observer read, and the app list with its current selection.
-export const appManifestFiles = ['releases.json', 'apps/releases.json', 'apps/current.json'] as const;
-
-// copy_oxide_manifest ENVIRONMENT MAJOR_VERSION MANIFEST_BUCKET --sha256 FILE=SHA256... [--from DIRECTORY]: the first
-// publication of an environment's app manifest. It copies the bytes of each file that Oxide last published, so that
-// readers see no change at the switch-over, and checks each against the SHA-256 that the operator read from Oxide's
-// file. It reads from Oxide's public site, or from a directory that holds a copy of each file. A file that the bucket
-// already holds with the same bytes is left as it is; one with other bytes is refused.
-export function copyOxideManifest(args: string[]): void {
-  const [environment, majorVersion, bucket, ...flags] = args;
-  const expected = new Map<string, string>();
-  let from: string | undefined;
-  for (let index = 0; index < flags.length; index += 2) {
-    const [flag, value] = [flags[index], flags[index + 1]];
-    requireValue(value !== undefined && (flag === '--sha256' || flag === '--from'), copyUsage);
-    if (flag === '--from') {
-      requireValue(from === undefined, copyUsage);
-      from = value;
-      continue;
-    }
-    const [file, digest] = value.split('=');
-    requireValue(
-      (appManifestFiles as readonly string[]).includes(file ?? '') && /^[a-f0-9]{64}$/.test(digest ?? ''),
-      `--sha256 takes FILE=SHA256 for a file of ${appManifestFiles.join(', ')}`,
-    );
-    requireValue(!expected.has(file!), `--sha256 names ${file} twice`);
-    expected.set(file!, digest!);
-  }
-  requireValue(environment && majorVersion && bucket && expected.size === appManifestFiles.length, copyUsage);
-  requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
-  const site = deployEnvironment();
-  requireValue(environment === site.name, 'release environment differs from TARGET_ENVIRONMENT');
-  const prefix = publicEnvironmentPrefix(majorVersion, environment);
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-manifest-copy-'));
-  try {
-    // Every file is read and checked before anything is written.
-    const files = appManifestFiles.map(file => {
-      const source = from ? path.join(from, file) : new URL(file, site.oxide.site).href;
-      const bytes = from
-        ? readFileSync(source)
-        : Buffer.from(run('curl', ['-fsSL', '--max-time', '60', source], { maxBuffer: 64 * 1024 * 1024 }).stdout);
-      const digest = createHash('sha256').update(bytes).digest('hex');
-      requireValue(digest === expected.get(file), `${source} has SHA-256 ${digest}, not ${expected.get(file)}`);
-      parseJson(bytes, source);
-      return { file, key: `${prefix}/${file}`, bytes, digest };
-    });
-    for (const { file, key, bytes, digest } of files) {
-      const stored = readPublicBytes(bucket, key, site.region, path.join(temporary, `${digest}-before`));
-      if (stored) {
-        requireValue(stored.equals(bytes), `s3://${bucket}/${key} already holds other bytes than Oxide's ${file}`);
-        console.log(`Unchanged: s3://${bucket}/${key}`);
-        continue;
-      }
-      const copy = path.join(temporary, digest);
-      writeFileSync(copy, bytes, { mode: 0o600 });
-      putPublic(bucket, key, site.region, copy, undefined);
-      requireValue(
-        readPublicBytes(bucket, key, site.region, path.join(temporary, `${digest}-check`))?.equals(bytes),
-        `public ${file} readback differs`,
-      );
-      console.log(`Copied: s3://${bucket}/${key} (sha256 ${digest})`);
-    }
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
-}
-
-const copyUsage =
-  'usage: copy_oxide_manifest ENVIRONMENT MAJOR_VERSION MANIFEST_BUCKET ' +
-  appManifestFiles.map(file => `--sha256 ${file}=SHA256`).join(' ') +
-  ' [--from DIRECTORY]';
-
 // publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION RECORDS_BUCKET MANIFEST_BUCKET ENVIRONMENT [--bump minor|patch]:
 // publishes the composed entry of an app deployment from the records bucket to the environment's app manifest in the
-// manifest bucket. The environment's first manifest is a copy of Oxide's (copy_oxide_manifest), so this command
+// manifest bucket. Each environment's first manifest was a copy of Oxide's, made at its switch-over, so this command
 // updates a manifest that exists and never starts one.
 export function publishDeploymentManifest(args: string[]): void {
   const [deploymentId, majorVersion, recordsBucket, bucket, environment, ...extra] = args;
@@ -369,7 +281,10 @@ export function publishDeploymentManifest(args: string[]): void {
     // The category files: the release list its clients choose from, and the current selection marker.
     let release: PublicRelease | undefined;
     plan(`${prefix}/releases.json`, 'releases', before => {
-      requireValue(before !== undefined, `s3://${bucket}/${prefix}/releases.json is missing; run copy_oxide_manifest first`);
+      requireValue(
+        before !== undefined,
+        `s3://${bucket}/${prefix}/releases.json is missing; this command never starts a manifest`,
+      );
       const result = upsertRelease(before, entry, majorVersion, bump);
       release = result.release;
       return result.releases;
@@ -377,7 +292,10 @@ export function publishDeploymentManifest(args: string[]): void {
     plan(`${prefix}/current.json`, 'current', () => release);
     // The environment file: every deployment with a channel, for relayers. It has no current marker.
     plan(environmentKey, 'environment releases', before => {
-      requireValue(before !== undefined, `s3://${bucket}/${environmentKey} is missing; run copy_oxide_manifest first`);
+      requireValue(
+        before !== undefined,
+        `s3://${bucket}/${environmentKey} is missing; this command never starts a manifest`,
+      );
       return upsertEnvironmentRelease(before, entry).releases;
     });
     for (const { key, name, before, value } of files) {

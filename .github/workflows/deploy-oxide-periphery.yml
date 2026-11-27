@@ -71,10 +71,6 @@ on:
         default: patch
         type: choice
         options: [patch, minor]
-      oxide_manifest_sha256:
-        description: For the environment's first manifest, Oxide's last files as FILE=SHA256, separated by commas (releases.json, apps/releases.json, apps/current.json)
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -499,8 +495,7 @@ jobs:
             ${{ env.NAMES_DIR }}/plans/*-ref.json
           if-no-files-found: ignore
 
-  # The app deployment's entry, and with publication manifest its app manifest on the tier's config CDN. The first
-  # manifest of an environment copies the bytes that Oxide last published, checked against oxide_manifest_sha256.
+  # The app deployment's entry, and with publication manifest its app manifest on the tier's config CDN.
   compose:
     name: Compose the app deployment
     needs: [preflight, root, operator]
@@ -514,7 +509,6 @@ jobs:
       MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '6' }}
       VERSION_BUMP: ${{ inputs.version_bump }}
       PUBLICATION: ${{ inputs.publication }}
-      OXIDE_MANIFEST_SHA256: ${{ inputs.oxide_manifest_sha256 }}
       BRIDGE_REFS: ${{ needs.root.outputs.bridge_refs }}
       FEATURE_REFS: ${{ needs.root.outputs.feature_refs }}
       CHANNEL_REF: ${{ needs.root.outputs.channel_ref }}
@@ -593,12 +587,6 @@ jobs:
         run: |
           set -euo pipefail
           cd "$DEPLOYER"
-          if [[ -n $OXIDE_MANIFEST_SHA256 ]]; then
-            IFS=',' read -ra files <<< "$OXIDE_MANIFEST_SHA256"
-            pins=()
-            for file in "${files[@]}"; do pins+=(--sha256 "$file"); done
-            node dist/cli.js copy_oxide_manifest "$TARGET_ENVIRONMENT" "$MAJOR_VERSION" "$MANIFEST_BUCKET" "${pins[@]}"
-          fi
           node dist/cli.js publish_deployment_manifest "$DEPLOYMENT_ID" "$MAJOR_VERSION" "$RELEASE_BUCKET" \
             "$MANIFEST_BUCKET" "$TARGET_ENVIRONMENT" --bump "$VERSION_BUMP"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
