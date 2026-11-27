@@ -40,7 +40,8 @@ import {
   e2ePaylinkGraceSeconds,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
-import { errorCopy, errorMessage } from "../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorMessage } from "../errors/catalog"
 import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"

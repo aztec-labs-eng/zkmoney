@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest"
 import { sponsorshipErrorCopy } from "../../src/allowance/sponsorshipError"
 import words from "../../src/allowance/sponsorshipError.copy"
+import errorWords from "../../src/errorCatalog.copy"
 
 const exhausted = new Error("Simulation failed", {
   cause: new Error("Assertion failed: allowance exhausted"),
@@ -21,7 +22,7 @@ describe("sponsorshipErrorCopy", () => {
   ])("explains a refused %s batch, wherever the reason sits", (context) => {
     const copy = sponsorshipErrorCopy(exhausted, context)
     expect(copy?.title).toBe(words.exhausted.title)
-    expect(copy?.message).toBe(words.exhausted.message)
+    expect(copy?.message).toBe(errorWords["sponsorship.allowanceExhausted"])
   })
 
   it("leaves a voucher or registration refusal to its flow's own report", () => {
@@ -37,7 +38,7 @@ describe("sponsorshipErrorCopy", () => {
       )
       const copy = sponsorshipErrorCopy(drained, context)
       expect(copy?.title).toBe(words.paused.title)
-      expect(copy?.message).toBe(words.paused.message)
+      expect(copy?.message).toBe(errorWords["sponsorship.paused"])
     },
   )
 
@@ -50,7 +51,7 @@ describe("sponsorshipErrorCopy", () => {
       )
       const copy = sponsorshipErrorCopy(overCap, context)
       expect(copy?.title).toBe(words.feesTooHigh.title)
-      expect(copy?.message).toBe(words.feesTooHigh.message)
+      expect(copy?.message).toBe(errorWords["sponsorship.feesTooHigh"])
       expect(copy?.link).toEqual({ label: words.feesTooHigh.link })
     },
   )

@@ -35,7 +35,7 @@ import {
   testRotations,
   word,
 } from "../support/backupAdd"
-import catalogCopy from "../../src/errors/catalog.copy"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import type { BackupFlowReads } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 
 // What the flow's dependencies read off the session and the other services, set per test.
