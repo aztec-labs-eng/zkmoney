@@ -68,13 +68,13 @@ The app makes a transaction's proof natively when its build holds the native pro
 
 3. Build the app again. The page's state then reports `prover: "native"`.
 
-The phone's memory picks the proving mode. A debug build takes a launch argument instead, to try a mode on a simulator. The app must start anew, because it picks the mode once:
+The app proves in normal mode. A debug build takes low memory mode from a launch argument, to try it on a simulator. The app must start anew, because it reads the argument once:
 
 ```sh
 xcrun simctl launch --terminate-running-process booted money.zk.mobile.staging -ZKMProverLowMemory YES
 ```
 
-A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in the mode the phone's memory picks.
+A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in normal mode.
 
 The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deploymentTarget`) and the module's podspec name ([why](../../docs/mobile/README.md#proving)).
 
@@ -239,7 +239,7 @@ for port in 8080 8083 8545 8081; do adb reverse tcp:$port tcp:$port; done
 
 To inspect the page, open `chrome://inspect` in Chrome on the computer the phone is connected to. Only a debug build allows it. The page's errors are in logcat, under the tag `WalletEngine`, and so is a line for each native proof, in a release build too ([what it says](../../docs/mobile/android.md#proving)).
 
-A debug build takes the proving mode from its launch intent. The app must start anew, because it picks the mode once:
+A debug build takes low memory mode from its launch intent. The app must start anew, so that the activity gets the new intent:
 
 ```sh
 adb shell am start -S -n money.zk.mobile.staging/.MainActivity --ez ZKMProverLowMemory true

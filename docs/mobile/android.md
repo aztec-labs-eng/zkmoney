@@ -100,8 +100,8 @@ Kotlin writes the steps to a file and calls the library's `prove` on a thread wi
 
 - **The steps rest in the app's no-backup folder** (`noBackupFilesDir`), and are deleted when the proof ends and at the next launch. Android has no per-file protection class as iOS does, so the file sits in credential-encrypted storage with the rest of the app's data ([where keys rest](#where-keys-rest)).
 - **The CRS sits in the app's cache folder**, which Android may empty when storage runs low.
-- **The app sets `TMPDIR`** to a folder in its cache before its first low memory proof. Android sets it for an app only from Android 13, and low memory mode writes its files there.
-- **A debug build takes the mode from its launch intent**: `--ez ZKMProverLowMemory true` or `false`. Otherwise, as on iOS, a phone that reports under 3 GiB of memory proves in low memory mode.
+- **The app sets `TMPDIR`** to a folder in its cache before its first low memory proof. Android sets it for an app only from Android 13, and low memory mode creates its files there.
+- **A debug build can take low memory mode from its launch intent**: `--ez ZKMProverLowMemory true`. Otherwise, as on iOS, every phone proves in normal mode.
 - **A foreground service keeps the app running for a proof**, for about 3 minutes once the app leaves, where iOS holds about 30 seconds of background time ([leaving the app](#leaving-the-app)). After that Android may end the app's process, and the proof with it.
 
 The module logs each proof to logcat under the tag `WalletEngine`, in a release build too, so a release build on a phone shows how its proofs went:
