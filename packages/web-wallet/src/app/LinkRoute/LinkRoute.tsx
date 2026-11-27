@@ -8,7 +8,7 @@ import { decodeDoublerInline, decodeLinkFragment, LinkKind } from "@obsidion/sdk
 import { useSession } from "../../session/session"
 import { DoublerLinkView, ShortDoublerView } from "../../ui/doubler/DoublerLinkView/DoublerLinkView"
 import { InvitationChrome } from "../../ui/onboarding/InvitationChrome"
-import { LinkViewScreen } from "../../ui/paylink/LinkViewScreen"
+import { LinkViewScreen } from "../../ui/paylink/LinkViewScreen/LinkViewScreen"
 import styles from "./LinkRoute.module.css"
 
 export function LinkRoute() {
@@ -24,7 +24,7 @@ export function LinkRoute() {
   if (short?.kind === LinkKind.Doubler)
     return (
       <GameLinkFrame>
-        <ShortDoublerView seed={short.seed} />
+        <ShortDoublerView key={fragment} seed={short.seed} />
       </GameLinkFrame>
     )
   if (doubler)

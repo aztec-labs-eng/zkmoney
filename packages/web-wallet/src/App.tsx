@@ -33,7 +33,7 @@ import { OnboardingScreen } from "./ui/onboarding/OnboardingScreen/OnboardingScr
 import { LinkRoute } from "./app/LinkRoute/LinkRoute"
 import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
-import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen"
+import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen/RequestLandingScreen"
 import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
