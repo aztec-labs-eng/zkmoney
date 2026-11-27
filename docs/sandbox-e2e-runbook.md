@@ -45,7 +45,7 @@ Each step names the terminal it runs in:
 | 8545 | anvil (P256) | everything L1 |
 | 8080 | Aztec local network (rollup 1) | everything L2 |
 | 8083 | config-service | the profile (`/profiles/sandbox.json`) and the oxide manifest (`/oxide/sandbox.json`) |
-| 5060 | account-service | onboarding, gasless tag claim |
+| 5060 | account-service | onboarding: NameClaim and SignedTerms signer |
 | 5070 | resolver-service | SIPA address resolution and the broadcast that makes a deposit sweepable |
 | 6379 | resolver redis | the resolver's rate limiter; no redis, no resolves |
 | 5071 | mock TEE enclave | TEE-signed sends and withdrawal finalization, for every bridge |
