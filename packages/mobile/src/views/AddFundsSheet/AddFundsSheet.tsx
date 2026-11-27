@@ -1,6 +1,6 @@
 import type { DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
-import { StyleSheet, View } from "react-native"
+import { ScrollView, StyleSheet, View } from "react-native"
 import {
   ChainIcon,
   Chip,
@@ -14,7 +14,10 @@ import {
   SheetHead,
   Text,
   TextButton,
+  radius,
+  size,
   space,
+  usePalette,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -57,6 +60,7 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
       current = false
     }
   }, [engine])
+  const { color } = usePalette()
   const shown = tokens && searchTokens(tokens, query)
   const name = copy.networks[network]
   const pickNetwork = (next: Network) => {
@@ -76,18 +80,29 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
             {name}
           </Text>
           {OTHER_NETWORKS && (
-            <TextButton label={copy.change} onPress={() => setChoosing((open) => !open)} />
+            <TextButton
+              label={copy.change}
+              icon={choosing ? "chevron-up" : "chevron-down"}
+              onPress={() => setChoosing((open) => !open)}
+            />
           )}
         </ListRow>
-        {choosing &&
-          NETWORKS.filter((n) => n !== network).map((n) => (
-            <ListRow
-              key={n}
-              leading={<ChainIcon chain={n} size={40} />}
-              title={copy.networks[n]}
-              onPress={() => pickNetwork(n)}
-            />
-          ))}
+        {choosing && (
+          <ScrollView
+            style={[styles.dropdown, { backgroundColor: color.tile }]}
+            nestedScrollEnabled
+          >
+            {NETWORKS.filter((n) => n !== network).map((n) => (
+              <ListRow
+                key={n}
+                size="large"
+                leading={<ChainIcon chain={n} size={32} />}
+                title={copy.networks[n]}
+                onPress={() => pickNetwork(n)}
+              />
+            ))}
+          </ScrollView>
+        )}
       </View>
       <SearchField
         value={query}
@@ -135,6 +150,8 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
 const styles = StyleSheet.create({
   group: { gap: space[8] },
   grow: { flex: 1 },
+  // A cut-off last row shows the list scrolls.
+  dropdown: { maxHeight: size.row * 3.5, borderRadius: radius[16], paddingHorizontal: space[8] },
   start: { alignSelf: "flex-start" },
   busy: { alignItems: "center", paddingVertical: space[24] },
 })
