@@ -56,7 +56,8 @@ ${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive
 step "pnpm install"
 install_args=(--frozen-lockfile)
 if [[ -n "${BOOTSTRAP_INSTALL_FILTERS:-}" ]]; then
-  read -r -a install_filters <<< ". $BOOTSTRAP_INSTALL_FILTERS"
+  # The contract artifact steps below run from @obsidion/contracts, whatever the targets are.
+  read -r -a install_filters <<< ". @obsidion/contracts... $BOOTSTRAP_INSTALL_FILTERS"
   for filter in "${install_filters[@]}"; do
     install_args+=(--filter "$filter")
   done
