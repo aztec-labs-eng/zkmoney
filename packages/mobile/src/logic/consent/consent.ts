@@ -13,5 +13,7 @@ export function asksConsent(
 ): boolean {
   if (demo || !state?.account || state.signIn) return false
   if (!state.prefs || state.prefs.analyticsConsent !== undefined) return false
-  return !payment || payment.step === "sent" || payment.step === "settled" || payment.step === "failed"
+  return (
+    !payment || payment.step === "sent" || payment.step === "settled" || payment.step === "failed"
+  )
 }

@@ -176,8 +176,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   }
 
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
-  const onShare = (share: boolean) =>
-    void engine.request("savePrefs", { analyticsConsent: share })
+  const onShare = (share: boolean) => void engine.request("savePrefs", { analyticsConsent: share })
   const onConsent = (share: boolean) => {
     setConsentAnswered(true)
     onShare(share)

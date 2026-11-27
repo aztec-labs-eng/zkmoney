@@ -50,5 +50,6 @@ test("waits while a payment runs its steps, and asks once it ended", () => {
     { ...ABOUT, step: "settled", txHash: "0xab", inBlock: true },
     { ...ABOUT, step: "failed", during: "proving", failure: { code: "tx.failed" } },
   ]
-  for (const payment of ended) assert.equal(asksConsent(SIGNED_IN, payment, false), true, payment.step)
+  for (const payment of ended)
+    assert.equal(asksConsent(SIGNED_IN, payment, false), true, payment.step)
 })

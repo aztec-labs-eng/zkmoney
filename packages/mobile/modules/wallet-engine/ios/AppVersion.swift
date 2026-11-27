@@ -4,7 +4,7 @@ import Foundation
 /// `CFBundleVersion`. Settings shows them, and the page asks for them with the platform, for the
 /// error reports it sends (docs/mobile/README.md, "The bridge"). The same on Android
 /// (`AppVersion.kt`).
-struct AppVersion: Equatable {
+struct AppVersion {
   let version: String
   let build: String
 

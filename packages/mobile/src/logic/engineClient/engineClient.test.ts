@@ -112,10 +112,14 @@ test("Report asks the page's sendReport, and a page that cannot answer leaves it
   const asked: [string, unknown][] = []
   const client = createEngineClient({
     ...native,
-    request: (method, params) => (asked.push([method, JSON.parse(params)]), native.request(method, params)),
+    request: (method, params) => (
+      asked.push([method, JSON.parse(params)]), native.request(method, params)
+    ),
   })
   await client.reports.send({ code: "tx.failed", report: "r-1" }, "The payment didn't go through.")
-  assert.deepEqual(asked, [["sendReport", { failure: "r-1", title: "The payment didn't go through." }]])
+  assert.deepEqual(asked, [
+    ["sendReport", { failure: "r-1", title: "The payment didn't go through." }],
+  ])
   assert.equal(client.reports.status("r-1"), "sent")
 
   const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
