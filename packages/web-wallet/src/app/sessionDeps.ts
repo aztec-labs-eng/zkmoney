@@ -58,10 +58,6 @@ import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
-import {
-  pageBackupReminder,
-  type BackupReminder,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
 import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
@@ -209,7 +205,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   screening: Screenings
   /** Whether the notifications panel is open. */
   notificationsOpen: Store<boolean>
-  backupReminder: BackupReminder
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
@@ -406,7 +401,6 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),

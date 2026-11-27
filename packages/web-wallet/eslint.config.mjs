@@ -189,7 +189,6 @@ export default migrated({
     "test/support/fakeReads.ts",
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
-    "test/features/backupPasskey/backupNudge.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
     "test/features/savings/savingsEstimate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",

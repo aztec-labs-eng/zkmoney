@@ -77,6 +77,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
+    rotations: [],
     deposits: { records: [], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },
@@ -135,6 +136,9 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     db: core.openDatabase(core.memoryBackend()),
     now: () => Date.now(),
   })
+  // No rotation moved the suite's account; watched, so its records load.
+  const rotationMarks = core.createRotationMarks({ db: core.openDatabase(core.memoryBackend()) })
+  rotationMarks.view.subscribe(() => {})
   // Stable, like the session's; the page's wallet, the account, the token and the balances are
   // read at each render.
   const session = {
@@ -189,6 +193,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
       return balancesOf(h.balance)
     },
     balanceStore: stored.balances,
+    rotationMarks,
     registrations,
     // The bug report sheet reads the usage data consent.
     device: core.memoryStore({ analyticsConsent: false }).readonly,
@@ -345,6 +350,8 @@ const { platformStorage } = await import("../../../src/platform/storage/platform
 /** The page the upgrade's marks and lock read, over the suite's current config. */
 const lockPage = () => ({ config: h.config, platform: { storage: platformStorage } })
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
+/** The lock's reads, over the session's rotation marks. */
+const lockSession = () => ({ page: lockPage(), rotationMarks: mockedSession().rotationMarks })
 const { ManifestUnavailableError } = await import(
   "@obsidion/wallet-features/flows/migration/freezeWatch"
 )
@@ -632,7 +639,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       await render()
       await startUpgrade()
 
-      expect(upgradeLock(lockPage(), "0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
+      expect(upgradeLock(lockSession(), "0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
     } finally {
       h.balance = { main: 0n, known: true }
       enter(null)
@@ -2373,13 +2380,13 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()?.textContent).toContain("Upgrade to withdraw")
     expect(detectedModal()?.textContent).toContain("Checking whether your account needs to upgrade")
     expect(run).not.toHaveBeenCalled()
-    expect(upgradeLock(lockPage(), "0xabc").state === "released").toBe(false)
+    expect(upgradeLock(lockSession(), "0xabc").state === "released").toBe(false)
     await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
     expect(upgradeStatus().state).toBe("none")
     expect(run).toHaveBeenCalledOnce()
     expect(detectedModal()).toBeNull()
     // Nothing to upgrade here: later checks never hold this account's actions.
-    expect(upgradeLock(lockPage(), "0xabc").state === "released").toBe(true)
+    expect(upgradeLock(lockSession(), "0xabc").state === "released").toBe(true)
   })
 
   it("never reads the registration check as answered before it answers", async () => {
@@ -2409,7 +2416,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
     expect(states).not.toContain("none")
     expect(run).not.toHaveBeenCalled()
-    expect(upgradeLock(lockPage(), "0xabc").state === "released").toBe(false)
+    expect(upgradeLock(lockSession(), "0xabc").state === "released").toBe(false)
     await act(async () => needed(true))
     expect(states.at(-1)).toBe("offered")
     expect(run).not.toHaveBeenCalled()
@@ -3142,7 +3149,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     })
   const nothingLeft = () =>
     h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
-  const lock = () => upgradeLock(lockPage(), "0xabc")
+  const lock = () => upgradeLock(lockSession(), "0xabc")
   const run = `metadata-migration/${BOOTED_PORTAL.toLowerCase()}/${"0x" + "03".repeat(20)}/0xabc`
 
   beforeEach(() => {

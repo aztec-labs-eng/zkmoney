@@ -102,11 +102,9 @@ export type AnalyticsEvent =
   | "backup_passkey_sign_in"
   // Sent when a saved backup rotation fails its check (lib/backupPasskeyTelemetry.ts).
   | "backup_rotation_unreadable"
-  // ── Backup passkey funnel (wallet-features flows/backupPasskey/backupFunnel.ts) ── The cards, the sheet's
+  // ── Backup passkey funnel (wallet-features flows/backupPasskey/backupFunnel.ts) ── The sheet's
   // screens and taps, and Account history. `backup_rotation_phase` and `backup_recovery` ride the
   // saved attempt, so a step reached with the sheet closed still reports.
-  | "backup_nudge_shown"
-  | "backup_nudge_exit"
   | "backup_sheet_opened"
   | "backup_add_tapped"
   | "backup_intro_answered"
