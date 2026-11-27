@@ -33,8 +33,8 @@ describe("paylinkRowView", () => {
     expect(
       paylinkRowView(create({ status: "pending" }), { offer: "cancel", nowSec: NOW_SEC }),
     ).toEqual({
-      title: "Paylink",
-      statusLabel: "Pending",
+      kind: "link",
+      state: "pending",
       canShare: true,
       recovery: null,
       recovering: null,
@@ -53,8 +53,8 @@ describe("paylinkRowView", () => {
     expect(
       paylinkRowView(create({ status: "failed" }), { offer: "reclaim", nowSec: NOW_SEC }),
     ).toEqual({
-      title: "Paylink",
-      statusLabel: "Failed",
+      kind: "link",
+      state: "failed",
       canShare: false,
       recovery: null,
       recovering: null,
@@ -64,13 +64,13 @@ describe("paylinkRowView", () => {
 
   it("a link from another rollup offers neither share nor recovery", () => {
     const view = paylinkRowView(create(), { offer: "cancel", retired: true, nowSec: NOW_SEC })
-    expect(view).toMatchObject({ statusLabel: "Unclaimed", canShare: false, recovery: null })
+    expect(view).toMatchObject({ state: "awaitingClaim", canShare: false, recovery: null })
   })
 
   it("a settled unclaimed link is shareable and carries the offered recovery", () => {
     expect(paylinkRowView(create(), { offer: "cancel", nowSec: NOW_SEC })).toEqual({
-      title: "Sent via paylink",
-      statusLabel: "Unclaimed",
+      kind: "sent",
+      state: "awaitingClaim",
       canShare: true,
       recovery: "cancel",
       recovering: null,
@@ -83,7 +83,7 @@ describe("paylinkRowView", () => {
       offer: "reclaim",
       nowSec: NOW_SEC,
     })
-    expect(view).toMatchObject({ statusLabel: "Expired", canShare: false, recovery: "reclaim" })
+    expect(view).toMatchObject({ state: "expired", canShare: false, recovery: "reclaim" })
   })
 
   it("a spent link offers nothing", () => {
@@ -99,7 +99,7 @@ describe("paylinkRowView", () => {
       offer: "cancel",
       nowSec: NOW_SEC,
     })
-    expect(view).toMatchObject({ statusLabel: "Claimed", canShare: false, recovery: null })
+    expect(view).toMatchObject({ state: "claimed", canShare: false, recovery: null })
   })
 
   it("a refund in flight reads Cancelling or Reclaiming and offers nothing", () => {
@@ -110,8 +110,8 @@ describe("paylinkRowView", () => {
         nowSec: NOW_SEC,
       })
       expect(cancelling).toEqual({
-        title: "Sent via paylink",
-        statusLabel: "Cancelling",
+        kind: "sent",
+        state: "cancelling",
         canShare: false,
         recovery: null,
         recovering: "cancel",
@@ -127,7 +127,7 @@ describe("paylinkRowView", () => {
       },
     )
     expect(reclaiming).toMatchObject({
-      statusLabel: "Reclaiming",
+      state: "reclaiming",
       recovery: null,
       recovering: "reclaim",
     })
@@ -137,7 +137,7 @@ describe("paylinkRowView", () => {
     expect(
       paylinkRowView(create(), { offer: "cancel", refundStarting: true, nowSec: NOW_SEC }),
     ).toMatchObject({
-      statusLabel: "Cancelling",
+      state: "cancelling",
       canShare: false,
       recovery: null,
       recovering: "cancel",
@@ -149,7 +149,7 @@ describe("paylinkRowView", () => {
         refundStarting: true,
         nowSec: NOW_SEC,
       }),
-    ).toMatchObject({ statusLabel: "Cancelling", recovery: null })
+    ).toMatchObject({ state: "cancelling", recovery: null })
   })
 
   it("a refund that landed reads by its recovery before the row is flagged", () => {
@@ -160,8 +160,8 @@ describe("paylinkRowView", () => {
         nowSec: NOW_SEC,
       }),
     ).toEqual({
-      title: "Sent via paylink",
-      statusLabel: "Cancelled",
+      kind: "sent",
+      state: "cancelled",
       canShare: false,
       recovery: null,
       recovering: null,
@@ -176,7 +176,7 @@ describe("paylinkRowView", () => {
       nowSec: NOW_SEC,
     })
     expect(view).toMatchObject({
-      statusLabel: "Unclaimed",
+      state: "awaitingClaim",
       canShare: true,
       recovery: "cancel",
       recovering: null,
@@ -192,13 +192,13 @@ describe("paylinkRowView", () => {
         { nowSec: NOW_SEC + 2 * 86_400 },
       )
     expect(landed({ refundKind: "cancel" })).toMatchObject({
-      statusLabel: "Cancelled",
+      state: "cancelled",
       recovering: null,
       refunded: true,
     })
-    expect(landed({ refundKind: "reclaim" })).toMatchObject({ statusLabel: "Reclaimed" })
+    expect(landed({ refundKind: "reclaim" })).toMatchObject({ state: "reclaimed" })
     // A row refunded before the recovery was recorded.
-    expect(landed({})).toMatchObject({ statusLabel: "Refunded", refunded: true })
+    expect(landed({})).toMatchObject({ state: "refunded", refunded: true })
   })
 
   it("a refund in flight reads the recovery the row recorded", () => {
@@ -206,17 +206,17 @@ describe("paylinkRowView", () => {
       refundStatus: "pending",
       nowSec: NOW_SEC,
     })
-    expect(view).toMatchObject({ statusLabel: "Reclaiming", recovering: "reclaim" })
+    expect(view).toMatchObject({ state: "reclaiming", recovering: "reclaim" })
   })
 
   it("a claim row is a paylink until it settles", () => {
     expect(paylinkRowView(claim("pending"), { nowSec: NOW_SEC })).toMatchObject({
-      title: "Paylink",
-      statusLabel: "Pending",
+      kind: "link",
+      state: "pending",
       canShare: false,
     })
     expect(paylinkRowView(claim("success"), { nowSec: NOW_SEC })).toEqual({
-      title: "Received via paylink",
+      kind: "received",
       canShare: false,
       recovery: null,
       recovering: null,
@@ -226,14 +226,14 @@ describe("paylinkRowView", () => {
 
   it("reads a retry by the recovery it runs now, not a failed try's recorded kind", () => {
     const expired = create({ untilClaimable: NOW_SEC - 1, refundKind: "cancel" })
-    expect(paylinkRowView(expired, { refundStarting: true, nowSec: NOW_SEC }).statusLabel).toBe(
-      "Reclaiming",
+    expect(paylinkRowView(expired, { refundStarting: true, nowSec: NOW_SEC }).state).toBe(
+      "reclaiming",
     )
     const failedTry = { ...expired, refundTxHash: REFUND_HASH }
     expect(
       paylinkRowView(failedTry, { refundStarting: true, refundStatus: "failed", nowSec: NOW_SEC })
-        .statusLabel,
-    ).toBe("Reclaiming")
+        .state,
+    ).toBe("reclaiming")
   })
 
   it("keeps a submitted cancel reading Cancelling once the claim window closes", () => {
@@ -244,7 +244,7 @@ describe("paylinkRowView", () => {
     })
     expect(
       paylinkRowView(submitted, { refundStarting: true, refundStatus: "pending", nowSec: NOW_SEC })
-        .statusLabel,
-    ).toBe("Cancelling")
+        .state,
+    ).toBe("cancelling")
   })
 })

@@ -107,9 +107,7 @@ export function ContactRow({
   const handle = tag.replace(/^@/, "").split(".")[0]
   const label = name?.trim()
   // An L2 contact saves under its tag, or its messaging address before the tag resolves.
-  const hasLabel = isL1
-    ? !!label && label !== "External Wallet"
-    : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
+  const hasLabel = isL1 ? !!label : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
   // An L1 row names the wallet over its address, "Ethereum wallet" when it has no name.
   const title = hasLabel ? label! : isL1 ? "Ethereum wallet" : `@${handle}`
   const subtitle = isL1 ? tag : hasLabel ? `@${handle}.zk.money` : "zk.money"

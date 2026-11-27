@@ -156,7 +156,6 @@ folder ui/paylink/ClaimProgressModal.tsx no-folder  # ZKM-1668
 folder ui/paylink/ClaimToL1Modal.tsx no-css  # ZKM-1668
 folder ui/paylink/ClaimToL1Modal.tsx no-folder  # ZKM-1668
 folder ui/paylink/LinkRecoverModal.tsx no-folder  # ZKM-1668
-folder ui/paylink/LinkViewScreen.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkInfoModal.tsx no-css  # ZKM-1668
 folder ui/paylink/PaylinkInfoModal.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
@@ -180,8 +179,7 @@ folder ui/requests/IncomingRequestDetailModal.tsx no-css  # ZKM-1668
 folder ui/requests/IncomingRequestDetailModal.tsx no-folder  # ZKM-1668
 folder ui/requests/NonContactRequestsScreen.tsx no-css  # ZKM-1668
 folder ui/requests/NonContactRequestsScreen.tsx no-folder  # ZKM-1668
-folder ui/requests/RequestLandingScreen.tsx no-css  # ZKM-1668
-folder ui/requests/RequestLandingScreen.tsx no-folder  # ZKM-1668
+folder ui/requests/RequestLandingScreen/RequestLandingScreen.tsx no-css  # ZKM-1668
 folder ui/requests/SharePaylinkModal.tsx no-css  # ZKM-1668
 folder ui/requests/SharePaylinkModal.tsx no-folder  # ZKM-1668
 folder ui/savings/EarningsCalculator.tsx no-css  # ZKM-1668

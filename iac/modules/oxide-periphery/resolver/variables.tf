@@ -112,7 +112,7 @@ variable "gateway" {
     error_message = "image_digest must be an immutable sha256 digest."
   }
   validation {
-    condition     = var.gateway == null || (length(var.gateway.deposit_token_addresses) > 0 && alltrue([for a in var.gateway.deposit_token_addresses : can(regex("^0x[0-9a-fA-F]{40}$", a))]))
+    condition     = var.gateway == null || try(length(var.gateway.deposit_token_addresses) > 0 && alltrue([for a in var.gateway.deposit_token_addresses : can(regex("^0x[0-9a-fA-F]{40}$", a))]), false)
     error_message = "At least one Ethereum deposit token address is required."
   }
 }
