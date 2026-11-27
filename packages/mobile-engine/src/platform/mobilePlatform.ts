@@ -55,18 +55,8 @@ const telemetry: PlatformTelemetry = {
   analyticsEnabled: () => false,
   paylinkEvent: () => {},
   landing: () => {},
-  failureCode: (error) => toFailure(error).code,
   firstInTab: () => false,
   firstInPage: () => false,
-  lapTimer: () => {
-    let last = performance.now()
-    return () => {
-      const at = performance.now()
-      const lap = at - last
-      last = at
-      return lap
-    }
-  },
   signingFlow: () => () => {},
   backupSignIn: () => {},
 }
@@ -107,12 +97,9 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     telemetry,
     messaging: { broadcaster: () => null, unavailableCode: () => "messaging.unsupported" },
     provers: absent("provers"),
-    googleSignIn: absent("googleSignIn"),
-    proofSealer: () => absent("proofSealer"),
     links: {
       origin: linkOrigin,
       linkHost: false,
-      emailLocked: false,
       requestOrigin: () => linkOrigin,
     },
     identityMap: absent("identityMap"),
