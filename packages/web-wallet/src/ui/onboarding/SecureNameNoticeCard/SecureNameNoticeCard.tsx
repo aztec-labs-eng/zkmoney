@@ -4,7 +4,6 @@ import {
   currentRegistration,
   depositDetailOffer,
   depositOwed,
-  depositPhaseCopy,
   fundsIn,
   loadedRegistrations,
   memoryStore,
@@ -14,10 +13,12 @@ import {
   registrationRecoveryNeeded,
   reservedUntil,
   selectSipaDeposit,
+  shownSipaPhase,
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { useStore } from "@obsidion/front-core/react"
 import {
   railStage,
@@ -85,7 +86,7 @@ function railLabel({ deposit, shown }: RailStage): string | null {
   if (!deposit) return null
   return shown
     ? processingReasonCopy[shown.reason.kind].short
-    : depositPhaseCopy(deposit).live ?? null
+    : DEPOSIT_PHASE_COPY[shownSipaPhase(deposit)].live ?? null
 }
 
 const NO_STATES = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
