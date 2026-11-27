@@ -160,8 +160,7 @@ those endpoints.
 There is no factory step in this runbook. Oxide owns the `OxideAccountFactory` on every network
 and publishes its address in their env-registry manifest; the deploy reads it from the manifest
 tuple, and wallets resolve the same field at runtime. Sponsorship and bundling are Pimlico-hosted,
-so no obsidion-owned L1 contract exists on mainnet at all — the self-mode `OxidePaymaster` that
-`deploy-and-fund.local.ts` deploys serves the anvil/sandbox dev stack only.
+so no obsidion-owned L1 contract exists on mainnet at all.
 
 Two failure modes stop a deploy by design:
 

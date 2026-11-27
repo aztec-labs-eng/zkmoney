@@ -113,25 +113,6 @@ profile the server *answers* with but the app cannot accept — a 404, an expire
 naming another network, or one identifying as something else — is still a boot error with a
 retry, never a boot on values nobody chose.
 
-### X sign-in
-
-Without test mode, onboarding gates account-service on an X session instead of the App Attest a
-browser cannot produce. It needs an account-service that mints them — set
-`ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session`, the
-`OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET}` pair and `OXIDE_ACCOUNT_X_REDIRECT_URI` there.
-
-That redirect URI must be this app's `/auth/x/callback`, registered byte-identically on the X app,
-or the code exchange is refused. The service sends its own configured value, so it is single-valued
-in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
-app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/zkmoney-app/`) rather than an SSM secret — it is public
-by nature, and holding the setting that must match byte-for-byte where nobody could read it was its
-own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override), so the
-tfvar is authoritative.
-
-Sign-in happens once, in a popup, and the session is dropped when onboarding finishes — nothing is
-persisted, so the wallet never carries a live link to a social account. Allow popups on the origin.
-
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
 
@@ -298,10 +279,7 @@ variables exist — the oxide pointer comes solely from the resolved profile ver
 
 Only the CDN alias can onboard. `rpId` has to be the origin's host or a registrable-domain suffix of
 it (staging uses `staging.zk.money`, shared with the previews), so the raw
-`*.cloudfront.net` domain fails WebAuthn — and account-service holds exactly ONE
-`OXIDE_ACCOUNT_X_REDIRECT_URI`, so whichever origin owns it is the only one where X sign-in
-completes. Pointing it at the deployed wallet takes local `:5173` out of service, and vice versa;
-`GET /xauth/info` reports which one currently holds it.
+`*.cloudfront.net` domain fails WebAuthn.
 
 ### PR previews
 
@@ -314,7 +292,7 @@ registrable-domain suffix of every preview host, so one passkey and its account 
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 uses the same `staging.zk.money` (the shared deployment policy), so a passkey made on staging or on a
 preview is one credential everywhere under that zone; production bakes
-`auth.zk.money` through the related-origins document. X sign-in stays bound to the canonical origin. Google
+`auth.zk.money` through the related-origins document. Google
 email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL
 (`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth
 client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
@@ -323,7 +301,7 @@ label is an explicit UI-only contract: previews restore cached compiled dependen
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
 therefore produce a broken preview by design.
 
-**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `main`); the PR build reads its variables from `preview-prod`, which holds no role. Google/X sign-in complete only on the one long-lived preview PR registered on the prod Google client (iac/docs/web-wallet-hosting.md, "Prod-backed preview host"); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
+**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `main`); the PR build reads its variables from `preview-prod`, which holds no role. Google sign-in completes only on the one long-lived preview PR registered on the prod Google client (iac/docs/web-wallet-hosting.md, "Prod-backed preview host"); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
 
 Draft and ready PRs use the same explicit opt-in: `preview-wallet` or `preview-full`, which select the same staging preview. With no preview label, nothing previews. A selected preview rebuilds on pushes and base changes regardless of changed paths, and when its label changes. Removing labels or closing a PR stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
 
@@ -351,10 +329,7 @@ and deposits, receipt polling while a deposit tx confirms, and — the heaviest 
 `eth_getLogs` at the 10k-block default. Any endpoint must accept that range (or pass a smaller
 `logRangeBlocks`) and send `ACAO: *`.
 
-Two things outside the wallet gate onboarding on this tier. The account-service's
-`OXIDE_ACCOUNT_X_REDIRECT_URI` must be the deployed origin's `/auth/x/callback` and byte-identical
-on the X app, or the code exchange is refused — `GET /xauth/info` reports the value the service will
-send. And `claimFpc` must appear in the profile document's live version; the deployed document is
+One thing outside the wallet gates onboarding on this tier: `claimFpc` must appear in the profile document's live version; the deployed document is
 `0.0.3`, which predates that slot.
 
 ### Running locally against staging
@@ -371,9 +346,7 @@ export ENCLAVE_TARGET=http://100.58.229.205:8080
 pnpm build && pnpm preview --port 5173 --strictPort
 ```
 
-Port 5173 is load-bearing, not a default: it's the origin already provisioned in the
-account-service's `OXIDE_ACCOUNT_X_REDIRECT_URI`, so X sign-in works untouched, and `vite preview`
-would otherwise pick 4173. Prefer `preview` over `pnpm dev` for anything that syncs or proves — the
+Port 5173 keeps the origin `pnpm dev` uses; `vite preview` would otherwise pick 4173. Prefer `preview` over `pnpm dev` for anything that syncs or proves — the
 dep optimizer discovers the WASM worker packages mid-session and sweeps served chunk hashes out from
 under the PXE's dynamic imports.
 
@@ -417,7 +390,7 @@ without the flag carries none of it. Caveats and how to read a report:
 ## External dependencies (tracked in roadmap §3)
 
 oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed —
-withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9), X OAuth credentials + `OXIDE_ACCOUNT_X_*` secrets on the staging tier.
+withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9).
 
 ## Passkey RP policy
 
