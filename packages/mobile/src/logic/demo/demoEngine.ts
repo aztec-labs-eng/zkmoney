@@ -300,9 +300,13 @@ export function createDemoEngineClient(
       min: "$1",
       max: "$5,000",
       minutes: 7,
+      send: { fee: "0.5", min: "1.5", max: "5000" },
     }),
     // Its deposits never arrive, so none is stuck.
     recoverDeposit: async () => refused(),
+    // No wallet connects to the demo.
+    walletBalance: async () => refused(),
+    fundDeposit: async () => refused(),
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
   }

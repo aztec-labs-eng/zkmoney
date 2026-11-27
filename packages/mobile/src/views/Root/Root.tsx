@@ -526,7 +526,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
-                  wallet={wallet?.address}
+                  wallet={wallet}
+                  to={account.tag}
                   onConnectWallet={() => connectWallet()}
                   onBack={() => open("wallet")}
                 />

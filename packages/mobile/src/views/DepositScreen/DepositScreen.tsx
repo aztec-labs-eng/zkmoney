@@ -20,17 +20,21 @@ import {
   type DetailItem,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { Connected } from "../../logic/l1Wallet/walletConnect"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
 import { DepositExit } from "../DepositExit/DepositExit"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { WalletDeposit, type FundingStep } from "../WalletDeposit/WalletDeposit"
 import { copy } from "./DepositScreen.copy"
 
 interface Props {
   engine: EngineClient
   token: DepositToken
-  /** The Ethereum wallet the app connected, which a stuck deposit recovers to. */
-  wallet?: string
+  /** The Ethereum wallet the app connected: it funds the address, and a stuck deposit recovers to it. */
+  wallet?: Connected
+  /** The account's name, where a deposit lands. */
+  to?: string
   onConnectWallet(): void
   /** Back, and Back to wallet: the page sits over Wallet. */
   onBack(): void
@@ -122,11 +126,14 @@ function Pulse() {
 }
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
-export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }: Props) {
+export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBack }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [step, setStep] = useState<FundingStep>("amount")
+  /** The wallet's send is confirmed: it shows arriving before the page reads it on L1. */
+  const [sent, setSent] = useState(false)
   const { color } = usePalette()
   // Subscribing makes the page watch L1 for the address's funds.
   const store = engine.store("deposits")
@@ -145,7 +152,8 @@ export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }
   }, [engine, token.address, attempt])
 
   const deposit = offer && deposits?.records.find((r) => r.address === offer.address.toLowerCase())
-  const view = depositView(copied, deposit)
+  const read = depositView(copied, deposit)
+  const view = sent && (read === "copy" || read === "waiting") ? "arriving" : read
   const minutes = offer ? String(offer.minutes) : ""
   const words = copy.view[view]
   const title =
@@ -163,35 +171,43 @@ export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }
   }
 
   const showsAddress = view === "copy" || view === "waiting"
+  const funding = !!wallet && showsAddress
   const exiting = view === "stuck" || view === "recovering" || view === "recovered"
-  const details: DetailItem[] = !offer
-    ? []
-    : showsAddress
-    ? [
-        [copy.arrivesIn, fill(copy.minutes, { minutes })],
-        [copy.fee, offer.fee],
-        [copy.limits, fill(copy.limitsValue, { min: offer.min, max: offer.max })],
-      ]
-    : [
-        ...(deposit?.sent ? [[copy.sent, deposit.sent] as const] : []),
-        ...(deposit?.fee ? [[copy.fee, deposit.fee] as const] : []),
-        ...(deposit?.credited
-          ? [[view === "added" ? copy.youGot : copy.youGet, deposit.credited] as const]
-          : []),
-      ]
+  const details: DetailItem[] =
+    !offer || funding
+      ? []
+      : showsAddress
+      ? [
+          [copy.arrivesIn, fill(copy.minutes, { minutes })],
+          [copy.fee, offer.fee],
+          [copy.limits, fill(copy.limitsValue, { min: offer.min, max: offer.max })],
+        ]
+      : [
+          ...(deposit?.sent ? [[copy.sent, deposit.sent] as const] : []),
+          ...(deposit?.fee ? [[copy.fee, deposit.fee] as const] : []),
+          ...(deposit?.credited
+            ? [[view === "added" ? copy.youGot : copy.youGet, deposit.credited] as const]
+            : []),
+        ]
 
   return (
     <>
-      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
-      <View style={styles.hero}>
-        <CoinIcon symbol={token.symbol} chain="ethereum" size={size.sheetAvatar} />
-        <Text variant="heading" align="center">
-          {title}
-        </Text>
-        <Text tone="secondary" align="center">
-          {lead}
-        </Text>
-      </View>
+      <ScreenHeader
+        title={copy.title}
+        backLabel={copy.back}
+        onBack={funding && step === "review" ? () => setStep("amount") : onBack}
+      />
+      {!(funding && offer) && (
+        <View style={styles.hero}>
+          <CoinIcon symbol={token.symbol} chain="ethereum" size={size.sheetAvatar} />
+          <Text variant="heading" align="center">
+            {title}
+          </Text>
+          <Text tone="secondary" align="center">
+            {lead}
+          </Text>
+        </View>
+      )}
       {failure && (
         <FailureMessage
           failure={failure}
@@ -206,7 +222,20 @@ export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }
           <GradientSpinner />
         </View>
       )}
-      {offer && showsAddress && (
+      {offer && wallet && funding && (
+        <WalletDeposit
+          engine={engine}
+          token={token}
+          offer={offer}
+          wallet={wallet}
+          to={to}
+          step={step}
+          onStep={setStep}
+          onChangeWallet={onConnectWallet}
+          onSent={() => setSent(true)}
+        />
+      )}
+      {offer && showsAddress && !funding && (
         <Card padding={space[24]} style={styles.card}>
           <View style={[styles.qr, { backgroundColor: color.white }]}>
             <Qr value={offer.address} size={size.qr} label={copy.code} />
@@ -226,7 +255,7 @@ export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }
         <DepositExit
           engine={engine}
           deposit={deposit}
-          wallet={wallet}
+          wallet={wallet?.address}
           onConnectWallet={onConnectWallet}
           onBack={onBack}
         />
