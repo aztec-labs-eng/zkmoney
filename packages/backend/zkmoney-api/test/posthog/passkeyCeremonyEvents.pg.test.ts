@@ -353,9 +353,9 @@ describe("hand-off diagnostics", () => {
       expect(byEvent.wallet_opened).toMatchObject({
         distinct_id: "anonymous",
         timestamp: "2026-09-16T10:00:00.000Z",
-        properties: { platform: "ios" },
+        properties: { platform: "ios", app_version: "0.0.1" },
       })
-      expect(byEvent.wallet_opened.properties).not.toHaveProperty("app_version")
+      expect(JSON.stringify(byEvent.wallet_opened)).not.toContain("202611271002")
       expect(byEvent.handoff_received).toMatchObject({
         distinct_id: "anonymous",
         timestamp: "2026-09-16T10:00:00.000Z",
