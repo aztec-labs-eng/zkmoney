@@ -154,7 +154,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { PaylinkVisitorScreen } = await import("../../../../src/ui/paylink/PaylinkVisitorScreen")
+const { PaylinkVisitorScreen } = await import("../../../../src/ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen")
 const { closeTestSession, pageRoot } = await import("../../../support/page")
 const { testAnalytics } = await import("../../../support/analytics")
 const { openTestSession } = await import("../../../support/session")
