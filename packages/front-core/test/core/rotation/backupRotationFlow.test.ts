@@ -1548,6 +1548,30 @@ describe("the watch", () => {
     expect(swept).not.toHaveProperty("heldAt")
   })
 
+  it("stamps a held record again when its hold changes reason", async () => {
+    const { deps, store, world } = harness()
+    world.balance = 1400n
+    await store.put(
+      signedRecord("funded", {
+        fundings: [funding()],
+        publish: { count: PUBLISH_BOUND, history: [] },
+      }),
+    )
+    world.clock.t = 1000
+    const parked = (await watchRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ attention: "stranded", heldAt: 1000 })
+    world.rows.set("wdraw_backup_attempt-1", {
+      phase: "l2_mined",
+      l2TxHash: word(0x55),
+      startTime: 1500,
+      recipient: "0x9999",
+    })
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    world.clock.t = 2000
+    const corrupt = (await resumeRotation(deps, parked)).record
+    expect(corrupt).toMatchObject({ attention: "corrupt", heldAt: 2000 })
+  })
+
   it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {
     const { deps, store, world } = harness()
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
