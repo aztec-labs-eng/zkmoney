@@ -111,8 +111,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     (!!state?.signIn && state.signIn.step !== "needsTag") ||
       (!!state?.account && !state.account.balance),
   )
-  // No build signs in on mainnet, so the ask, and any sheet that offers a sign-in, waits for the
-  // page's first state to name its network.
+  // Nothing signs in before the page names its network, so the ask, and any sheet that offers a
+  // sign-in, waits for the page's first state.
   const askingSoon =
     mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
   const autoTag = rememberedTag(state?.signIn, signIn, remembered)
