@@ -160,6 +160,8 @@ A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from Clo
 
 That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
 
+The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` route from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. When a `usage` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read whether its event or report arrived. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. While the basic-auth gate is on, only `/events` and `/error-reports` reach the proxy from the app, since the page sends no credential; the gate's 401 on the other usage paths carries no CORS header.
+
 | Change | How | Takes effect |
 | --- | --- | --- |
 | Rotate the Predicate key | `iac/scripts/seed-secrets.sh $ENV --rotate web-wallet/PREDICATE_API_KEY` | Within 5 minutes (proxy cache) |

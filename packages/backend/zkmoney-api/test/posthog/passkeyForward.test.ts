@@ -482,6 +482,27 @@ describe("forwardPasskeyEvents", () => {
     expect(JSON.stringify(posts())).not.toContain(sha)
   })
 
+  it("sends the mobile app's daily wallet ping under its platform, and leaves its version behind", async () => {
+    const wallet = { event: "wallet_opened", payload: {} }
+    table = [
+      row({ ...wallet, platform: "ios", app_version: "0.0.1" }),
+      row({ ...wallet, platform: "android", app_version: "dev" }),
+      // A row an older API stored raw keeps no platform outside the onboarding set.
+      row({ ...wallet, platform: "mobile", app_version: "1" }),
+    ]
+    expect(await run()).toBe(3)
+
+    const sent = posts()[0].map((event) => event.properties)
+    expect(sent).toHaveLength(3)
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        { platform: "ios", ...flags },
+        { platform: "android", ...flags },
+        { ...flags },
+      ]),
+    )
+  })
+
   it("stops after a day of hours per run and resumes from the cursor", async () => {
     table = Array.from({ length: 30 }, (_, i) =>
       row({ created_at: new Date(Date.UTC(2026, 8, 15, i)) }),
