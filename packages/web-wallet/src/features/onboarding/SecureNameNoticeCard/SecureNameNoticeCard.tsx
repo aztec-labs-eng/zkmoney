@@ -131,7 +131,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
 function BannerLoader({ testId }: { testId?: string }) {
   return (
     <span className="ww-banner__loader" data-testid={testId}>
-      <Spinner size={16} color="#fff" />
+      <Spinner size={20} color="#fff" />
     </span>
   )
 }
@@ -260,10 +260,12 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.activateLabel, { tag })}
         onClick={() => openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)}
       >
-        {submitted && <BannerLoader />}
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">{title}</span>
-          <span className="ww-banner__body">{body}</span>
+        <span className="ww-banner__lead">
+          {submitted && <BannerLoader />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">{title}</span>
+            <span className="ww-banner__body">{body}</span>
+          </span>
         </span>
         <img src={paylinkCoins} alt="" />
         <span className="ww-banner__chevron">
@@ -290,17 +292,19 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.recovery.label, { tag: record.tag })}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
-        {!needsRefund && <BannerLoader testId="deposit-detected" />}
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">
-            {needsRefund ? copy.recovery.title : fmt(copy.claiming, { tag: record.tag })}
-          </span>
-          <span className="ww-banner__body">
-            {needsRefund
-              ? refunded
-                ? copy.recovery.refunded
-                : copy.recovery.recover
-              : fmt(copy.recovery.pending, { tag: record.tag })}
+        <span className="ww-banner__lead">
+          {!needsRefund && <BannerLoader testId="deposit-detected" />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">
+              {needsRefund ? copy.recovery.title : fmt(copy.claiming, { tag: record.tag })}
+            </span>
+            <span className="ww-banner__body">
+              {needsRefund
+                ? refunded
+                  ? copy.recovery.refunded
+                  : copy.recovery.recover
+                : fmt(copy.recovery.pending, { tag: record.tag })}
+            </span>
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -328,17 +332,20 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
               : navigate(`/claim/${record.tag}`))
           }
         >
-          <BannerLoader testId="deposit-detected" />
-          <span className="ww-banner__text">
-            <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
-            <span className="ww-banner__body">
-              {stuck
-                ? copy.fundsIn.stuck
-                : fmt(copy.fundsIn.stage, {
-                    stage:
-                      rail ?? (stage === "funding" ? copy.fundsIn.funding : copy.fundsIn.received),
-                    moment,
-                  })}
+          <span className="ww-banner__lead">
+            <BannerLoader testId="deposit-detected" />
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
+              <span className="ww-banner__body">
+                {stuck
+                  ? copy.fundsIn.stuck
+                  : fmt(copy.fundsIn.stage, {
+                      stage:
+                        rail ??
+                        (stage === "funding" ? copy.fundsIn.funding : copy.fundsIn.received),
+                      moment,
+                    })}
+              </span>
             </span>
           </span>
           <img src={paylinkCoins} alt="" />
@@ -384,15 +391,17 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         disabled={checking}
         onClick={() => session.claims.request(linkFunding.fragment)}
       >
-        {checking && <BannerLoader />}
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">
-            {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
-          </span>
-          <span className="ww-banner__body">
-            {checking
-              ? fmt(copy.linkFunding.checkingBody, { tag: record.tag })
-              : fmt(copy.linkFunding.claimBody, { amount, tag: record.tag })}
+        <span className="ww-banner__lead">
+          {checking && <BannerLoader />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">
+              {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
+            </span>
+            <span className="ww-banner__body">
+              {checking
+                ? fmt(copy.linkFunding.checkingBody, { tag: record.tag })
+                : fmt(copy.linkFunding.claimBody, { amount, tag: record.tag })}
+            </span>
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
