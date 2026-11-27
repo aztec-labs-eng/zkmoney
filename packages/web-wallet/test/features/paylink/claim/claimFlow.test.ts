@@ -147,6 +147,11 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
       pending.at(-1)!.resolve({ link, missed })
       await flush()
     },
+    /** The last read fails with `error`. */
+    fail: async (error: unknown) => {
+      pending.at(-1)!.reject(error)
+      await flush()
+    },
     tick: noTick as (seconds: number) => void,
     started: () => pending.length,
   }
@@ -246,13 +251,27 @@ describe("Home's claim sheet", () => {
       ["wallClock", 30_000],
     ] as const)
       Object.defineProperty(page, clock, { value: createClock(periodMs, () => Date.now()) })
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(45_000)
     const h = await sheet()
     expect(h.flow.state.get().readSettled).toBe(false)
     await vi.advanceTimersByTimeAsync(59_000)
     expect(h.flow.state.get().readSettled).toBe(false)
     await vi.advanceTimersByTimeAsync(2_000)
     expect(h.flow.state.get()).toMatchObject({ readSettled: true, noteMissed: true })
+  })
+
+  it("reports a retried read that fails with the same error as the read before it", async () => {
+    const shown: string[] = []
+    const off = subscribeErrorModal((p) => void shown.push(p.message))
+    const h = await sheet()
+    const down = new Error("wallet down")
+    await h.reads.fail(down)
+    expect(h.flow.state.get().readSettled).toBe(true)
+    h.flow.retryRead()
+    await h.reads.fail(down)
+    expect(h.flow.state.get().readSettled).toBe(true)
+    expect(shown).toHaveLength(2)
+    off()
   })
 
   it("counts the reads' budget from the last read that answered", async () => {

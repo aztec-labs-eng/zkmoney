@@ -186,14 +186,13 @@ export function watchLink(
     error: s.error,
   })
   /** The read and failure last handled: a notice with neither new is a read starting. */
-  let handled = answerOf(entry.get())
+  let handled = answerOf({ status: "pending", refreshing: false })
   const landed = () => {
     const s = entry.get()
-    if (s.status === "pending") return
     const answer = answerOf(s)
     if (answer.value === handled.value && answer.error === handled.error) return
     handled = answer
-    if (s.status === "failed" || s.error !== undefined) {
+    if (s.status !== "ready" || s.error !== undefined) {
       stop()
       onError(s.error)
       return onSettled?.(false)
