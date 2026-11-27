@@ -3,7 +3,6 @@
  * The boot path: `VITE_CONFIG_PROFILE_URL` names the profile that supplies the endpoints and the
  * contract snapshot.
  */
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   endpointDigest,
@@ -714,19 +713,6 @@ describe("degradations", () => {
     }
 
     await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
-  })
-
-  it("vkey skew is reported and boot proceeds", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    const profile = sandboxProfile()
-    profile.versions["0.0.1"].vkeys.zkJwtVkeyHash = F32(7)
-
-    const result = await boot(PROFILE_ENV, serve(profile))
-
-    expect(result.zkJwtVkeySkew).toBe(true)
-    expect(result.config.nodeUrl).toBe("http://profile-node.test")
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(F32(7)))
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(ZKJWT_VKEY_HASH))
   })
 })
 

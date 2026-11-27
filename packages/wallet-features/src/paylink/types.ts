@@ -22,10 +22,6 @@ export interface PaymentLink {
   tokenAddress?: string
   status: LinkStatus
   flavor: LinkFlavor
-  /** Email the claim is locked to (email flavor only), off the funding transfer's created lane. */
-  email?: string
-  /** The claim commitment the escrow note binds (email flavor only), hex. */
-  commitment?: string
   /** Unix seconds the claim window opens (`from_claimable`). From the escrow note or this device's create row. */
   claimableFrom?: number
   /** Unix seconds the claim window closes (`until_claimable`), from the escrow note. */

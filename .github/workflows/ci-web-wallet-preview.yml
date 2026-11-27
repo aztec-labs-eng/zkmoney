@@ -124,7 +124,6 @@ jobs:
           WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREVIEW_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
-          WEB_WALLET_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           .github/scripts/web-wallet-preview-config.sh "$TARGET"
           echo "provisioned=true" >> "$GITHUB_OUTPUT"
@@ -202,7 +201,6 @@ jobs:
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Staging-backed previews show the backup-passkey work (settings row, Windows Hello at
           # sign-up). Prod-backed ones opt in only once mainnet can run the backup-passkey add
           # (iac/docs/web-wallet-hosting.md).
@@ -220,12 +218,7 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
-          V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-        run: |
-          packages/tooling/deployctl/bash/web/assert_bundle_baked.sh packages/web-wallet/dist
-          cd packages/web-wallet
-          check() { grep -rqF -- "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
-          check "$V_GOOGLE_CLIENT_ID" "Google client ID"
+        run: packages/tooling/deployctl/bash/web/assert_bundle_baked.sh packages/web-wallet/dist
 
       # The deploy gate cross-checks it against the PR's labels.
       - name: Record preview target

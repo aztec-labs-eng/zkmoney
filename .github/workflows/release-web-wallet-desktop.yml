@@ -221,7 +221,6 @@ jobs:
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           source packages/tooling/deployctl/bash/lib/web_common.sh && load_wallet_target_env "$TARGET"
           DESKTOP_PAGE_HOSTNAME="$(jq -r .walletOrigin "$TARGET_FILE")"
