@@ -97,8 +97,12 @@ export type NotificationAbout =
     }
   /** Funds at the account's earlier address: moving, left to move, or moved. */
   | { kind: "previousMove"; state: PreviousMove["state"] }
-  /** `link`: the link a reclaim notice names. */
-  | { kind: "event"; event: NotificationEvent; link?: PaylinkRecord }
+  /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
+  | {
+      kind: "event"
+      event: Exclude<NotificationEvent, { kind: "backupAddEnded" }>
+      link?: PaylinkRecord
+    }
 
 export interface NotificationEntry {
   id: string
@@ -220,6 +224,33 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
   ]
 }
 
+const backupAddId = (record: BackupRotationRecord) => `backup-add:${record.attemptId}`
+
+/** How a backup add ended for good; unset while it runs or waits for the user. */
+const backupAddEnd = (record: BackupRotationRecord) =>
+  record.phase === "done"
+    ? "protected"
+    : record.phase === "conflict" || record.phase === "recovered"
+    ? "stopped"
+    : undefined
+
+/** A backup add's ending as the bell lists it, from its record or, once that is gone, its fact. */
+const backupAddEnding = (
+  id: string,
+  step: 2 | 3 | 4,
+  outcome: "protected" | "stopped" | "attention",
+  at: number,
+): DerivedNotification => ({
+  id,
+  about: { kind: "backupAdd", step, outcome },
+  timestampMs: at,
+  severity: outcome === "protected" ? "success" : "error",
+  icon: outcome === "protected" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+  pending: false,
+  target: { type: "backup.add" },
+  settledAt: at,
+})
+
 /**
  * One entry per backup add: live on the tracker's step while it runs, then protected, stopped, or
  * held for the user. Each ending is an id of its own, so it rings once.
@@ -227,37 +258,17 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
 function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
   if (sources.rotations === "unread") return []
   return sources.rotations.map((record) => {
-    const id = `backup-add:${record.attemptId}`
+    const id = backupAddId(record)
     const step = rotationStep(record, record.phase)
     const target = { type: "backup.add" } as const
-    const ended = (
-      outcome: "protected" | "stopped" | "attention",
-      suffix: string,
-      at = record.updatedAt,
-    ): DerivedNotification => ({
-      id: `${id}${suffix}`,
-      about: { kind: "backupAdd", step, outcome },
-      timestampMs: at,
-      severity: outcome === "protected" ? "success" : "error",
-      icon: outcome === "protected" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-      pending: false,
-      target,
-      settledAt: at,
-    })
-    switch (record.phase) {
-      case "done":
-        return ended("protected", "")
-      case "conflict":
-      case "recovered":
-        return ended("stopped", "")
-      case "attention": {
-        // A sweep route not paying is a delay the add waits out, as the sheet shows it.
-        if (record.attention === "route") break
-        // One id per hold, which a save in the same hold, such as a poll's, keeps. A record held
-        // before holds were stamped keeps its attempt's time.
-        const since = record.heldAt ?? record.createdAt
-        return ended("attention", `:attention:${since}`, since)
-      }
+    const end = backupAddEnd(record)
+    if (end) return backupAddEnding(id, step, end, record.updatedAt)
+    // A sweep route not paying is a delay the add waits out, as the sheet shows it.
+    if (record.phase === "attention" && record.attention !== "route") {
+      // One id per hold, which a save in the same hold, such as a poll's, keeps. A record held
+      // before holds were stamped keeps its attempt's time.
+      const since = record.heldAt ?? record.createdAt
+      return backupAddEnding(`${id}:attention:${since}`, step, "attention", since)
     }
     const you =
       record.phase === "created" ||
@@ -402,6 +413,10 @@ function eventEntry(
   event: NotificationEvent,
   links: readonly PaylinkRecord[],
 ): DerivedNotification {
+  if (event.kind === "backupAddEnded") {
+    const { step, outcome, endedAt } = event.data
+    return backupAddEnding(event.id, step, outcome, endedAt)
+  }
   const entry = (
     severity: NotificationSeverity,
     icon: string,
@@ -675,6 +690,49 @@ export function notificationStamps(
         now(),
         sources.loaded,
       )
+    },
+  })
+}
+
+/**
+ * The backup adds whose ending the bell lists and does not yet keep as a fact. An add's record goes
+ * once the user finishes or cancels it, and its ending would leave the bell with it. Its row, under
+ * the same id, keeps its read state, so the fact neither rings nor reads anew.
+ */
+export function backupAddEndings(
+  sources: NotificationSources,
+  state: ReadonlyMap<string, NotificationState>,
+  events: ReadonlyMap<string, NotificationEvent>,
+): NotificationEvent[] {
+  if (sources.rotations === "unread") return []
+  return sources.rotations.flatMap((record) => {
+    const id = backupAddId(record)
+    const outcome = backupAddEnd(record)
+    if (!outcome || !state.has(id) || events.has(id)) return []
+    const step = rotationStep(record, record.phase)
+    const at = record.updatedAt
+    return [{ id, at, kind: "backupAddEnded" as const, data: { step, outcome, endedAt: at } }]
+  })
+}
+
+/** Records each ending `backupAddEndings` names, on each change of what it reads. */
+export function backupAddEndingReports(
+  sources: ReadonlyStore<NotificationSources | undefined>,
+  notifications: Notifications,
+): Task {
+  const due = derived(
+    [sources, notifications.state, notifications.events] as const,
+    (sources, state, events) => (sources ? backupAddEndings(sources, state, events) : []),
+    (a, b) => a.length === b.length && a.every((event, i) => event.id === b[i]?.id),
+  )
+  return task("backupAddEndingReports", {
+    needs: {},
+    when: opened(sources),
+    on: { due },
+    every: "once",
+    backoff: WRITE_BACKOFF,
+    run: async ({ due }) => {
+      for (const event of due) await notifications.record(event)
     },
   })
 }

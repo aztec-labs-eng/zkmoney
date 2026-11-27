@@ -30,22 +30,35 @@ export interface PreauthLink {
 export type PlannedSend = { link: string } | { token: string; amount: bigint }
 
 /**
+ * The transfers that empty the one-key account's holdings after the pay of `pay.amount` in
+ * `pay.token`: every holding cut into chunks over what the pay and the refunds leave. Counting the
+ * moves a pay authorizes off this list keeps the count to what signing plans.
+ */
+export function preauthorizedTransfers(input: {
+  pay: { token: string; amount: bigint }
+  holdings: readonly PreauthHolding[]
+  refunds: readonly Pick<PreauthLink, "token" | "amount">[]
+}): { token: string; amount: bigint }[] {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  return input.holdings.flatMap(({ token, shape, cap }) => {
+    const paid = same(token, input.pay.token) ? spentShape(shape, input.pay.amount) : shape
+    const refunds = input.refunds.filter((l) => same(l.token, token)).map((l) => l.amount)
+    const left = withNotes(paid, refunds)
+    if (left.balance === 0n) return []
+    return planMove(left, cap, unreadDeposits(left)).chunks.map(({ amount }) => ({ token, amount }))
+  })
+}
+
+/**
  * The sends that empty the one-key account after the pay of `pay.amount` in `pay.token`: each
- * link's refund, then every holding cut into chunks over what the pay and the refunds leave.
+ * link's refund, then the transfers `preauthorizedTransfers` plans.
  */
 export function planPreauthorizedMoves(input: {
   pay: { token: string; amount: bigint }
   holdings: readonly PreauthHolding[]
   links: readonly PreauthLink[]
 }): PlannedSend[] {
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-  const transfers = input.holdings.flatMap(({ token, shape, cap }) => {
-    const paid = same(token, input.pay.token) ? spentShape(shape, input.pay.amount) : shape
-    const refunds = input.links.filter((l) => same(l.token, token)).map((l) => l.amount)
-    const left = withNotes(paid, refunds)
-    if (left.balance === 0n) return []
-    return planMove(left, cap, unreadDeposits(left)).chunks.map(({ amount }) => ({ token, amount }))
-  })
+  const transfers = preauthorizedTransfers({ ...input, refunds: input.links })
   return [...input.links.map(({ link }) => ({ link })), ...transfers]
 }
 
