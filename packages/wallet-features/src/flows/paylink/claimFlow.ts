@@ -14,7 +14,7 @@ import {
   GoogleSignInCancelled,
   type Page,
   type PageChainCore,
-  type ReadonlyStore,
+  type ChainClock,
   type Session,
   subscribeToChainSeconds,
   type WalletPlatform,
@@ -98,7 +98,7 @@ export type ClaimFlowSession = Session &
       LinkPage &
       Pick<Page, "platform"> & {
         chain: Pick<PageChainCore, "resolveTag">
-        chainClock: ReadonlyStore<number | undefined>
+        chainClock: ChainClock
       }
   }
 
@@ -310,6 +310,7 @@ export function openClaimFlow(
   const armStall = () => {
     clearTimeout(stall)
     if (state.get().readSettled) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     stall = setTimeout(() => {
       if (running()) return armStall()
       set({ readSettled: true, noteMissed: true })
@@ -444,6 +445,7 @@ export function openClaimFlow(
       if (running() && !latest().requested) return latest().onDone()
       shown = true
       set({ link, seedOnly: readBefore(session.page, fragment) })
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1942
       const detect = setTimeout(
         () => latest().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,

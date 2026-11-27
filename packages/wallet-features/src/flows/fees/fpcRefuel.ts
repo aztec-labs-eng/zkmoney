@@ -51,6 +51,7 @@ export function feeWork(page: FeesPage): FeeWork {
 const quiet = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (ms <= 0) return resolve()
+    // eslint-disable-next-line local/timer-in-view -- ZKM-2312
     const timer = setTimeout(resolve, ms)
     signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true })
   })

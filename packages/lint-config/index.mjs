@@ -565,10 +565,22 @@ const local = {
                 if (readsError(context, node)) context.report({ node, messageId: "message" })
               },
             },
-    },    // Each timer or pace poll a view, a hook's file or presentational code starts.
+    },    // Each timer or pace poll a view, a hook's file or presentational code starts, and with
+    // `everywhere`, each one any file starts.
     "timer-in-view": {
-      meta: { type: "problem", schema: [], messages: { timer: TIMER } },
+      meta: {
+        type: "problem",
+        schema: [
+          {
+            type: "object",
+            properties: { everywhere: { type: "boolean" } },
+            additionalProperties: false,
+          },
+        ],
+        messages: { timer: TIMER },
+      },
       create: (context) => {
+        const everywhere = context.options[0]?.everywhere === true
         let hook = false
         const calls = []
         const key = (node) => (node.type === "MemberExpression" ? memberKey(node) : node.name)
@@ -583,7 +595,8 @@ const local = {
             }
           },
           "Program:exit"() {
-            if (!isView(context.filename) && !hook && !isPresentational(context)) return
+            if (!everywhere && !isView(context.filename) && !hook && !isPresentational(context))
+              return
             for (const node of calls) context.report({ node, messageId: "timer" })
           },
         }
@@ -758,6 +771,8 @@ const local = {
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
+ * @param {string[]} [migrated.timerFree] flows, Tasks and engine code: no timer or pace poll, as in a view
+ * @param {string[]} [migrated.timerOwners] the files in `timerFree` that own timers by design
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
  * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
@@ -777,6 +792,8 @@ export function migrated({
   domEffects = [],
   effectPrimitives = [],
   pageTime = [],
+  timerFree = [],
+  timerOwners = [],
   allowBarrels = false,
   moduleStateIgnores = [],
 }) {
@@ -856,6 +873,12 @@ export function migrated({
       ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}"],
       rules: { "local/timer-in-view": "error", "local/message-in-state": "error" },
     },
+    debt &&
+      timerFree.length > 0 && {
+        files: timerFree,
+        ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}", ...timerOwners],
+        rules: { "local/timer-in-view": ["error", { everywhere: true }] },
+      },
     debt &&
       domEffects.length + effectPrimitives.length > 0 && {
         files: [...domEffects, ...effectPrimitives],

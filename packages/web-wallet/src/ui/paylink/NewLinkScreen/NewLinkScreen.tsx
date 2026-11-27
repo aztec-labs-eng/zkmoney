@@ -1,8 +1,8 @@
 import { Modal } from "../../parts/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
+import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -21,8 +21,8 @@ import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
-  voucherAvailable,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { selectNewLinkVoucher } from "@obsidion/wallet-features/paylink/newLinkVoucher"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import {
@@ -84,14 +84,12 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity, paylinkSweep, page } = useSession()
+  const { identity, paylinkSweep, page, voucherAvailable } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
   const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
-  // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
   const left = useRef(false)
@@ -135,17 +133,13 @@ export function NewLinkScreen() {
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  // Resolved on the review sheet, so the row promises exactly what the create will do.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
-  useEffect(() => {
-    if (phase !== "confirm" || !deps) return
-    let stale = false
-    setVoucher(undefined)
-    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
-    return () => {
-      stale = true
-    }
-  }, [phase, deps])
+  // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
+  // Read on the review sheet, afresh each time it opens, so the row promises exactly what the create
+  // will do.
+  const voucher = useStore(
+    phase === "confirm" && deps ? voucherAvailable : UNREAD,
+    selectNewLinkVoucher,
+  )
   const voucherKnown = voucher !== undefined
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.

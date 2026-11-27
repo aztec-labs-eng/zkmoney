@@ -121,6 +121,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     check()
     const deadline = now() + SWITCH_WAIT_MS
     while (!waiting.signal.aborted && now() < deadline)
+      // eslint-disable-next-line local/timer-in-view -- ZKM-2312
       await pace.wait(deadline - now(), waiting.signal)
     off()
     ended.removeEventListener("abort", quit)
