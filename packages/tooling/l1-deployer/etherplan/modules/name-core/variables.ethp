@@ -82,11 +82,6 @@ variable "registrationFee" {
   type = string
 }
 
-variable "initialBeneficiary" {
-  type = address
-  description = "Fixed at the first deployment: the owner. Name-core adds the fee token's FPC funder."
-}
-
 variable "previousRegistrationController" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
@@ -100,8 +95,4 @@ variable "previousResolver" {
 variable "rollupVersion" {
   type = string
   description = "The rollup version of the bridges; every row's Portal is on it."
-}
-
-variable "feeTokenFunder" {
-  type = address
 }
