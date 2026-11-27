@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
-import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import { accountContacts, decodeInline, type Contact } from "@obsidion/front-core"
+import type { Contact } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   GradientInitialAvatar,
   GradientText,
@@ -9,27 +8,19 @@ import {
   Spinner,
   avatarColors,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { Modal } from "../../parts/Modal"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { getXmtpSender } from "../../../platform/xmtp/xmtpLifecycle"
 import { useSession } from "../../../session/session"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import {
-  confirmConnect,
-  previewConnect,
-  stashToPayload,
-  type ConnectPreview,
-} from "@obsidion/wallet-features/flows/contacts/connectReceive"
+  connectReceiveFlowDeps,
+  openConnectReceiveFlow,
+} from "@obsidion/wallet-features/flows/contacts/connectReceiveFlow"
 import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features/connectStash"
+import copy from "@obsidion/wallet-features/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
-
-type ViewState =
-  | { kind: "loading" }
-  | { kind: "confirm"; preview: ConnectPreview }
-  | { kind: "self-scan" }
-  | { kind: "conflict"; scanned: Contact; existing: Contact }
-  | { kind: "error"; message: string }
+import { fmt } from "../../../lib/fmt"
 
 const handleOf = (contact: Contact) => (contact.tag ? `@${contact.tag}` : contact.name)
 
@@ -39,104 +30,52 @@ const handleOf = (contact: Contact) => (contact.tag ? `@${contact.tag}` : contac
 export function ConnectReceiveScreen() {
   const navigate = useNavigate()
   const session = useSession()
-  const { identity: own } = session
-  const [state, setState] = useState<ViewState>({ kind: "loading" })
-  const [adding, setAdding] = useState(false)
-  // The stash is consume-once; StrictMode's dev double-effect must not take it twice.
-  const consumed = useRef(false)
-  const mounted = useRef(false)
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (consumed.current) return
-    consumed.current = true
-    // In-app navigations reach here without passing the App-mount capture — stash-and-strip again
-    // (no-op when the fragment is already gone), then consume.
-    stashInboundConnect(window.location, window.history, tabStash)
-    const stash = takeConnectStash(tabStash)
-    if (!stash) {
-      navigate("/contacts", { replace: true })
-      return
-    }
-    const identity = own.get().value
-    previewConnect(stashToPayload(stash), {
-      decodeInline,
-      verifyTag: (tag) => verifyTag(session.page, tag),
-      ownTag: identity?.handle,
-      ownL2Address: identity?.address,
-    })
-      .then((result) => {
-        if (!mounted.current) return
-        if (result.kind === "error") {
-          showReportableError(new Error(result.message), "contacts:connect-preview")
-        }
-        setState(result.kind === "confirm" ? { kind: "confirm", preview: result.preview } : result)
-      })
-      .catch((error) => {
-        if (!mounted.current) return
-        showReportableError(error, "contacts:connect-preview", {
-          message: "Couldn't read this code",
-        })
-        setState({ kind: "error", message: "Couldn't read this code" })
-      })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
-  }, [navigate, own])
+  const flow = useScreenFlow({ navigate }, (latest) =>
+    openConnectReceiveFlow(
+      connectReceiveFlowDeps(session, {
+        takeStash: () => {
+          // In-app navigations reach here without passing the App-mount capture — stash-and-strip
+          // again (no-op when the fragment is already gone), then consume.
+          stashInboundConnect(window.location, window.history, tabStash)
+          return takeConnectStash(tabStash)
+        },
+        sendConnectBack: () => {
+          const sender = getXmtpSender()
+          return sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined
+        },
+      }),
+      latest,
+    ),
+  )
+  const { sheet: state, adding } = useStore(flow.state)
 
   const dismiss = () => navigate("/contacts", { replace: true })
-
-  const add = async (preview: ConnectPreview) => {
-    setAdding(true)
-    const sender = getXmtpSender()
-    const result = await confirmConnect(preview, {
-      addOrMergeContact: (entry) => accountContacts(session).addOrMergeContact(entry),
-      sendConnectBack: sender
-        ? (peer, content) => sender.sendConnectBack(peer, content)
-        : undefined,
-      connectBackVersion: CONNECT_BACK_VERSION,
-      ownTag: own.get().value?.handle,
-    })
-    setAdding(false)
-    if (result.kind === "added") {
-      navigate(`/contacts/${encodeURIComponent(result.navigateId)}`, { replace: true })
-    } else if (result.kind === "conflict") {
-      setState({ kind: "conflict", scanned: preview.contact, existing: result.contact })
-    } else {
-      showReportableError(new Error(result.message), "contacts:connect-confirm")
-      setState(result)
-    }
-  }
 
   const sheet = () => {
     switch (state.kind) {
       case "loading":
         return (
-          <Modal variant="create" label="Add contact" onClose={dismiss}>
+          <Modal variant="create" label={copy.title} onClose={dismiss}>
             <div className="ww-connect__status">
               <Spinner size={20} />
-              Verifying code…
+              {copy.verifying}
             </div>
           </Modal>
         )
       case "self-scan":
         return (
-          <Modal variant="create" label="Add contact" onClose={dismiss}>
-            <div className="ww-connect__status">This is your own code.</div>
+          <Modal variant="create" label={copy.title} onClose={dismiss}>
+            <div className="ww-connect__status">{copy.ownCode}</div>
           </Modal>
         )
       case "conflict":
         return (
-          <Modal variant="create" label="Add contact" onClose={dismiss}>
+          <Modal variant="create" label={copy.title} onClose={dismiss}>
             <div className="ww-connect__status">
-              {handleOf(state.scanned)} wasn't added. {handleOf(state.existing)} in your contacts
-              has the same address or name.
+              {fmt(copy.conflict, {
+                scanned: handleOf(state.scanned),
+                existing: handleOf(state.existing),
+              })}
             </div>
           </Modal>
         )
@@ -148,7 +87,7 @@ export function ConnectReceiveScreen() {
         const handle = handleOf(contact)
         const avatarKey = contact.tag ?? contact.name
         return (
-          <Modal variant="create" label="Add contact" onClose={adding ? undefined : dismiss}>
+          <Modal variant="create" label={copy.title} onClose={adding ? undefined : dismiss}>
             <div className="ww-create-modal__body">
               <div className="ww-create-modal__head">
                 <GradientInitialAvatar
@@ -160,17 +99,17 @@ export function ConnectReceiveScreen() {
                   <GradientText size={24} weight={700} className="ww-connect__identity">
                     {handle}
                   </GradientText>
-                  <span className="ww-connect__sub">Wants to connect</span>
+                  <span className="ww-connect__sub">{copy.wantsToConnect}</span>
                 </div>
               </div>
               <div className="ww-connect__actions">
                 <PrimaryGradientButton
-                  title="Add contact"
+                  title={copy.add}
                   isLoading={adding}
-                  onClick={() => void add(state.preview)}
+                  onClick={() => void flow.add()}
                 />
                 <PrimaryGradientButton
-                  title="Decline"
+                  title={copy.decline}
                   buttonStyle="secondary"
                   isDisabled={adding}
                   onClick={dismiss}
