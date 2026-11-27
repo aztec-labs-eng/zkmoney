@@ -105,17 +105,20 @@ it("stashes the link and goes Home in a signed-in browser, and reads nothing", a
   expect(w.paylinkEvent).not.toHaveBeenCalled()
 })
 
-it("shows a fragment that does not decode as no link, and starts nothing", async () => {
+it("shows a fragment that does not decode as no link, even in a signed-in browser", async () => {
   const w = world()
-  const { flow } = w.open(true, "not-a-link")
+  const { flow } = w.open(false, "not-a-link")
   await w.up()
   expect(flow.state.get()).toMatchObject({ link: null, unsupported: false, handoff: false })
+  expect(w.home).not.toHaveBeenCalled()
   expect(w.watches).toHaveLength(0)
 })
 
 it("reads the status once the network and the contracts are up, and keeps what the reads find", async () => {
   const w = world()
   const { flow } = w.open()
+  w.session.wallet.up()
+  w.session.contractService.up()
   await vi.advanceTimersByTimeAsync(0)
   expect(w.watches).toHaveLength(0)
   await w.up()

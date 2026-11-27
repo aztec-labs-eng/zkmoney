@@ -107,7 +107,11 @@ export function openLinkPageFlow(
       (noteRead) => dispatch({ type: "settled", noteRead }),
     )
   }
-  /** Reports the opening once the network is known, and reads again when the read's deps change. */
+  /**
+   * Reports the opening once the network is known, and starts or stops the reads as they become
+   * possible. A rebuilt wallet or contracts **Service** passes through pending, so the reads start
+   * over on the rebuilt one.
+   */
   const check = () => {
     const rollupAddress = page.networkId.get()
     // The claim funnel's top for the visitor page, once per page.
@@ -115,9 +119,7 @@ export function openLinkPageFlow(
       opened = true
       emitLinkOpened(page.platform.telemetry, rollupAddress, fragment)
     }
-    const next = statusDeps()
-    const keys = ["wallet", "contractService"] as const
-    if (keys.some((key) => next?.[key] !== watched?.[key])) watchStatus()
+    if (!statusDeps() !== !watched) watchStatus()
   }
   return {
     state: state.readonly,
