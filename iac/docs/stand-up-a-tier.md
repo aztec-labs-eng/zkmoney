@@ -75,8 +75,6 @@ In the repository settings, create the environment from the table above and set:
 | Variable | `WEB_WALLET_NETWORK` | `testnet` or `mainnet` |
 | Variable | `WEB_WALLET_CONFIG_PROFILE_URL` | `https://cdn.<zone>/profiles/v5/current.json` |
 | Variable | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID` | `<env>-v5` |
-| Variable | `WEB_WALLET_ACCOUNT_SERVICE_URL` | `https://account.<zone>` |
-| Variable | `WEB_WALLET_ADMISSION_GATE` | `true` |
 | Variable | `WEB_WALLET_GOOGLE_CLIENT_ID`, `WEB_WALLET_PREDICATE_VERIFICATION_HASH`, `WEB_WALLET_PREDICATE_CHAIN` | Tier values. Mainnet refuses to build without Predicate |
 | Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_V5_ARCHIVE_NODE_URL`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build; the archive URL names the archive node or snapshot service where the migration reads the retired v5 rollup |
 
