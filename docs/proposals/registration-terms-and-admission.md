@@ -42,8 +42,8 @@ under a fresh deadline. Terms-signing failure degrades to a claim without terms;
 never fails for a terms hiccup. The digest is pinned byte-for-byte against the contract strings in
 `test/registrationTerms.test.ts`.
 
-**Client** (`@obsidion/sdk`, `@obsidion/front-core`, web-wallet): `buildRegistrationIntent` /
-`buildRegistrationSweepCall` take `signedTerms` (`EMPTY_SIGNED_TERMS` = immutable schedule); the
+**Client** (`@obsidion/sdk`, `@obsidion/front-core`, web-wallet): `buildRegistrationSweepCall`
+takes `signedTerms` (`EMPTY_SIGNED_TERMS` = immutable schedule); the
 session assembles it from the claim response and caches it on the `NameClaimRecord` for the manual
 sweep; the deposit floor prices off the signed amounts when held (`termsFor` seam in
 `createRegistrationDepositReader`); the wallet persists the signed schedule beside the reservation

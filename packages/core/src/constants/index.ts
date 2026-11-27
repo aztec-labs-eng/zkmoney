@@ -12,11 +12,6 @@ export enum Network {
   MAINNET = "mainnet",
 }
 
-/** True when a registry value is keyed by network rather than holding one flat value. */
-export function isNetworkScoped(value: object): boolean {
-  return Object.values(Network).some((network) => network in value)
-}
-
 // ── Contracts catalog ─────────────────────────────────────────────────
 
 // The deployment slot: the deploy salt's preimage and every ContractService's local version
@@ -300,12 +295,6 @@ export enum PaylinkActionEnum {
   CLAIMED = "Claimed",
 }
 
-export enum TransactionStatusEnum {
-  PENDING = "pending",
-  SUCCESS = "success",
-  FAILED = "failed",
-}
-
 export enum QueueStatus {
   PENDING = "pending",
   INITIALIZING = "initializing",
@@ -332,16 +321,6 @@ export enum TransactionProgress {
   MINING = 80,
   SUCCESS = 100,
   FAILED = 100,
-}
-
-export enum OtherActionEnum {
-  FAUCET = "faucet",
-  CONTRACT_CALL = "contract_call",
-}
-
-export enum Visibility {
-  PUBLIC = "public",
-  PRIVATE = "private",
 }
 
 // ── Numeric constants ────────────────────────────────────────────────
@@ -475,9 +454,6 @@ export function displayTokenSymbol(symbol: string): string {
   return symbol.replace(/^ox(?=[a-z])/i, "")
 }
 
-/** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
-export const WALLET_DISPLAY_CURRENCY = "USD"
-
 /**
  * The published per-operation limit, in whole US dollars. A deposit counts the value sent and a
  * withdrawal the amount taken from the balance, fees included in both. It is product policy, kept
@@ -567,9 +543,6 @@ export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
  */
 export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
-/** A frozen refund's proof commits its tip long before the send, so gas has longer to rise. */
-export const FROZEN_REFUND_TIP_MARGIN_BPS = 15_000n
-
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
@@ -630,8 +603,8 @@ export const L1_RPC_URL = {
 // Preserve eager `process.env || fallback` evaluation timing so consumers
 // that write to process.env at module-load time keep working. Do not memoize; do not lazy-getter; do not consolidate.
 //
-// The `typeof process` guard makes pure-enum imports (Visibility,
-// TransactionStatusEnum, etc.) safe in browser/worker contexts that lack a
+// The `typeof process` guard makes pure-enum imports (QueueStatus,
+// TransactionProgress, etc.) safe in browser/worker contexts that lack a
 // `process` polyfill — without it, importing any symbol from this module
 // would throw `ReferenceError: process is not defined` at module evaluation.
 // `_env(name)` returns undefined when no process global exists, which falls
