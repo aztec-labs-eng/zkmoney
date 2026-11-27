@@ -14,8 +14,8 @@
  * universal deploy — oxide's skim pool deposits to the pinned address before our config exists).
  *
  * The admin is an initializerless Schnorr account: its address derives from the signing key and it
- * needs no deploy tx. Anything else that must act as this admin (oidc-jwk-cron) derives it the same
- * way — secret from ADMIN_SECRET_KEY, signing key `deriveMasterMessageSigningSecretKey(secret)`,
+ * needs no deploy tx. Anything else that must act as this admin derives it the same way
+ * — secret from ADMIN_SECRET_KEY, signing key `deriveMasterMessageSigningSecretKey(secret)`,
  * salt 0.
  */
 
@@ -471,8 +471,8 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       from: (r) => r.account("admin"),
       ...l1,
     },
-    // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and rotation past the
-    // deploy belongs to oidc-jwk-cron.
+    // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and nothing here
+    // rotates or removes them.
     ...Object.fromEntries(
       auds.map((aud): [string, StepSpec] => [
         `oidc:aud:${aud}`,

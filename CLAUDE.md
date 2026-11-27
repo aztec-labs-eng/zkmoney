@@ -197,7 +197,6 @@ packages/
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     l1-observer/      — Oxide periphery L1 observer: a scheduled Lambda that publishes protocol metrics
-    oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     oxide-relayer/    — Oxide periphery relayer: submits broadcast L1 operations, funds FPCs and submits early epoch proofs
     resolver-service/ — Oxide periphery SIPA resolver: the CCIP-read gateway, which proves each resolution with @obsidion/resolver-proof
     zkmoney-api/      — Receives analytics events and user-submitted error reports

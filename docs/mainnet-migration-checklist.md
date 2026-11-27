@@ -86,8 +86,6 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
   consumes no factory),
   `OXIDE_ACCOUNT_L1_RPC_URL` (the keyed-endpoint override), the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
-- oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
-  localhost
 - **Withdrawal-finalization relayer is oxide-hosted** (not wallet-operated). There is no in-tree
   mainnet relayer; the only wallet-side item is the cutover check below. See
   `packages/tooling/sandbox-env/oxide-relayer/.env.mainnet.example` (a note, not config).
