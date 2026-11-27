@@ -9,11 +9,11 @@ import {
   Spinner,
   avatarColors,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
-import { Modal } from "../parts/Modal"
-import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
-import { useSession } from "../../session/session"
-import { ContactsScreen } from "./ContactsScreen/ContactsScreen"
+import { showReportableError } from "../../../errors/errorModal"
+import { Modal } from "../../parts/Modal"
+import { getXmtpSender } from "../../../platform/xmtp/xmtpLifecycle"
+import { useSession } from "../../../session/session"
+import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import {
   confirmConnect,
   previewConnect,
@@ -21,7 +21,7 @@ import {
   type ConnectPreview,
 } from "@obsidion/wallet-features/flows/contacts/connectReceive"
 import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features/connectStash"
-import { tabStash } from "../../platform/storage/tabStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 
 type ViewState =

@@ -33,7 +33,7 @@ export default migrated({
     "src/ui/paylink/PaylinkVisitorScreen.tsx",
     // ZKM-1943
     "src/ui/contacts/ConnectPendingNotice.tsx",
-    "src/ui/contacts/ConnectReceiveScreen.tsx",
+    "src/ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx",
     "src/ui/contacts/PayAmountForm.tsx",
     "src/ui/contacts/PayConfirmForm.tsx",
     "src/ui/contacts/PayWorking.tsx",

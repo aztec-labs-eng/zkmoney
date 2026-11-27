@@ -36,7 +36,7 @@ vi.mock("../../../src/ui/contacts/ContactsScreen/ContactsScreen", () => ({
 }))
 
 const { decodeInline } = await import("@obsidion/front-core")
-const { ConnectReceiveScreen } = await import("../../../src/ui/contacts/ConnectReceiveScreen")
+const { ConnectReceiveScreen } = await import("../../../src/ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen")
 const { captureConnectStash } = await import("@obsidion/wallet-features/connectStash")
 const { tabStash } = await import("../../../src/platform/storage/tabStash")
 const { openTestSession } = await import("../../support/session")
