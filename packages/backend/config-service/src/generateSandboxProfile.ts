@@ -59,7 +59,7 @@ const LIFESPAN_MS = 24 * 60 * 60 * 1000
  * entries are dereferenced during wallet boot — missing is fatal, not a warning.
  */
 const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
-  sponsorFPC: { instance: true, boot: true },
+  sponsorFPC: { instance: true, boot: false },
   oidcKeyRegistry: { instance: true, boot: true },
   claimFpc: { instance: true, boot: true },
   passwordFPC: { instance: true, boot: false },

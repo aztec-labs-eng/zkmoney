@@ -55,33 +55,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.linkLocator,
 ] as const
 
-// ── Fee payment ──────────────────────────────────────────────────────
-
-/**
- * FPC Payment Types - specifies which FPC contract to use for fee payments
- */
-export enum FPCPaymentType {
-  SPONSOR_FPC = "sponsorFPC",
-  PASSWORD_FPC = "passwordFPC",
-}
-
-// Type-only import: erased at runtime; does not pull anything heavy.
-import type { ContractName } from "../types/index.js"
-
-/**
- * Maps FPC payment type to the corresponding contract name
- */
-export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
-  switch (paymentType) {
-    case FPCPaymentType.SPONSOR_FPC:
-      return DEFAULT_CONTRACTS.sponsorFPC
-    case FPCPaymentType.PASSWORD_FPC:
-      return DEFAULT_CONTRACTS.passwordFPC
-    default:
-      throw new Error(`Unknown FPC payment type: ${paymentType}`)
-  }
-}
-
 // ── Auth ─────────────────────────────────────────────────────────────
 
 export enum AUTH_TYPE {
