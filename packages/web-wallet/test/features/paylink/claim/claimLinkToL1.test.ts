@@ -94,13 +94,17 @@ const sends = {
   claimSponsoredPaylink: vi.fn(),
   refundSponsoredPaylink: vi.fn(),
 }
-/** The link's note read: none to read, or one that never answers. */
-const noteRead = { hangs: false }
+/** The link's note read: none to read, one that never answers, or none after `failsAfterMs`. */
+const noteRead = { hangs: false, failsAfterMs: 0 }
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
     sync_note = () =>
-      noteRead.hangs ? new Promise<never>(() => {}) : Promise.reject(new Error("no note"))
+      noteRead.hangs
+        ? new Promise<never>(() => {})
+        : new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("no note")), noteRead.failsAfterMs),
+          )
     claimSponsoredPaylinkToL1 = claimToL1
     createSponsoredPaylink = sends.createSponsoredPaylink
     claimSponsoredPaylink = sends.claimSponsoredPaylink
@@ -480,6 +484,7 @@ describe("claimLinkToL1", () => {
 describe("a sponsored claim's preparation", () => {
   afterEach(() => {
     noteRead.hangs = false
+    noteRead.failsAfterMs = 0
     vi.useRealTimers()
   })
 
@@ -498,6 +503,33 @@ describe("a sponsored claim's preparation", () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(await claim).toMatchObject({ cause: { code: "timeout" } })
     expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("gives every step what is left of one budget", async () => {
+    vi.useFakeTimers()
+    noteRead.failsAfterMs = 100_000
+    const d = deps()
+    const { page } = (d as unknown as { session: { page: { sponsors: object } } }).session
+    Object.assign(page, { now: () => Date.now() })
+    Object.assign(page.sponsors, { context: () => new Promise<never>(() => {}) })
+    let settled = false
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    void claim.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(109_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+  })
+
+  it("fails with a step's own error inside the budget", async () => {
+    const refused = new Error("rail refused")
+    const d = deps()
+    const { page } = (d as unknown as { session: { page: { sponsors: object } } }).session
+    Object.assign(page, { now: () => Date.now() })
+    Object.assign(page.sponsors, { context: () => Promise.reject(refused) })
+    expect(await claimSponsoredLink(d, "frag").catch((e: unknown) => e)).toMatchObject({
+      code: "paylink.voucherUnread",
+    })
   })
 })
 
