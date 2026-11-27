@@ -207,7 +207,7 @@ function lazy<T extends object>(build: () => T): T {
 
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
-  ...browserHost(testCore().current, testCore().analytics, testDemo()),
+  ...browserHost(testCore().current, testCore().analytics),
   identityMap: browserIdentityMap,
   authErrors: browserAuthErrors,
   now: () => Date.now(),
@@ -229,7 +229,7 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const provers = browserProvers(
     noirWasm,
-    browserHost(testCore().current, testCore().analytics, testDemo()).telemetry,
+    browserHost(testCore().current, testCore().analytics).telemetry,
   )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
@@ -296,7 +296,7 @@ export function testPage(
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
-      ...browserHost(testCore().current, testCore().analytics, testDemo()),
+      ...browserHost(testCore().current, testCore().analytics),
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,

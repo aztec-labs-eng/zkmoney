@@ -1,6 +1,5 @@
 import type { MetadataMigrationRecord } from "@obsidion/front-core"
 import { useState } from "react"
-import { useDemoMode, type DemoMode } from "../../dev/demoFlag"
 import { reportEnv } from "../../errors/errorModal"
 import { sendErrorReport } from "../../errors/shareErrorReport"
 import { useAnalytics, type Analytics } from "../../lib/analytics"
@@ -24,7 +23,6 @@ export function haltId(record: MetadataMigrationRecord): string {
 /** Sends the halted run's id and the device to the bug reports; whether they took it. */
 export const sendHaltReport = (
   analytics: Analytics,
-  demo: Pick<DemoMode, "active">,
   record: MetadataMigrationRecord,
 ): Promise<boolean> =>
   sendErrorReport(
@@ -35,7 +33,6 @@ export const sendHaltReport = (
       env: reportEnv(analytics.passkeys.tracker),
     },
     analytics,
-    demo,
   )
 
 type HaltReportStatus = "idle" | "sending" | "sent" | "failed"
@@ -46,14 +43,13 @@ type HaltReportStatus = "idle" | "sending" | "sent" | "failed"
  */
 export function useHaltReport(record: MetadataMigrationRecord | null) {
   const analytics = useAnalytics()
-  const demo = useDemoMode()
   const [report, setReport] = useState<{ key: string; status: Exclude<HaltReportStatus, "idle"> }>()
   const key = record ? `${record.id}/${haltId(record)}` : undefined
   const status: HaltReportStatus = report && report.key === key ? report.status : "idle"
   const send = async () => {
     if (!record || !key) return
     setReport({ key, status: "sending" })
-    const sent = await sendHaltReport(analytics, demo, record)
+    const sent = await sendHaltReport(analytics, record)
     setReport((current) =>
       current?.key === key ? { key, status: sent ? "sent" : "failed" } : current,
     )
