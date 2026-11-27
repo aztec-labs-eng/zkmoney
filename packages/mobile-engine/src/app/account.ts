@@ -1,5 +1,6 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token and what it pays.
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
@@ -20,7 +21,7 @@ import {
 } from "@obsidion/sdk"
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
-import type { PasskeyAssertion } from "../protocol"
+import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
@@ -101,13 +102,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const contracts = wallet.contractService
   const { chain } = ctx.page
 
+  const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
+    (await wallet.deriveAccountAddress(msk, passkeys)).toString()
+
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
     const { rollupVersion } = ctx
     const bindings = await readClaimFpcIdentityCatalog(wallet, contracts)
     return {
-      deriveAddress: async (msk, passkeys) =>
-        (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
+      deriveAddress,
       identity: {
         reader: createOxideL1Reader(l1),
         registry: required(tuple, "registry") as Address,
@@ -125,13 +128,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /**
    * The account in the PXE, with its token. A fresh PXE holds no token immutables, and reads a
-   * balance of zero without them.
+   * balance of zero without them. `credentialId` names the passkey that signs its payments.
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: SignedIn,
-    credentialId: string,
+    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys">,
     tag: string,
+    credentialId: string,
   ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
     const signerOver = (passkeys: readonly string[]) =>
@@ -225,6 +228,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       }),
       address: recipient.toString(),
       tag,
+      kept: {
+        version: 1,
+        msk: found.msk.toString(),
+        address: recipient.toString(),
+        pubkeyHex: found.pubkeyHex,
+        passkeys: found.passkeys,
+        tag,
+        credentialId,
+      },
       readScan: async (text) =>
         readScan(text, {
           ownTag: tag,
@@ -241,18 +253,37 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
-      const reads = await signInChain(tuple)
-      const found = await signIn(reads, assertion)
+      const found = await signIn(await signInChain(tuple), assertion)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: await holdsOtherAccount(
           held.map((other) => other.address.toString()),
           found,
-          reads.deriveAddress,
+          deriveAddress,
         ),
         ...(found.tag && { tag: found.tag }),
         name: found.name,
-        open: (tag) => open(tuple, found, assertion.credentialId, tag),
+        open: (tag) => open(tuple, found, tag, assertion.credentialId),
+      }
+    },
+    /** The account a sign-in kept: its key derives it again, and it opens without the chain. */
+    async reopen(kept: KeptAccount): Promise<FoundAccount> {
+      const tuple = await chain.oxideTuple.read()
+      const msk = Fr.fromHexString(kept.msk)
+      const derived = await deriveAddress(msk, kept.passkeys)
+      if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
+        throw new WalletError("account.unlockFailed", "the kept key derives another account")
+      const held = await wallet.pxe.getRegisteredAccounts()
+      const { pubkeyHex, passkeys, tag, credentialId } = kept
+      return {
+        stale: await holdsOtherAccount(
+          held.map((other) => other.address.toString()),
+          { msk, address: derived, passkeys },
+          deriveAddress,
+        ),
+        tag,
+        name: () => undefined,
+        open: (named) => open(tuple, { msk, pubkeyHex, passkeys }, named, credentialId),
       }
     },
   }

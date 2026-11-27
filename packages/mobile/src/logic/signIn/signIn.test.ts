@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { afterSignIn, asked, asking, IDLE, rememberedTag, settle } from "./signIn.ts"
+import type { WalletState } from "../engineClient/engineClient.ts"
+import { afterSignIn, asked, asking, IDLE, keptDue, rememberedTag, settle } from "./signIn.ts"
 
 const REFUSED = { code: "account.unlockFailed", refusal: { name: "NoWallet", message: "No." } }
 
@@ -60,4 +61,20 @@ test("a sign-in counts as asked from the ask until an account opens or none was 
   assert.equal(asked(afterSignIn({ ok: false, failure: REFUSED })), true)
   assert.equal(asked(afterSignIn({ ok: true, value: { address: "0x1" } })), false)
   assert.equal(asked(IDLE), false)
+})
+
+test("the kept account opens once the page holds no account and runs no sign-in", () => {
+  const ready = { wallet: "ready" } as WalletState
+  assert.equal(keptDue("due", ready, IDLE), true)
+  // The page has not posted a state yet, or iOS or Android just ended it.
+  assert.equal(keptDue("due", undefined, IDLE), false)
+  // Its turn has begun, or ended: once per page.
+  assert.equal(keptDue("opening", ready, IDLE), false)
+  assert.equal(keptDue("over", ready, IDLE), false)
+  const signedIn = { ...ready, account: { address: "0x1", tag: "ada" } } as WalletState
+  assert.equal(keptDue("due", signedIn, IDLE), false)
+  const signingIn = { ...ready, signIn: { step: "finding", since: 1 } } as WalletState
+  assert.equal(keptDue("due", signingIn, IDLE), false)
+  // A passkey sheet is up.
+  assert.equal(keptDue("due", ready, asking(1, "cred")), false)
 })
