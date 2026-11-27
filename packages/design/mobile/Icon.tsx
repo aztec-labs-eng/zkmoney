@@ -32,6 +32,7 @@ const glyphs = {
   "settings": phoneIcons.settings,
   "eye-off": icons["eye-off"],
   "person": redesignIcons.user,
+  "users": redesignIcons.users,
   "check": redesignIcons["check-bold"],
   "clock": icons.clock,
   "clock-outline": icons["clock-outline"],

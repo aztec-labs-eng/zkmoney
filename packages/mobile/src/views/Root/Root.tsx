@@ -38,6 +38,8 @@ import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
+import { SendSheet } from "../SendSheet/SendSheet"
+import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
@@ -106,6 +108,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [scanning, setScanning] = useState(false)
   /** Receive's sheet: who the funds come from, then Add money's token. */
   const [receiving, setReceiving] = useState<"whom" | "addFunds">()
+  /** Send's sheet: who the funds go to. */
+  const [sending, setSending] = useState(false)
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -146,6 +150,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setMenu(false)
     setScanning(false)
     setReceiving(undefined)
+    setSending(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -175,6 +180,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const onSignOut = async () => {
     setMayAskEarly(false)
     setReceiving(undefined)
+    setSending(false)
     setSignIn(IDLE)
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))
@@ -215,7 +221,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     screen.name === "home"
       ? backAction(where, {
           menu,
-          sheet: !!(paying || detail || scanning || receiving),
+          sheet: !!(paying || detail || scanning || receiving || sending),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -277,6 +283,18 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       }}
       onClose={() => setReceiving(undefined)}
     />
+  ) : account && sending ? (
+    <SendSheet
+      onYourself={() => {
+        setSending(false)
+        open("withdraw")
+      }}
+      onSomeoneElse={() => {
+        setSending(false)
+        openSend()
+      }}
+      onClose={() => setSending(false)}
+    />
   ) : account && receiving === "addFunds" ? (
     <AddFundsSheet
       engine={engine}
@@ -324,7 +342,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         onRequest={openRequest}
         onDetail={setDetail}
         onAction={(action) => {
-          if (action === "send") openSend()
+          if (action === "send") setSending(true)
           else if (action === "receive") setReceiving("whom")
           else if (action === "scan") setScanning(true)
           else if (action === "contacts") openContacts()
@@ -392,7 +410,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   send={page.send}
                   payment={paymentRow(payment, account?.activity, Date.now())}
                   onReceive={() => setReceiving("whom")}
-                  onSend={() => openSend()}
+                  onSend={() => setSending(true)}
                   onOpen={setDetail}
                   onViewAll={() => open("activity")}
                 />
@@ -409,6 +427,13 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   onPick={(tag) => pay({ kind: "tag", tag })}
                   onAll={openContacts}
                   initialQuery={sendQuery}
+                />
+              )}
+              {holds === "withdraw" && account && (
+                <WithdrawScreen
+                  engine={engine}
+                  onBack={() => open("wallet")}
+                  onSend={(address) => pay({ kind: "address", address })}
                 />
               )}
               {holds === "request" && account && (

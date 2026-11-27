@@ -31,7 +31,11 @@ import {
   stageIdentity,
   syncCatchUp,
   task,
+  tokenMetadata,
+  trackerRails,
   UpgradeActivity,
+  withdrawalReads,
+  type AddressScreener,
   type BalanceEntry,
   type DepositTokensConfig,
   type Page,
@@ -61,7 +65,11 @@ import {
 } from "@obsidion/wallet-features/flows/feedSources"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import {
+  rescanWithdrawals,
+  withdrawalRescan,
+  type WithdrawAuth,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type {
   ObsidionAccount,
   ObsidionWallet,
@@ -109,8 +117,13 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `deposits` names and orders the tokens a deposit address takes, as the profile lists them.
+ * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
  */
-export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "assets" | "portals">) {
+export function mobilePage(
+  page: Page,
+  deposits: Pick<DepositTokensConfig, "assets" | "portals">,
+  screener: AddressScreener,
+) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
     {},
@@ -124,11 +137,12 @@ export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "asse
     },
     page.chain,
   )
-  // The page makes no withdrawals, so the tracker has none to read.
-  const noRails = keyedService<[], TrackerRails | null>(
+  // The page makes no bridge-out, so the tracker follows no bridge.
+  const rails = keyedService<[], TrackerRails | null>(
     "withdrawalRails",
     { retry: "manual" },
-    async () => null,
+    async (_args, _inputs, signal) =>
+      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
   )
   const speedupEstimator = pageSpeedupEstimator(wallet, config)
   return {
@@ -139,8 +153,12 @@ export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "asse
       ...page.chain,
       holdings: reads.holdings,
       savingsPrices: reads.savingsPrices,
-      withdrawalRails: () => noRails(),
+      withdrawalRails: () => rails(),
+      ...withdrawalReads(page.chain.l1Client, query),
+      // Only a withdrawal's finalize by hand or a swap's recovery reads it, and the page runs neither.
+      teeSignerOfToken: refuse("token co-signer"),
     },
+    screener,
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
@@ -329,10 +347,23 @@ const mobileFront =
       txState: broadcastState,
       now: page.now,
     })
+    // A sign-out deletes the page's records, so each Session rebuilds the account's withdrawals.
+    const rescan = rescanWithdrawals({
+      store: core.withdrawals,
+      deployment: () => page.chain.oxideTuple.read(),
+      l1Symbol: async (address) => (await tokenMetadata(page, address)).symbol,
+      wake: () => void core.wake(core.withdrawalTracker),
+      readExecutor: page.chain.withdrawalExecutorAt,
+      chain: page.chain,
+      // The page bridges no withdrawal to another chain.
+      chainName: () => undefined,
+    })
     const stops: (() => void)[] = []
     return {
       tasks: [
         scan.task,
+        // The page holds no Savings, so Main is the only token to read.
+        withdrawalRescan({ wallet: core.wallet, account, token }, rescan, async () => []),
         deposits.check,
         deposits.scan,
         deposits.claim,

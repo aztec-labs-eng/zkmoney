@@ -37,6 +37,8 @@ import type {
   QueuedPayment,
   ScanReading,
   SignInStep,
+  WithdrawQuote,
+  WithdrawTo,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
@@ -70,6 +72,8 @@ export interface OpenedAccount extends Payments {
   running: ReadonlyStore<readonly OperationRecord[]>
   /** The Session's Stores and payments that the app reaches by name. */
   bridged: BridgedSession
+  /** What a withdrawal to an address costs, and whether the account sent there before. */
+  quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /** Stops the account's Session: its Tasks write no more. */
@@ -137,7 +141,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 7
+const PROTOCOL: ProtocolVersion = 8
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -261,9 +265,24 @@ export function createEngine(deps: EngineDeps): Engine {
       void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
       const { flow, run } = held.bridged.payments[kind]
-      const { amount, tag: typed } = params as { amount: string; tag?: unknown }
+      const {
+        amount,
+        tag: typed,
+        address,
+      } = params as {
+        amount: string
+        tag?: unknown
+        address?: unknown
+      }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
-      deps.payment.hear({ kind: "begin", work: kind, flow, amount, ...(tag && { tag }) })
+      deps.payment.hear({
+        kind: "begin",
+        work: kind,
+        flow,
+        amount,
+        ...(tag && { tag }),
+        ...(typeof address === "string" && { address }),
+      })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
       const handed = new AbortController()
       // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
@@ -303,7 +322,11 @@ export function createEngine(deps: EngineDeps): Engine {
             contacts: held.contacts.list,
             deposits: held.deposits.list,
           },
-          actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
+          actions: {
+            send: payment(held, "send"),
+            createPaylink: payment(held, "createPaylink"),
+            withdraw: payment(held, "withdraw"),
+          },
         }
       )
     },
@@ -420,6 +443,7 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     async queueAction(params) {
       const { queued } = signedIn()
       if (params.action === "forget") {

@@ -34,6 +34,7 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
+import { quoteWithdrawal } from "./withdraw"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -198,7 +199,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         prepare: connected,
         tag,
         networkId: wallet.networkId,
+        screener: ctx.page.screener,
+        decimals,
       }),
+      quoteWithdrawal: (to) =>
+        quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),
       address: recipient.toString(),
       tag,
       readScan: async (text) =>

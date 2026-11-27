@@ -57,7 +57,7 @@ export type PaymentRunningStep =
  * no payment.
  */
 export interface PaymentRun {
-  /** The request that pays: a send to a name, or a paylink. */
+  /** The request that pays: a send to a name, a paylink, or a withdrawal. */
   kind: BusyWork
   /** The `flow` of the Operation the payment records. */
   flow: string
@@ -65,6 +65,8 @@ export interface PaymentRun {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */
@@ -97,6 +99,8 @@ export interface QueuedPayment {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
 }
 
 export interface PaymentRequests {

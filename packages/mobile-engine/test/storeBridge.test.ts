@@ -35,6 +35,7 @@ function session() {
     actions: {
       send: async () => ({ txHash: "0x1" }),
       createPaylink: async () => ({ txHash: "0x2", url: "https://wallet.test/link#a" }),
+      withdraw: async () => ({ txHash: "0x3" }),
     },
   }
   return { operations, paymentRun, bridged }

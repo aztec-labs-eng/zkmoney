@@ -19,6 +19,7 @@ import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
+import type { WithdrawRequests } from "./protocol/withdraw"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
 export type * from "./protocol/account"
@@ -31,6 +32,7 @@ export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/scan"
 export type * from "./protocol/stores"
+export type * from "./protocol/withdraw"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -41,9 +43,9 @@ export type * from "./protocol/stores"
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
- * the `deposits` Store.
+ * the `deposits` Store. Version 8 adds the withdrawal: `withdraw` and `quoteWithdrawal`.
  */
-export type ProtocolVersion = 7
+export type ProtocolVersion = 8
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -108,6 +110,7 @@ export interface EngineRequests
     PrefsRequests,
     ScanRequests,
     StoreRequests,
+    WithdrawRequests,
     BridgedActions {}
 
 export type EngineMethod = keyof EngineRequests

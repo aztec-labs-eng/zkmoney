@@ -15,6 +15,7 @@ import type {
   WalletState,
 } from "../engineClient/engineClient.ts"
 import type { EnginePayment } from "../payment/payment.ts"
+import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -163,7 +164,8 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
   const pay = async (
     kind: BusyWork,
     { amount, note }: { amount: string; note?: string },
-    tag: string | undefined,
+    /** Whom it pays: a tag, a withdrawal's address, or nobody for a paylink. */
+    to: { tag?: string; address?: string },
     listed: (at: number, id: number) => ActivityItem,
     /** A paylink's link, which the payment carries from its start, as the page's does. */
     link?: (id: number) => string,
@@ -175,14 +177,14 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       refuse("tx.failed", "the demo account holds less than that")
     paying = true
     const id = ++made
-    const about = { kind, amount, ...(tag && { tag }), ...(link && { url: link(id) }) }
+    const about = { kind, amount, ...to, ...(link && { url: link(id) }) }
     for (const [running, ms] of STEPS) {
       step({ ...about, step: running, since: clock.now() })
       await clock.wait(ms)
     }
-    if (tag === FAILING_TAG) {
+    if (to.tag === FAILING_TAG) {
       paying = false
-      const failure = { code: "tx.failed", detail: `the demo fails every payment to @${tag}` }
+      const failure = { code: "tx.failed", detail: `the demo fails every payment to @${to.tag}` }
       step({ ...about, step: "failed", since: clock.now(), during: "sending", failure })
       throw new Refusal(failure)
     }
@@ -224,7 +226,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     async send(payment) {
       const payee = PEOPLE.find((p) => p.tag === demoTag(payment.tag))
       if (!payee) refuse("contact.unregistered", `nobody in the demo is @${payment.tag}`)
-      const { txHash } = await pay("send", payment, payee.tag, (ts, id) => ({
+      const { txHash } = await pay("send", payment, { tag: payee.tag }, (ts, id) => ({
         id: `demo-sent-${id}`,
         ts,
         direction: "out",
@@ -242,7 +244,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       const { txHash, id } = await pay(
         "createPaylink",
         payment,
-        undefined,
+        {},
         (ts, id) => ({
           id: `demo-link-${id}`,
           ts,
@@ -260,6 +262,22 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
         (id) => demoLink("paylink", id),
       )
       return { txHash, url: demoLink("paylink", id) }
+    },
+    // The demo has sent nowhere before, so every address is a first.
+    quoteWithdrawal: async () => ({ valid: true, fee: "50000000000000000", firstTime: true }),
+    async withdraw({ amount, address }) {
+      const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
+        id: `demo-withdrawal-${id}`,
+        ts,
+        direction: "out",
+        pending: false,
+        title: shortAddress(address),
+        amount: figureOf(amount, "-"),
+        kind: "withdrawal",
+        state: "success",
+        address,
+      }))
+      return { txHash }
     },
     createRequestLink: async () => ({ url: demoLink("request", ++made) }),
     // The demo keeps nothing past the app's life, so a restart drops no queued payment.
