@@ -139,7 +139,8 @@ export interface NotificationSources extends BridgeSources {
   operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
   /**
    * Every source above has loaded, so an entry missing from the list is gone, and the history replay
-   * is in, so an entry listed later is new.
+   * is in, so an entry listed later is new. A failed read of the backup adds counts as loaded: the
+   * bell lists the rest without them.
    */
   loaded: boolean
 }
