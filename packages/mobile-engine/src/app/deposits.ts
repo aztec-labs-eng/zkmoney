@@ -3,7 +3,11 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  activeCapacityKey,
+  admitDeposit,
   depositAmounts,
+  depositCapacityStore,
+  depositValuation,
   depositArrivalMinutes,
   depositArrivalSeconds,
   depositExitOffer,
@@ -14,7 +18,11 @@ import {
   loadDepositDisplayFacts,
   loadDepositTokens,
   loadRecords,
+  readL1DepositTokenBalance,
   settlementOf,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
+  type DepositTokens,
   type ReadonlyStore,
   type Session,
   type SipaDeposit,
@@ -23,17 +31,22 @@ import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/Deposit
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { recoverDeposit } from "@obsidion/wallet-features/flows/deposit/sipaRecovery"
+import {
+  runFundingPreflight,
+  UNKNOWN_CAPACITY,
+} from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { formatUnits, getAddress, type Hex } from "viem"
+import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type {
   DepositExit,
   DepositOffer,
   DepositStage,
   DepositToken,
   EngineDeposit,
+  WalletFunding,
   RecordsView,
 } from "../protocol"
 
@@ -130,6 +143,47 @@ export function shownUnfunded(
     ?.sipaAddress
 }
 
+/** Whether the portal takes `sentAtomic` of `token` sent to a deposit address, fee included. */
+export function admitSend(
+  token: DepositTokenOption,
+  tokens: Pick<DepositTokens, "offered">,
+  facts: Pick<DepositDisplayFacts, "fee" | "txAmountCap">,
+  sentAtomic: bigint,
+) {
+  const one = parseUnits("1", token.decimals)
+  return admitDeposit(
+    {
+      token,
+      depositFeeAtomic: parseUnits(facts.fee, token.decimals),
+      txAmountCap: facts.txAmountCap,
+      minimumAtomic: one,
+    },
+    {
+      landedAtomic: sentAtomic,
+      gross: {
+        atomic: sentAtomic,
+        decimals: token.decimals,
+        valuation: depositValuation(token, tokens),
+      },
+    },
+  )
+}
+
+/** What a wallet may send of `token`, fee included: the least lands one whole coin. */
+export function sendLimits(
+  token: DepositTokenOption,
+  tokens: Pick<DepositTokens, "offered">,
+  facts: Pick<DepositDisplayFacts, "fee" | "txAmountCap">,
+): DepositOffer["send"] {
+  const least = parseUnits(facts.fee, token.decimals) + parseUnits("1", token.decimals)
+  const most = admitSend(token, tokens, facts, 0n).maxLandedAtomic
+  return {
+    fee: facts.fee,
+    min: formatUnits(least, token.decimals),
+    ...(most !== undefined && { max: formatUnits(most, token.decimals) }),
+  }
+}
+
 /** A plain deposit's recovery refunds no registration. */
 const NO_REGISTRATION = { confirmed: async () => {} }
 
@@ -138,6 +192,10 @@ export interface AccountDeposits {
   address(token: string): Promise<DepositOffer>
   /** Sends the deposit at `address` out to the connected wallet `from`. */
   recover(address: string, from: string): Promise<{ hash: string }>
+  /** What the connected wallet `account` holds of `token`. */
+  walletBalance(token: string, account: string): Promise<{ amount: string }>
+  /** Sends from the connected wallet to the shown deposit address. Settles once Ethereum confirms it. */
+  fund(funding: WalletFunding): Promise<{ hash: string }>
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
 
@@ -152,6 +210,12 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       .depositAddress(tag)
       .then(({ address }) => address)
       .finally(() => (deriving = undefined)))
+  const offered = async (token: string) => {
+    const tokens = await loadDepositTokens(page)
+    const picked = tokens.offered.find((t) => t.address.toLowerCase() === token.toLowerCase())
+    if (!picked) throw new WalletError("invariant", `no deposit takes ${token}`)
+    return { tokens, picked }
+  }
   return {
     async tokens() {
       const { offered } = await loadDepositTokens(page)
@@ -163,9 +227,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       }))
     },
     async address(token) {
-      const tokens = await loadDepositTokens(page)
-      const picked = tokens.offered.find((t) => t.address.toLowerCase() === token.toLowerCase())
-      if (!picked) throw new WalletError("invariant", `no deposit takes ${token}`)
+      const { tokens, picked } = await offered(token)
       const row = settlementOf(tokens, picked)
       // Reads first: a failed read leaves no derived address unseen.
       const [facts, grid, tuple] = await Promise.all([
@@ -185,6 +247,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         min: MINIMUM_DEPOSIT,
         max: usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals)),
         minutes: depositArrivalMinutes(seconds),
+        send: sendLimits(picked, tokens, facts),
       }
     },
     async recover(address, from) {
@@ -198,6 +261,37 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         from: from as Hex,
       })
       return { hash }
+    },
+    async walletBalance(token, account) {
+      const { raw } = await readL1DepositTokenBalance(account as Address, token as Address, page)
+      const { picked } = await offered(token)
+      return { amount: formatUnits(raw, picked.decimals) }
+    },
+    async fund({ address, token, amount, fee, from, walletName }) {
+      const { tokens, picked } = await offered(token)
+      const facts = await loadDepositDisplayFacts(page, picked)
+      const admission = admitSend(picked, tokens, facts, parseUnits(amount, picked.decimals))
+      // The form keeps the amount within the limits the offer named.
+      if (admission.problem) throw new WalletError("invariant", `deposit ${admission.problem}`)
+      const capacity = depositCapacityStore(page, await activeCapacityKey(page, picked.settlesIn))
+      const { txHash } = await session.fundDeposit({
+        target: { address: getAddress(address), name: tag },
+        amountDisplay: amount,
+        from: from as Hex,
+        walletName,
+        tokenSymbol: picked.symbol,
+        token: picked,
+        preflight: (fresh) =>
+          runFundingPreflight({
+            store: capacity,
+            required: admission.required,
+            unknownCapacity: UNKNOWN_CAPACITY,
+            shownFee: fee,
+            freshFee: fresh.feeDisplay,
+            now: page.now,
+          }),
+      })
+      return { hash: txHash }
     },
     // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches;
     // the wall clock moves a sweep past its stuck time.

@@ -17,6 +17,23 @@ export interface DepositOffer {
   max: string
   /** Whole minutes until a deposit sent now is in the wallet. */
   minutes: number
+  /**
+   * The fee, and the least and most a wallet may send, fee included: decimal strings of the token.
+   * `max` is absent while the limit is unknown.
+   */
+  send: { fee: string; min: string; max?: string }
+}
+
+/** A send from the connected wallet to a deposit address the app shows. */
+export interface WalletFunding {
+  address: string
+  token: string
+  /** What leaves the wallet, fee included: a decimal string of the token. */
+  amount: string
+  /** The fee the app showed, as `DepositOffer.send.fee`: a new fee stops the send. */
+  fee: string
+  from: string
+  walletName: string
 }
 
 /** Where a deposit to one of the account's addresses stands. */
@@ -57,4 +74,8 @@ export interface DepositRequests {
    * Ethereum confirms it.
    */
   recoverDeposit: { params: { address: string; from: string }; result: { hash: string } }
+  /** What the connected wallet `account` holds of `token`: a decimal string. */
+  walletBalance: { params: { token: string; account: string }; result: { amount: string } }
+  /** Sends from the connected wallet, which pays the gas. Settles once Ethereum confirms it. */
+  fundDeposit: { params: WalletFunding; result: { hash: string } }
 }

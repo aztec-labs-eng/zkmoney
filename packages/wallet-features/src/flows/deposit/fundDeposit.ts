@@ -29,6 +29,12 @@ import {
   type L1Exits,
   type PageChainConfig,
   type WalletPlatform,
+  type Page,
+  type DepositTokenFacts,
+  l1PublicClient,
+  loadDepositDisplayFacts,
+  readL1DepositTokenBalance,
+  tokenMetadata,
 } from "@obsidion/front-core/headless"
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
@@ -299,4 +305,27 @@ export async function fundDeposit(
     })
   onStage("done")
   return { txHash, address, name }
+}
+
+/** A Session's `fundDeposit`: sends from `page`'s connected wallet to one of `deposits`. */
+export function pageFundDeposit(
+  page: Page & DepositTokenFacts,
+  deposits: FundDepositDeps["deposits"],
+  wakeBroadcasts: () => void,
+): (params: FundDepositParams) => ReturnType<typeof fundDeposit> {
+  const { config } = page
+  return (params) =>
+    fundDeposit(params, {
+      deposits,
+      wakeBroadcasts,
+      tuple: () => page.chain.oxideTuple.read(),
+      config,
+      publicClient: l1PublicClient(config),
+      pace: page.pace,
+      tokenMetadata: (token) => tokenMetadata(page, token),
+      displayFacts: (token) => loadDepositDisplayFacts(page, token),
+      balance: (account, token) => readL1DepositTokenBalance(account, token, page),
+      l1Clients: (chainId, from) => page.platform.l1Wallet.clients(chainId, from),
+      desktop: page.platform.l1,
+    })
 }
