@@ -2,8 +2,7 @@ name: CI — pnpm store
 
 # Writes the pnpm store cache that jobs on hosted runners restore (.github/actions/setup-pnpm). It
 # is the cache's only writer there, so the cache under a lockfile's key holds every package of that
-# lockfile, with git dependencies already built. It runs where an input of the store changes: on
-# main, and on a pull request, whose cache only that pull request reads.
+# lockfile, with git dependencies already built. Only main writes it; a pull request reads main's.
 
 on:
   workflow_dispatch:
@@ -14,28 +13,20 @@ on:
       - ".github/workflows/ci-pnpm-store.yml"
       - ".github/actions/setup-pnpm/**"
       - ".github/scripts/setup-pnpm.sh"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "pnpm-lock.yaml"
-      - ".github/workflows/ci-pnpm-store.yml"
-      - ".github/actions/setup-pnpm/**"
-      - ".github/scripts/setup-pnpm.sh"
 
 permissions:
   contents: read
 
 concurrency:
-  group: pnpm-store-${{ github.ref }}
+  group: pnpm-store
   cancel-in-progress: true
 
 jobs:
   write:
     name: Write the pnpm store
     runs-on: ubuntu-24.04
-    if: >-
-      github.event_name != 'pull_request' || !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    # A dispatch from another branch would write a cache that only that branch reads.
+    if: github.ref == 'refs/heads/main'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
