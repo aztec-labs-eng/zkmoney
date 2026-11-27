@@ -88,12 +88,6 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
         }}
       >
         <FactBox facts={facts} />
-        {/* Above the steps, so it shows without scrolling. */}
-        {links > 0 && (
-          <InfoBox title={links === 1 ? copy.links.one : fmt(copy.links.many, { count: links })}>
-            {links === 1 ? copy.links.oneDetail : copy.links.manyDetail}
-          </InfoBox>
-        )}
         <NextSteps
           title={copy.next}
           steps={[
@@ -105,6 +99,11 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
             },
           ]}
         />
+        {links > 0 && (
+          <InfoBox title={links === 1 ? copy.links.one : fmt(copy.links.many, { count: links })}>
+            {links === 1 ? copy.links.oneDetail : copy.links.manyDetail}
+          </InfoBox>
+        )}
       </SheetShell>
     </>
   )
