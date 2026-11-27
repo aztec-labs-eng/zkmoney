@@ -12,10 +12,7 @@ import { WalletPill } from "../../parts/flow/WalletPill/WalletPill"
 import type { Coin, PickerNetwork } from "../../parts/flow/NetworkCoinPicker/NetworkCoinPicker"
 import { settleStep, useFlowSteps } from "../../parts/flow/useFlowSteps"
 import { ModalSteps } from "../../parts/Modal"
-import {
-  lastDepositNetwork,
-  rememberDepositNetwork,
-} from "../../../platform/storage/lastDepositNetwork"
+import { lastNetwork, rememberNetwork } from "../../../platform/storage/lastNetwork"
 import { useSession } from "../../../session/session"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import {
@@ -177,7 +174,7 @@ export function DepositFlow({
   const [mode, setMode] = useState<PickerMode>("start")
   // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
-  const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
+  const lastDepositNetwork = lastNetwork(useStore(device).lastDepositNetwork)
 
   const networks: PickerNetwork[] = [
     { chainId: l1ChainId, name: chainName },
@@ -219,7 +216,7 @@ export function DepositFlow({
     intent,
     networks,
     l1ChainId,
-    lastNetwork,
+    lastNetwork: lastDepositNetwork,
     walletChainId,
   })
 
@@ -230,7 +227,7 @@ export function DepositFlow({
     setChainId(nextChain)
     // A payment's network is not a deposit's.
     if (!intro) {
-      rememberDepositNetwork(database, nextChain)
+      rememberNetwork(database, "lastDepositNetwork", nextChain)
     }
     if (!kept) return undefined
     setSymbol(kept.symbol)

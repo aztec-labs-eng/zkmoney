@@ -17,10 +17,11 @@ import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
 import { useWalletPrivacy } from "@obsidion/wallet-features/flows/withdraw/useWalletPrivacy"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
+import { lastNetwork } from "../../../platform/storage/lastNetwork"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { preferredBridgeChain } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { firstWithdrawNetwork } from "@obsidion/wallet-features/withdraw/firstWithdrawNetwork"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
@@ -141,7 +142,7 @@ export function WithdrawMethodScreen({
   start?: WithdrawStart
 }) {
   const session = useSession()
-  const { page } = session
+  const { page, device } = session
   const { config } = page
   // The start holds for the flow's first showing only: closing it ends it.
   const [opening, setOpening] = useState(start)
@@ -161,23 +162,22 @@ export function WithdrawMethodScreen({
     ...routes.map(({ chain }) => chain),
   ]
   const routesKnown = tuple === null || routesRead.status !== "pending"
-  const bridgeStart = preferredBridgeChain(
-    routes.map((route) => route.chain),
-    config.l1ChainId,
-  )
+  const bridgeStart = firstWithdrawNetwork({
+    networks: withdrawChains,
+    l1ChainId: config.l1ChainId,
+    lastNetwork: lastNetwork(useStore(device).lastWithdrawNetwork),
+  })
   const location = useLocation()
   const navigate = useNavigate()
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
   const [flow, setFlow] = useState<WithdrawFlowEntry | undefined>(start?.entry ?? requested)
   const segment = useMatch("/withdraw/:entry")?.params.entry
-  // The bridge entry waits for the routes, so it starts on the first bridge chain.
+  // The bridge entry waits for the routes, so it can start on the network last picked.
   const routed: WithdrawFlowEntry | undefined =
     segment === "fresh"
       ? {}
       : segment === "bridge" && routesKnown
-      ? bridgeStart
-        ? { startChainId: bridgeStart.chainId }
-        : {}
+      ? { startChainId: bridgeStart }
       : segment === "etherfi"
       ? { start: "etherfi" }
       : undefined
@@ -270,7 +270,7 @@ export function WithdrawMethodScreen({
                     title={copy.bridge.title}
                     body={copy.bridge.body}
                     testId="withdraw-bridge-out"
-                    onOpen={() => open("bridge", { startChainId: bridgeStart!.chainId })}
+                    onOpen={() => open("bridge", { startChainId: bridgeStart })}
                   >
                     <span className="ww-deposit-banner__icons">
                       <ChainStack chains={withdrawChains} size={26} />
