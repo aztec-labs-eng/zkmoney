@@ -1,7 +1,6 @@
 import { InfoBox, KeyStatusRow, PrimaryGradientButton, SheetCard } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { KeysHead } from "../KeysHead/KeysHead"
-import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupKey,
@@ -9,7 +8,6 @@ import type {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
-import { useSession } from "../../../../session/session"
 
 /**
  * The user's name for the key and its manager. Signing this session doesn't place a key on this
@@ -22,7 +20,6 @@ const keyDetail = (key: BackupKey): string =>
 /** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, count, add, busy } = screen
-  const { telemetry } = useSession().page.platform
   // Without the redesign the modal lists these keys itself.
   if (!backupPasskeySettingsEnabled)
     return screen.cancelled ? (
@@ -54,10 +51,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
           <PrimaryGradientButton
             title={copy.add}
             isLoading={screen.starting === true || busy}
-            onClick={() => {
-              reportAddTapped(telemetry, add)
-              actions.start("intro")
-            }}
+            onClick={() => actions.start("intro")}
             testId="backup-start"
           />
         </div>

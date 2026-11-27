@@ -33,29 +33,14 @@ function costFact({ funding, fixed }: IntroCost): Fact {
   }
 }
 
-/** A figure still being read shimmers, as a fee being quoted does. */
-const reading = (figure: string) => (
-  <span className="ww-available" aria-busy>
-    {figure}
-  </span>
-)
-
 /** A2: what the add costs and takes, before the first passkey prompt. */
 export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
   const { cost, eta, picker, links, busy } = screen
   const { telemetry } = useSession().page.platform
-  const minutes = eta === undefined ? undefined : Math.ceil(eta / 60)
+  const minutes = Math.ceil(eta / 60)
   const facts: Fact[] = [
-    cost
-      ? costFact(cost)
-      : { label: copy.cost, value: reading(fmt(copy.costValue, { amount: usdFromCents(0n) })) },
-    {
-      label: copy.time,
-      value:
-        minutes === undefined
-          ? reading(fmt(copy.timeValue, { minutes: "-" }))
-          : fmt(copy.timeValue, { minutes }),
-    },
+    ...(cost ? [costFact(cost)] : []),
+    { label: copy.time, value: fmt(copy.timeValue, { minutes }) },
   ]
   return (
     <>
@@ -94,9 +79,7 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
             { label: copy.steps.save },
             { label: copy.steps.approve },
             { label: copy.steps.move },
-            {
-              label: minutes === undefined ? copy.steps.done : fmt(copy.steps.doneIn, { minutes }),
-            },
+            { label: fmt(copy.steps.doneIn, { minutes }) },
           ]}
         />
         {links > 0 && (

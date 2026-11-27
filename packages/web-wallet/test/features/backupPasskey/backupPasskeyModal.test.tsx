@@ -58,6 +58,8 @@ const h = vi.hoisted(() => ({
   deps: undefined as unknown,
   flowDeps: undefined as unknown,
   facts: undefined as unknown,
+  /** Whether the host last asked for the chain's read. */
+  factsActive: false,
   factsRefresh: vi.fn(),
   depsFailures: 0,
   depsBuilt: 0,
@@ -91,7 +93,10 @@ const backupPasskeyDeps = {
   },
 }
 vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts", () => ({
-  useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
+  useBackupEntryFacts: (_session: unknown, active: boolean) => {
+    h.factsActive = active
+    return { facts: h.facts, refresh: h.factsRefresh }
+  },
 }))
 
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
@@ -106,6 +111,7 @@ import {
   type BackupRotations,
   type MemoryBackend,
   type QueryState,
+  type ReadonlyStore,
   type Store,
   type RegistrationPending,
 } from "@obsidion/front-core"
@@ -269,8 +275,18 @@ const readOut = () => !start() && !keysRetry() && rows().length === 0
 let backend: MemoryBackend
 let rotations: BackupRotations
 let rail: Store<QueryState<RegistrationPending | false>>
-/** The release read for the add's funding; pending until a test answers it. */
+/** The release read for the add's funding; read at once unless a test holds it. */
 let release: Store<QueryState<BackupAddRelease>>
+/** How often the host opened the release read. */
+let releaseReads = 0
+let releaseEntry: ReadonlyStore<QueryState<BackupAddRelease>> & { refresh: () => void }
+/** A minute to land and a 10 minute release, or three minutes with Faster's tip. */
+const RELEASE: BackupAddRelease = {
+  landingSeconds: 60,
+  standardEtaSeconds: 600,
+  tippedEtaSeconds: 180,
+  l1SlotSeconds: 12,
+}
 /** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
@@ -288,14 +304,23 @@ beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
-  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending", refreshing: false })
+  releaseReads = 0
+  release = memoryStore<QueryState<BackupAddRelease>>({
+    status: "ready",
+    value: RELEASE,
+    refreshing: false,
+  })
+  releaseEntry = { ...release.readonly, refresh: vi.fn() }
   openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
-    backupAddRelease: () => release.readonly,
+    backupAddRelease: () => {
+      releaseReads++
+      return releaseEntry
+    },
     backupPasskeyDeps,
   })
   localStorage.clear()
@@ -374,28 +399,49 @@ describe("the Passkeys modal's start screens", () => {
     expect(start()).not.toBeNull()
   })
 
-  it("quotes the cost on A2 with no hold, and the time once the release is read", async () => {
+  it("reads the add's cost and time only once A1's Add is tapped", async () => {
+    await mount()
+    expect(h.factsActive).toBe(false)
+    expect(releaseReads).toBe(0)
+    await walkTo("intro")
+    expect(h.factsActive).toBe(true)
+    expect(releaseReads).toBeGreaterThan(0)
+    await act(async () => byTestId("backup-back")!.click())
+    expect(h.factsActive).toBe(false)
+  })
+
+  it("holds Add loading until the cost and time are read, then opens A2 with both", async () => {
     const quote = { total: (7n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 5n }
     h.facts = { ...FACTS, fundingAmount: (21n * DAI) / 10n, quote }
+    release.set({ status: "pending", refreshing: false })
     await mount()
     await walkTo("intro")
+    expect(start()?.disabled).toBe(true)
+    expect(proceed()).toBeNull()
+    await act(async () => release.set({ status: "ready", value: RELEASE, refreshing: false }))
+    expect(proceed()).not.toBeNull()
     expect(text()).toContain(fmt(introCopy.costValue, { amount: "$0.70" }))
     expect(text()).not.toContain(holdCopy.label)
     // A minute to land, a 10 minute release, then two relayer pickups and the sweep's settle.
-    const value = {
-      landingSeconds: 60,
-      standardEtaSeconds: 600,
-      tippedEtaSeconds: 180,
-      l1SlotSeconds: 12,
-    }
-    await act(async () => release.set({ status: "ready", value, refreshing: false }))
     const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * 12
     const minutes = Math.ceil((60 + 600 + tail) / 60)
     expect(text()).toContain(fmt(introCopy.timeValue, { minutes }))
-    // A wait counted from now goes once its refresh fails.
-    const failed = { status: "ready", value, refreshing: false, error: new Error("rpc") } as const
-    await act(async () => release.set(failed))
-    expect(text()).not.toContain(fmt(introCopy.timeValue, { minutes }))
+  })
+
+  it("takes a failed time read to the add's own read failure, whose Try again reads it again", async () => {
+    release.set({ status: "failed", error: new Error("rpc"), refreshing: false })
+    await mount()
+    await walkTo("intro")
+    expect(proceed()).toBeNull()
+    await act(async () => byTestId("backup-entry-retry")!.click())
+    expect(h.factsRefresh).toHaveBeenCalled()
+    expect(releaseEntry.refresh).toHaveBeenCalled()
+    // A wait counted from now goes stale once its refresh fails.
+    await act(async () =>
+      release.set({ status: "ready", value: RELEASE, refreshing: false, error: new Error("rpc") }),
+    )
+    expect(proceed()).toBeNull()
+    expect(byTestId("backup-entry-retry")).not.toBeNull()
   })
 
   it("starts the add from A2 on a phone, which has no picker", async () => {
