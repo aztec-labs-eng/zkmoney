@@ -1,36 +1,56 @@
-import { View } from "react-native"
+import type { ReactNode } from "react"
+import { StyleSheet, View } from "react-native"
+import { Icon } from "./Icon"
 import { Qr } from "./Qr"
 import { Text } from "./Text"
-import { radius, size, space } from "./tokens"
-import { themedStyles } from "./theme"
+import { opacity, radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface QrCardProps {
   /** What a scanner gets. Without one, the card keeps the code's place empty. */
   value?: string
   /** A spinner in the tile's place, while the code is about to change. */
   busy?: boolean
+  /** The code no longer works: it dims, and the title says so in red. */
+  failed?: boolean
   /** What VoiceOver calls the code. */
   label: string
   title: string
   lead: string
+  /** Under the lead, such as Full screen. */
+  action?: ReactNode
+  /** The card's foot, under a hairline. */
+  footer?: ReactNode
 }
 
-/** A code on its white tile, with what to do with it beside it. */
-export function QrCard({ value, busy, label, title, lead }: QrCardProps) {
+/** A code on its white tile, with what to do with it under it. */
+export function QrCard({ value, busy, failed, label, title, lead, action, footer }: QrCardProps) {
   const styles = useStyles()
+  const { color } = usePalette()
   return (
     <View style={styles.card}>
-      <View style={styles.tile}>
-        {value ? (
-          <Qr value={value} size={QR} busy={busy} label={label} />
-        ) : (
-          <View style={styles.empty} />
-        )}
+      <View style={styles.top}>
+        <View style={[styles.tile, failed && styles.failed]}>
+          {value ? (
+            <Qr value={value} size={QR} busy={busy} label={label} />
+          ) : (
+            <View style={styles.empty} />
+          )}
+        </View>
+        <View style={styles.text}>
+          <View style={styles.title}>
+            {failed && <Icon name="alert" size={16} color={color.bad} />}
+            <Text variant="heading" tone={failed ? "bad" : "primary"} align="center">
+              {title}
+            </Text>
+          </View>
+          <Text tone="secondary" align="center">
+            {lead}
+          </Text>
+          {action && <View style={styles.action}>{action}</View>}
+        </View>
       </View>
-      <View style={styles.text}>
-        <Text variant="heading">{title}</Text>
-        <Text tone="secondary">{lead}</Text>
-      </View>
+      {footer && <View style={styles.footer}>{footer}</View>}
     </View>
   )
 }
@@ -39,15 +59,17 @@ export function QrCard({ value, busy, label, title, lead }: QrCardProps) {
 const QR = size.qr - 2 * space[8]
 
 const useStyles = themedStyles(({ color }) => ({
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    padding: space[16],
-    borderRadius: radius[16],
-    backgroundColor: color.tile,
-  },
+  card: { gap: 14, padding: space[16], borderRadius: radius[16], backgroundColor: color.tile },
+  top: { alignItems: "center", gap: space[16] },
   tile: { padding: space[8], borderRadius: radius[12], backgroundColor: color.white },
+  failed: { opacity: opacity.off },
   empty: { width: QR, height: QR },
-  text: { flex: 1, gap: space[8] },
+  text: { alignSelf: "stretch", alignItems: "center", gap: space[6] },
+  title: { flexDirection: "row", alignItems: "center", gap: space[8] },
+  action: { paddingTop: space[4] },
+  footer: {
+    paddingTop: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.divider,
+  },
 }))
