@@ -35,11 +35,8 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # As a writer, the action fills the store from the lockfile and saves it when the job ends.
       - uses: ./.github/actions/setup-pnpm
         with:
           install: "false"
           save-store: "true"
-
-      # `fetch` reads only the lockfile, so the store does not depend on what a job installs.
-      - name: Fill the store from the lockfile
-        run: pnpm fetch
