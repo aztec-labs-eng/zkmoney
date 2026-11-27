@@ -29,7 +29,7 @@ export function ContactsScreen({
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <View style={styles.search}>
-        <TagSearch engine={engine} contacts={all} ownTag={account.tag} onOpen={onOpen} alone />
+        <TagSearch engine={engine} contacts={all} ownTag={account.tag} onOpen={onOpen} />
       </View>
       {contacts?.complete && all.length === 0 ? (
         <EmptyState art="contacts" title={copy.emptyTitle} body={copy.emptyBody} />

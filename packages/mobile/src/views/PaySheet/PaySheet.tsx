@@ -56,7 +56,14 @@ import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
-export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
+export type PayTo =
+  | {
+      kind: "tag"
+      tag: string
+      /** What the sheet opens with: the dollars of a send typed into the search. */
+      amount?: string
+    }
+  | { kind: "link" }
 
 interface Props {
   engine: EngineClient
@@ -109,7 +116,7 @@ export function PaySheet({
   const working = askedAt !== undefined && !replied
   /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
   const attempt = useRef(0)
-  const [amount, setAmount] = useState("")
+  const [amount, setAmount] = useState(to.kind === "tag" ? to.amount ?? "" : "")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()

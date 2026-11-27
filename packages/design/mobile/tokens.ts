@@ -303,6 +303,8 @@ export const motion = {
   noticeSweep: 1600,
   /** A GlyphShimmer's light crossing a figure, at an even pace and with no rest, as the web's. */
   glyphShimmer: 1400,
+  /** The top bar's search opening over the page, and closing. */
+  search: 250,
 } as const
 
 /** How a motion eases, as a cubic Bézier curve's control points. */
