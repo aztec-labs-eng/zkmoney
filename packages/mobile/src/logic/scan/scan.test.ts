@@ -56,7 +56,11 @@ test("the reader's reason, or a failed request, is a problem the scanner words",
     problem: "ownTag",
   })
   const failed: EngineReply<"readScan"> = { ok: false, failure: { code: "wallet.notReady" } }
-  assert.deepEqual(afterScan(failed, []), { kind: "problem", problem: "failed" })
+  assert.deepEqual(afterScan(failed, []), {
+    kind: "problem",
+    problem: "failed",
+    failure: { code: "wallet.notReady" },
+  })
 })
 
 test("the camera waits for an answer, scans once granted, then asks again or points to Settings", () => {

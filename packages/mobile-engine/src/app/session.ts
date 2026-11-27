@@ -48,6 +48,8 @@ import {
   type Transaction,
 } from "@obsidion/front-core/headless"
 import { refuse } from "../platform/mobilePlatform"
+import { markWalletOpened } from "../platform/walletStore"
+import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
@@ -350,6 +352,13 @@ const mobileFront =
         operations.settle,
         operations.interruptedSweep,
         fees.refuels,
+        walletOpenedReport({
+          account,
+          database: core.deps.database,
+          now: page.now,
+          telemetry: page.platform.telemetry,
+          markWalletOpened,
+        }),
       ],
       named: {
         registrationDetection: task("registrationDetection", {

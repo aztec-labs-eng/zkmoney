@@ -12,6 +12,7 @@ export const copy = {
   backgrounds: { flat: "Flat", film: "Film", fine: "Fine" } satisfies Record<Background, string>,
   privacy: "Privacy",
   hideBalance: "Hide balance",
+  usageData: "Share usage data",
   /** The switch, by how the phone checks its owner. */
   unlock: {
     faceID: "Unlock with Face ID",

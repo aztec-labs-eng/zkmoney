@@ -17,6 +17,7 @@ import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ReportRequests } from "./protocol/reports"
 import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
@@ -29,6 +30,7 @@ export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
+export type * from "./protocol/reports"
 export type * from "./protocol/scan"
 export type * from "./protocol/stores"
 
@@ -55,6 +57,11 @@ export interface EngineFailure {
   passkeyWritten?: true
   /** A request to the network got no answer: the phone is offline, or the network too slow. */
   unreachable?: true
+  /**
+   * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
+   * failure that is no fault to report: a closed sheet, a refusal, or a network out of reach.
+   */
+  report?: string
 }
 
 export interface EngineAccount extends SignedInAccount {
@@ -106,6 +113,7 @@ export interface EngineRequests
     DepositRequests,
     PasskeyCreationRequests,
     PrefsRequests,
+    ReportRequests,
     ScanRequests,
     StoreRequests,
     BridgedActions {}

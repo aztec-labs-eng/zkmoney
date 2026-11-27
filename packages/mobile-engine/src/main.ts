@@ -1,4 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
+import { bestEffort } from "@obsidion/core/errors"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
@@ -10,6 +11,7 @@ import {
   nativeHold,
   nativeHost,
   nativeKeeper,
+  nativeRelease,
   nativeSign,
   nativeStoreKey,
   nativeStores,
@@ -18,14 +20,20 @@ import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
 import { removePageData } from "./platform/pageStores"
 import { pagePrefs } from "./platform/prefs"
+import { pageUsage } from "./platform/usage"
 
 declare const __PAGE_BUILD__: string
 declare const __AZTEC_MAJOR__: string
 declare const __PASSKEY_RP_ID__: string
 
 // A function, so the page's stores are built here and are not module state.
-function openPage() {
+async function openPage() {
   const config = readEngineConfig(import.meta.env)
+  // What the app is, which every event and report names. The app answers at once; a page it does
+  // not answer sends nothing.
+  const release = nativeRelease(window)
+  const usage = pageUsage(config.usageUrl, release && (await bestEffort("unknown", release())))
+  const origin = location.origin
   const pace = createPace()
   // The app says when it leaves the foreground: iOS suspends the web view with it.
   const lifecycle = createLifecycle(pace, nativeHold(window))
@@ -43,7 +51,16 @@ function openPage() {
     boot: () =>
       bootWallet(
         config,
-        { now, pace, visible, rpId: __PASSKEY_RP_ID__, sign: nativeSign(window), payment },
+        {
+          now,
+          pace,
+          visible,
+          rpId: __PASSKEY_RP_ID__,
+          sign: nativeSign(window),
+          payment,
+          usage,
+          origin,
+        },
         { prove, storeKey },
       ),
     lifecycle,
@@ -57,6 +74,8 @@ function openPage() {
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),
     prefs: pagePrefs(),
     payment,
+    usage,
+    origin,
   })
   const view = document.getElementById("state")
   const post = nativeHost(window)
@@ -67,4 +86,4 @@ function openPage() {
   })
 }
 
-openPage()
+void openPage()
