@@ -161,9 +161,10 @@ describe("POST /events", () => {
         props: {
           duration_ms: 1234.6, // rounded server-side
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           unknown_key: "anything", // key not in the schema
+          email_locked: false, // an older build's key, no longer in the schema
           stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
           reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
           action: "smuggledtag", // allowlisted key, out-of-enum value
@@ -180,7 +181,7 @@ describe("POST /events", () => {
         properties: {
           duration_ms: 1235,
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           platform: "web",
           app_version: "dev",

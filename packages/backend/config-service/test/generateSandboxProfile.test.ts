@@ -33,7 +33,6 @@ const ADMIN_ACCOUNT = L2("a")
 const ACCOUNT_FACTORY = "0x1111111111111111111111111111111111111111"
 const GIT_SHA = "e".repeat(40)
 const PORTAL = "0x4444444444444444444444444444444444444444"
-const VKEY_HASH = L2("f")
 
 const POLICY_MANIFEST = {
   version: 2,
@@ -90,7 +89,6 @@ function envelopeDoc(): any {
       paylinkEmail: { classId: classIdOf("paylinkEmail") },
       obsidionAccountAlpha: { classId: classIdOf("obsidionAccountAlpha") },
     },
-    vkeys: { zkJwtVkeyHash: VKEY_HASH },
   }
 }
 
@@ -268,10 +266,6 @@ describe("sandbox profile document", () => {
       const entry = contracts[name]
       expect(entry && isL2ContractEntry(entry) && entry.classId).toMatch(/^0x[0-9a-f]{64}$/)
     }
-  })
-
-  it("carries the envelope's vkeys, matching what the fleet compiled", async () => {
-    expect(liveVersion(await build()).vkeys).toEqual({ zkJwtVkeyHash: VKEY_HASH })
   })
 
   it("carries every endpoint in the version, so it stands alone", async () => {

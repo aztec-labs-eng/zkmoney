@@ -375,9 +375,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   code: enumOf(
     "tag_taken",
     "tag_mismatch",
-    "signin_cancelled",
-    "signin_timeout",
-    "popup_blocked",
     "wallet_locked",
     "wallet_not_ready",
     "passkey_no_key_material",
@@ -499,7 +496,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
-  email_locked: BOOL,
   enclave_ms: INT,
   // backup_add_tapped: the backup screen the add was tapped on.
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),

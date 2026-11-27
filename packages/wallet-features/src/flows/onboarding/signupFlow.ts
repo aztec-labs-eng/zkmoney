@@ -113,7 +113,7 @@ import {
 } from "./signupTransition"
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
-const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/
+const PASSKEY_STEP_CODE = /^passkey_/
 const CREATE_PASSKEY: PasskeyAttemptContext = { ceremony: "create", flow: "onboarding" }
 const REUSE_PASSKEY: PasskeyAttemptContext = { ceremony: "sign_in", flow: "onboarding" }
 /** How long an earned-price replacement waits on the old address's broadcast. */
