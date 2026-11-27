@@ -6,7 +6,7 @@
  */
 import { beforeEach, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { memoryStore, type ServiceState } from "@obsidion/front-core/headless"
+import { memoryStore, service as realService } from "@obsidion/front-core/headless"
 import { openLinkPageFlow, type LinkPageSession } from "../../../src/flows/paylink/linkPageFlow"
 import type { watchLink } from "../../../src/flows/paylink/linkStatus"
 import type { PaymentLink } from "../../../src/paylink/types"
@@ -25,17 +25,22 @@ const links = {
   requestOrigin: () => "https://request.test",
 }
 
-/** A Service that is ready once `up` runs, and that `rebuild` builds again with a new value. */
+/** A real Service that builds once `up` runs, and builds again on `rebuild`. */
 function service<T>(value: T) {
-  const state = memoryStore<ServiceState<T>>({ status: "pending" })
-  return {
-    ...state.readonly,
-    up: () => state.set({ status: "ready", value }),
-    rebuild: (next: T) => {
-      state.set({ status: "pending" })
-      state.set({ status: "ready", value: next })
+  const when = memoryStore(false)
+  let next = value
+  const built = realService(
+    "fake",
+    { from: [], when: when.readonly, retry: "manual" },
+    async () => next,
+  )
+  return Object.assign(built, {
+    up: () => when.set(true),
+    rebuild: (v: T) => {
+      next = v
+      built.retry()
     },
-  }
+  })
 }
 
 function world() {
@@ -140,6 +145,7 @@ it("reads again on Retry and on the rebuilt contracts, and stops when the page g
   expect(flow.state.get()).toMatchObject({ statusSettled: false, noteMissed: false })
   const rebuilt = {}
   w.session.contractService.rebuild(rebuilt)
+  await vi.advanceTimersByTimeAsync(0)
   expect(w.watches[1].stopped).toBe(true)
   expect(w.watches).toHaveLength(3)
   expect(w.watches[2].contractService).toBe(rebuilt)
