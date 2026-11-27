@@ -277,8 +277,9 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         })
         dispatch({ type: "sent" })
         // The screen going cancels the beat.
+        if (!shown || shown.aborted) return
         const beat = setTimeout(finish, SENT_BEAT_MS)
-        shown?.addEventListener("abort", () => clearTimeout(beat))
+        shown.addEventListener("abort", () => clearTimeout(beat))
       } catch (e) {
         if (e === cancellation || passkey.isCancelled(e)) {
           outcome.cancel()

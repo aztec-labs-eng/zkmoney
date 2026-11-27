@@ -186,16 +186,20 @@ describe("a submit", () => {
     expect(w.went).toEqual([["/contacts/alice", { replace: true }]])
   })
 
-  it("drops the success beat when the screen goes", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    const w = await opened(world({ mode: "request" }))
-    const { done, paying } = await submitted(w)
-    paying.resolve({})
-    await done
-    w.shown.abort()
-    vi.advanceTimersByTime(1500)
-    expect(w.went).toEqual([])
-  })
+  it.each(["before", "after"])(
+    "drops the success beat when the screen goes %s the request lands",
+    async (when) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const w = await opened(world({ mode: "request" }))
+      const { done, paying } = await submitted(w)
+      if (when === "before") w.shown.abort()
+      paying.resolve({})
+      await done
+      w.shown.abort()
+      vi.advanceTimersByTime(1500)
+      expect(w.went).toEqual([])
+    },
+  )
 
   it.each([
     {
