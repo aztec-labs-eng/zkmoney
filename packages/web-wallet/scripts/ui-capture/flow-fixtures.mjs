@@ -50,7 +50,7 @@ export function flowFixturePlugin(walletDir) {
       "ui/onboarding/OnboardingScreen/OnboardingScreen.tsx",
       "../../wallet-features/src/flows/receive/useReceiveCode.ts",
       "../../wallet-features/src/flows/paylink/usePaylinkDeps.ts",
-      "ui/paylink/LinkViewScreen.tsx",
+      "ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
       "ui/withdraw/WithdrawFlow/WithdrawFlow.tsx",
       "ui/deposit/DepositScreen/DepositScreen.tsx",
       "ui/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
@@ -120,7 +120,8 @@ export function flowFixturePlugin(walletDir) {
       }
       // The pay page reads its rollup through the boot's identity check.
       if (
-        owner === path.join(walletDir, "src/ui/requests/RequestLandingScreen.tsx") &&
+        owner ===
+          path.join(walletDir, "src/ui/requests/RequestLandingScreen/RequestLandingScreen.tsx") &&
         resolved?.id === path.join(walletDir, "src/ui/shell/PxeBoot.tsx")
       ) {
         return path.join(fixtures, "request-identity.ts")
