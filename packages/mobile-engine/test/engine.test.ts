@@ -636,6 +636,30 @@ describe("engine kept account", () => {
     expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
   })
 
+  it("opens no kept key while the person turned off Face ID, and forgets it", async () => {
+    const { keeper, asked } = keeping()
+    const reopened: KeptAccount[] = []
+    const asks = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(
+      () =>
+        Promise.resolve(
+          booted({ reopen: (kept) => (reopened.push(kept), Promise.resolve(found())) }),
+        ),
+      undefined,
+      asks,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toMatchObject({
+      ok: false,
+      failure: { code: "account.unlockFailed" },
+    })
+    expect(reopened).toEqual([])
+    expect(asked).toEqual(["forget"])
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+  })
+
   it("keeps the key after a reopen that failed another way, for the next launch", async () => {
     const { keeper, asked } = keeping()
     const reopen = () => Promise.reject(new WalletError("unknown", "the manifest did not load"))

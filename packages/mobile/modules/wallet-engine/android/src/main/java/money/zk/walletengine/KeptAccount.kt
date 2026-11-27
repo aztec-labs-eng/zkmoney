@@ -248,8 +248,9 @@ internal class KeystoreVault(private val context: Context) : KeptAccountVault {
   }
 
   override fun delete() {
-    if (file.exists() && !file.delete()) throw IOException("could not delete the kept account")
+    // The pair goes first: without it no check opens the record, even when the file stays.
     keystore().deleteEntry(ALIAS)
+    if (file.exists() && !file.delete()) throw IOException("could not delete the kept account")
   }
 
   /**

@@ -429,6 +429,9 @@ export function createEngine(deps: EngineDeps): Engine {
     signIn: (assertion) => enter((booted) => booted.find(assertion)),
     async reopen(params) {
       try {
+        // A key the switch turned off opens nothing, even when the phone failed to delete it.
+        if (!prefs.get().biometricUnlock)
+          throw new WalletError("account.unlockFailed", "unlock with Face ID is off")
         const kept = keptAccount(params)
         return await enter((booted) => booted.reopen(kept), true)
       } catch (e) {
