@@ -284,16 +284,13 @@
 }
 
 .zkm-bg--aurora {
-  background:
-    radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
+  background: radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
     radial-gradient(480px at 50% 30%, rgba(83, 73, 255, 0.4), transparent 70%),
-    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%),
-    var(--surface-dark);
+    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%), var(--surface-dark);
 }
 
 .zkm-bg--modal {
-  background:
-    radial-gradient(
+  background: radial-gradient(
       620px at 19% 0%,
       rgba(99, 58, 255, 0.7),
       rgba(99, 58, 255, 0.5) 25%,
@@ -556,34 +553,11 @@
 .zkm-sheet-shell__body > .zkm-sheet-link {
   align-self: center;
 }
-/* Sticks to the host's bottom edge, over its padding, while the sheet scrolls under it. */
+/* After the content, scrolling with it. */
 .zkm-sheet-shell__actions {
-  position: sticky;
-  bottom: calc(-1 * var(--sheet-actions-inset, 0px));
-  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 24px;
-  margin-bottom: calc(-1 * var(--sheet-actions-inset, 0px));
-  padding-bottom: var(--sheet-actions-inset, 0px);
-  background: var(--surface-sheet);
-}
-/* Fades what scrolls under the bar; a press on the fade reaches the content beneath. As tall as the
-   gap above the bar, which no gap in the content reaches, so content that scrolls always shows
-   under it. */
-.zkm-sheet-shell__actions::before {
-  position: absolute;
-  right: 0;
-  bottom: 100%;
-  left: 0;
-  height: 24px;
-  background: linear-gradient(to bottom, transparent, var(--surface-sheet));
-  content: "";
-  pointer-events: none;
-}
-/* A control focus scrolls into view clears the actions: at most a note, the button and Cancel. */
-.zkm-sheet-shell__body * {
-  scroll-margin-bottom: calc(var(--sheet-actions-inset, 0px) + 200px);
 }
 .zkm-sheet-shell__note {
   margin: 0 0 -12px;
