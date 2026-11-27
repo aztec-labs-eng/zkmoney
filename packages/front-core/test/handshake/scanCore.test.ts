@@ -9,9 +9,6 @@ import {
   navigateIdFor,
   isSupportedConnectVersion,
   matchesRegistry,
-  ERR_INVALID,
-  ERR_TAG_MISMATCH,
-  ERR_SCAN_IN_FLIGHT,
   type HandshakeInlinePacket,
   type QRHandshakeScanDeps,
   type ReentrancyGuard,
@@ -195,7 +192,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -207,7 +204,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -349,7 +346,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "connect.invalid" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -366,7 +363,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "connect.invalid" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -380,7 +377,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "connect.invalid" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
@@ -486,7 +483,7 @@ describe("withReentrancyGuard (synchronous same-tick double-fire guard)", () => 
     const kinds = [a.kind, b.kind].sort()
     expect(kinds).toEqual(["error", "handshake"])
     const shorted = [a, b].find((r) => r.kind === "error")!
-    expect(shorted).toEqual({ kind: "error", message: ERR_SCAN_IN_FLIGHT })
+    expect(shorted).toEqual({ kind: "error", code: "connect.scanInFlight" })
 
     expect(guard.inFlight).toBe(false)
   })
