@@ -1,6 +1,6 @@
 /** The contact pay screen's flow: who it pays, when it leaves unpaid, and how a submit ends. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { TxInFlightError, type Contact } from "@obsidion/front-core/headless"
+import { memoryStore, TxInFlightError, type Contact } from "@obsidion/front-core/headless"
 import { RecipientNotUpgradedError, type PayStage } from "../../../src/flows/contacts/contactPay"
 import {
   openContactPayFlow,
@@ -34,6 +34,13 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
   const went: unknown[] = []
   const ended: string[] = []
   const paying: Paying[] = []
+  let now = 10_000
+  const seconds = memoryStore(now)
+  /** Moves the page's clock on, ticking its seconds as the page does. */
+  const pass = (ms: number) => {
+    now += ms
+    seconds.set(Math.floor(now / 1000) * 1000)
+  }
   const deps: ContactPayDeps = {
     route: { mode: "send", idOrTag: "alice", ...route },
     book: async () => [ALICE],
@@ -62,6 +69,7 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
       errors: { report: (error: unknown) => void reported.push(error) },
       passkey: { isCancelled: (error: unknown) => error === PASSKEY_CLOSED },
     } as unknown as ContactPayDeps["platform"],
+    clock: { now: () => now, seconds: seconds.readonly },
     ...over,
   }
   const inputs: ContactPayInputs = {
@@ -80,7 +88,7 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
   }
   const flow = openContactPayFlow(deps, () => inputs)
   const shown = new AbortController()
-  return { flow, deps, inputs, shown, events, reported, went, ended, paying }
+  return { flow, deps, inputs, shown, pass, events, reported, went, ended, paying }
 }
 
 /** Opens the screen and lets its reads land. */
@@ -102,7 +110,6 @@ async function submitted(w: ReturnType<typeof world>) {
 }
 
 afterEach(() => {
-  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -174,29 +181,30 @@ describe("who the screen pays", () => {
 
 describe("a submit", () => {
   it("sends a request, holds its success beat, then finishes", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     const w = await opened(world({ mode: "request" }))
     const { done, paying } = await submitted(w)
     expect(paying.args).toMatchObject({ mode: "request", tag: "alice", note: "dinner" })
     paying.resolve({})
     await done
     expect(w.flow.state.get().phase).toBe("sent")
+    w.pass(1000)
     expect(w.went).toEqual([])
-    vi.advanceTimersByTime(1500)
+    w.pass(1000)
     expect(w.went).toEqual([["/contacts/alice", { replace: true }]])
+    w.pass(1000)
+    expect(w.went).toHaveLength(1)
   })
 
   it.each(["before", "after"])(
     "drops the success beat when the screen goes %s the request lands",
     async (when) => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       const w = await opened(world({ mode: "request" }))
       const { done, paying } = await submitted(w)
       if (when === "before") w.shown.abort()
       paying.resolve({})
       await done
       w.shown.abort()
-      vi.advanceTimersByTime(1500)
+      w.pass(2000)
       expect(w.went).toEqual([])
     },
   )

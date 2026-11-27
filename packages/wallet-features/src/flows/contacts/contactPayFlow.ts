@@ -12,6 +12,7 @@ import {
   WalletError,
   type Contact,
   type Navigate,
+  type Page,
   type QueryEntry,
   type ReadonlyStore,
   type RecordSet,
@@ -67,6 +68,8 @@ export interface ContactPayDeps {
   walletAsset: WalletAsset
   /** Where the flow's events and failures go, and how it tells a closed passkey prompt. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "passkey">
+  /** The page's clock, which the success beat waits on. */
+  clock: Pick<Page, "now" | "seconds">
 }
 
 /** The session a contact pay screen runs in: a contact pay's, with the page's tag reads. */
@@ -91,6 +94,7 @@ export function contactPayFlowDeps(
     pay: (args, onStage) => runContactPay({ ...args, session }, onStage),
     walletAsset,
     platform: session.page.platform,
+    clock: session.page,
   }
 }
 
@@ -276,10 +280,17 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
           amount_bucket: requestAmountBucket(parsed),
         })
         dispatch({ type: "sent" })
-        // The screen going cancels the beat.
+        // The screen going drops the beat.
         if (!shown || shown.aborted) return
-        const beat = setTimeout(finish, SENT_BEAT_MS)
-        shown.addEventListener("abort", () => clearTimeout(beat))
+        const { clock } = deps
+        const due = clock.now() + SENT_BEAT_MS
+        let beat: (() => void) | undefined = clock.seconds.subscribe(() => {
+          if (clock.seconds.get() < due) return
+          beat?.()
+          beat = undefined
+          finish()
+        })
+        shown.addEventListener("abort", () => beat?.(), { once: true })
       } catch (e) {
         if (e === cancellation || passkey.isCancelled(e)) {
           outcome.cancel()
