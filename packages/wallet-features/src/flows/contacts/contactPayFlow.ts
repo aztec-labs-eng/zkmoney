@@ -21,7 +21,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { findContactEntry } from "../../contacts/contactsView"
 import { fireRequestOpened } from "../requestOpened"
-import type { ProvingOutcome } from "../withdraw/withdrawScreenFlow"
+import type { ProvingOutcome } from "../../operations/provingOutcome"
 import {
   RecipientNotUpgradedError,
   recipientUpgraded,
