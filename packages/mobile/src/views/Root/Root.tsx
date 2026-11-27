@@ -351,6 +351,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                         {engine.demo && <DemoNotice />}
                         <PaymentNotice
                           payment={payment}
+                          dropped={account?.dropped}
                           activity={account?.activity}
                           paused={paused}
                           onRetry={pay}

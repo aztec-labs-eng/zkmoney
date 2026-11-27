@@ -51,6 +51,13 @@ describe("payment transition", () => {
     },
   )
 
+  it("takes an earlier page's payment only while this page has none of its own", () => {
+    const left = at("sending", { restored: true })
+    expect(paymentTransition(undefined, { kind: "restored", run: left }, AT)).toBe(left)
+    const own = at("passkey")
+    expect(paymentTransition(own, { kind: "restored", run: left }, AT)).toBe(own)
+  })
+
   it("forgets a payment whose passkey sheet closed before it proved", () => {
     const aborted: PaymentEvent = { kind: "aborted", failure: { code: "aborted" } }
     expect(paymentTransition(at("preparing"), aborted, AT)).toBeUndefined()
