@@ -71,9 +71,8 @@ Design documents and scorecards that came from oxide with the code they describe
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`paylink/paylinks.md`](paylink/paylinks.md) | Direct and email paylinks: lifecycle, inline link encoding, reconstruction, claiming, refunds, and known gaps. |
+| `current` | [`paylink/paylinks.md`](paylink/paylinks.md) | Direct paylinks, and the refund of email links older builds made: lifecycle, inline link encoding, reconstruction, claiming, refunds, and known gaps. |
 | `current` | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | Noir escrow contracts, shared note and lifecycle primitives, per-flavor claims, refunds, replay protection, and per-link bindings. |
-| `current` | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Email-paylink zkJWT proof caching, address binding, registry revalidation, freshness, reuse, and invalidation. |
 | `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the burn, and the signup, activation and recovery flows. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests and the inbox for requests from non-contacts, and ConnectBack delivery and verification. |
 
@@ -92,7 +91,7 @@ Design documents and scorecards that came from oxide with the code they describe
 | `ops` | [`named-deployments.md`](named-deployments.md) | Independent playground environment with multiple v6 wallet deployments, active and archive node defaults, and same-origin migration from v5. |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
-| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, serving the wallet at a public URL behind a tunnel or proxy, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, email paylinks), teardown, and the failure modes that surface as silence. |
+| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, serving the wallet at a public URL behind a tunnel or proxy, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, the email paylink contracts), teardown, and the failure modes that surface as silence. |
 | `ops` | [`triage-runbook.md`](triage-runbook.md) | What `/sf:triage` needs to reproduce a bug report: the trust assumptions that rule reports out of scope, the full-stack profile, logs and databases, and what the local stack cannot reproduce. |
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
 | `ops` | [`ci-metrics.md`](ci-metrics.md) | CI run and job records sent to the shared Loki: what is sent, how to query it, the ingestion key, and re-sending. |

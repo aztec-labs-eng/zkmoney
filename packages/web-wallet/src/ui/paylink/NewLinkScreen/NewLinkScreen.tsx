@@ -35,7 +35,6 @@ import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
-import { emailLockedLinksEnabled } from "../../../config/features"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -82,8 +81,6 @@ export function NewLinkScreen() {
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
-  const [protectEnabled, setProtectEnabled] = useState(false)
-  const [email, setEmail] = useState("")
   const { identity, paylinkSweep, page } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
@@ -115,12 +112,6 @@ export function NewLinkScreen() {
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
   const belowMin = Number.isFinite(parsed) && parsed < MIN_AMOUNT
-  const trimmedEmail = email.trim()
-  // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
-  const validEmail =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
-    new TextEncoder().encode(trimmedEmail).length <= 64
-  const emailLocked = protectEnabled && !!trimmedEmail
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount, and
   // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
@@ -129,7 +120,6 @@ export function NewLinkScreen() {
     !hasPendingDeposits(device) &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
   const canNext = balance.readThisSession && validAmount && !overspent
-  const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive(useSession())
@@ -157,14 +147,14 @@ export function NewLinkScreen() {
   // The voucher is read on the review sheet: only there can the link itself be promised.
   const grantsTicket = linkTicketEligibility(offer, amountUnits, voucher === true) === "eligible"
 
-  // Input complete (amount + options), review sheet next — email_locked is decided by here.
+  // Input complete (amount + options), review sheet next. No link is email-locked any more.
   const toConfirm = () => {
-    analytics.fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
+    analytics.fireEvent("paylink_create_amount_confirmed", { email_locked: false })
     setPhase("confirm")
   }
 
   const create = async () => {
-    analytics.fireEvent("paylink_create_submitted", { email_locked: emailLocked })
+    analytics.fireEvent("paylink_create_submitted", { email_locked: false })
     if (failedOnce) analytics.fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
@@ -184,7 +174,6 @@ export function NewLinkScreen() {
           setStage(s)
         },
         {
-          email: emailLocked ? trimmedEmail : undefined,
           expiryDays,
           memo: note.trim() || undefined,
           senderTag,
@@ -344,44 +333,7 @@ export function NewLinkScreen() {
                     </div>
                   </div>
                 )}
-                {emailLockedLinksEnabled && (
-                  <div className="zkm-field">
-                    <span className="zkm-field__label" title={copy.protect.title}>
-                      {copy.protect.label}
-                    </span>
-                    <div className="ww-pay__summary">
-                      <div className={styles.payProtect}>
-                        <span>{copy.protect.toggle}</span>
-                        <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
-                      </div>
-                      {protectEnabled && (
-                        <TextField
-                          placeholder={copy.protect.placeholder}
-                          type="email"
-                          inputMode="email"
-                          autoFocus
-                          value={email}
-                          onChange={setEmail}
-                          error={trimmedEmail && !validEmail ? copy.protect.invalid : undefined}
-                          onSubmit={() => canConfirm && toConfirm()}
-                        />
-                      )}
-                      {protectEnabled && (
-                        <span
-                          className="zkm-type-body-sm"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          {copy.protect.google}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-                <PrimaryGradientButton
-                  title={copy.confirm}
-                  isDisabled={!canConfirm}
-                  onClick={toConfirm}
-                />
+                <PrimaryGradientButton title={copy.confirm} onClick={toConfirm} />
               </div>
             )}
 
@@ -397,9 +349,6 @@ export function NewLinkScreen() {
                       unit: expiryDays === 1 ? copy.day : copy.days,
                     })}
                   />
-                  {emailLocked && (
-                    <ConfirmationSheetDetailRow label={copy.rows.validation} value={trimmedEmail} />
-                  )}
                   {note.trim() && (
                     <ConfirmationSheetDetailRow label={copy.rows.note} value={note.trim()} />
                   )}
