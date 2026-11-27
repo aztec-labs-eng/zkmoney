@@ -1,5 +1,5 @@
-/** The app's pages: each tab's own, and Receive, Send, Contacts and Settings, which open over a tab's page. */
-export type Tab = "wallet" | "activity" | "request" | "send" | "contacts" | "settings"
+/** The app's pages: each tab's own, and the pages that open over a tab's page. */
+export type Tab = "wallet" | "activity" | "request" | "deposit" | "send" | "contacts" | "settings"
 
 /** The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. */
 export type BarTab = "wallet" | "activity"
