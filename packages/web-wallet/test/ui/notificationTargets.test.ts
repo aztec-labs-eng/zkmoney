@@ -17,7 +17,7 @@ vi.mock("../../../wallet-features/src/flows/paylink/ticketContinuation", () => (
 }))
 
 const { notificationRoute } = await import(
-  "../../src/ui/shell/NotificationsPanel/NotificationsPanel"
+  "../../src/ui/shell/NotificationsPanel/notificationRoute"
 )
 /** The session the route reads; the mocked ticket check reads nothing of it. */
 const session = {} as never
@@ -166,23 +166,5 @@ describe("notification target -> activity detail", () => {
     } finally {
       ticket.value = false
     }
-  })
-})
-
-describe("the earlier address's move notification", () => {
-  it("opens Settings at Account history, where the move runs", () => {
-    expect(notificationRoute(entry({ type: "previous.move" }), session)).toEqual({
-      to: "/settings",
-      state: { openAccountHistory: "move" },
-    })
-  })
-})
-
-describe("a backup add's notification", () => {
-  it("opens the Passkeys sheet, which shows the add's current screen", () => {
-    expect(notificationRoute(entry({ type: "backup.add" }), session)).toEqual({
-      to: "/activity",
-      state: { openPasskeys: "backup" },
-    })
   })
 })

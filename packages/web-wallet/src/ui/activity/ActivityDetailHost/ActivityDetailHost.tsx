@@ -238,7 +238,7 @@ interface RouterState {
   /** A bridge-in's origin hash. */
   openBridgeIn?: string
   /** A backup add's notification: the Passkeys sheet, at the add's screen. */
-  openPasskeys?: string
+  openPasskeys?: true
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
