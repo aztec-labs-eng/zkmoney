@@ -14,7 +14,8 @@ import type { WebWalletConfig } from "../config/env"
 import type { Session } from "../session/session"
 import type { HomeMockName } from "../app/devRoutes"
 import { DEMO_L1_TOKEN, registerDemoSipaPrediction } from "./fakeL1Rpc"
-import { DEMO_HANDLE, DEMO_L2_ADDRESS, DEMO_NETWORK_ID } from "./demoFixtures"
+import { writeDeviceKeys } from "../platform/storage/deviceKeys"
+import { DEMO_CREDENTIAL_ID, DEMO_HANDLE, DEMO_L2_ADDRESS, DEMO_NETWORK_ID } from "./demoFixtures"
 import type { DemoMock } from "./demoMock"
 
 const ACCOUNT = "0x00000000000000000000000000000000000a11ce" as Address
@@ -72,6 +73,9 @@ export function homeMock(name: string, config: WebWalletConfig): DemoMock | unde
         startTime: now,
         ...over,
       }
+      // The demo account signs in without its passkey: naming it shows the account's passkeys.
+      await writeDeviceKeys(session.page.database, { credentialId: DEMO_CREDENTIAL_ID })
+      await session.page.device.load()
       await session.registrations.ready
       await session.db.write(async (w) =>
         w.put(`acct/registrations/${registrationId(SIPA)}`, encodeRecord(record)),
