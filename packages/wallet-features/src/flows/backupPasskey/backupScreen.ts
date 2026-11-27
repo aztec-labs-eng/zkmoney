@@ -452,6 +452,8 @@ export interface BackupActions {
   act?(action: EntryAction): void
   /** Leaves the sheet as its close button does: the add goes on without it. */
   close?(): void
+  /** Before you start's Continue: the tap's reads found the add ready. */
+  addReady?(): void
 }
 
 export interface BackupScreenProps<Id extends BackupScreenId> {
@@ -552,7 +554,7 @@ export const pendingRecord = (
     ? saved
     : null
 
-/** What A1's Add found once its reads landed, which its tap is reported with. */
+/** What A1's Add found once its reads landed, which the tap's check is reported with. */
 export const selectAddState = (input: BackupScreenInput): BackupAddState =>
   input.keys === undefined || input.keys === "unreadable"
     ? { kind: "none" }

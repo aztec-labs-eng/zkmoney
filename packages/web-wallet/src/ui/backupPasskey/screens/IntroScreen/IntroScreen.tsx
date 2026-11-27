@@ -65,6 +65,7 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
           label: picker ? copy.choose : copy.continue,
           onClick: () => {
             reportIntroAnswered(telemetry, "continue", screen)
+            actions.addReady?.()
             if (picker) actions.start("place")
             else actions.add()
           },

@@ -280,6 +280,7 @@ let release: Store<QueryState<BackupAddRelease>>
 /** How often the host opened the release read. */
 let releaseReads = 0
 let releaseEntry: ReadonlyStore<QueryState<BackupAddRelease>> & { refresh: () => void }
+let session: ReturnType<typeof openTestSession>
 /** A minute to land and a 10 minute release, or three minutes with Faster's tip. */
 const RELEASE: BackupAddRelease = {
   landingSeconds: 60,
@@ -311,7 +312,7 @@ beforeEach(async () => {
     refreshing: false,
   })
   releaseEntry = { ...release.readonly, refresh: vi.fn() }
-  openTestSession({
+  session = openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
@@ -477,6 +478,103 @@ describe("the Passkeys modal's start screens", () => {
   })
 })
 
+describe("the add's tap and check events", () => {
+  /** The add's events sent since the spy was set, as `[event, props]`. */
+  const addEvents = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.filter(([event]) => String(event).startsWith("backup_add_"))
+  const spyEvents = () => vi.spyOn(session.page.platform.telemetry, "event")
+
+  it("reports every tap of Add at once, with nothing about the add, a sheet closed while it loads included", async () => {
+    release.set({ status: "pending", refreshing: false })
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    expect(start()?.disabled).toBe(true)
+    await act(async () => root.unmount())
+    container.remove()
+    expect(addEvents(spy)).toEqual([["backup_add_tapped", {}]])
+    await mount()
+  })
+
+  it("reports a ready add as Before you start's Continue is tapped, and none when it is left", async () => {
+    h.facts = { ...FACTS, links: 1 }
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    expect(addEvents(spy)).toEqual([["backup_add_tapped", {}]])
+    await act(async () => byTestId("backup-back")!.click())
+    expect(addEvents(spy)).toEqual([["backup_add_tapped", {}]])
+    await walkTo("place")
+    expect(addEvents(spy)).toEqual([
+      ["backup_add_tapped", {}],
+      ["backup_add_tapped", {}],
+      ["backup_add_checked", { entry: "ready", links: "1" }],
+    ])
+  })
+
+  it("reports a tap's check once, however often Continue is tapped after it", async () => {
+    page.posture = "phone"
+    h.deps = makeBackupAddDeps({
+      store: rotations,
+      driver: async () => {
+        throw new DOMException("Dismissed", "NotAllowedError")
+      },
+    }).deps
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    for (let i = 0; i < 2; i++) {
+      await act(async () => proceed()!.click())
+      await flush(3)
+      await act(async () => byTestId("backup-failed-back")!.click())
+    }
+    expect(addEvents(spy)).toEqual([
+      ["backup_add_tapped", {}],
+      ["backup_add_checked", { entry: "ready", links: "0" }],
+    ])
+  })
+
+  it.each<[string, () => void, Record<string, string>]>([
+    [
+      "a few things first",
+      () => (h.facts = { ...FACTS, balance: DAI, withdrawalInFlight: true }),
+      { entry: "blocked", block: "withdrawal", blocks: "2" },
+    ],
+    [
+      "a short balance",
+      () => (h.facts = { ...FACTS, balance: DAI }),
+      { entry: "low_balance", block: "balance", blocks: "1" },
+    ],
+    [
+      "the first passkey",
+      () =>
+        h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) }),
+      { entry: "first_passkey", block: "first_passkey", blocks: "1" },
+    ],
+    [
+      "no route",
+      () => (h.facts = { ...FACTS, routeLive: false, quote: undefined }),
+      { entry: "unavailable", block: "route", blocks: "1" },
+    ],
+    ["a failed read", () => (h.facts = "unreadable"), { entry: "unreadable" }],
+    [
+      "a failed time read",
+      () => release.set({ status: "failed", error: new Error("rpc"), refreshing: false }),
+      { entry: "unreadable" },
+    ],
+  ])("reports what holds the add as %s's sheet opens", async (_, hold, checked) => {
+    hold()
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    await flush(2)
+    expect(addEvents(spy)).toEqual([
+      ["backup_add_tapped", {}],
+      ["backup_add_checked", checked],
+    ])
+  })
+})
+
 describe("the Passkeys modal's add entry", () => {
   it("lists both keys of a two-key account with no add", async () => {
     listKeys(2)
@@ -505,7 +603,8 @@ describe("the Passkeys modal's add entry", () => {
     [
       "First passkey",
       "backup-first-passkey-close",
-      () => h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) }),
+      () =>
+        h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) }),
     ],
     ["the add's read failure", "backup-entry-close", () => (h.facts = "unreadable")],
   ])("closes the sheet from %s's Close", async (_, close, hold) => {
@@ -993,16 +1092,19 @@ describe("leaving a saved add", () => {
       "a finished recovery",
       signedRecord({ phase: "recovered", recovery: { txHash: `0x${"ab".repeat(32)}` } }),
     ],
-  ])("runs Done when the close button leaves %s, so the next open does not show it", async (_, record) => {
-    await rotations.put(record)
-    await mount()
-    await flush(2)
-    expect(byTestId("backup-done")).not.toBeNull()
-    await tap(closeButton())
-    await flush(2)
-    expect(onClose).toHaveBeenCalledTimes(1)
-    expect(await rotations.get(OWNER)).toBeNull()
-  })
+  ])(
+    "runs Done when the close button leaves %s, so the next open does not show it",
+    async (_, record) => {
+      await rotations.put(record)
+      await mount()
+      await flush(2)
+      expect(byTestId("backup-done")).not.toBeNull()
+      await tap(closeButton())
+      await flush(2)
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(await rotations.get(OWNER)).toBeNull()
+    },
+  )
 
   it("asks before a failed sheet's Cancel, unless dropping the attempt is its only way on", async () => {
     const parked = (attention: "route" | "corrupt") =>

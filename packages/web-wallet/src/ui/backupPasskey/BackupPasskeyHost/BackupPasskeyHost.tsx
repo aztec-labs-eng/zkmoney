@@ -43,7 +43,7 @@ import {
   type BackupStep,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import {
-  reportAddTapped,
+  reportAddChecked,
   reportCancelled,
   reportDelayed,
   reportRecoveryEmpty,
@@ -72,6 +72,7 @@ import {
   selectBackupScreen,
   timeShows,
   type BackupActions,
+  type BackupAddState,
   type BackupRead,
   type BackupScreen,
   type BackupScreenInput,
@@ -102,6 +103,14 @@ const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** How long Add waits for the faster option's first quote before the intro opens at Standard. */
 const OFFER_WAIT_MS = 15_000
+
+/** The sheets a tap of A1's Add opens when something holds the add. */
+const HOLDS: ReadonlySet<BackupScreen["id"]> = new Set([
+  "blocked",
+  "lowBalance",
+  "unavailable",
+  "firstPasskey",
+])
 
 /** The steps whose passkey prompts sign for the attempt. */
 const SIGNING: ReadonlySet<BackupStep> = new Set(["approve", "fund", "move"])
@@ -268,8 +277,13 @@ export function BackupPasskeyScreens({
     active: entryShows({ addable, keys, saved }) && start !== undefined,
     answerWithinMs: OFFER_WAIT_MS,
   })
-  // A1's Add was tapped and its reads are still out: the tap is reported once they land.
-  const tapped = useRef(false)
+  // A1's Add was tapped and what its reads found is not reported yet: once per tap.
+  const unchecked = useRef(false)
+  const reportChecked = (add: BackupAddState) => {
+    if (!unchecked.current) return
+    unchecked.current = false
+    reportAddChecked(telemetry, add)
+  }
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
   const [shown, setShown] = useState(attempt)
@@ -358,7 +372,7 @@ export function BackupPasskeyScreens({
     },
     pick: setPicked,
     start: (to) => {
-      if (to === "intro" && start === undefined) tapped.current = true
+      if (to === "intro" && start === undefined) unchecked.current = true
       setStart(to)
     },
     approve: () =>
@@ -447,12 +461,15 @@ export function BackupPasskeyScreens({
                   refresh()
                   session.backupAddRelease(undefined).refresh()
                 },
+                addReady: () => reportChecked(selectAddState({ ...input, entry })),
               }}
               onShown={(screen) => {
                 onShown(screen)
-                if (!tapped.current || screen.id === "keys") return
-                tapped.current = false
-                reportAddTapped(telemetry, selectAddState({ ...input, entry }))
+                // A sheet that holds the add reports the tap's check as it opens. A time read that
+                // failed holds it too, over an add whose own reads found it ready.
+                if (screen.id === "unreadable" && screen.read === "entry")
+                  reportChecked({ kind: "unreadable" })
+                else if (HOLDS.has(screen.id)) reportChecked(selectAddState({ ...input, entry }))
               }}
             />
           )}
