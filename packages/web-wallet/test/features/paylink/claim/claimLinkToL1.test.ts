@@ -94,9 +94,13 @@ const sends = {
   claimSponsoredPaylink: vi.fn(),
   refundSponsoredPaylink: vi.fn(),
 }
+/** The link's note read: none to read, or one that never answers. */
+const noteRead = { hangs: false }
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
+    sync_note = () =>
+      noteRead.hangs ? new Promise<never>(() => {}) : Promise.reject(new Error("no note"))
     claimSponsoredPaylinkToL1 = claimToL1
     createSponsoredPaylink = sends.createSponsoredPaylink
     claimSponsoredPaylink = sends.claimSponsoredPaylink
@@ -470,6 +474,30 @@ describe("claimLinkToL1", () => {
       ),
     ).rejects.toThrow(/nothing left to swap/)
     expect(claimToL1).not.toHaveBeenCalled()
+  })
+})
+
+describe("a sponsored claim's preparation", () => {
+  afterEach(() => {
+    noteRead.hangs = false
+    vi.useRealTimers()
+  })
+
+  it("gives up once its budget runs out, before anything is sent", async () => {
+    vi.useFakeTimers()
+    noteRead.hangs = true
+    const d = deps()
+    Object.assign((d as unknown as { session: { page: object } }).session.page, {
+      now: () => Date.now(),
+    })
+    let settled = false
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    void claim.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(109_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
   })
 })
 
