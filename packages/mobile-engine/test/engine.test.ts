@@ -110,6 +110,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
+  withdrawNetworks: () => Promise.resolve([]),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
   bridged: bridged(),
@@ -151,7 +152,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 9, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 10, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {

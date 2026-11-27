@@ -44,9 +44,10 @@ export type * from "./protocol/withdraw"
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
  * the `deposits` Store. Version 8 adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 9
- * adds the account's Ethereum wallets, `contacts.wallets`, and `renameWallet`.
+ * adds the account's Ethereum wallets, `contacts.wallets`, and `renameWallet`. Version 10 lands a
+ * withdrawal on another chain: `withdrawNetworks`, and `chainId` on `quoteWithdrawal` and `withdraw`.
  */
-export type ProtocolVersion = 9
+export type ProtocolVersion = 10
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

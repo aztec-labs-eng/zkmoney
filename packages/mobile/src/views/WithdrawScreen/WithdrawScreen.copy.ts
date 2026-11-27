@@ -1,15 +1,20 @@
-/** Proposed, from the Paper design's E3.2 and E3.3. */
+/** Proposed, from the Paper design's E3.2 and E3.3. `{network}` is a network's name. */
 export const copy = {
-  title: "Send to yourself",
+  yourself: { title: "Send to yourself", placeholder: "Paste your wallet address" },
+  /** Beyond the design: from Send to someone. */
+  anyone: { title: "Send to an address", placeholder: "Paste a wallet address" },
   back: "Back",
+  /** Beyond the design, as Add money's: where the funds land. `{symbol}` is the coin. */
+  network: "Network",
+  change: "Change",
+  arrives: "Arrives as {symbol}",
   /** Beyond the design: VoiceOver's name for the field. */
   field: "Wallet address",
-  placeholder: "Paste your wallet address",
   paste: "Paste",
   clear: "Clear",
   /** Beyond the design. */
-  invalid: "Enter an Ethereum address",
-  wallet: "Ethereum wallet",
+  invalid: "Enter a wallet address",
+  wallet: "{network} wallet",
   wallets: "Your wallets",
   private: "Your side stays private",
   firstTime: "First time sending here. Check the address before you send.",

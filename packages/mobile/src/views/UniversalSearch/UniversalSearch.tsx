@@ -52,6 +52,7 @@ import { copy as scanCopy } from "../ScanScreen/ScanScreen.copy"
 import { copy as searchCopy } from "./UniversalSearch.copy"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
+import { networkName } from "../WithdrawScreen/WithdrawScreen"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 
 const ICONS: Record<SearchAction, IconName> = {
@@ -220,7 +221,11 @@ export function UniversalSearch({
               amount: shownAmount(intent.amount),
               name: walletTitle(wallet),
             })}
-            subtitle={wallet.name ? shortAddress(wallet.address) : withdrawCopy.wallet}
+            subtitle={
+              wallet.name
+                ? shortAddress(wallet.address)
+                : fill(withdrawCopy.wallet, { network: networkName() })
+            }
             onPress={() => withdraw(wallet)}
           />
         ))}

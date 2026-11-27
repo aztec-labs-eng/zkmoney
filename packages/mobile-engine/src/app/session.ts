@@ -1,6 +1,7 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createChainReads,
   createClock,
@@ -52,6 +53,12 @@ import {
   type Transaction,
 } from "@obsidion/front-core/headless"
 import { refuse } from "../platform/mobilePlatform"
+import { acrossEscrowFactory, acrossExit, type Features } from "@obsidion/config-client"
+import {
+  acrossBridgeOut,
+  bridgeOutQueries,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { acrossBridge, bridgeChainClients } from "@obsidion/wallet-features/flows/walletChains"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
@@ -118,46 +125,67 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `deposits` names and orders the tokens a deposit address takes, as the profile lists them.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
+ * `features` names the chains a withdrawal can land on beside Ethereum.
  */
 export function mobilePage(
   page: Page,
   deposits: Pick<DepositTokensConfig, "assets" | "portals">,
   screener: AddressScreener,
+  features: Features,
 ) {
   const { query, now, visible, wallet, config } = page
+  const bridgeChainClient = bridgeChainClients({ features })
   const reads = createChainReads(
     {},
     {
       query,
       client: page.chain.l1Client,
       now,
-      bridgeChainClient: refuse("bridge chain"),
+      bridgeChainClient,
       ensClient: () => null,
       recordedRowToken: refuse("recorded SIPA row"),
     },
     page.chain,
   )
-  // The page makes no bridge-out, so the tracker follows no bridge.
+  const across = acrossBridge({ features })
+  const chain = {
+    ...page.chain,
+    holdings: reads.holdings,
+    savingsPrices: reads.savingsPrices,
+    withdrawalRails: () => rails(),
+    ...withdrawalReads(page.chain.l1Client, query),
+    // Only a withdrawal's finalize by hand or a swap's recovery reads it, and the page runs neither.
+    teeSignerOfToken: refuse("token co-signer"),
+    /** The Across escrow factory a burn from `tuple` pays; undefined where nothing bridges out. */
+    acrossEscrowFactory: async (tuple: OxideEnvTuple) => {
+      if (!across?.oxide.exit) return undefined
+      const { deployment } = await page.chain.oxideDeployment.read()
+      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
+    },
+  }
+  const facts = { config: { ...config, features }, chain }
+  // The page bridges out of Main alone, so every token's deployment is the active one.
+  const bridgeOut =
+    across &&
+    acrossBridgeOut(facts, {
+      tupleOf: () => page.chain.oxideTuple.read(),
+      client: bridgeChainClient,
+    })
+  const bridgeOutOf = (provider: string) => (provider === "across" ? bridgeOut ?? null : null)
   const rails = keyedService<[], TrackerRails | null>(
     "withdrawalRails",
     { retry: "manual" },
     async (_args, _inputs, signal) =>
-      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
+      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), bridgeOutOf),
   )
   const speedupEstimator = pageSpeedupEstimator(wallet, config)
   return {
     ...page,
     // The page holds no Savings and reads no retired rollup.
-    config: { ...config, ...deposits, holdings: undefined, sourceRollups: undefined },
-    chain: {
-      ...page.chain,
-      holdings: reads.holdings,
-      savingsPrices: reads.savingsPrices,
-      withdrawalRails: () => rails(),
-      ...withdrawalReads(page.chain.l1Client, query),
-      // Only a withdrawal's finalize by hand or a swap's recovery reads it, and the page runs neither.
-      teeSignerOfToken: refuse("token co-signer"),
-    },
+    config: { ...config, ...deposits, features, holdings: undefined, sourceRollups: undefined },
+    chain,
+    /** The chains a withdrawal lands on beside Ethereum, and their quotes: none without Across. */
+    bridge: bridgeOutQueries(query, facts, { bridgeOut: bridgeOutOf }),
     screener,
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
@@ -355,8 +383,8 @@ const mobileFront =
       wake: () => void core.wake(core.withdrawalTracker),
       readExecutor: page.chain.withdrawalExecutorAt,
       chain: page.chain,
-      // The page bridges no withdrawal to another chain.
-      chainName: () => undefined,
+      chainName: (chainId) =>
+        acrossBridge(page.config)?.chains.find((c) => c.chainId === chainId)?.name,
     })
     const stops: (() => void)[] = []
     return {

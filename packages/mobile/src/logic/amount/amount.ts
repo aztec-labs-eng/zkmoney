@@ -40,5 +40,8 @@ export const decimalText = (value: bigint) =>
 export const feeDollars = (atomic: string, decimals: number) =>
   dollars(String(BigInt(atomic) + tenTo(Math.max(decimals - 2, 0)) - 1n), decimals)
 
+/** `1,234.56` of a coin, floored: what lands is never shown as more than it is. */
+export const coinAmount = (atomic: string, decimals: number) => dollars(atomic, decimals).slice(1)
+
 /** The balance as an amount field takes it, for MAX. */
 export const maxAmount = (atomic: string, decimals: number) => decimalText(cents(atomic, decimals))

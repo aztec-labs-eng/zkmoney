@@ -6,12 +6,22 @@ import { Disc } from "./Disc"
 export type { ChainName }
 import { themedStyles } from "./theme"
 
-/** A chain's logo, on a round tile. */
-export function ChainIcon({ chain, size = 24 }: { chain: ChainName; size?: number }) {
+/**
+ * A chain's logo, on a round tile, found by its name in any case. A chain with no logo shows its
+ * initial, which VoiceOver skips: the name beside it says the chain.
+ */
+export function ChainIcon({ chain, size = 24 }: { chain: string; size?: number }) {
   const styles = useStyles()
+  const logo = (chainLogos as Record<string, string>)[chain.toLowerCase()]
+  if (!logo)
+    return (
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Disc letter={chain.slice(0, 1)} tone="control" size={size} />
+      </View>
+    )
   return (
     <View style={[styles.round, { width: size, height: size }]}>
-      <SvgXml xml={chainLogos[chain]} width={size} height={size} />
+      <SvgXml xml={logo} width={size} height={size} />
     </View>
   )
 }

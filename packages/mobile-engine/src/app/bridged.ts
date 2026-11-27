@@ -21,10 +21,16 @@ import {
   submitSponsoredWithdrawal,
   type WithdrawSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import { submitBridgeOut } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
+import {
+  bridgeOutSendable,
+  type BridgeOutReads,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { AddressScreener } from "@obsidion/front-core/headless"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import type { Bridged } from "./storeBridge"
+import { bridgeAsk, type RouteDeps } from "./withdraw"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
 const WALLET_ASSET = { logo: "", price: 1 }
@@ -93,10 +99,16 @@ const WORK: Record<string, BusyWork> = {
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
   op: OperationRecord,
-): Promise<Pick<PaymentRun, "amount" | "tag" | "url" | "address"> | undefined> {
+): Promise<Pick<PaymentRun, "amount" | "tag" | "url" | "address" | "chainId"> | undefined> {
   if (op.flow === "withdraw") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
-    return record && { amount: record.amount, address: record.recipient }
+    return (
+      record && {
+        amount: record.amount,
+        address: record.recipient,
+        ...(record.bridgeOut && { chainId: record.bridgeOut.chainId }),
+      }
+    )
   }
   if (op.kind === "send") {
     const { amountAtomic, token, toTag } = op.payload
@@ -116,7 +128,9 @@ async function paidBy(
 }
 
 export function bridgedSession(
-  session: SendSession & CreateLinkSession & WithdrawSession,
+  session: SendSession &
+    CreateLinkSession &
+    WithdrawSession & { page: RouteDeps & { chain: BridgeOutReads } },
   deps: BridgedDeps,
 ): BridgedSession {
   return {
@@ -189,20 +203,41 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address }) {
+        async run({ amount, address, chainId, lands, someoneElse }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
-          const record = await submitSponsoredWithdrawal(
-            { screener: deps.screener, session },
-            getAddress(address),
-            parseUnits(amount, deps.decimals),
+          const recipient = getAddress(address)
+          const amountAtomic = parseUnits(amount, deps.decimals)
+          const withdrawDeps = { screener: deps.screener, session }
+          if (chainId === undefined) {
+            const record = await submitSponsoredWithdrawal(
+              withdrawDeps,
+              recipient,
+              amountAtomic,
+              () => {},
+            )
+            // The burn's hash is stamped when it is submitted.
+            if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
+            // Best effort, as the web's: the withdrawal stands whether or not the save lands.
+            if (!someoneElse)
+              void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
+            return { txHash: record.l2TxHash }
+          }
+          if (!lands) throw new WalletError("invariant", "a bridged withdrawal names what lands")
+          const { chain, token, ask } = await bridgeAsk(session.page, chainId, amountAtomic)
+          // As the web's send: priced again now, and one that moved against the person goes back.
+          const entry = session.page.bridge.bridgeOutQuote(ask)
+          entry.refresh()
+          const quote = bridgeOutSendable({ minReceived: BigInt(lands) }, await entry.read())
+          if (!quote) throw new WalletError("withdraw.bridgeRepriced", "the bridge lands less now")
+          const record = await submitBridgeOut(
+            withdrawDeps,
+            { chain, token, quote, recipient, amountAtomic },
             () => {},
           )
-          // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
-          // Best effort, as the web's: the withdrawal stands whether or not the save lands.
-          void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
+          // As the web's, an address on another chain is not saved as an Ethereum wallet.
           return { txHash: record.l2TxHash }
         },
       },

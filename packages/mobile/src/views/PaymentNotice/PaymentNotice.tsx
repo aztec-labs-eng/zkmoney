@@ -83,11 +83,9 @@ function Tile({ notice, retry, wallets, onRetry }: TileProps) {
     case "dropped":
       return (
         <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
-          <Button
-            buttonStyle="secondary"
-            title={copy.tryAgain}
-            onPress={() => retry && onRetry(retry)}
-          />
+          {retry && (
+            <Button buttonStyle="secondary" title={copy.tryAgain} onPress={() => onRetry(retry)} />
+          )}
         </Notice>
       )
     case "unconfirmed":

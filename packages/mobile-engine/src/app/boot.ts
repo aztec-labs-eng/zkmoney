@@ -2,8 +2,12 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import {
   assertProfilePolicy,
   createArtifactCatalog,
+  featuresUrlOf,
+  fetchFeaturesDocument,
+  FeaturesDocumentError,
   parseNetwork,
   resolveWalletProfile,
+  type Features,
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -73,6 +77,8 @@ export async function bootWallet(
     network,
   })
   const oxide = assertProfilePolicy(profile, network)
+  // Read beside the boot's other reads; its sign-in waits on it.
+  const features = readFeatures(profileUrl, { profileId: profile.profile.profileId, network })
   const { portal } = oxide
   const node = createNode(profile.nodeUrl, config.nodeApiKey)
   const l1RpcUrl = config.l1RpcUrl ?? profile.version.l1RpcUrl
@@ -169,6 +175,7 @@ export async function bootWallet(
           engine,
           { assets: profile.version.assets ?? [], portals: profile.version.portals },
           screenerFor(config.predicate, network),
+          await features,
         ),
       },
       page,
@@ -188,6 +195,22 @@ export async function bootWallet(
     await bestEffort("unknown", store.close())
     await bestEffort("unknown", saved.close())
     throw e
+  }
+}
+
+/** The features beside the profile. A missing or unreadable document turns each off. */
+async function readFeatures(
+  profileUrl: string,
+  expected: { profileId: string; network: Network },
+): Promise<Features> {
+  const url = featuresUrlOf(profileUrl)
+  if (!url) return {}
+  try {
+    return (await fetchFeaturesDocument(url, { expected })).features
+  } catch (e) {
+    if (!(e instanceof FeaturesDocumentError)) throw e
+    createLogger("mobile-engine:boot").warn(`no features (${e.code}): ${e.message}`)
+    return {}
   }
 }
 

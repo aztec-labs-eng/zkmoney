@@ -66,6 +66,8 @@ export function TxDetailSheet({
     spoken: error ? `${status.label}, ${error}` : status.label,
   }
   const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
+  const network: DetailItem[] =
+    item.kind === "withdrawal" && item.network ? [[copy.row.network, item.network]] : []
   const rows: DetailItem[] =
     item.kind === "paylink" && item.created
       ? [
@@ -79,7 +81,15 @@ export function TxDetailSheet({
             ? []
             : [[copy.row.linkExpiry, expiryLabel(item.claimableUntil, now)] as const]),
         ]
-      : [[copy.row.amount, amount], ...note, [copy.row.date, date], hash, "divider", badge]
+      : [
+          [copy.row.amount, amount],
+          ...note,
+          ...network,
+          [copy.row.date, date],
+          hash,
+          "divider",
+          badge,
+        ]
   const url = item.kind === "paylink" ? item.url : undefined
   const copyLink = async (link: string) => {
     await Clipboard.setStringAsync(link)

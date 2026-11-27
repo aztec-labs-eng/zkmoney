@@ -67,6 +67,10 @@ export interface PaymentRun {
   tag?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
+  /** The withdrawal's address is someone else's, so the account does not save it. */
+  someoneElse?: boolean
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */
@@ -101,6 +105,10 @@ export interface QueuedPayment {
   tag?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
+  /** The withdrawal's address is someone else's, so the account does not save it. */
+  someoneElse?: boolean
 }
 
 export interface PaymentRequests {

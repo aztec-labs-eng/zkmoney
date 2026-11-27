@@ -50,7 +50,7 @@ export function walletChat(
   return chatLines(
     items.filter(
       (item): item is Extract<ActivityItem, { kind: "withdrawal" | "deposit" }> =>
-        (item.kind === "withdrawal" && item.address.toLowerCase() === at) ||
+        (item.kind === "withdrawal" && !item.network && item.address.toLowerCase() === at) ||
         (item.kind === "deposit" && item.from?.toLowerCase() === at),
     ),
     now,

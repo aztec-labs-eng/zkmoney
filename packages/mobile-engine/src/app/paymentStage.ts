@@ -12,6 +12,8 @@ export type PaymentEvent =
       amount: string
       tag?: string
       address?: string
+      chainId?: number
+      someoneElse?: boolean
     }
   /** The page posted the transaction's hash for the passkey to sign. */
   | { kind: "asked" }
@@ -52,13 +54,15 @@ export function paymentTransition(
 ): PaymentRun | undefined {
   if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
-    const { work, flow, amount, tag, address } = event
+    const { work, flow, amount, tag, address, chainId, someoneElse } = event
     return {
       kind: work,
       flow,
       amount,
       ...(tag && { tag }),
       ...(address && { address }),
+      ...(chainId !== undefined && { chainId }),
+      ...(someoneElse && { someoneElse }),
       startedAt: at,
       step: "preparing",
       since: at,

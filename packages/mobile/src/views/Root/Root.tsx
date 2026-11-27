@@ -260,8 +260,11 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   // its page is already open.
   const them = opened && counterpartyOf(opened)
   const wallet =
+    // A saved wallet is one on Ethereum: someone else's address, or one on another chain, opens none.
     opened?.kind === "withdrawal"
-      ? opened.address
+      ? !opened.network && walletAt(account?.contacts?.wallets, opened.address)
+        ? opened.address
+        : undefined
       : opened?.kind === "deposit"
       ? opened.from
       : undefined
@@ -459,17 +462,21 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   account={account}
                   onBack={() => open("wallet")}
                   onPaylink={() => pay({ kind: "link" })}
+                  onAddress={() => open("address")}
                   onPick={(tag) => pay({ kind: "tag", tag })}
                   onAll={openContacts}
                   initialQuery={sendQuery}
                 />
               )}
-              {holds === "withdraw" && account && (
+              {(holds === "withdraw" || holds === "address") && account && (
                 <WithdrawScreen
                   engine={engine}
+                  mode={holds === "withdraw" ? "yourself" : "anyone"}
                   wallets={account.contacts?.wallets ?? []}
-                  onBack={() => open("wallet")}
-                  onSend={(address) => pay({ kind: "address", address })}
+                  onBack={() => open(holds === "withdraw" ? "wallet" : "send")}
+                  onSend={(address, network) =>
+                    pay({ kind: "address", address, network, someoneElse: holds === "address" })
+                  }
                   onWallet={(address) => setOver({ kind: "wallet", address })}
                 />
               )}

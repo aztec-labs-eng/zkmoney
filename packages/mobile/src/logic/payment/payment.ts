@@ -41,6 +41,10 @@ export type EnginePayment = {
   tag?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
+  /** The withdrawal's address is someone else's, so the account does not save it. */
+  someoneElse?: boolean
   /** A paylink's address, once its flow names it. */
   url?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
@@ -97,6 +101,8 @@ export function paymentOf(
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
     ...(run.address && { address: run.address }),
+    ...(run.chainId !== undefined && { chainId: run.chainId }),
+    ...(run.someoneElse && { someoneElse: true }),
     ...(run.url && { url: run.url }),
     ...(operation && { operationId: operation.operationId }),
   }
@@ -324,7 +330,7 @@ export interface PaymentAbout {
   address?: string
 }
 
-type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "chainId" | "someoneElse">
 
 /**
  * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
@@ -388,12 +394,17 @@ export function paymentNotice(
   }
 }
 
-/** Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount. */
-export const retryOf = ({ amount, tag, address }: Payee) =>
+/**
+ * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
+ * None for a withdrawal to another chain, whose network the sheet could not show again.
+ */
+export const retryOf = ({ amount, tag, address, chainId, someoneElse }: Payee) =>
   tag
     ? ({ kind: "tag", tag, amount } as const)
+    : chainId !== undefined
+    ? undefined
     : address
-    ? ({ kind: "address", address, amount } as const)
+    ? ({ kind: "address", address, amount, ...(someoneElse && { someoneElse }) } as const)
     : ({ kind: "link", amount } as const)
 
 /**

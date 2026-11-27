@@ -1,4 +1,4 @@
-import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, WithdrawNetwork } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, AppState, Share, View } from "react-native"
@@ -24,7 +24,7 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../../logic/activity/activity.copy"
-import { dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
+import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
@@ -33,6 +33,7 @@ import {
   amountText,
   checkAmount,
   payRequest,
+  pricedAmount,
   shownAmount,
   type PayOutcome,
   type PayRequest,
@@ -53,7 +54,7 @@ import {
   type SheetBeat,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
-import { useWithdrawQuote } from "../WithdrawScreen/WithdrawScreen"
+import { networkName, useWithdrawQuote } from "../WithdrawScreen/WithdrawScreen"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { shortAddress, walletAt } from "../../logic/withdraw/withdraw"
@@ -62,7 +63,8 @@ import { copy } from "./PaySheet.copy"
 /** Where a payment goes: the account of a tag the search found, an Ethereum address, or a paylink. */
 export type PayTo = (
   | { kind: "tag"; tag: string }
-  | { kind: "address"; address: string }
+  /** `network` is another chain the funds land on; undefined is Ethereum. */
+  | { kind: "address"; address: string; network?: WithdrawNetwork; someoneElse?: boolean }
   | { kind: "link" }
 ) & {
   /**
@@ -153,9 +155,18 @@ export function PaySheet({
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
-  const quoted = useWithdrawQuote(engine, address)
-  const fee = quoted.quote?.valid ? quoted.quote.fee : undefined
+  const network = to.kind === "address" ? to.network : undefined
+  // Another chain's quote is for an amount.
+  const typed = network ? pricedAmount(amount) : undefined
+  const quoted = useWithdrawQuote(
+    engine,
+    address ? { address, chainId: network?.chainId, ...(typed && { amount: typed }) } : undefined,
+  )
+  const quote = quoted.quote?.valid ? quoted.quote : undefined
+  const fee = quote?.fee
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
+  const lands = quote?.lands
+  const minimum = quote?.minimum
   const request = payRequest(
     "send",
     {
@@ -165,6 +176,8 @@ export function PaySheet({
       tag: toTag ? to.tag : "",
       ...(address && { address }),
       ...(fee && { fee }),
+      ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
+      ...(to.kind === "address" && to.someoneElse && { someoneElse: true }),
     },
     tag,
     balance,
@@ -202,6 +215,8 @@ export function PaySheet({
     if (!mounted.current || attempt.current !== mine) return
     const next = afterPay(confirmed, reply)
     if (next.outcome?.kind === "sent") return toWallet()
+    // The bridge's new price, for the next confirm to carry.
+    if (next.failure?.code === "withdraw.bridgeRepriced") quoted.retry()
     setFailure(next.failure)
     setOutcome(next.outcome)
     // A paylink's sheet follows its payment on to the block, or to its failure once the link showed.
@@ -234,6 +249,8 @@ export function PaySheet({
       amount,
       ...(tag && { tag }),
       ...(address && { address }),
+      ...("chainId" in request.params && { chainId: request.params.chainId }),
+      ...("someoneElse" in request.params && { someoneElse: request.params.someoneElse }),
     })
   }
   useEffect(() => {
@@ -289,7 +306,7 @@ export function PaySheet({
           // A named wallet still shows where the funds go.
           subtitle: walletAt(account.contacts?.wallets, to.address)?.name
             ? shortAddress(to.address)
-            : copy.address.subtitle,
+            : fill(copy.address.subtitle, { network: networkName(network) }),
         }
       : copy.link
   const what = payee
@@ -337,6 +354,8 @@ export function PaySheet({
       ? copy.amountProblem[problem]
       : belowFee && feeText
       ? fill(copy.address.belowFee, { fee: feeText })
+      : minimum && balance
+      ? fill(copy.address.minimum, { amount: feeDollars(minimum, balance.decimals) })
       : undefined
   return (
     <Sheet onClose={onClose}>
@@ -393,6 +412,25 @@ export function PaySheet({
           <Text variant="fine" tone="secondary" align="center">
             {demo
               ? copy.demo.note
+              : network
+              ? lands && feeText
+                ? fill(copy.address.lands, {
+                    received: coinAmount(lands.atomic, lands.decimals),
+                    coin: lands.symbol,
+                    network: network.name,
+                    fee: feeText,
+                  })
+                : !typed
+                ? fill(copy.address.landsLater, { network: network.name })
+                : minimum || quoted.failure
+                ? undefined
+                : // Held while the amount is priced, so the sheet keeps its size.
+                  fill(copy.address.lands, {
+                    received: "…",
+                    coin: network.symbol,
+                    network: network.name,
+                    fee: "…",
+                  })
               : address
               ? fill(copy.address.note, { fee: feeText ?? "…" })
               : copy.link.note}

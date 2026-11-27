@@ -1,3 +1,5 @@
+import sendFromWalletCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import type { FailureCopy } from "../../logic/failure/failure"
 
 export const copy: FailureCopy = {
@@ -14,6 +16,8 @@ export const copy: FailureCopy = {
     "contact.notUpgraded": "They haven't upgraded yet. You can pay them once they upgrade.",
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
     "sponsorship.paused": "Payments aren't available on this network yet.",
+    "bridge.quoteFailed": withdrawCopy.amount.quoteFailed,
+    "withdraw.bridgeRepriced": sendFromWalletCopy.progress.repriced,
   },
   unreachable: "zk.money can't reach the network. Check your connection and try again.",
   fallback: "Something went wrong.",

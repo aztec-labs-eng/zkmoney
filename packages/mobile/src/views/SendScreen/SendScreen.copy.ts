@@ -4,6 +4,9 @@ export const copy = {
   notOn: "Not on zk.money?",
   paylink: "Send a paylink",
   paylinkLine: "Anyone with the link can claim it",
+  /** Proposed, beyond the design. */
+  address: "Send to an address",
+  addressLine: "Any wallet or exchange",
   users: "zk.money users",
   viewAll: "View all",
   search: "Search for a @tag",

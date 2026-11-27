@@ -7,15 +7,22 @@ export const copy = {
     submitAmount: "Send {amount}",
   },
   /**
-   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` is
-   * dollars.
+   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` and
+   * `{amount}` are dollars, `{network}` a network's name, and `{received} {coin}` what lands there.
    */
   address: {
     title: "Send to {address}",
-    subtitle: "Ethereum wallet",
+    subtitle: "{network} wallet",
     note: "Includes a {fee} network fee.",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
+    /** Under the amount, when another chain's fees take more than it. */
+    minimum: "Enter at least {amount} to send to this network",
+    /** Under the button, to another chain once its quote is in. */
+    lands:
+      "At least {received} {coin} arrives on {network}, after up to {fee} in network and bridge fees.",
+    /** Under the button, to another chain before its quote is in. */
+    landsLater: "The fees to {network} show once you enter an amount.",
   },
   link: {
     title: "Send a paylink",

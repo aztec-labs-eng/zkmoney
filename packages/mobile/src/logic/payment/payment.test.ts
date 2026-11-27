@@ -369,6 +369,14 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
   })
   const address = `0x${"ab".repeat(20)}`
   assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
+  // Someone else's address stays unsaved, and another chain's withdrawal offers no Try again.
+  assert.deepEqual(retryOf({ amount: "3", address, someoneElse: true }), {
+    kind: "address",
+    address,
+    amount: "3",
+    someoneElse: true,
+  })
+  assert.equal(retryOf({ amount: "3", address, chainId: 8453 }), undefined)
 })
 
 test("a send's row leads Wallet's activity from its proof until the page lists its transfer", () => {

@@ -37,6 +37,7 @@ import type {
   QueuedPayment,
   ScanReading,
   SignInStep,
+  WithdrawNetwork,
   WithdrawQuote,
   WithdrawTo,
 } from "../protocol"
@@ -73,7 +74,9 @@ export interface OpenedAccount extends Payments {
   /** The Session's Stores and payments that the app reaches by name. */
   bridged: BridgedSession
   /** What a withdrawal to an address costs, and whether the account sent there before. */
-  quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
+  quoteWithdrawal(to: WithdrawTo & { amount?: string }): Promise<WithdrawQuote>
+  /** The chains beside Ethereum the account's withdrawals land on. */
+  withdrawNetworks(): Promise<WithdrawNetwork[]>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /** Stops the account's Session: its Tasks write no more. */
@@ -141,7 +144,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 9
+const PROTOCOL: ProtocolVersion = 10
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -269,10 +272,14 @@ export function createEngine(deps: EngineDeps): Engine {
         amount,
         tag: typed,
         address,
+        chainId,
+        someoneElse,
       } = params as {
         amount: string
         tag?: unknown
         address?: unknown
+        chainId?: unknown
+        someoneElse?: unknown
       }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
@@ -282,6 +289,8 @@ export function createEngine(deps: EngineDeps): Engine {
         amount,
         ...(tag && { tag }),
         ...(typeof address === "string" && { address }),
+        ...(typeof chainId === "number" && { chainId }),
+        ...(someoneElse === true && { someoneElse }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
       const handed = new AbortController()
@@ -445,6 +454,7 @@ export function createEngine(deps: EngineDeps): Engine {
     renameWallet: async (name) => signedIn().contacts.renameWallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    withdrawNetworks: async () => signedIn().withdrawNetworks(),
     async queueAction(params) {
       const { queued } = signedIn()
       if (params.action === "forget") {
