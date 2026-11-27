@@ -524,10 +524,10 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     }
   }
   /**
-   * The moves the pay of `amount` leaves to make, each with the nonce and intent it is sent under
-   * through `fpc`: the open links' refunds, then the balances' transfers to `destination`.
+   * The moves the pay of `amount` leaves to make, read off the balances and open links: the links'
+   * refunds, then the balances' transfers.
    */
-  const coverableMoves = async (destination: string, amount: bigint, fpc: AztecAddress) => {
+  const plannedMoves = async (amount: bigint) => {
     const user = keys.account.getAddress()
     const [holdings, { open }] = await Promise.all([
       readMoveBalances(
@@ -540,8 +540,21 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       const link = fragmentOf(row)
       return link ? [{ link, token: l2Token, amount: row.amountAtomic }] : []
     })
-    const sends = planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
-    const paylinks = links.length > 0 ? await linkDepsOf(keys.account) : undefined
+    return planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
+  }
+  /**
+   * Each of `sends` with the nonce and intent it is sent under through `fpc`: a link's escrow
+   * refund, or a transfer to `destination`.
+   */
+  const moveIntents = async (
+    sends: Awaited<ReturnType<typeof plannedMoves>>,
+    destination: string,
+    fpc: AztecAddress,
+  ) => {
+    const user = keys.account.getAddress()
+    const paylinks = sends.some((send) => "link" in send)
+      ? await linkDepsOf(keys.account)
+      : undefined
     const to = AztecAddress.fromStringUnsafe(destination)
     return Promise.all(
       sends.map(async (send) => {
@@ -812,12 +825,15 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         currentDeployment(envTuple, "plain"),
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
-      // A move that cannot be planned now is left to ask for its own approval later.
+      // A move that cannot be planned or built now is left to ask for its own approval later.
+      const planned = await bestEffort("balance.unread", plannedMoves(amount))
       const moves =
-        (await bestEffort(
-          "balance.unread",
-          coverableMoves(plan.address, amount, sponsor.fpcAddress),
-        )) ?? []
+        (planned &&
+          (await bestEffort(
+            "backupPasskey.moveIntentUnbuilt",
+            moveIntents(planned, plan.address, sponsor.fpcAddress),
+          ))) ??
+        []
       let preauth: Omit<MovePreauth, "funding"> | undefined
       const onAuthorized = async (first: PreauthorizedIntents & { witness: AuthWitness }) => {
         const batches = [first]
