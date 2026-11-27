@@ -25,6 +25,19 @@ describe("linkVouchers", () => {
     expect(entry.get().status).toBe("failed")
     off()
   })
+
+  it("lets go of a read's deadline once a refresh aborts the read", async () => {
+    const read = vi.fn(() => new Promise<number>(() => {}))
+    const entry = linkVouchers(pageQuery(), read)("frag", undefined, 12_000)
+    const off = entry.subscribe(() => {})
+    await flush()
+    const waits = vi.getTimerCount()
+    entry.refresh()
+    await flush()
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(waits)
+    off()
+  })
 })
 
 describe.each([

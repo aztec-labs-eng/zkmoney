@@ -12,7 +12,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/useWithdrawals", () => (
 }))
 vi.mock("../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   linkWithdrawalIdentity: (fragment: string) => ({ id: `hash:${fragment}` }),
-  linkVoucherUses: (...args: unknown[]) => linkVoucherUses(...args),
 }))
 // Stable identities: `useLinkExitDeps` memoises on these, and a fresh object per render would
 // re-run the read effect on every render it caused.
@@ -28,8 +27,12 @@ const { useLinkVoucher, useLinkWithdrawal } = await import(
   "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 )
 const { openTestSession } = await import("../../support/session")
+const { linkVouchers } = await import("@obsidion/front-core/headless")
 
-/** A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. */
+/**
+ * A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. Its
+ * voucher reads go through `linkVoucherUses`.
+ */
 let session: ReturnType<typeof openTestSession>
 const openSession = () => {
   closeTestSession()
@@ -37,6 +40,10 @@ const openSession = () => {
     wallet: CTX.wallet,
     contractService: CTX.cs.contractService,
     teeSigner: CTX.teeSigner,
+  })
+  Object.defineProperty(session, "linkVouchers", {
+    configurable: true,
+    value: linkVouchers(session.page.query, (fragment, token) => linkVoucherUses(fragment, token)),
   })
 }
 
