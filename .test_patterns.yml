@@ -97,11 +97,3 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*harryaztec]
-  # ZKM-2309: the paylink claim dialog never showed "Claim to an Ethereum wallet instead" within 180 s on one CI run
-  # of #4635 (CI3 f9cdd94378f66198). #4636 carries the same change and passed it. Remove this entry once the deflake
-  # finds why the dialog stalled.
-  - regex: 'web-wallet e2e/paylink-swap/claim\.spec\.ts'
-    error_regex: 'waiting for getByRole\(''dialog'', \{ name: ''Claim your payment'' \}\)'
-    retry: true
-    channel: *ci_channel
-    owners: [*Thunkar]
