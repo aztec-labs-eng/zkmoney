@@ -21,7 +21,7 @@
  * missing required field, or an address that doesn't round-trip to a canonical
  * non-zero value all collapse to a single opaque `HandshakeDecodeError` — no
  * partial packet ever escapes. The codec is the single enforcement point so the
- * scan hook, the bot, and any future consumer get the same guarantee.
+ * scan hook and any future consumer get the same guarantee.
  *
  * Lives in `@obsidion/front-core` (it is a pure transform, no contract calls) —
  * NOT in `@obsidion/sdk`. It replaced the old sdk `HandshakeConnectPayload` /

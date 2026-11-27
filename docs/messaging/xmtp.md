@@ -11,13 +11,11 @@ The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outsid
 
 Transfers themselves never ride XMTP — see "Incoming transfers are chain-native" below. XMTP only transports these messages. It does not prove payments or identity. The wallet checks tag claims against the Registry.
 
-> Source of truth: `packages/sdk/src/xmtp/*` (identity, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/web-wallet/src/platform/xmtp/*` (browser client and lifecycle).
+> Source of truth: `packages/sdk/src/xmtp/*` (codecs and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/web-wallet/src/platform/xmtp/*` (browser client and lifecycle).
 
 ## Identity derivation
 
 The wallet's XMTP identity is its bootstrap EOA, `deriveBootstrapKey(masterSecret)` in `packages/front-core/src/oxide/oxideAccountKeys.ts`: a secp256k1 key domain-separated from the master secret, and the key oxide fixes at registration as `OxideAccount.bootstrapOwner()`. It is the inbox's only identity, so it is also the inbox's recovery identifier. The wallet signs XMTP identity messages locally with EIP-191. Anyone with the master secret can derive the key.
-
-The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xmtp/xmtpCrypto.ts`; that key is also its account's bootstrap owner.
 
 ## Client ownership and lifecycle
 
@@ -43,7 +41,7 @@ ConnectBack provides contact discovery. It is fully serverless: there is no serv
 
 The sharer creates `{name}.zk.money/connect#<base64url-cbor>`. The fragment contains the complete packet. `packages/front-core/src/core/handshake/handshakeInlineCodec.ts` decodes it locally. The integer-keyed CBOR packet includes a format/chain version, `kind: "handshake"`, the sharer's XMTP handle, a fresh UUID, and optional L1 stealth address, L2 address, and mint time. The scanner uses the tag in `{name}` for a Registry cross-check. The name-less `zk.money/connect#…` form has lower trust and supports non-discoverable users. Decode fails closed on malformed or unknown data.
 
-The wallet only scans. It mints no handshake links; the dev bot's `handshake-generate` is the one sharer. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. If a stored contact under another tag has the same address or name, the scanner adds nothing, sends no ConnectBack and names that contact. Otherwise it sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. The send is fire-and-forget: a tab without an XMTP client sends nothing, and a failed send is logged, not retried. The wallet's inbox driver skips an incoming ConnectBack like any other unhandled content.
+The wallet only scans. It mints no handshake links; a sharer builds one with front-core's `encodeInline`. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. If a stored contact under another tag has the same address or name, the scanner adds nothing, sends no ConnectBack and names that contact. Otherwise it sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. The send is fire-and-forget: a tab without an XMTP client sends nothing, and a failed send is logged, not retried. The wallet's inbox driver skips an incoming ConnectBack like any other unhandled content.
 
 The inline packet is unencrypted and cannot be revoked. Anyone who sees a packet containing an L2 address learns that address permanently. The fragment is not sent in the HTTP request, but clients can still copy or log it, and recipients can share it.
 

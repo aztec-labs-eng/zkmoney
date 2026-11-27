@@ -241,7 +241,7 @@ Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests tr
 - **The engine, in `front-core`.** No React, no DOM, no copy, no display formatting.
   - Contents: storage kernel, store primitive, task runtime, error codes, generation registry, session, and every domain pipeline.
   - It runs and is tested in plain node.
-  - It is consumed by `wallet-features`, `web-wallet`, `cli/xmtp-bot` and the CI graph node.
+  - It is consumed by `wallet-features`, `web-wallet` and the CI graph node.
 - **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, hooks, copy files and tasks, which the web wallet and the mobile app share: whatever combines the engine's building blocks, however many features use it. It is `.ts` only and is tested in plain node too.
 - **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client) and React views. Nothing else.
 
@@ -297,7 +297,7 @@ Where the v6 branch stands against this model:
 
 ### 4.3 Persistence
 
-- **A platform implements one interface, `DatabaseBackend`:** `get`, `getMany`, `range(prefix, { after, before, limit, reverse })` in key order, and an all-or-nothing `apply(ops)`. `memoryBackend` serves tests, `opfsBackend` the web over the wallet database's OPFS sqlite map, `fileBackend` the xmtp bot, and later SQLite on mobile. One contract suite in front-core (`test/engine/backendContract.ts`) runs against every backend.
+- **A platform implements one interface, `DatabaseBackend`:** `get`, `getMany`, `range(prefix, { after, before, limit, reverse })` in key order, and an all-or-nothing `apply(ops)`. `memoryBackend` serves tests, `opfsBackend` the web over the wallet database's OPFS sqlite map, and later SQLite on mobile. One contract suite in front-core (`test/engine/backendContract.ts`) runs against every backend.
 - **`openDatabase(backend)` gives the `Database`, once per page:** committed reads, `scoped(prefix)`, and one serialized writer, `db.write(async (w) => …)`. Inside a write, `w.get` sees committed state plus that write's staged changes. The staged changes commit as one transaction when the function resolves, and nothing commits if it throws. The wallet runs in one tab, so there is no optimistic concurrency.
 - **Writes that form one fact commit together.** A store write takes an optional `w`: a fact that spans stores opens one `db.write` and passes `w` to each. There is no transaction manager.
 - **A persistent store keeps one key per record** (`acct/‹store›/‹id›` under the account's prefix) and one per index entry (`acct/‹store›.i/‹index›/‹value›/‹id›`, time values zero-padded). Its schema version is `acct/meta/‹store›`. There are no whole-collection blobs.
