@@ -949,8 +949,8 @@ export function oneKeyToRead(
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
  * planned only once the one before is checkpointed, so only the latest counts. Before the first,
- * `oneKey`, the live read of the account {@link oneKeyToRead} names, counts, and
- * `reroot.oneKeyBalances` until it lands.
+ * `reroot.oneKeyBalances` counts, with `oneKey`, the live read of the account
+ * {@link oneKeyToRead} names, over it by {@link withReadBalances}.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
@@ -965,11 +965,23 @@ export function balanceToMove(
   const run = record?.move?.runs.at(-1)
   const owed = run
     ? run.chunks.filter((c) => !chunkHeld(c, anchor))
-    : oneKey ?? record?.reroot?.oneKeyBalances ?? []
+    : withReadBalances(record?.reroot?.oneKeyBalances ?? [], oneKey ?? [])
   return owed
     .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)
 }
+
+/**
+ * `read` over `saved`, token by token: a token read takes its read figure, a zero included, and
+ * one whose read failed keeps its saved figure.
+ */
+export const withReadBalances = (
+  saved: readonly TokenAmount[],
+  read: readonly TokenAmount[],
+): TokenAmount[] => [
+  ...saved.filter((b) => !read.some((r) => r.token.toLowerCase() === b.token.toLowerCase())),
+  ...read,
+]
 
 /**
  * {@link balanceMoving} once the records have loaded, for callers outside React that defer while it

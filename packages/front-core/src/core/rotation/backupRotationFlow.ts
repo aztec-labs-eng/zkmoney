@@ -40,6 +40,7 @@ import {
   type MoveRun,
   type MoveSend,
   type TokenAmount,
+  withReadBalances,
 } from "../../engine/backup/backupRotations"
 import { bestEffort, toFailure, type Failure } from "../../engine/errors"
 import {
@@ -832,13 +833,7 @@ export async function readOneKeyBalances(
 
 /** `read` over the saved balances: a token whose read failed keeps its earlier figure. */
 const withBalances = (c: BackupRotationRecord, read: readonly TokenAmount[]) => ({
-  reroot: {
-    ...c.reroot,
-    oneKeyBalances: [
-      ...(c.reroot?.oneKeyBalances ?? []).filter((b) => !read.some((r) => r.token === b.token)),
-      ...read,
-    ],
-  },
+  reroot: { ...c.reroot, oneKeyBalances: withReadBalances(c.reroot?.oneKeyBalances ?? [], read) },
 })
 
 const sendDone = (c: MoveSend<string>) =>
