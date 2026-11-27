@@ -1,5 +1,5 @@
 import type { DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { ScrollView, StyleSheet, View } from "react-native"
 import {
   ChainIcon,
@@ -21,7 +21,9 @@ import {
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import type { Connected } from "../../logic/l1Wallet/walletConnect"
 import {
+  addressParts,
   CONNECT_WALLET,
   NETWORKS,
   OTHER_NETWORKS,
@@ -35,6 +37,8 @@ interface Props {
   engine: EngineClient
   /** Opens the deposit address page for the token. */
   onPick(token: DepositToken): void
+  /** The wallet the app is connected to; its chip opens the picker to change it. */
+  wallet?: Connected
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
   onBack(): void
@@ -42,7 +46,7 @@ interface Props {
 }
 
 /** Add money: the network, and the token a deposit address on Ethereum takes. */
-export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose }: Props) {
+export function AddFundsSheet({ engine, onPick, wallet, onConnectWallet, onBack, onClose }: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -50,8 +54,6 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
   const [choosing, setChoosing] = useState(false)
   const [query, setQuery] = useState("")
   const [searching, setSearching] = useState(false)
-  // iOS presents the wallet picker only once this sheet has gone.
-  const connecting = useRef(false)
   useEffect(() => {
     let current = true
     void engine.request("depositTokens", null).then((reply) => {
@@ -71,7 +73,7 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
     setChoosing(false)
   }
   return (
-    <Sheet onClose={onClose} onDismissed={() => connecting.current && onConnectWallet?.()}>
+    <Sheet onClose={onClose}>
       <SheetHead
         title={copy.title}
         onBack={onBack}
@@ -80,12 +82,11 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
           CONNECT_WALLET &&
           onConnectWallet && (
             <Chip
-              label={copy.connectWallet}
+              label={
+                wallet ? `${wallet.name} · ${shortAddress(wallet.address)}` : copy.connectWallet
+              }
               active={false}
-              onPress={() => {
-                connecting.current = true
-                onClose()
-              }}
+              onPress={onConnectWallet}
             />
           )
         }
@@ -180,3 +181,8 @@ const styles = StyleSheet.create({
   start: { alignSelf: "flex-start" },
   busy: { alignItems: "center", paddingVertical: space[24] },
 })
+
+const shortAddress = (address: string) => {
+  const { head, tail } = addressParts(address)
+  return `${head}…${tail}`
+}

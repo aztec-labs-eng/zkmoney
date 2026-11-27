@@ -3,12 +3,10 @@ import { useState } from "react"
 import { Appearance } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
-import { AppKit, AppKitProvider } from "@reown/appkit-react-native"
 import WalletEngine from "./modules/wallet-engine"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
-import { appKit } from "./src/logic/l1Wallet/appKit"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { Root } from "./src/views/Root/Root"
 
@@ -39,26 +37,23 @@ function App() {
   const [left, setLeft] = useState(false)
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <AppKitProvider instance={appKit}>
-        <Root
-          // Each switch starts Root afresh, on the demo or on the wallet page.
-          key={demo ? "demo" : "wallet"}
-          engine={demo?.engine ?? engine}
-          appearance={demo?.appearance ?? appearance}
-          app={app}
-          testPasskey={testPasskey}
-          askEarly={!left}
-          demo={{
-            open: () => setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod)),
-            leave: () => {
-              show(appearance.get())
-              setDemo(undefined)
-              setLeft(true)
-            },
-          }}
-        />
-        <AppKit />
-      </AppKitProvider>
+      <Root
+        // Each switch starts Root afresh, on the demo or on the wallet page.
+        key={demo ? "demo" : "wallet"}
+        engine={demo?.engine ?? engine}
+        appearance={demo?.appearance ?? appearance}
+        app={app}
+        testPasskey={testPasskey}
+        askEarly={!left}
+        demo={{
+          open: () => setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod)),
+          leave: () => {
+            show(appearance.get())
+            setDemo(undefined)
+            setLeft(true)
+          },
+        }}
+      />
       <StatusBar style="auto" />
     </SafeAreaProvider>
   )

@@ -17,7 +17,7 @@ test("gives the page the wallet's refusal with its code", async () => {
   })
 })
 
-test("says no wallet is connected when AppKit has none", async () => {
+test("says no wallet is connected when no wallet is connected", async () => {
   const { error } = JSON.parse(await answerWalletRequest(undefined, body))
   assert.equal(error.code, 4900)
 })

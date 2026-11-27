@@ -39,6 +39,7 @@ import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
+import { WalletPickerSheet } from "../WalletPickerSheet/WalletPickerSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
@@ -50,8 +51,7 @@ import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
-import { useAppKit } from "@reown/appkit-react-native"
-import { useWalletRequests } from "../../logic/l1Wallet/useWalletRequests"
+import { useConnectedWallet, useWalletRequests } from "../../logic/l1Wallet/useWalletRequests"
 
 interface Props {
   engine: EngineClient
@@ -87,7 +87,7 @@ function useTick(on: boolean) {
  */
 export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
-  const connectWallet = useAppKit()
+  const wallet = useConnectedWallet()
   useWalletRequests()
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
@@ -119,8 +119,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [menu, setMenu] = useState(false)
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
-  /** Receive's sheet: who the funds come from, then Add money's token. */
-  const [receiving, setReceiving] = useState<"whom" | "addFunds">()
+  /** Receive's sheet: who the funds come from, then Add money's token, or the wallet to connect. */
+  const [receiving, setReceiving] = useState<"whom" | "addFunds" | "wallet">()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -350,8 +350,14 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         setDepositToken(token)
         open("deposit")
       }}
-      onConnectWallet={() => void connectWallet.open()}
+      wallet={wallet}
+      onConnectWallet={() => setReceiving("wallet")}
       onBack={() => setReceiving("whom")}
+      onClose={() => setReceiving(undefined)}
+    />
+  ) : account && receiving === "wallet" ? (
+    <WalletPickerSheet
+      onConnected={() => setReceiving("addFunds")}
       onClose={() => setReceiving(undefined)}
     />
   ) : (

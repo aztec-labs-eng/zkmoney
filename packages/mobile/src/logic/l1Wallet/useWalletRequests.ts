@@ -1,19 +1,20 @@
-import { useProvider } from "@reown/appkit-react-native"
-import { useEffect, useRef } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 import WalletEngine from "../../../modules/wallet-engine"
+import { current, sessionProvider, subscribe, walletConnect } from "./walletConnect"
 import { answerWalletRequest } from "./walletRequest"
 
-/** Answers the page's wallet requests through the wallet AppKit connected. */
+/** Answers the page's wallet requests through the connected wallet. */
 export function useWalletRequests() {
-  const { provider } = useProvider()
-  const current = useRef(provider)
-  current.current = provider
   useEffect(() => {
+    void walletConnect()
     const heard = WalletEngine.addListener("onL1Request", ({ id, body }) => {
-      void answerWalletRequest(current.current, body).then((reply) =>
-        WalletEngine.answerL1(id, reply),
-      )
+      void sessionProvider()
+        .then((provider) => answerWalletRequest(provider, body))
+        .then((reply) => WalletEngine.answerL1(id, reply))
     })
     return () => heard.remove()
   }, [])
 }
+
+/** The wallet the app is connected to, if any. */
+export const useConnectedWallet = () => useSyncExternalStore(subscribe, current)
