@@ -182,6 +182,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       network,
       nodeUrl: ctx.nodeUrl,
       contacts: book,
+      clock: ctx.page.wallClock,
     })
     const contacts = openContacts({
       book,

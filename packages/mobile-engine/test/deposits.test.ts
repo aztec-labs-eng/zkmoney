@@ -47,6 +47,16 @@ describe("engineDeposit", () => {
     })
   })
 
+  it("offers no recovery for a registration's deposit, which the page does not recover", () => {
+    const registration = record({
+      phase: "recoverable",
+      amount: "1",
+      messageSecret: "0x1",
+      intent: "registration",
+    })
+    expect(engineDeposit(registration, NOW).exit).toBeUndefined()
+  })
+
   it("is stuck once a sweep sits past its stuck time", () => {
     const sweeping = (startTime: number) =>
       record({ phase: "sweeping", amount: "1", messageSecret: "0x1", startTime })

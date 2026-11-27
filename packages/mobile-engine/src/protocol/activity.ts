@@ -1,4 +1,5 @@
 /** The account's activity: every movement of its funds. */
+import type { EngineDeposit } from "./deposits"
 
 /** The other side of a transfer: the name the chain verified for it, and its L2 address. */
 export interface Counterparty {
@@ -47,7 +48,11 @@ export type ActivityItem = {
       /** When its claim window ends, in seconds since 1970. */
       claimableUntil?: number
     }
-  | { kind: "deposit" }
+  | {
+      kind: "deposit"
+      /** Where it stands, and the recovery it offers. */
+      deposit: EngineDeposit
+    }
   | {
       /**
        * A request link this account made, with an amount. A paid one lists as the transfer that

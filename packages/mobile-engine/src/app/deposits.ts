@@ -46,7 +46,8 @@ export const recordDecimals = (record: SipaDeposit) =>
 
 /** The recovery a deposit offers at `now`. A sweep the page can't send offers none. */
 export function depositExit(record: SipaDeposit, now: number): DepositExit | undefined {
-  // A slot record is a deposit, never a registration's, and the page tracks no processing.
+  // The page recovers plain deposits alone, and tracks no processing.
+  if (record.intent) return undefined
   const reason = depositExitOffer(record, { now })?.reason
   if (reason === "unsweepable")
     return {
@@ -129,7 +130,7 @@ export function shownUnfunded(
     ?.sipaAddress
 }
 
-/** A slot record is a deposit, so its recovery refunds no registration. */
+/** A plain deposit's recovery refunds no registration. */
 const NO_REGISTRATION = { confirmed: async () => {} }
 
 export interface AccountDeposits {
@@ -189,7 +190,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
     async recover(address, from) {
       const lower = address.toLowerCase()
       const record = (await loadRecords(session.sipaDeposits.view)).find(
-        (r) => r.slot && r.sipaAddress.toLowerCase() === lower,
+        (r) => !r.intent && r.sipaAddress.toLowerCase() === lower,
       )
       if (!record) throw new WalletError("invariant", `no deposit at ${address}`)
       const hash = await recoverDeposit(record, {

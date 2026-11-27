@@ -28,7 +28,7 @@ import {
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
-import { recordDecimals } from "./deposits"
+import { engineDeposit, recordDecimals } from "./deposits"
 
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
@@ -40,6 +40,8 @@ export interface ActivityDeps {
   nodeUrl: string
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
+  /** Wall time, which moves a sweep past its stuck time. */
+  clock: ReadonlyStore<number>
 }
 
 export interface AccountActivity {
@@ -52,8 +54,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const accountAddress = account.getAddress().toString()
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const list = derived(
-    [deps.feed, deps.contacts.view] as const,
-    (sources, book): EngineActivity => {
+    [deps.feed, deps.contacts.view, deps.clock] as const,
+    (sources, book, now): EngineActivity => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
@@ -65,6 +67,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         items: activityItems(feed.items, (hash) => `${explorer}${hash}`, {
           rows: sources.rows.records,
           contacts,
+          now,
         }),
         complete: feed.hydrated,
       }
@@ -96,10 +99,14 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
-  /** The rows that hold the receive that paid a request link, and the contacts that name its payer. */
-  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
+  /**
+   * The rows that hold the receive that paid a request link, the contacts that name its payer, and
+   * the wall time a deposit's stuck clock reads.
+   */
+  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[]; now: number } = {
     rows: [],
     contacts: [],
+    now: 0,
   },
 ): ActivityItem[] {
   return items.flatMap((item): ActivityItem[] => {
@@ -158,6 +165,7 @@ export function activityItems(
             ...labeled(row.statusLabel),
             ...(hash && url && { tx: { hash, url } }),
             kind: "deposit",
+            deposit: engineDeposit(record, paidBy.now),
           },
         ]
       }
