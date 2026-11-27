@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import {
+  bestEffort,
   requestAmountBucket,
   NO_SERVICE,
   parseRequestAmount,
@@ -61,8 +62,8 @@ export function ReceiveScreen() {
   const tag = useStore(session.identity, (identity) => identity.value?.handle)
   const codes = session.receiveCodes
   const demo =
-    import.meta.env.DEV && session.page.demo.active() && tag && codes
-      ? () => demoCode(tag, codes)
+    import.meta.env.DEV && session.page.demo.active() && codes
+      ? (demoTag: string) => demoCode(demoTag, codes)
       : undefined
   const flow = useScreenFlow({ contacts: contacts.contacts }, (latest) =>
     openReceiveFlow({ session, demo }, latest),
@@ -163,7 +164,7 @@ export function ReceiveScreen() {
         amount_bucket: requestAmountBucket(amount),
       })
       // The contact's request is the one row; the code holding the same amount would be a second.
-      await flow.clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
+      await bestEffort("unknown", flow.clearAmount())
       navigate(REQUESTS_PATH)
     } catch (e) {
       if (e instanceof RecipientNotUpgradedError) {

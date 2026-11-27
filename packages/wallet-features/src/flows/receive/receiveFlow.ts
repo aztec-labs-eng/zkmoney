@@ -11,6 +11,7 @@ import {
   normalizeAmountInput,
   parseRequestAmount,
   type ContactRow,
+  type IdentityView,
   type ReadonlyStore,
   type ReceiveCode,
   type Session,
@@ -34,8 +35,8 @@ export interface ReceiveInputs {
   contacts: readonly ContactRow[]
 }
 
-/** Dev demo: what stands in for the wallet's code, and a payment to show. */
-export type ReceiveDemo = () => Promise<{ deps: CodeDeps; payment?: PaidCode }>
+/** Dev demo: what stands in for the code of the account's name, and a payment to show. */
+export type ReceiveDemo = (tag: string) => Promise<{ deps: CodeDeps; payment?: PaidCode }>
 
 export type ReceiveSession = Pick<
   Session,
@@ -43,6 +44,8 @@ export type ReceiveSession = Pick<
 > & {
   /** Read while a code's address waits for a payment, so the rail checks it on its watch cadence. */
   sipaPipeline: Pick<NonNullable<Session["sipaPipeline"]>, "observedAt"> | null
+  /** The account's name, whose code the dev demo stands in for. */
+  identity: ReadonlyStore<IdentityView>
 }
 
 export interface ReceiveView extends ReceiveScreenState {
@@ -76,23 +79,31 @@ export function openReceiveFlow(
     screen.set(receiveScreenTransition(screen.get(), event))
   /** The dev demo's stand-in for the wallet's code, once loaded. */
   let standIn: CodeDeps | undefined
-  const write = (change: CodeWrite) => {
-    const deps = standIn ?? work.deps()
-    if (!deps) return Promise.reject(new WalletError("wallet.notReady", "no code deps"))
-    return work.write(deps, change)
+  /** The screen's current start: a write still waiting for its turn when it goes never starts. */
+  let current: AbortSignal | undefined
+  /**
+   * What the code reads and writes once its Services are ready: the dev demo's stand-in, or the
+   * wallet's.
+   */
+  const codeDeps = (signal: AbortSignal) =>
+    standIn ? Promise.resolve(standIn) : work.ready(signal)
+  const write = async (change: CodeWrite, signal: AbortSignal) => {
+    const deps = await codeDeps(signal)
+    if (!deps) throw new WalletError("wallet.notReady", "no code deps")
+    return work.write(deps, change, signal)
   }
   /** The typed form's key, while the visit shows a code and the amount reads. */
   const typed = derived([screen.readonly, visits.visit], (s, v) => {
     const amount = formAmount(s.amount)
     return v.code && amount !== null ? codeFormKey(amount, s.note) : undefined
   })
-  const submit = (key: string | undefined) => {
+  const submit = (key: string | undefined, signal: AbortSignal) => {
     if (key === undefined || key === screen.get().applied) return
     dispatch({ type: "submit", key })
     const { amount, note } = screen.get()
     const parsed = formAmount(amount)
     const form = { amountInput: parsed ? String(parsed) : "", noteInput: note }
-    void write((deps, now) => setCodeAmount(deps, form, now)).then(
+    void write((deps, now) => setCodeAmount(deps, form, now), signal).then(
       () => dispatch({ type: "submitted" }),
       () => dispatch({ type: "submitFailed" }),
     )
@@ -135,13 +146,16 @@ export function openReceiveFlow(
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
     setNote: (value) => dispatch({ type: "note", value }),
     async clearAmount() {
-      if (standIn ?? work.deps()) await write(clearCode)
+      if (!current) return
+      const deps = await codeDeps(current)
+      if (deps) await work.write(deps, clearCode, current)
     },
     showCode() {
       dispatch({ type: "receiptSeen" })
       visits.apply({ type: "receiptSeen", visit: visits.visit.get().id })
     },
     start(signal) {
+      current = signal
       let shown: ReceiveCode | undefined
       let watched: ReceiveCode | undefined
       let unwatch = () => {}
@@ -161,27 +175,38 @@ export function openReceiveFlow(
       /** A form typed back to the settled one gets no new settled key, so it is minted at once. */
       const submitSettled = () => {
         const { key } = settled.get()
-        if (key === typed.get()) submit(key)
+        if (key === typed.get()) submit(key, signal)
+      }
+      /**
+       * The dev demo stands in for the code of the account's name, which may load after the screen
+       * shows.
+       */
+      let demoed = false
+      const runDemo = () => {
+        const tag = session.identity.get().value?.handle
+        if (!demo || demoed || !tag) return
+        demoed = true
+        void bestEffort(
+          "unknown",
+          demo(tag).then(({ deps, payment }) => {
+            if (signal.aborted) return
+            standIn = deps
+            if (payment) dispatch({ type: "paid", payment })
+            return write(openCode, signal)
+          }),
+        )
       }
       const stops = [
         visits.visit.subscribe(follow),
         screen.subscribe(follow),
         settled.subscribe(submitSettled),
         typed.subscribe(submitSettled),
+        ...(demo ? [session.identity.subscribe(runDemo)] : []),
         () => unwatch(),
       ]
       signal.addEventListener("abort", () => stops.forEach((stop) => stop()))
       follow()
-      if (!demo) return
-      void bestEffort(
-        "unknown",
-        demo().then(({ deps, payment }) => {
-          if (signal.aborted) return
-          standIn = deps
-          if (payment) dispatch({ type: "paid", payment })
-          return write(openCode)
-        }),
-      )
+      runDemo()
     },
   }
 }

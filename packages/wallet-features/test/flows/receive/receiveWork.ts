@@ -1,14 +1,7 @@
 /** Receive's code Task over memory codes, run by a runtime on the test's fake clock. */
 import { afterEach, beforeEach, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import {
-  createReceiveVisits,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  startRuntime,
-} from "@obsidion/front-core/headless"
-import { later } from "../../../../front-core/test/engine/taskTable"
+import { createReceiveVisits, startRuntime } from "@obsidion/front-core/headless"
+import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 import { receiveCodeWork } from "../../../src/flows/receive/receiveCodeTask"
 import type { ReadyAddress } from "../../../src/receive/receiveCode"
 import { addr, harness } from "../../receive/codeHarness"
@@ -33,12 +26,16 @@ export function receiveClock() {
 }
 
 /**
- * The Task with its services ready, as a wallet's, or never ready, as a demo page's. `show` reads the
- * visit as Receive does.
+ * The Task in a session's runtime, with its services ready, as a wallet's, or never ready, as a demo
+ * page's. `show` reads the visit as Receive does, and returns how Receive leaves.
  */
 export function receiveWork(
   ready: Array<ReadyAddress | null>,
-  { requester, built = true }: { requester?: string; built?: boolean } = {},
+  {
+    requester,
+    built = true,
+    started = true,
+  }: { requester?: string; built?: boolean; started?: boolean } = {},
 ) {
   const h = harness(ready, requester)
   const contracts = later<object>("contracts")
@@ -50,25 +47,30 @@ export function receiveWork(
     deps: () => h.deps,
     now: () => Date.now(),
   })
-  const runtime = startRuntime([work.task], {
-    db: openDatabase(memoryBackend()),
-    milestones: { after: async () => true, reached: () => false },
-    visible: memoryStore(true).readonly,
-    pace: createPace(),
-    now: () => Date.now(),
-    sinceLoad: () => performance.now(),
-  })
-  ends.push(runtime.stop)
-  if (built) {
+  let runtime: ReturnType<typeof startRuntime> | undefined
+  const runs = sessions((tasks, deps) => (runtime = startRuntime(tasks, deps)))
+  runs.tasks.push(work.task)
+  ends.push(runs.end)
+  const build = () => {
     contracts.ready({})
     token.ready({})
   }
+  if (started) runs.start()
+  if (built) build()
   return {
     ...h,
     visits,
     work,
-    wake: (task: typeof work.task) => runtime.wake(task),
-    show: () => void ends.push(visits.visit.subscribe(() => {})),
+    runs,
+    build,
+    /** The token's Service rebuilds: it is pending until `build`. */
+    rebuild: () => token.lose(),
+    wake: (task: typeof work.task) => runtime!.wake(task),
+    show: () => {
+      const leave = visits.visit.subscribe(() => {})
+      ends.push(leave)
+      return leave
+    },
     code: () => visits.visit.get().code,
     end: (stop: () => void) => void ends.push(stop),
   }

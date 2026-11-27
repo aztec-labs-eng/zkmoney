@@ -11,6 +11,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  type IdentityView,
   type SipaDepositFields,
 } from "@obsidion/front-core/headless"
 import { openReceiveFlow, type ReceiveDemo } from "../../../src/flows/receive/receiveFlow"
@@ -19,8 +20,18 @@ import { NOW, at, receiveClock, receiveWork } from "./receiveWork"
 
 receiveClock()
 
+const river: IdentityView = {
+  loaded: true,
+  failed: false,
+  value: { handle: "river", address: "0xriver", claimedAt: NOW },
+}
+
 /** The flow over the Task's work and a session's memory stores, started as Receive shows. */
-function receiveScreen(work: ReturnType<typeof receiveWork>, demo?: ReceiveDemo) {
+function receiveScreen(
+  work: ReturnType<typeof receiveWork>,
+  demo?: ReceiveDemo,
+  identity = memoryStore(river),
+) {
   const db = openDatabase(memoryBackend())
   const now = () => Date.now()
   /** The rail watches an address on its fast cadence while this is true. */
@@ -34,6 +45,7 @@ function receiveScreen(work: ReturnType<typeof receiveWork>, demo?: ReceiveDemo)
       payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
     }),
     wake: work.wake,
+    identity: identity.readonly,
     sipaPipeline: {
       observedAt: liveStore<number | undefined>(undefined, {
         whileSubscribed() {
@@ -106,6 +118,39 @@ it("mints a form the code didn't take again at once when it is typed back to", a
   expect(work.minted).toHaveLength(2)
 })
 
+it("mints the settled form once the token's service is rebuilt, rather than marking it not taken", async () => {
+  const work = receiveWork([at(7)])
+  const { flow, shown } = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  work.rebuild()
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({ failed: false, code: { amount: 0 } })
+  work.build()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown()).toMatchObject({ failed: false, code: { amount: 5 } })
+})
+
+it("never mints a form still waiting for its turn when the screen goes", async () => {
+  const work = receiveWork([null, at(8)])
+  const screen = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  const mint = work.deps.mint
+  let open = () => {}
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  work.deps.mint = async (args) => {
+    await gate
+    return mint(args)
+  }
+  await vi.advanceTimersByTimeAsync(10_000)
+  screen.flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+  screen.leave()
+  open()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(work.minted.map((m) => m.amountInput)).toEqual(["", ""])
+})
+
 it("shows a deposit's receipt with the next code at once, and watches only a code on show", async () => {
   const work = receiveWork([at(3), at(4)])
   const screen = receiveScreen(work)
@@ -138,14 +183,27 @@ it("shows a deposit's receipt with the next code at once, and watches only a cod
   expect(work.visits.shown.get()).toBe(false)
 })
 
-it("opens the dev demo's stand-in code and its payment, with the wallet's services never ready", async () => {
+it("opens the dev demo's stand-in code and its payment once the name loads, with the wallet's services never ready", async () => {
   const work = receiveWork([], { built: false })
   const standIn = harness([at(5)])
-  const { shown } = receiveScreen(work, async () => ({
-    deps: standIn.deps,
-    payment: { via: "private", amount: 12.5, payer: "@bob", hadAddress: true },
-  }))
+  const identity = memoryStore<IdentityView>({ loaded: false, failed: false, value: null })
+  const tags: string[] = []
+  const { shown } = receiveScreen(
+    work,
+    async (tag) => {
+      tags.push(tag)
+      return {
+        deps: standIn.deps,
+        payment: { via: "private", amount: 12.5, payer: "@bob", hadAddress: true },
+      }
+    },
+    identity,
+  )
   await vi.advanceTimersByTimeAsync(0)
+  expect(shown().code).toBeUndefined()
+  identity.set(river)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(tags).toEqual(["river"])
   expect(shown()).toMatchObject({
     payment: { via: "private", payer: "@bob" },
     code: { amount: 0, address: addr(5) },

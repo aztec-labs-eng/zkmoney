@@ -2,9 +2,11 @@
  * Receive's code while Receive shows: the Task that opens it, replaces it while it waits for an
  * address or is stale, and mints the next one after a payment, and the turn every write to it takes.
  */
+import { WalletError } from "@obsidion/core/errors"
 import {
   createTurn,
   task,
+  within,
   type ReceiveCode,
   type ReceiveVisits,
   type Service,
@@ -21,13 +23,17 @@ export type CodeWrite = (deps: CodeDeps, now: number) => Promise<ReceiveCode>
 export interface ReceiveCodeWork {
   task: Task
   visits: ReceiveVisits
-  /** What the wallet's code reads and writes; null while the account can't mint one. */
-  deps(): CodeDeps | null
+  /**
+   * What the wallet's code reads and writes, once a mint's Services are ready; null while the
+   * account can't mint one.
+   */
+  ready(signal: AbortSignal): Promise<CodeDeps | null>
   /**
    * Runs `change` once every write before it has settled, and shows its code in the visit it began
-   * in: two mints at once would show one code and leave the other's request behind.
+   * in: two mints at once would show one code and leave the other's request behind. A change still
+   * waiting for its turn when `signal` aborts never starts, and one that started finishes.
    */
-  write(deps: CodeDeps, change: CodeWrite): Promise<ReceiveCode>
+  write(deps: CodeDeps, change: CodeWrite, signal: AbortSignal): Promise<ReceiveCode>
 }
 
 export function receiveCodeWork({
@@ -44,15 +50,15 @@ export function receiveCodeWork({
   now: () => number
 }): ReceiveCodeWork {
   const turn = createTurn()
-  const built = () =>
-    needs.contracts.get().status === "ready" && needs.token.get().status === "ready"
-  const write = (codeDeps: CodeDeps, change: CodeWrite) => {
+  const write = (codeDeps: CodeDeps, change: CodeWrite, signal: AbortSignal) => {
     const visit = visits.visit.get().id
-    return turn(async () => {
+    const changed = turn(async () => {
+      if (signal.aborted) throw new WalletError("aborted", "receive code write aborted")
       const code = await change(codeDeps, now())
       visits.apply({ type: "code", visit, opened: codeDeps.id, code })
       return code
     })
+    return within(changed, "receive code write", { signal })
   }
   return {
     task: task("receiveCode", {
@@ -60,20 +66,23 @@ export function receiveCodeWork({
       when: visits.shown,
       every: POLL_MS,
       backoff: { baseMs: POLL_MS, maxMs: POLL_MS },
-      async run() {
+      async run({ signal }) {
         const codeDeps = deps()
         if (!codeDeps) return
         const { opened, code, paid } = visits.visit.get()
         // Each visit opens on a plain code. A shown code is replaced while it waits for an address
         // or is stale, but not while the receipt shows; a paid one is replaced at once.
-        if (opened !== codeDeps.id) return void (await write(codeDeps, openCode))
+        if (opened !== codeDeps.id) return void (await write(codeDeps, openCode, signal))
         if (code && (paid !== undefined || !codeNeedsReplacing(code, now(), codeDeps.requester)))
           return
-        await write(codeDeps, currentCode)
+        await write(codeDeps, currentCode, signal)
       },
     }),
     visits,
-    deps: () => (built() ? deps() : null),
+    async ready(signal) {
+      await Promise.all([needs.contracts.ready(signal), needs.token.ready(signal)])
+      return deps()
+    },
     write,
   }
 }
