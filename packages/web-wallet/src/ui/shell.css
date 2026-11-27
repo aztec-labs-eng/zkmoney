@@ -1045,6 +1045,7 @@
 }
 .ww-activation__hero .zkm-hero-card__footer {
   margin-top: auto;
+  padding-right: 20px;
   padding-bottom: 20px;
 }
 @media (max-width: 640px) {
@@ -1094,12 +1095,14 @@
   inset: 0;
   border-radius: 20px;
 }
-/* Add passkey, then the passkeys help page beside it, or under it on a phone. */
+/* Add passkey, and the passkeys help page in the card's bottom right corner, under it on a phone. */
 .ww-activation__cta-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px 16px;
+  width: 100%;
 }
 /* Over the card-wide press area of the button, in the description's color, a size smaller. */
 .ww-activation__docs {
@@ -1121,6 +1124,9 @@
   .ww-activation__cta-row {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .ww-activation__cta-row > .ww-activation__docs {
+    align-self: flex-end;
   }
 }
 .ww-activation__cta:focus-visible {
