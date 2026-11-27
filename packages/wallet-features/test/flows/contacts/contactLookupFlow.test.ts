@@ -62,6 +62,15 @@ describe("a contact visit's lookup", () => {
     expect(w.s()).toEqual({ first: null, unsaved, lookingUp: false, lookupFailed: false })
   })
 
+  it("asks nothing when the visit ends before the book loads", () => {
+    const w = world("bob", book(false))
+    const shown = new AbortController()
+    w.flow.start(shown.signal)
+    shown.abort()
+    w.store.set(book(true, [alice]))
+    expect(w.asks).toEqual([])
+  })
+
   it("shows a failed ask as failed", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const w = world("bob", book(true))
