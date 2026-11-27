@@ -30,6 +30,7 @@ import {
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
+import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { PageMessaging } from "./messaging"
 import { readScan } from "./scan"
@@ -212,6 +213,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       running: session.operations.running,
       activity,
       contacts,
+      deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
         prepare: connected,
         tag,

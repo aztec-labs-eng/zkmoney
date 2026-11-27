@@ -162,7 +162,10 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
         messaging,
-        page: mobilePage(engine),
+        page: mobilePage(engine, {
+          assets: profile.version.assets ?? [],
+          portals: profile.version.portals,
+        }),
       },
       page,
     )

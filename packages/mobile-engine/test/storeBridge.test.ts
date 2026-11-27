@@ -31,6 +31,7 @@ function session() {
       activity: memoryStore({ items: [], complete: true }).readonly,
       contacts: memoryStore({ all: [], recent: [], complete: true }).readonly,
       chats: memoryStore({ byTag: {}, complete: true }).readonly,
+      deposits: memoryStore({ records: [], loaded: true, failed: false }).readonly,
     },
     actions: {
       send: async () => ({ txHash: "0x1" }),

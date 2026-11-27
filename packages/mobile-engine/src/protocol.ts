@@ -12,6 +12,7 @@ import type {
   SignedInAccount,
 } from "./protocol/account"
 import type { ContactRequests } from "./protocol/contacts"
+import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
@@ -23,6 +24,7 @@ import type { BridgedActions, StoreRequests } from "./protocol/stores"
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
@@ -38,13 +40,13 @@ export type * from "./protocol/stores"
  * now reads from the `paymentRun` and `operations` Stores, and a payment replies once in a block.
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
- * place of the figures and names the app worded itself. Version 7 lists the requests the account
- * sent its contacts beside its request links, told apart by `link`, and takes `requestFromContact`.
- * Its `chats` Store holds each person's chat as the web's contact page builds it, requests both
- * ways included, which `declineRequest`, `cancelRequest`, `remindRequest` and a `send` with its
- * `requestId` answer.
+ * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
+ * the `deposits` Store. Version 8 lists the requests the account sent its contacts beside its
+ * request links, told apart by `link`, and takes `requestFromContact`. Its `chats` Store holds
+ * each person's chat as the web's contact page builds it, requests both ways included, which
+ * `declineRequest`, `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer.
  */
-export type ProtocolVersion = 7
+export type ProtocolVersion = 8
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -104,6 +106,7 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
+    DepositRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ScanRequests,

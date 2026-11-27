@@ -12,3 +12,5 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Max: Story = {}
+
+export const WithIcon: Story = { args: { label: "Change", icon: "chevron-down" } }
