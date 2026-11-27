@@ -130,7 +130,7 @@ After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstrap
 
 ## Build the production version
 
-The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the production build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once it lists the fingerprints of the keys Google Play signs the production app with ([why](../../docs/mobile/android.md#signing-in)).
+The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It signs in only through the phone's passkey sheet, never with a recorded answer ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, `auth.zk.money` names the production build, with the keys Google Play signs it with, since #4284 merged on 2026-11-27 ([why](../../docs/mobile/android.md#signing-in)).
 
 1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment. The node's key is the app's own production gateway key, which the repository secret `MOBILE_PRODUCTION_NODE_API_KEY` holds, separate from the web wallet's:
 
@@ -140,9 +140,10 @@ The production build, `APP_VARIANT=production`, is the one App Store Connect tak
    VITE_CONFIG_EXPECTED_PROFILE_ID=prod-v6
    VITE_PASSKEY_ENVIRONMENT=production
    VITE_NODE_API_KEY=…
+   VITE_L1_RPC_URL=…
    ```
 
-   Git ignores the file. The key ships in the page. The web wallet's production build also takes its L1 RPC from the `WEB_WALLET_L1_RPC_URL` secret. Without `VITE_L1_RPC_URL`, the page reads the profile's.
+   Git ignores the file. The key ships in the page. The L1 RPC must answer for event logs back to the Oxide deployment's first block, as the web wallet's production RPC does. The EAS build reads it from the `MOBILE_PRODUCTION_L1_RPC_URL` secret and refuses to build the production page without it. Without `VITE_L1_RPC_URL`, the page reads the profile's, a public node that answers for the last 9,000 blocks or so, about 30 hours, and refuses older event logs. Every read of older logs then fails, such as the deposit replay's and the registered rail's, and on staging the same kind of node fails the sign-in itself (above).
 
 2. Build the page in that mode and copy it into the production build:
 

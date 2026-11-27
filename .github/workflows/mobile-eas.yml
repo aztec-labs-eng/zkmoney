@@ -14,8 +14,9 @@
 #
 # Secrets: EXPO_TOKEN, a token of the Expo account that owns the project; OXIDE_SUBMODULE_PAT;
 # MOBILE_STAGING_NODE_API_KEY and MOBILE_PRODUCTION_NODE_API_KEY, the app's own node gateway keys for
-# the staging and production pages, separate from the web wallet's; and optionally
-# MOBILE_PRODUCTION_L1_RPC_URL. The staging page's other settings are the `Preview` environment's,
+# the staging and production pages, separate from the web wallet's; and
+# MOBILE_PRODUCTION_L1_RPC_URL, a mainnet L1 RPC that keeps old event logs. The staging page's
+# other settings are the `Preview` environment's,
 # which mirror staging, as the web wallet's staging previews use them. The signing credentials and
 # the App Store Connect and Play keys stay on EAS.
 
@@ -140,6 +141,10 @@ jobs:
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
             echo "::error::Set the MOBILE_PRODUCTION_NODE_API_KEY secret: the mobile app's own production gateway key, not the web wallet's (packages/mobile/README.md#build-the-production-version)."
+            exit 1
+          fi
+          if [ -z "$VITE_L1_RPC_URL" ]; then
+            echo "::error::Set the MOBILE_PRODUCTION_L1_RPC_URL secret: a mainnet L1 RPC that keeps old event logs. The profile's public node refuses them (packages/mobile/README.md#build-the-production-version)."
             exit 1
           fi
           pnpm --filter @obsidion/mobile-engine build --mode mainnet
