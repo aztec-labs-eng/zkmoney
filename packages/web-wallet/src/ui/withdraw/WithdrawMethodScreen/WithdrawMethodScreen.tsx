@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useId, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
 import { isEtherfiContact, UNREAD } from "@obsidion/front-core"
@@ -12,7 +12,7 @@ import { IconStack } from "../../parts/IconStack/IconStack"
 import { ChainStack } from "../../parts/flow/ChainStack/ChainStack"
 import { MethodOption } from "../../parts/MethodOption/MethodOption"
 import { shortL1Addr } from "../../parts/format"
-import { useScreenFlow } from "../../parts/useScreenFlow"
+import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
 import { useWalletPrivacy } from "@obsidion/wallet-features/flows/withdraw/useWalletPrivacy"
@@ -113,19 +113,6 @@ function FreshAddressHowTo() {
   )
 }
 
-/** Reports the landing's open once, when it shows without an entry's sheet over it. */
-function useReportPickerOpened() {
-  const analytics = useAnalytics()
-  const atPicker = useMatch("/withdraw") !== null
-  const reported = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (!atPicker || reported.current) return
-    reported.current = true
-    analytics.fireEvent("withdraw_opened", { method: "picker" })
-  }, [atPicker, analytics])
-}
-
 const NO_ROUTES: readonly BridgeOutChain[] = []
 
 /** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
@@ -198,7 +185,11 @@ export function WithdrawMethodScreen({
   // A start's page opens the flow in place.
   const open = (path: string, next: WithdrawFlowEntry) =>
     start ? setFlow(next) : navigate(`/withdraw/${path}`)
-  useReportPickerOpened()
+  const analytics = useAnalytics()
+  // Reports the landing's open once, the first time it shows without an entry's sheet over it.
+  const atPicker = useMatch("/withdraw") !== null
+  const [pickerShown, setPickerShown] = useState(atPicker)
+  if (atPicker && !pickerShown) setPickerShown(true)
 
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   /** For the connected account, the network its wallet is on, where the flow offers it. */
@@ -245,6 +236,9 @@ export function WithdrawMethodScreen({
 
   return (
     <div className="ww-move-landing ww-move-landing--withdraw">
+      {pickerShown && (
+        <Opened fire={() => analytics.fireEvent("withdraw_opened", { method: "picker" })} />
+      )}
       <h1>{copy.title}</h1>
       {available !== undefined && etherfi !== undefined && (
         <>

@@ -55,7 +55,7 @@ import { ConnectReceiveScreen } from "./ui/contacts/ConnectReceiveScreen/Connect
 import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
-import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen"
+import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
