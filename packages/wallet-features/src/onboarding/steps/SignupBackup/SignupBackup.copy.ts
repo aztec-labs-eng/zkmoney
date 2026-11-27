@@ -3,7 +3,7 @@ export default {
     title: "Your passkey is ready",
     protection: "Protection",
     addBackup: "Add a backup passkey",
-    fundAccount: "Fund account",
+    addMoney: "Add money",
     withoutBackup: "Continue without a backup",
   },
   passkey: {

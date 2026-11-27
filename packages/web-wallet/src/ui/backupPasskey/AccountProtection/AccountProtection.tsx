@@ -1,5 +1,5 @@
 import { ProtectionCard } from "@obsidion/web-ds"
-import levels from "../../identity/protectionLevels.copy"
+import levels from "../protectionLevels.copy"
 import { protectionSentence } from "../../identity/protectionSentence"
 import { useProtection } from "../useProtection"
 import copy from "./AccountProtection.copy"
