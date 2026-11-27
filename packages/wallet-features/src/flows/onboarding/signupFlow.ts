@@ -60,6 +60,7 @@ import {
   WalletError,
   type WalletPlatform,
   within,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -1113,12 +1114,16 @@ export function openSignupFlow<P extends CreateTypes>(
     }
     const confirmed = rec?.phase === "confirmed"
     try {
-      await platform.session.saveIdentity(session.page, {
-        handle: tag,
-        address,
-        claimedAt: session.page.now(),
-        ...(rec && !confirmed ? { pending: true } : {}),
-      })
+      await platform.session.saveIdentity(
+        session.page,
+        {
+          handle: tag,
+          address,
+          claimedAt: session.page.now(),
+          ...(rec && !confirmed ? { pending: true } : {}),
+        },
+        STAGE_NOTHING,
+      )
     } catch (e) {
       failedEntry = () => enter(tag, live)
       dispatch({ type: "entry", failed: true })

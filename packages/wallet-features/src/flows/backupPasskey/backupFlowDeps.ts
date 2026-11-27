@@ -342,7 +342,7 @@ export function rerootDeps(input: {
         const { rotationMarks } = session
         await rotationMarks.ready
         // What the old address settled stays: its mark commits with the identity row.
-        await page.platform.session.saveIdentity(page, { ...identity, address }, undefined, (w) =>
+        await page.platform.session.saveIdentity(page, { ...identity, address }, (w) =>
           rotationMarks.moved(identity.address, address, w),
         )
       }

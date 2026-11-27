@@ -26,15 +26,15 @@ type IdentityPage = Pick<Session["page"], "database" | "device" | "config">
 export async function saveIdentity(
   page: IdentityPage,
   identity: WalletIdentity,
+  stage: (w: Write) => Promise<void>,
   stillOwns?: () => boolean,
-  stage?: (w: Write) => Promise<void>,
 ): Promise<void> {
   const { database, device, config } = page
   await database.write(async (w) => {
     const committed = activeNamespace(device)
     if (committed.id === null) return
     stageIdentity(w, committed.prefix, identity)
-    await stage?.(w.scoped(committed.prefix))
+    await stage(w.scoped(committed.prefix))
   })
   const { credentialId } = device.get()
   const handle = identity.handle

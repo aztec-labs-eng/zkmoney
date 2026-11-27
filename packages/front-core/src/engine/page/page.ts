@@ -203,6 +203,9 @@ export interface PasskeyPolicy<
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
+/** `SessionHolder.saveIdentity`'s stage for a save with nothing to write beside the identity. */
+export const STAGE_NOTHING = async (_w: Write): Promise<void> => {}
+
 export interface SessionHolder {
   /** The namespace the device's pointers name: where the session's identity is saved. */
   activeNamespace(device: ReadonlyStore<unknown>): Namespace
@@ -222,13 +225,14 @@ export interface SessionHolder {
   servesAnotherAccount(device: ReadonlyStore<unknown>): boolean
   /**
    * Saves the committed account's identity; it stops once `stillOwns` says the page moved on.
-   * `stage` writes in the identity's transaction, on the committed namespace's database.
+   * `stage` writes in the identity's transaction, on the committed namespace's database: a front
+   * that drops it drops every rotation mark, so each caller names it, `STAGE_NOTHING` included.
    */
   saveIdentity(
     page: Session["page"],
     identity: WalletIdentity,
+    stage: (w: Write) => Promise<void>,
     stillOwns?: () => boolean,
-    stage?: (w: Write) => Promise<void>,
   ): Promise<void>
   /**
    * The identity a signed-in device holds: null when no passkey on it opened a wallet under

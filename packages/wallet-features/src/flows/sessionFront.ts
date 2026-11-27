@@ -111,6 +111,7 @@ import {
   type RegistrationSeedStores,
   type TokenServices,
   type WithdrawalSpeedupEstimator,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -743,8 +744,8 @@ export function sessionFront(
                 {
                   savedRotations: (session) => savedRotations(rotationView(session).get()),
                   stillCommitted: (session) => page.platform.session.stillCommitted(session),
-                  saveIdentity: (at, identity, stillOwns, stage) =>
-                    page.platform.session.saveIdentity(at, identity, stillOwns, stage),
+                  saveIdentity: (at, identity, stage, stillOwns) =>
+                    page.platform.session.saveIdentity(at, identity, stage, stillOwns),
                   ...catchUp,
                 },
               ),
@@ -985,7 +986,7 @@ export function sessionFront(
       const { storageId, msk } = page.device.get()
       return storageId === namespace.id && msk !== null
     },
-    save: (identity) => page.platform.session.saveIdentity(page, identity),
+    save: (identity) => page.platform.session.saveIdentity(page, identity, STAGE_NOTHING),
     now: page.now,
   })
   const recovery = registrationRecovery(askRules, registrationBroadcasts)
