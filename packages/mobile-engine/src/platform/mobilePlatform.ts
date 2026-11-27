@@ -2,12 +2,15 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { toFailure, WalletError } from "@obsidion/core/errors"
-import type {
-  DatabaseBackend,
-  PlatformErrors,
-  PlatformTelemetry,
-  ReadonlyStore,
-  WalletPlatform,
+import {
+  frontAskRules,
+  stageIdentity,
+  type DatabaseBackend,
+  type PlatformErrors,
+  type PlatformTelemetry,
+  type ReadonlyStore,
+  type TabStash,
+  type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
 
@@ -19,6 +22,9 @@ export const refuse =
   (..._args: unknown[]): never => {
     throw new WalletError("invariant", `the mobile page has no ${what}`)
   }
+
+/** Where the page keeps the records of the account at `address`. */
+export const accountPrefix = (address: string) => `activity/${address}/`
 
 /** A capability of the web's host that no flow the page runs asks for: each member refuses. */
 // ponytail: one refusal for a whole capability; give a member its own entry once a mobile flow
@@ -61,6 +67,28 @@ const telemetry: PlatformTelemetry = {
   backupSignIn: () => {},
 }
 
+/** This build's registration asks: the build's figures, else core's constants. */
+const registrationAsks = frontAskRules({
+  earned_tag: {
+    name: "VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL",
+    read: () => import.meta.env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL,
+  },
+  standard: {
+    name: "VITE_REGISTRATION_ASK_DEPOSIT_TOTAL",
+    read: () => import.meta.env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL,
+  },
+})
+
+/** What the page keeps for its own life: the app has no tabs, and a restart opens a new page. */
+function pageStash(): TabStash {
+  const held = new Map<string, string>()
+  return {
+    get: (key) => held.get(key) ?? null,
+    set: (key, value) => void held.set(key, value),
+    remove: (key) => void held.delete(key),
+  }
+}
+
 export interface MobilePlatformDeps {
   network: Network
   /** The wallet database the page opened beside the PXE's. */
@@ -87,9 +115,15 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
       // The account's signer throws this when the person closes the passkey sheet.
       isCancelled: (error) => error instanceof WalletError && error.code === "aborted",
     }),
-    session: absent("session"),
+    session: absent("session", {
+      // The page's Session is the account's: it holds the account's key.
+      saveIdentity: (page, identity) =>
+        page.database.write(async (w) =>
+          stageIdentity(w, accountPrefix(identity.address), identity),
+        ),
+    }),
     navigation: absent("navigation"),
-    storage: absent("storage"),
+    storage: absent("storage", { tabStash: pageStash() }),
     generations: absent("generations"),
     sourceChainOpener: () => refuse("sourceChainOpener"),
     startProver: refuse("startProver"),
@@ -106,6 +140,6 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     authErrors: absent("authErrors"),
     l1Wallet: absent("l1Wallet"),
     l1: absent("l1"),
-    registrationAsks: absent("registrationAsks"),
+    registrationAsks,
   }
 }

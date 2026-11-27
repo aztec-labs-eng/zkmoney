@@ -5,6 +5,7 @@ import {
   createChainReads,
   createClock,
   createRequests,
+  createSignupStash,
   createSubscriptionChecks,
   balanceScope,
   bestEffort,
@@ -30,7 +31,6 @@ import {
   sponsoredRail,
   stageIdentity,
   syncCatchUp,
-  task,
   UpgradeActivity,
   type BalanceEntry,
   type DepositTokensConfig,
@@ -47,12 +47,15 @@ import {
   type TrackerRails,
   type Transaction,
 } from "@obsidion/front-core/headless"
-import { refuse } from "../platform/mobilePlatform"
+import { accountPrefix, refuse } from "../platform/mobilePlatform"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
+import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
+import { registrationWork } from "@obsidion/wallet-features/flows/registration/registrationWork"
 import {
   activityReads,
   contactActivity,
@@ -186,16 +189,13 @@ export function depositsSettled(
   return claimReadAt ?? 0
 }
 
-/** The page registers no name, so no signup holds funds. */
-const NO_CUSTODY = memoryStore(false).readonly
+/** The app adds no backup passkey, so it owes no rotation broadcast. */
+const OWES_NONE = { landed: async () => false, send: refuse("rotation broadcast") }
 
-/** The app adds no backup passkey and registers no name, so it owes neither broadcast. */
-const OWES_NONE = { landed: async () => false, send: refuse("rotation or registration broadcast") }
+/** The page keeps no passkey map: the app remembers the account's tag itself. */
+const NO_PASSKEY_MAP = memoryStore({ credentialId: null }).readonly
 
-/**
- * The page's part of each Session. The page detects no registrations, so the Task the core wakes
- * for one does nothing.
- */
+/** The page's part of each Session. */
 const mobileFront =
   (
     page: MobilePage,
@@ -289,7 +289,11 @@ const mobileFront =
       },
       visible: page.visible,
       catchUp: core.deps.catchUp,
-      custody: NO_CUSTODY,
+      custody: core.deps.custody(
+        core.registrations.view,
+        core.sipaDeposits.view,
+        core.withdrawals.list,
+      ),
       upgrades: core.rollup.upgrades,
       refreshBalance: () => {
         claimReadAt.set(page.now())
@@ -314,13 +318,32 @@ const mobileFront =
       wakeBroadcasts,
       wake: core.wake,
     })
+    const registration = registrationWork(
+      {
+        ...sponsored,
+        registrationPayloads: new Map() satisfies RegistrationPayloads,
+        accountRecord: null,
+        namespace: core.deps.namespace,
+        database: core.deps.database,
+        device: NO_PASSKEY_MAP,
+        signup: createSignupStash(page.platform.storage.tabStash),
+      },
+      {
+        wallet: core.wallet,
+        contractService: core.contractService,
+        hasAccount: true,
+        signedIn: () => true,
+        wakeBroadcasts,
+        railWatch: deposits.observedAt,
+      },
+    )
     const gate = broadcastGate(page.prover, page.now)
     const broadcasts = sipaBroadcasts<ObsidionWallet>({
       ...gate,
       executors: (wallet) => ({
         slot: slotExecutor(wallet, { ...sponsored, sipaKeys, sipaDiscovery }),
         rotation: OWES_NONE,
-        registration: OWES_NONE,
+        registration: registration.executor(wallet),
       }),
       wallet: core.wallet,
       db: core.db,
@@ -350,15 +373,11 @@ const mobileFront =
         operations.settle,
         operations.interruptedSweep,
         fees.refuels,
+        ...registration.tasks,
       ],
-      named: {
-        registrationDetection: task("registrationDetection", {
-          needs: {},
-          every: "once",
-          run: async () => {},
-        }),
-      },
+      named: registration.named,
       parts: {
+        ...registration.parts,
         auth,
         subscriptionChecks,
         // Only the web's e2e funding parks deposits.
@@ -413,6 +432,7 @@ const mobileFront =
         for (const stop of stops) stop()
         sipaKeys.close()
         sipaDiscovery.close()
+        registration.close()
       },
     }
   }
@@ -436,7 +456,7 @@ export async function openAccountSession(
   { account, token, keys, teeSignerSource, tag, sync }: AccountSessionDeps,
 ): Promise<Session> {
   const address = account.getAddress().toString()
-  const prefix = `activity/${address}/`
+  const prefix = accountPrefix(address)
   await page.database.write(async (w) =>
     stageIdentity(w, prefix, { address, handle: tag, claimedAt: page.now() }),
   )
@@ -462,7 +482,7 @@ export async function openAccountSession(
     // No older build of the app kept records anywhere else.
     storagePrefixes: { root: "legacy/", sipaSlots: "legacy/sipa-slots/" },
     openedAddress: () => address,
-    custody: () => NO_CUSTODY,
+    custody: registrationCustody,
     signIn: {
       storageId: address,
       auth: refuse("auth service"),
