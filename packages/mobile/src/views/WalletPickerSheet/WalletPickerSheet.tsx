@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Image, Linking, StyleSheet, View } from "react-native"
 import {
   Disc,
@@ -35,16 +35,19 @@ export function WalletPickerSheet({
       WALLETS.map(async (w) => ((await Linking.canOpenURL(w.scheme)) ? w.scheme : undefined)),
     ).then((found) => setInstalled(new Set(found.filter((s) => s !== undefined))))
   }, [])
+  // Only the wallet tapped last speaks: one the user left may still settle after it.
+  const attempt = useRef(0)
   const pair = async (name: string, link: (uri: string) => string) => {
+    const mine = ++attempt.current
     setFailed(false)
     setPairing(name)
     try {
       await connect(link)
-      onConnected()
+      if (mine === attempt.current) onConnected()
     } catch {
-      setFailed(true)
+      if (mine === attempt.current) setFailed(true)
     } finally {
-      setPairing(undefined)
+      if (mine === attempt.current) setPairing(undefined)
     }
   }
   const pick = (wallet: Wallet) =>

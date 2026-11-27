@@ -27,6 +27,8 @@ export interface Connected {
 
 let provider: Promise<UniversalProvider> | undefined
 let connected: Connected | undefined
+/** The wallet the pairing in progress opens: the one the user tapped last. */
+let pairWith: ((uri: string) => string) | undefined
 const listeners = new Set<() => void>()
 
 function update(p: UniversalProvider) {
@@ -58,6 +60,8 @@ export function walletConnect(): Promise<UniversalProvider> {
     p.on("session_delete", () => update(p))
     p.on("session_update", () => update(p))
     p.on("accountsChanged", () => update(p))
+    // One handler, so a pairing the user left can never open its wallet for the next one.
+    p.on("display_uri", (uri: string) => pairWith && void Linking.openURL(pairWith(uri)))
     update(p)
     return p
   })
@@ -75,8 +79,7 @@ export async function connect(link: (uri: string) => string): Promise<void> {
   const p = await walletConnect()
   p.abortPairingAttempt()
   if (p.session) await p.disconnect()
-  const pair = (uri: string) => void Linking.openURL(link(uri))
-  p.on("display_uri", pair)
+  pairWith = link
   try {
     await p.connect({
       optionalNamespaces: {
@@ -84,13 +87,14 @@ export async function connect(link: (uri: string) => string): Promise<void> {
       },
     })
   } finally {
-    p.off("display_uri", pair)
+    if (pairWith === link) pairWith = undefined
     update(p)
   }
 }
 
 /** Stops waiting on a pairing the user left. */
 export async function cancelConnect(): Promise<void> {
+  pairWith = undefined
   ;(await walletConnect()).abortPairingAttempt()
 }
 
