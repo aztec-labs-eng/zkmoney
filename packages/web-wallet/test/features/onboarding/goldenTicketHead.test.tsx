@@ -12,13 +12,14 @@ declare global {
 }
 
 /** A phone-width screen whose `(min-width: 960px)` query can be made to match later. */
-function stubPhoneScreen() {
+function stubPhoneScreen({ reduce = false } = {}) {
   let narrow = true
   const listeners = new Map<string, () => void>()
   vi.stubGlobal("matchMedia", (query: string) => ({
     get matches() {
       if (query.includes("max-width")) return narrow
       if (query.includes("min-width")) return !narrow
+      if (query.includes("prefers-reduced-motion")) return reduce
       return false
     },
     addEventListener: (_: string, fn: () => void) => listeners.set(query, fn),
@@ -49,7 +50,6 @@ describe("GoldenTicketIntro", () => {
   afterEach(() => {
     delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations
     vi.unstubAllGlobals()
-    vi.useRealTimers()
   })
 
   it("hands the form back when the screen widens past the art breakpoint", async () => {
@@ -124,5 +124,40 @@ describe("GoldenTicketIntro", () => {
     await unmount()
     await act(async () => finish())
     expect(onGone).not.toHaveBeenCalled()
+  })
+  it("hands the form back at once under reduced motion, without leaving", async () => {
+    stubPhoneScreen({ reduce: true })
+    // A leaving animation that never ends: under reduced motion the intro must not wait for one.
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished: new Promise<void>(() => {}) }],
+    })
+    const onGone = vi.fn()
+    const { container, unmount } = await renderIntro(onGone)
+    await act(async () => container.querySelector<HTMLButtonElement>(".ww-ticket-intro")!.click())
+    expect(onGone).toHaveBeenCalledTimes(1)
+    expect(container.querySelector(".ww-ticket-intro")).toBeNull()
+    await unmount()
+  })
+
+  it("waits for its own leaving animation, not its children's endless ones", async () => {
+    stubPhoneScreen()
+    let finish = () => {}
+    const own = new Promise<void>((resolve) => (finish = resolve))
+    // As in the stylesheet: the button's leaving animation ends, and its ticket's shine never does.
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+      configurable: true,
+      value: (options?: { subtree?: boolean }) =>
+        options?.subtree
+          ? [{ finished: own }, { finished: new Promise<void>(() => {}) }]
+          : [{ finished: own }],
+    })
+    const onGone = vi.fn()
+    const { container, unmount } = await renderIntro(onGone)
+    await act(async () => container.querySelector<HTMLButtonElement>(".ww-ticket-intro")!.click())
+    expect(onGone).not.toHaveBeenCalled()
+    await act(async () => finish())
+    expect(onGone).toHaveBeenCalledTimes(1)
+    await unmount()
   })
 })
