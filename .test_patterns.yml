@@ -72,3 +72,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2229: the send spec deposits first. On one CI run of #4710 (CI3 6baef408292b945f) that deposit's claim failed
+  # three times and was not retried before the 300 s wait ran out, so Home kept showing "Crediting". #4710 changes no
+  # wait the claim makes. Remove this entry with the deposit and withdraw specs' ZKM-2229 entry (#4551, #4701).
+  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
+    error_regex: 'getByText\(''Crediting'', \{ exact: true \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
