@@ -400,10 +400,6 @@ export function ActivityDetailHost({
       setSheet({ detail: target, notice: withNotice })
       navigate(".", { replace: true, state: null })
     }
-    if (openPasskeys) {
-      setSheet({ passkeys: {} })
-      return void navigate(".", { replace: true, state: null })
-    }
     if (openTxHash || openPaylink) {
       const item = feed.items.find(
         (i): i is RowItem =>
@@ -432,7 +428,6 @@ export function ActivityDetailHost({
     openUpgradeRun,
     openRequestId,
     openBridgeIn,
-    openPasskeys,
     routedText,
     routedStale,
     feed,
@@ -504,10 +499,14 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
-    if (sheet && "passkeys" in sheet) {
-      const { back } = sheet.passkeys
+    // A bell entry opens the sheet through router state, which closing it clears, so a back or
+    // refresh doesn't reopen it.
+    const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
+    if (passkeys) {
+      const { back } = passkeys
+      const leave = openPasskeys ? () => navigate(".", { replace: true, state: null }) : close
       return (
-        <PasskeysSheet from="activity" onClose={back ? () => open(back) : close} onLeave={close} />
+        <PasskeysSheet from="activity" onClose={back ? () => open(back) : leave} onLeave={leave} />
       )
     }
     if (!detail) return null
