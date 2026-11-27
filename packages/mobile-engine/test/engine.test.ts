@@ -98,6 +98,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  requestFromContact: () => Promise.resolve(null),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
   bridged: bridged(),
@@ -133,7 +134,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 6, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 7, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -482,6 +483,7 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       tag,
       networkId: ROLLUP,
       linkOrigin: "https://wallet.test",
+      askContact: () => Promise.resolve(),
       now: Date.now,
     })
 
@@ -580,6 +582,7 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    { method: "requestFromContact", params: '{"amount":"5","tag":"bob"}', value: null },
     { method: "readScan", params: '{"text":"bob"}', value: { kind: "searchTag", tag: "bob" } },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
     const page = (open = running(holding(account())))

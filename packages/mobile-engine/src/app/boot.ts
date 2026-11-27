@@ -24,6 +24,7 @@ import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
+import { pageMessaging } from "./messaging"
 import { heardTurns } from "./sendTurns"
 import { mobilePage } from "./session"
 
@@ -92,6 +93,7 @@ export async function bootWallet(
     saved,
   } = await openPageStores(identity.rollupAddress, await storeKey?.read())
   const linkOrigin = (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, "")
+  const messaging = pageMessaging({ visible: page.visible, env: profile.profile.shared.xmtpEnv })
   const engine = openPage(
     mobilePlatform({
       network,
@@ -100,6 +102,7 @@ export async function bootWallet(
       pace: page.pace,
       now: page.now,
       linkOrigin,
+      messaging,
     }),
     {
       network,
@@ -158,6 +161,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
+        messaging,
         page: mobilePage(engine),
       },
       page,

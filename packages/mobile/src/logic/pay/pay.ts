@@ -1,4 +1,5 @@
 import type {
+  ContactRequest,
   EngineBalance,
   EngineFailure,
   EngineReply,
@@ -112,6 +113,17 @@ export function payRequest(
   return tag.status === "payable" && tag.typed === form.tag.trim()
     ? { method: "send", params: { ...payment, tag: tag.tag } }
     : undefined
+}
+
+/** A request to a contact, which asks for an amount above zero, unlike a request link. */
+export function contactRequest(
+  form: Pick<PayForm, "amount" | "note">,
+  tag: string,
+): ContactRequest | undefined {
+  const value = cents(form.amount)
+  if (value === undefined) return undefined
+  const note = form.note.trim()
+  return { tag, amount: decimalText(value), ...(note && { note }) }
 }
 
 /** What a payment made. */

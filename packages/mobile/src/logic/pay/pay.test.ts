@@ -6,6 +6,7 @@ import {
   amountProblem,
   amountText,
   checkAmount,
+  contactRequest,
   EMPTY_FORM,
   payRequest,
   shownAmount,
@@ -69,6 +70,21 @@ test("a request for zero asks for any amount, as the web wallet's does", () => {
     })
   }
   assert.equal(payRequest("request", form({ amount: "1.234" }), IDLE), undefined)
+})
+
+test("a request to a contact asks for an amount above zero, with its note trimmed", () => {
+  assert.deepEqual(contactRequest({ amount: "10,5", note: " rent " }, "alice"), {
+    tag: "alice",
+    amount: "10.50",
+    note: "rent",
+  })
+  assert.deepEqual(contactRequest({ amount: "3", note: "  " }, "alice"), {
+    tag: "alice",
+    amount: "3.00",
+  })
+  for (const amount of ["", "0", "0.00", "1.234", "ten"]) {
+    assert.equal(contactRequest({ amount, note: "" }, "alice"), undefined, `"${amount}"`)
+  }
 })
 
 test("shows a typed amount as dollars, and keeps only what an amount is written with", () => {

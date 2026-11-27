@@ -21,10 +21,12 @@ import {
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
+import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import type { FoundAccount, OpenedAccount } from "./engine"
+import type { PageMessaging } from "./messaging"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
@@ -46,6 +48,8 @@ export interface WalletContext {
   rollupVersion: string
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** Runs the open account's XMTP client, which sends its requests to contacts. */
+  messaging: PageMessaging
   /** What each account's Session reads of the page. */
   page: MobilePage
 }
@@ -150,7 +154,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
     })
     const { teeSigner } = session
-    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
+    // A sign-in and a balance need none of these, so each exists once a payment or a request to a
+    // contact asks for it: a request names its token, which the token Service reads.
     const connected = async () => {
       session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
@@ -166,8 +171,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       requests: session.requests,
+      askContact: async (request) => {
+        await connected()
+        await requestFromContact(session, request)
+      },
       now: page.now,
     })
+    const stopMessaging = ctx.messaging.open(session, wallet.networkId)
 
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
@@ -206,7 +216,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         }),
       balance: session.accountSync.balance,
       refresh: session.accountSync.refresh,
-      close: session.close,
+      close: () => {
+        stopMessaging()
+        session.close()
+      },
     }
   }
 

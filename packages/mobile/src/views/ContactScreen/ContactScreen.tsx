@@ -16,6 +16,7 @@ import { chatOf, givenName, headWords, personOf, type Person } from "../../logic
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import { amountProblem, amountText, contactRequest, shownAmount } from "../../logic/pay/pay"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./ContactScreen.copy"
 
@@ -35,8 +36,9 @@ interface Props {
 type Problem = string | EngineFailure
 
 /**
- * The web's contact page: who they are, the transfers with them as a chat, and Send. Someone the
- * user has not saved can be added; a saved contact can be renamed or deleted.
+ * The web's contact page: who they are, the transfers with them as a chat, Send, and Request, which
+ * asks them for an amount over XMTP. Someone the user has not saved can be added; a saved contact
+ * can be renamed or deleted.
  */
 export function ContactScreen({
   engine,
@@ -59,6 +61,12 @@ export function ContactScreen({
   const [draft, setDraft] = useState<string>()
   const [renaming, setRenaming] = useState(false)
   const [problem, setProblem] = useState<Problem>()
+  /** The request being written, while its form is open. */
+  const [ask, setAsk] = useState<{ amount: string; note: string }>()
+  const [requesting, setRequesting] = useState(false)
+  /** What the last request asked, once the contact has it. */
+  const [requested, setRequested] = useState<string>()
+  const asked = ask && contactRequest(ask, tag)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
 
@@ -74,7 +82,25 @@ export function ContactScreen({
 
   const startRename = () => {
     setProblem(undefined)
+    setRequested(undefined)
     setDraft((contact && givenName(contact)) ?? "")
+  }
+
+  const startRequest = () => {
+    setProblem(undefined)
+    setRequested(undefined)
+    setAsk({ amount: "", note: "" })
+  }
+
+  const request = async () => {
+    if (!ask || !asked || requesting) return
+    setRequesting(true)
+    setProblem(undefined)
+    const reply = await engine.request("requestFromContact", asked)
+    setRequesting(false)
+    if (!reply.ok) return setProblem(reply.failure)
+    setAsk(undefined)
+    setRequested(fill(copy.requestForm.sent, { amount: shownAmount(ask.amount), tag }))
   }
 
   const rename = async () => {
@@ -111,7 +137,9 @@ export function ContactScreen({
     ])
   }
 
-  const action = (label: string, onPress: () => void) => (saved ? { label, onPress } : undefined)
+  // The header's actions wait while a request is being written, so its form never hides another.
+  const action = (label: string, onPress: () => void) =>
+    saved && !ask ? { label, onPress } : undefined
   return (
     <>
       <ChatHeader
@@ -158,10 +186,77 @@ export function ContactScreen({
           ))}
         </View>
       )}
-      {draft === undefined ? (
-        <>
+      {ask ? (
+        <View style={styles.form}>
+          <Text variant="bodyBold">{fill(copy.requestForm.title, { tag })}</Text>
+          <Field
+            label={copy.requestForm.amount}
+            leading="$"
+            value={ask.amount}
+            onChangeText={(text) => setAsk({ ...ask, amount: amountText(text) })}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            autoFocus
+            error={amountError(ask.amount)}
+            trailing={
+              <Text variant="bodyMed" tone="secondary">
+                {copy.requestForm.currency}
+              </Text>
+            }
+          />
+          <Field
+            label={copy.requestForm.note}
+            placeholder={copy.requestForm.notePlaceholder}
+            value={ask.note}
+            onChangeText={(note) => setAsk({ ...ask, note })}
+            onSubmitEditing={() => void request()}
+            autoCorrect
+          />
           {problem && <ProblemLine problem={problem} />}
-          <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
+          <View style={styles.buttons}>
+            <View style={styles.button}>
+              <Button
+                buttonStyle="secondary"
+                title={copy.requestForm.cancel}
+                isDisabled={requesting}
+                onPress={() => {
+                  setProblem(undefined)
+                  setAsk(undefined)
+                }}
+              />
+            </View>
+            <View style={styles.button}>
+              <Button
+                title={requesting ? copy.requestForm.sending : copy.request}
+                busy={requesting}
+                isDisabled={!asked}
+                onPress={() => void request()}
+              />
+            </View>
+          </View>
+        </View>
+      ) : draft === undefined ? (
+        <>
+          {requested && <Announced tone="good">{requested}</Announced>}
+          {problem && <ProblemLine problem={problem} />}
+          {address && !account.tag && (
+            <Text variant="caption" tone="secondary">
+              {copy.requestForm.noTag}
+            </Text>
+          )}
+          <View style={styles.buttons}>
+            <View style={styles.button}>
+              <Button
+                buttonStyle="secondary"
+                title={copy.request}
+                isDisabled={!address || !account.tag}
+                onPress={startRequest}
+              />
+            </View>
+            <View style={styles.button}>
+              <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
+            </View>
+          </View>
         </>
       ) : (
         <View style={styles.form}>
@@ -203,6 +298,12 @@ export function ContactScreen({
       )}
     </>
   )
+}
+
+/** Why a typed amount cannot be asked for: none for a blank or a zero, which only disable. */
+function amountError(amount: string): string | undefined {
+  const problem = amountProblem(amount)
+  return problem && copy.requestForm.amountProblem[problem]
 }
 
 function ProblemLine({ problem }: { problem: Problem }) {

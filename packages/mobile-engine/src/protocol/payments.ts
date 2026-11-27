@@ -1,4 +1,4 @@
-/** Paying a name, making a paylink and asking with a request link. */
+/** Paying a name, making a paylink, and asking with a request link or a request to a contact. */
 import type { EngineFailure } from "../protocol"
 import type { BusyWork } from "./lifecycle"
 
@@ -31,6 +31,12 @@ export interface Payment {
   amount: string
   /** Travels with the payment, for whoever receives it. */
   note?: string
+}
+
+/** Asking a contact for an amount. The amount is never blank. */
+export interface ContactRequest extends Payment {
+  /** The contact's name, with or without its @. */
+  tag: string
 }
 
 /** A transaction its Operation holds the hash of. It is not in a block yet. */
@@ -86,4 +92,9 @@ export interface PaymentRequests {
   findTag: { params: TagQuery; result: FoundTag }
   /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
   createRequestLink: { params: Payment; result: { url: string } }
+  /**
+   * Sends the contact a request over XMTP, as the web wallet's, and lists it as an outgoing
+   * request once it reached them. It fails while the account's XMTP client is not running.
+   */
+  requestFromContact: { params: ContactRequest; result: null }
 }

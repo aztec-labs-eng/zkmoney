@@ -162,8 +162,8 @@ export function activityItems(
       }
       case "request":
       case "paidLink": {
-        // The page makes only request links: it neither sends nor receives a request to a contact.
-        if (item.kind === "request" && item.role !== "outgoingLink") return []
+        // The app lists the requests it made. It neither shows nor pays a request a contact sent.
+        if (item.kind === "request" && item.role === "incoming") return []
         // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
         const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)
         if (receive) {
@@ -192,6 +192,7 @@ export function activityItems(
             ...noted(item.request.note),
             kind: "request",
             paid: item.kind === "paidLink",
+            link: item.kind === "paidLink" || item.role === "outgoingLink",
           },
         ]
       }

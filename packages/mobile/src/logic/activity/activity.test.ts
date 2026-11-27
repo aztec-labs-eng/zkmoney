@@ -147,6 +147,7 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
     label,
     kind: "request",
     paid,
+    link: true,
   })
   const cases: [ActivityItem, string, boolean][] = [
     [request(false, "Unpaid"), "request", false],
@@ -159,4 +160,24 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
     assert.equal(matches(item, "Received"), received)
     assert.equal(matches(item, "Sent"), false)
   }
+})
+
+test("a request sent to a contact shows their name and owes you, and counts neither way", () => {
+  const item: ActivityItem = {
+    ...at,
+    title: "Alice",
+    direction: "in",
+    pending: true,
+    amount: "+$5.00",
+    label: "Owes you",
+    kind: "request",
+    paid: false,
+    link: false,
+  }
+  const row = rowView(item)
+  assert.deepEqual(row.status, { label: "Owes you", tone: "request" })
+  assert.deepEqual(row.avatar, { name: "Alice" })
+  assert.deepEqual(row.mark, { icon: "arrow-down-left", tone: "pending" })
+  assert.equal(matches(item, "Received"), false)
+  assert.equal(matches(item, "Sent"), false)
 })

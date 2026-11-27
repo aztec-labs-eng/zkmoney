@@ -131,7 +131,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 6
+const PROTOCOL: ProtocolVersion = 7
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -400,6 +400,7 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    requestFromContact: async (request) => signedIn().requestFromContact(request),
     async savePrefs(changes) {
       const next = { ...prefs.get(), ...changes }
       prefs.set(next)

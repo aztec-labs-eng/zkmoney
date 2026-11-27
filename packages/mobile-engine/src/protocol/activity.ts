@@ -50,11 +50,13 @@ export type ActivityItem = {
   | { kind: "deposit" }
   | {
       /**
-       * A request link this account made, with an amount. A paid one lists as the transfer that
-       * paid it once the page holds that transfer.
+       * A request this account made, with an amount: a link, or one it sent a contact. A paid link
+       * lists as the transfer that paid it once the page holds that transfer.
        */
       kind: "request"
       paid: boolean
+      /** A request link; else a request sent to the contact the title names. */
+      link: boolean
     }
 )
 

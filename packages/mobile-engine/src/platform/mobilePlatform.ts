@@ -6,6 +6,7 @@ import type {
   DatabaseBackend,
   PlatformErrors,
   PlatformTelemetry,
+  PlatformMessaging,
   ReadonlyStore,
   WalletPlatform,
 } from "@obsidion/front-core/headless"
@@ -80,11 +81,13 @@ export interface MobilePlatformDeps {
   now: () => number
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** Sends a request to a contact over the open account's XMTP client. */
+  messaging: PlatformMessaging
 }
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
-  const { network, databaseBackend, visible, pace, now, linkOrigin } = deps
+  const { network, databaseBackend, visible, pace, now, linkOrigin, messaging } = deps
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -105,7 +108,7 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     startProver: refuse("startProver"),
     errors,
     telemetry,
-    messaging: { broadcaster: () => null, unavailableCode: () => "messaging.unsupported" },
+    messaging,
     provers: absent("provers"),
     googleSignIn: absent("googleSignIn"),
     proofSealer: () => absent("proofSealer"),

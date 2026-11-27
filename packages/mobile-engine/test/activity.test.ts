@@ -79,13 +79,13 @@ const link = (canShare: boolean): FeedItem => ({
   paylinkStatus: canShare ? "awaitingClaim" : "claimed",
 })
 
-const request = (role: "outgoingLink" | "incoming"): FeedItem => ({
+const request = (role: "outgoingLink" | "outgoingContact" | "incoming"): FeedItem => ({
   id: `req-${role}`,
   ts: 4_000,
   direction: "in",
   pending: true,
   kind: "request",
-  request: { id: `req-${role}`, note: "rent" } as PaymentRequest,
+  request: { id: `req-${role}`, note: "rent", contactTag: "alice" } as PaymentRequest,
   role,
   amount: { atomic: 5n * DAI, decimals: 18 },
   detected: false,
@@ -235,8 +235,14 @@ describe("activityItems", () => {
     expect(ownToken).toMatchObject({ amount: "+$9" })
   })
 
-  it("lists the request links the account made, unpaid or paid, and no request to a contact", () => {
-    expect(activityItems([request("outgoingLink"), request("incoming"), paidLink()], url)).toEqual([
+  it("lists the requests the account made, links and to contacts, and none a contact sent", () => {
+    const made = [
+      request("outgoingLink"),
+      request("outgoingContact"),
+      request("incoming"),
+      paidLink(),
+    ]
+    expect(activityItems(made, url)).toEqual([
       {
         id: "req-outgoingLink",
         ts: 4_000,
@@ -248,6 +254,20 @@ describe("activityItems", () => {
         note: "rent",
         kind: "request",
         paid: false,
+        link: true,
+      },
+      {
+        id: "req-outgoingContact",
+        ts: 4_000,
+        direction: "in",
+        pending: true,
+        title: "@alice",
+        amount: "+$5.00",
+        label: copy.status.owesYou,
+        note: "rent",
+        kind: "request",
+        paid: false,
+        link: false,
       },
       {
         id: "req-paid",
@@ -259,6 +279,7 @@ describe("activityItems", () => {
         label: copy.status.paid,
         kind: "request",
         paid: true,
+        link: true,
       },
     ])
   })

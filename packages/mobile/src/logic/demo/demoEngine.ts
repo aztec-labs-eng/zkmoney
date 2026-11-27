@@ -240,6 +240,28 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       return { txHash, url: demoLink("paylink", id) }
     },
     createRequestLink: async () => ({ url: demoLink("request", ++made) }),
+    async requestFromContact({ tag: typed, amount, note }) {
+      const payee = PEOPLE.find((p) => p.tag === demoTag(typed))
+      if (!payee) refuse("contact.unregistered", `nobody in the demo is @${typed}`)
+      const item: ActivityItem = {
+        id: `demo-request-${++made}`,
+        ts: clock.now(),
+        direction: "in",
+        pending: true,
+        title: titleOf(payee.tag),
+        amount: figureOf(amount, "+"),
+        label: "Owes you",
+        kind: "request",
+        paid: false,
+        link: false,
+        ...(note && { note }),
+      }
+      setAccount((current) => ({
+        ...current,
+        activity: { ...current.activity, items: [item, ...current.activity.items] },
+      }))
+      return null
+    },
     async addContact({ tag, address }) {
       const found = PEOPLE.find((p) => p.tag === tag)
       if (!found) refuse("contact.unregistered", `nobody in the demo is @${tag}`)

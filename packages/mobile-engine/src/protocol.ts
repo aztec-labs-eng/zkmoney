@@ -38,9 +38,10 @@ export type * from "./protocol/stores"
  * now reads from the `paymentRun` and `operations` Stores, and a payment replies once in a block.
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
- * place of the figures and names the app worded itself.
+ * place of the figures and names the app worded itself. Version 7 lists the requests the account
+ * sent its contacts beside its request links, told apart by `link`, and takes `requestFromContact`.
  */
-export type ProtocolVersion = 6
+export type ProtocolVersion = 7
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

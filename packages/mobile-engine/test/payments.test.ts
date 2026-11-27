@@ -8,6 +8,7 @@ import {
   openDatabase,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
+import { TRANSFER_MEMO_MAX_BYTES } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 
@@ -43,6 +44,7 @@ function payments(over: Partial<PaymentsDeps> = {}) {
     tag: "ada",
     networkId: ROLLUP,
     linkOrigin: ORIGIN,
+    askContact: () => Promise.resolve(),
     now: () => NOW,
     ...over,
   }
@@ -149,5 +151,45 @@ describe("a request link", () => {
   it("asks for any amount when it names none", async () => {
     const { url } = await payments().made.createRequestLink({ amount: "" })
     expect(packet(url).amountAtomic).toBe(0n)
+  })
+})
+
+describe("a request to a contact", () => {
+  it("asks the contact by their registered name, from the account's", async () => {
+    const askContact = vi.fn(() => Promise.resolve())
+    const { made } = payments({ askContact })
+    expect(await made.requestFromContact({ tag: " @Bob ", amount: "12.5", note: "rent" })).toBe(
+      null,
+    )
+    expect(askContact).toHaveBeenCalledWith({
+      tag: "bob",
+      requesterTag: "ada",
+      amountDisplay: "12.5",
+      note: "rent",
+    })
+  })
+
+  it("sends no note when the person wrote none", async () => {
+    const askContact = vi.fn(() => Promise.resolve())
+    await payments({ askContact }).made.requestFromContact({ tag: "bob", amount: "1" })
+    expect(askContact).toHaveBeenCalledWith({ tag: "bob", requesterTag: "ada", amountDisplay: "1" })
+  })
+
+  it("cuts a note to the memo a send can carry, so the request can still be built", async () => {
+    const asked: { note?: string }[] = []
+    const askContact = (request: { note?: string }) => Promise.resolve(void asked.push(request))
+    const note = "é".repeat(TRANSFER_MEMO_MAX_BYTES)
+    await payments({ askContact }).made.requestFromContact({ tag: "bob", amount: "1", note })
+    const sent = asked[0]?.note ?? ""
+    expect(new TextEncoder().encode(sent).length).toBeLessThanOrEqual(TRANSFER_MEMO_MAX_BYTES)
+    expect(note.startsWith(sent) && sent.length > 0).toBe(true)
+  })
+
+  it("refuses text that is no name, and asks nobody", async () => {
+    const askContact = vi.fn(() => Promise.resolve())
+    await expect(
+      payments({ askContact }).made.requestFromContact({ tag: "  ", amount: "1" }),
+    ).rejects.toMatchObject({ code: "name.invalid" })
+    expect(askContact).not.toHaveBeenCalled()
   })
 })
