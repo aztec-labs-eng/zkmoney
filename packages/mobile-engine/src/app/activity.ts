@@ -4,6 +4,7 @@ import {
   derived,
   fulfillingReceive,
   isZeroAddress,
+  l1TxUrl,
   l2ExplorerTxEffectsBase,
   normalizeTag,
   payerForPaidLink,
@@ -147,12 +148,15 @@ export function activityItems(
       case "deposit": {
         const { record } = item
         const row = depositRow(item, recordDecimals(record))
+        const hash = record.fundingTxHash
+        const url = hash && l1TxUrl(record.l1ChainId, hash)
         return [
           {
             ...base,
             title: copy.counterparty.deposit,
             amount: row.amount,
             ...labeled(row.statusLabel),
+            ...(hash && url && { tx: { hash, url } }),
             kind: "deposit",
           },
         ]
