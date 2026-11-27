@@ -1,25 +1,26 @@
 /**
- * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
- * resilient KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as
- * leader — the account's inbox (`./inbox`) over the client it builds. A catch-up drain runs on
- * every leader acquisition (unlock / tab promotion). Non-leader / unsupported tabs render nothing
- * and only publish the shared UI state.
+ * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Builds
+ * the account's XMTP client (front-core's `openXmtpClient`) once the first balance is read, with
+ * the account's inbox over it, and closes it on lock or sign-out. A catch-up drain runs on each
+ * build. An unsupported browser builds nothing and only publishes the shared UI state.
  */
 
 import { useEffect } from "react"
-import type { After, Contacts, Session, XmtpCursors, XmtpInbox } from "@obsidion/front-core"
+import {
+  openXmtpClient,
+  xmtpState,
+  type After,
+  type Contacts,
+  type Session,
+  type XmtpClientHandle,
+  type XmtpCursors,
+  type XmtpInbox,
+} from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { startInbox } from "@obsidion/wallet-features/flows/contacts/inbox"
-import { WebXmtpClient } from "./WebXmtpClient"
-import {
-  XmtpLifecycle,
-  messagingCapability,
-  setXmtpInboxState,
-  setXmtpSender,
-  setXmtpUiState,
-  type XmtpClientHandle,
-} from "./xmtpLifecycle"
+import { WebXmtpClient, messagingCapability } from "@obsidion/front-core/opfs"
+import { setXmtpInboxState, setXmtpSender, setXmtpUiState } from "./xmtpState"
 
 /** The account's stores the inbox reads; a visitor's session has none. */
 interface AccountStores {
@@ -29,8 +30,8 @@ interface AccountStores {
   xmtpInbox: XmtpInbox
 }
 
-/** Construct the client and start the account's inbox over it; runs only as the lock leader. */
-async function createLeaderClient(
+/** Construct the client and start the account's inbox over it. */
+async function createInboxClient(
   dbEncryptionKey: Uint8Array,
   signal: AbortSignal,
   networkId: string,
@@ -105,26 +106,24 @@ export function XmtpMount(): null {
     }
     const { contacts, xmtpCursors, xmtpInbox } = session
     if (!ready || !networkId || !contacts || !xmtpCursors || !xmtpInbox) return
-    const lifecycle = new XmtpLifecycle({
-      locks: navigator.locks,
-      isVisible: () => document.visibilityState === "visible",
-      onVisibilityChange: (listener) => {
-        document.addEventListener("visibilitychange", listener)
-        return () => document.removeEventListener("visibilitychange", listener)
-      },
+    const client = openXmtpClient<XmtpClientHandle>({
       deriveDbKey: () => session.auth.getDerivedKey("xmtp-store"),
       createClient: (key, signal) =>
-        createLeaderClient(key, signal, networkId, {
+        createInboxClient(key, signal, networkId, {
           ...session,
           contacts,
           xmtpCursors,
           xmtpInbox,
         }),
-      onState: setXmtpUiState,
-      log: (message, ...args) => console.warn(message, ...args),
     })
-    lifecycle.start()
-    return () => lifecycle.stop()
+    const publish = () => setXmtpUiState(xmtpState(client.get(), true))
+    const off = client.subscribe(publish)
+    publish()
+    return () => {
+      off()
+      client.close()
+      setXmtpUiState("off")
+    }
   }, [ready, networkId, session])
   return null
 }

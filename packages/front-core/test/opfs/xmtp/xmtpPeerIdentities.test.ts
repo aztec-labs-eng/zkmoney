@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { IdentifierKind } from "@xmtp/browser-sdk"
-import { WebXmtpClient } from "../../../src/platform/xmtp/WebXmtpClient"
+import { WebXmtpClient } from "../../../src/opfs/xmtp/WebXmtpClient"
 
 const messagingIdentity = {
   identifierKind: IdentifierKind.Ethereum,

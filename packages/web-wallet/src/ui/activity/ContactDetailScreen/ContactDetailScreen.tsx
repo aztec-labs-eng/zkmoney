@@ -44,7 +44,7 @@ import {
   getRequestBroadcaster,
   getXmtpInboxState,
   subscribeXmtpInboxState,
-} from "../../../platform/xmtp/xmtpLifecycle"
+} from "../../../platform/xmtp/xmtpState"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../../contacts/ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"

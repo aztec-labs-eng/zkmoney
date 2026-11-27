@@ -84,7 +84,7 @@ export async function announceOutgoingRequest(
 
 export interface DeclineDeps {
   store: Pick<Requests, "get" | "decline">
-  /** Null when no leader XMTP client exists — the local flip still applies. */
+  /** Null while the XMTP client is not built — the local flip still applies. */
   broadcaster: Pick<RequestBroadcaster, "signalDeclined"> | null
   resolveXmtpAddress(tag: string): Promise<string | null>
   networkId: string

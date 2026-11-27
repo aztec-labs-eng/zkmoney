@@ -52,7 +52,7 @@ vi.mock("@obsidion/core/constants", async (original) => ({
   },
 }))
 const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
-const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpLifecycle")
+const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpState")
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
 

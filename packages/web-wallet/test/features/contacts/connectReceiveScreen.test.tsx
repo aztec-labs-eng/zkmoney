@@ -30,7 +30,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: mocks.report }))
-vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({ getXmtpSender: () => null }))
+vi.mock("../../../src/platform/xmtp/xmtpState", () => ({ getXmtpSender: () => null }))
 vi.mock("../../../src/ui/contacts/ContactsScreen/ContactsScreen", () => ({
   ContactsScreen: () => <div>Directory background</div>,
 }))

@@ -40,7 +40,6 @@ export type ErrorCode =
   | "contact.duplicate"
   | "contact.nameTaken"
   | "request.undelivered"
-  | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
   | "messaging.starting"

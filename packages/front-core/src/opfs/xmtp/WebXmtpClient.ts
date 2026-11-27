@@ -31,16 +31,15 @@ import {
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
-import {
-  deriveBootstrapKey,
-  type FieldLike,
-  type DeviceSyncPort,
-  type IXmtpSender,
-  type InboxConversation,
-  type InboxMessage,
-  type XmtpClientManagerLike,
-  type XmtpInbox,
-} from "@obsidion/front-core"
+import type { XmtpInbox } from "../../engine/messaging/xmtpInbox"
+import { deriveBootstrapKey, type FieldLike } from "../../oxide/oxideAccountKeys"
+import type { DeviceSyncPort } from "../../xmtp/deviceSync"
+import type {
+  IXmtpSender,
+  InboxConversation,
+  InboxMessage,
+  XmtpClientManagerLike,
+} from "../../xmtp/types"
 import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
 import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
 

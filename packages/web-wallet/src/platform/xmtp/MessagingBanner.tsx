@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
-import { getXmtpUiState, subscribeXmtpUiState, XMTP_STATE_COPY } from "./xmtpLifecycle"
+import { getXmtpUiState, subscribeXmtpUiState, XMTP_STATE_COPY } from "./xmtpState"
 
-/** Messaging-state banner for the contacts surfaces. Renders nothing when leader / off. */
+/** Messaging-state banner for the contacts surfaces. Renders nothing unless unsupported or failed. */
 export function MessagingBanner() {
   const state = useSyncExternalStore(subscribeXmtpUiState, getXmtpUiState)
   const message = XMTP_STATE_COPY[state]

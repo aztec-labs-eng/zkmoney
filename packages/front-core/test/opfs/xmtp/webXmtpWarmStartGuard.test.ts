@@ -7,7 +7,7 @@ import {
   openDatabase,
   type FieldLike,
   type XmtpInbox,
-} from "@obsidion/front-core"
+} from "../../../src/headless"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 
 const {
@@ -54,7 +54,7 @@ vi.mock("@xmtp/browser-sdk", () => ({
   Opfs: { create: vi.fn() },
 }))
 
-import { WebXmtpClient, XMTP_BUILD_RETRY_MS } from "../../../src/platform/xmtp/WebXmtpClient"
+import { WebXmtpClient, XMTP_BUILD_RETRY_MS } from "../../../src/opfs/xmtp/WebXmtpClient"
 
 const MSK = new Fr(0x1d2e6d495f21b28eb37e21e0dbbbd45dc18ed2eb2785be076d1c1d18c9c0efbbn)
 const MSK_B = new Fr(2n)
@@ -158,7 +158,7 @@ beforeEach(() => {
   getInboxIdForIdentifier.mockResolvedValue(undefined)
   fetchInboxStates.mockResolvedValue([])
   revokeInstallations.mockResolvedValue(undefined)
-  vi.spyOn(console, "warn").mockImplementation(() => {})
+  vi.spyOn(console, "warn").mockClear().mockImplementation(() => {})
 })
 
 afterEach(() => {

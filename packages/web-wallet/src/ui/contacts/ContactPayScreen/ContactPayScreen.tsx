@@ -362,7 +362,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             onClose={back}
             onBack={phase === "confirm" && !request ? () => setPhase("amount") : undefined}
           />
-          {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+          {/* Requests hard-fail without a live XMTP client; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
 
           {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}

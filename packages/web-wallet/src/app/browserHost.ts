@@ -3,7 +3,7 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
+import { xmtpUnavailableCode, type L1Exits, type PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   bytesToBase64Url,
@@ -62,11 +62,7 @@ import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
-import {
-  getRequestBroadcaster,
-  getXmtpUiState,
-  xmtpUnavailableCode,
-} from "../platform/xmtp/xmtpLifecycle"
+import { getRequestBroadcaster, getXmtpUiState } from "../platform/xmtp/xmtpState"
 import { leavePage } from "../platform/storage/walletStorage"
 import { failureCode, lapTimer, type Analytics } from "../lib/analytics"
 import type { DemoMode } from "../dev/demoFlag"

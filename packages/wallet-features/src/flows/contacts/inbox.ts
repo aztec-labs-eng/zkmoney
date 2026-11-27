@@ -1,5 +1,5 @@
 /**
- * The account's XMTP inbox over a leader client: payment requests arrive through the driver,
+ * The account's XMTP inbox over its client: payment requests arrive through the driver,
  * gated on the sender and its Registry binding. A fresh installation first imports the history of
  * the account's other installations, and once one catch-up drain completes, or after a bounded wait
  * (KTD-10), the inbox reads "ready" and publishes its own history for them. Transfer receive is
@@ -30,7 +30,7 @@ const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
 export type InboxState = "idle" | "catching-up" | "ready"
 
-/** What the inbox runs over: the leader's client, which it closes when it stops. */
+/** What the inbox runs over: the account's client, which it closes when it stops. */
 export type InboxClient = XmtpClientManagerLike &
   DeviceSyncPort & { readonly isFirstInstallation: boolean; close(): void }
 
@@ -51,7 +51,7 @@ export interface InboxInput {
   now(): number
 }
 
-/** The inbox over an already-constructed leader client; closing the handle closes the client. */
+/** The inbox over an already-constructed client; closing the handle closes the client. */
 export async function startInbox(
   client: InboxClient,
   signal: AbortSignal,

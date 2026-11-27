@@ -30,9 +30,9 @@ export default {
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
   "request.undelivered": "Request delivery failed: {reason}",
-  "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
-  "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
+  // Proposed copy, pending review: the client now retries on its own backoff, not on a tab's return.
+  "messaging.failed": "Messaging couldn't start. It will try again shortly.",
   "messaging.starting": "Messaging is still starting up — try again in a moment",
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
   "deposit.registrationMoved":
