@@ -27,6 +27,8 @@ function fakeNative() {
     rememberedAccount: () => null,
     forgetRememberedAccount: () => {},
     signInWithPasskey: () => Promise.resolve(null),
+    keepsAccount: () => false,
+    openKeptAccount: () => Promise.resolve(null),
     addListener(event: string, listener: (event: never) => void) {
       listeners[event] = listener
       return { remove() {} }

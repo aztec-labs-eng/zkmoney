@@ -3,7 +3,7 @@ import type { WayIn } from "../wayIn/wayIn.ts"
 
 /** What Wallet's notice says on the way in, under Receive and Send. */
 export type WalletNotice =
-  /** The wallet boots. `confirmed` once the passkey has answered and waits for it. */
+  /** The wallet boots. `confirmed` once the passkey has answered and waits for it, never for a kept key. */
   | { kind: "starting"; confirmed: boolean }
   /** The boot could not reach the network, and tries again by itself. */
   | { kind: "offline" }
@@ -13,9 +13,9 @@ export type WalletNotice =
   | { kind: "passkey"; starting: boolean }
   /** The page looks for the passkey's account. `slow` past the time it should take. */
   | { kind: "finding"; elapsedMs: number; slow: boolean }
-  /** The page deletes another account's data from this phone first. */
-  | { kind: "clearing" }
-  | { kind: "opening" }
+  /** The page deletes another account's data from this phone first. `kept` when no passkey answered. */
+  | { kind: "clearing"; kept?: true }
+  | { kind: "opening"; kept?: true }
   /** The first balance read, with how long it has run once it is a long first sync. */
   | { kind: "syncing"; elapsedMs?: number }
 
@@ -76,9 +76,9 @@ export function walletFirst(way: WayIn, remembered: string | undefined, askingSo
       return { ...page, notice: { kind: "finding", elapsedMs: way.elapsedMs ?? 0, slow: way.slow } }
     case "clearing":
     case "opening":
-      return { ...page, notice: { kind: way.account } }
+      return { ...page, notice: { kind: way.account, ...(way.kept && { kept: true }) } }
     case "waiting":
-      return { ...page, notice: trouble ?? { kind: "starting", confirmed: true } }
+      return { ...page, notice: trouble ?? { kind: "starting", confirmed: !way.kept } }
     case "needsTag":
       if (askingSoon) return { ...page, notice: { kind: "opening" } }
       return {

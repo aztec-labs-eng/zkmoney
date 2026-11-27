@@ -12,7 +12,14 @@ import {
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import { screenFor } from "../../logic/screen/screen"
-import { asking, IDLE, rememberedTag, settle } from "../../logic/signIn/signIn"
+import {
+  asking,
+  IDLE,
+  keptDue,
+  rememberedTag,
+  settle,
+  type KeptTurn,
+} from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
 import {
   back,
@@ -85,6 +92,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
   const [mayAskEarly, setMayAskEarly] = useState(askEarly)
   const askedEarly = useRef(false)
+  /** The kept account's turn on this page: the launch's page, and each one iOS or Android replaced. */
+  const [keptTurn, setKeptTurn] = useState<KeptTurn>("due")
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
@@ -117,10 +126,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const askingSoon =
     mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
   const autoTag = rememberedTag(state?.signIn, signIn, remembered)
+  // The phone may open the remembered account by itself, so no sheet offers a passkey before then.
+  const keptSoon = keptTurn === "opening" || (keptTurn === "due" && !!remembered)
   const page = walletFirst(
     wayIn(state, signIn, Date.now()),
     remembered?.tag,
-    askingSoon || !state || !!autoTag,
+    askingSoon || keptSoon || !state || !!autoTag,
   )
 
   useEffect(() => {
@@ -148,8 +159,31 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setSignIn((current) => settle(current, asked, reply))
   }
 
+  /**
+   * Opens the account the phone kept, without its passkey. A key that opens nothing leaves the way
+   * in to the passkey, as if none was kept.
+   */
+  const onReopen = async () => {
+    setKeptTurn("opening")
+    const reply = await engine.openKeptAccount()
+    if (reply?.ok) {
+      // The reply may land before the state that holds the account: no passkey is asked for it.
+      setMayAskEarly(false)
+      setSignOut(SIGNED_IN)
+    }
+    setKeptTurn("over")
+  }
+
   useEffect(() => {
-    if (!askingSoon || !state || !remembered || askedEarly.current) return
+    // A page iOS or Android replaced holds no account, and the kept one opens on it again.
+    if (!state && keptTurn === "over" && !signOut.leaving) setKeptTurn("due")
+    if (!keptDue(keptTurn, state, signIn)) return
+    if (engine.keepsAccount()) void onReopen()
+    else setKeptTurn("over")
+  })
+
+  useEffect(() => {
+    if (!askingSoon || !state || !remembered || askedEarly.current || keptTurn !== "over") return
     askedEarly.current = true
     void onSignIn(remembered.credentialId)
   })
@@ -166,12 +200,14 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
 
   const onSignOut = async () => {
     setMayAskEarly(false)
+    setKeptTurn("over")
     setSignIn(IDLE)
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))
   }
 
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
+  const onAskPasskey = (ask: boolean) => void engine.request("savePrefs", { askPasskeyOnOpen: ask })
   const closePay = useCallback(() => setPaying(undefined), [])
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
@@ -397,6 +433,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   onLook={appearance.set}
                   hidden={hidden}
                   onHide={onHide}
+                  askPasskey={!!state?.prefs?.askPasskeyOnOpen}
+                  onAskPasskey={onAskPasskey}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}

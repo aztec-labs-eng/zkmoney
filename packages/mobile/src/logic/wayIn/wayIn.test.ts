@@ -11,7 +11,7 @@ const page = {
   network: "staging",
   threads: true,
   prover: "native",
-  prefs: { hideBalances: false },
+  prefs: { hideBalances: false, askPasskeyOnOpen: false },
 } as const
 const LOADING: WalletState = { ...page, wallet: "loading" }
 const READY: WalletState = { ...page, wallet: "ready" }

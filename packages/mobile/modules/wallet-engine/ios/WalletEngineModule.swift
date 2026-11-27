@@ -23,8 +23,9 @@ public final class WalletEngineModule: Module {
 
     AsyncFunction("request") {
       @MainActor (method: String, params: String) async throws -> String in
-      // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
-      // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
+      // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
+      // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
+      // passkey's answer or the key the phone kept.
       #if !DEBUG
       if Self.recorded.contains(method) {
         throw Exception(
@@ -89,8 +90,34 @@ public final class WalletEngineModule: Module {
       RememberedAccount.read()?.json
     }
 
+    /// Forgets the account the phone remembers, and the key it kept of it: the next launch asks
+    /// for a passkey and greets no one.
     Function("forgetRememberedAccount") {
       RememberedAccount.write(nil)
+      try? KeptAccount.shared.forget()
+    }
+
+    /// Whether the phone keeps an account that opens without its passkey. Read at once, so the
+    /// launch knows whether to show the passkey sheet.
+    Function("keepsAccount") { () -> Bool in
+      KeptAccount.shared.keeps()
+    }
+
+    /// Hands the account the phone kept to the page's `reopen`, once the page has loaded: the
+    /// account opens without its passkey, and its passkey signs its payments. Nil when the phone
+    /// keeps none. The kept key goes from the Keychain to the page, never to JavaScript.
+    AsyncFunction("openKeptAccount") { @MainActor () async throws -> String? in
+      let host = try Self.started()
+      guard let record = try await KeptAccount.shared.read() else { return nil }
+      try await host.untilLoaded()
+      let reply = try await host.request(method: "reopen", params: record)
+      if Self.accepted(reply), let id = KeptAccount.credential(in: record),
+        let credential = Data(base64url: id)
+      {
+        host.signer.credential = credential
+        Self.remember(reply, id)
+      }
+      return reply
     }
 
     /// The look the app's Settings picked, as the app wrote it in JSON, or nil. Read at once, so the
@@ -153,8 +180,9 @@ public final class WalletEngineModule: Module {
 
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
   private static let creating: Set<String> = ["createPasskey"]
-  /// The page's requests that take a recorded passkey answer, which a release build refuses.
-  private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord"]
+  /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a
+  /// release build refuses from JavaScript.
+  private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord", "reopen"]
 
   /// Remembers the account a sign-in by `credential` opened, as its reply says.
   private static func remember(_ reply: String, _ credential: String) {

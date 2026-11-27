@@ -26,8 +26,11 @@ class WalletEngineModule : Module() {
 
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
     private val creating = setOf("createPasskey")
-    /** The page's requests that take a recorded passkey answer, which a release build refuses. */
-    private val recorded = setOf("signIn", "createPasskeyFromRecord")
+    /**
+     * The page's requests that take a recorded passkey answer, or the key the phone kept, which a
+     * release build refuses from JavaScript.
+     */
+    private val recorded = setOf("signIn", "createPasskeyFromRecord", "reopen")
 
     /** A debug build: one a person can attach a debugger to, which no store build is. */
     internal fun debuggable(context: Context): Boolean =
@@ -66,8 +69,9 @@ class WalletEngineModule : Module() {
 
     AsyncFunction("request") Coroutine { method: String, params: String ->
       withContext(Dispatchers.Main) {
-        // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
-        // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
+        // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
+        // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
+        // passkey's answer or the key the phone kept.
         if (method in recorded && !debuggable(context)) {
           throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer reaches $method.")
         }
@@ -125,8 +129,37 @@ class WalletEngineModule : Module() {
       RememberedAccount.read(context)?.json()
     }
 
+    /** Forgets the account the phone remembers, and the key it kept of it: the next launch asks for
+     * a passkey and greets no one. */
     Function("forgetRememberedAccount") {
       RememberedAccount.write(context, null)
+      runCatching { KeptAccount.shared(context).forget() }
+    }
+
+    /** Whether the phone keeps an account that opens without its passkey. Read at once, so the
+     * launch knows whether to show the passkey sheet. */
+    Function("keepsAccount") {
+      KeptAccount.shared(context).keeps()
+    }
+
+    /** Hands the account the phone kept to the page's `reopen`, once the page has loaded: the account
+     * opens without its passkey, and its passkey signs its payments. Null when the phone keeps none.
+     * The kept key goes from the Keystore to the page, never to JavaScript. */
+    AsyncFunction("openKeptAccount") Coroutine { ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        val kept = KeptAccount.shared(context)
+        val record = withContext(Dispatchers.IO) { kept.read() } ?: return@withContext null
+        host.untilLoaded()
+        val reply = host.request("reopen", record)
+        val id = KeptAccount.credential(record)
+        val credential = id?.let { runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull() }
+        if (accepted(reply) && id != null && credential != null) {
+          host.signer.credential = credential
+          remember(reply, id)
+        }
+        reply
+      }
     }
 
     /** The look the app's Settings picked, as the app wrote it in JSON, or null. Read at once, so the

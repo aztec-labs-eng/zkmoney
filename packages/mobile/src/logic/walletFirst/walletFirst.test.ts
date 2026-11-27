@@ -14,7 +14,7 @@ const page = {
   network: "staging",
   threads: true,
   prover: "native",
-  prefs: { hideBalances: false },
+  prefs: { hideBalances: false, askPasskeyOnOpen: false },
 } as const
 const LOADING: WalletState = { ...page, wallet: "loading" }
 const READY: WalletState = { ...page, wallet: "ready" }
@@ -173,6 +173,28 @@ test("a passkey that answered before the boot ended says so while the wallet sta
     confirmed: true,
   })
   assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, { kind: "offline" })
+})
+
+test("an account the phone kept opens with no word of a passkey, and no sheet offers one", () => {
+  const kept = (state: WalletState, at: "waiting" | "clearing" | "opening") => {
+    const stepped = step(state, at, 1_000)
+    return { ...stepped, signIn: { ...stepped.signIn, kept: true as const } }
+  }
+  assert.deepEqual(show(kept(LOADING, "waiting"), IDLE).notice, {
+    kind: "starting",
+    confirmed: false,
+  })
+  assert.deepEqual(show(kept(READY, "clearing"), IDLE).notice, { kind: "clearing", kept: true })
+  assert.deepEqual(show(kept(READY, "opening"), IDLE), {
+    mark: AVATAR,
+    ...SHUT,
+    notice: { kind: "opening", kept: true },
+  })
+  // Before the phone hands the key over, the app holds the sheet back as for an early ask.
+  assert.deepEqual(show(READY, IDLE, { askingSoon: true }).notice, {
+    kind: "starting",
+    confirmed: false,
+  })
 })
 
 test("Receive opens with the account while the sync runs, Send waits, and a long first sync shows its time", () => {

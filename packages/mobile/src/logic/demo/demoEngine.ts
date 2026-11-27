@@ -189,6 +189,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
   const handlers: Handlers = {
     blockNumber: async () => BLOCK,
     signIn: async () => refused(),
+    reopen: async () => refused(),
     signInAction: async () => refused(),
     signOut: async () => refused(),
     createPasskey: async () => refused(),
@@ -257,7 +258,10 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     },
     readScan: async ({ text }) => readDemoScan(text, account(), account().contacts.all),
     async savePrefs(changes) {
-      set({ ...state, prefs: { hideBalances: false, ...state.prefs, ...changes } })
+      set({
+        ...state,
+        prefs: { hideBalances: false, askPasskeyOnOpen: false, ...state.prefs, ...changes },
+      })
       return null
     },
     storeSubscribe: async () => null,
@@ -293,6 +297,9 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
+    // The demo's sample wallet opens without one.
+    keepsAccount: () => false,
+    openKeptAccount: async () => undefined,
     demo: true,
   }
 }

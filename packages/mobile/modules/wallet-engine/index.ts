@@ -51,6 +51,19 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * (`WalletEnginePageNotLoaded`), or the page could not take the answer.
    */
   signInWithPasskey(credentialId: string | null): Promise<string | null>
+  /**
+   * Whether the phone keeps an account that opens without its passkey: one a sign-in kept, on a
+   * phone that still has its passcode or screen lock. Read at once, so the launch knows whether to
+   * show the passkey sheet. A false answer also deletes a key an earlier install left on iOS.
+   */
+  keepsAccount(): boolean
+  /**
+   * Hands the account the phone kept to the page's `reopen`, once the page has loaded, and
+   * resolves with the page's reply, or null when the phone keeps none. The key goes from the
+   * Keychain or the Keystore to the page and never reaches JavaScript. Its passkey signs the
+   * account's payments from then on.
+   */
+  openKeptAccount(): Promise<string | null>
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")

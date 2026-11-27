@@ -11,6 +11,11 @@ export const copy = {
   backgrounds: { flat: "Flat", film: "Film", fine: "Fine" } satisfies Record<Background, string>,
   privacy: "Privacy",
   hideBalance: "Hide balance",
+  security: "Security",
+  askPasskey: "Ask for passkey on open",
+  /** Under the switch: what off means, and what always asks. */
+  askPasskeyNote:
+    "When this is off, zk.money opens without your passkey while this phone has a screen lock. Sending money and creating paylinks always ask for your passkey.",
   about: "About",
   network: "Network",
   version: "Version",

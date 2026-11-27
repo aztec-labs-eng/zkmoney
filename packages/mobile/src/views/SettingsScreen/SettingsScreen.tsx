@@ -20,8 +20,9 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
- * Settings: the account's @tag, then the look, Hide balance, and what the app and the network are,
- * with the web's links, the Terms and the Privacy Policy.
+ * Settings: the account's @tag, then the look, Hide balance, whether each launch asks for the
+ * passkey, and what the app and the network are, with the web's links, the Terms and the Privacy
+ * Policy.
  */
 export function SettingsScreen({
   tag,
@@ -29,6 +30,8 @@ export function SettingsScreen({
   onLook,
   hidden,
   onHide,
+  askPasskey,
+  onAskPasskey,
   network,
   app,
   pageBuild,
@@ -42,6 +45,9 @@ export function SettingsScreen({
   /** The balances are hidden, as Wallet's eye hides them. */
   hidden: boolean
   onHide(hide: boolean): void
+  /** Each launch asks for the passkey: the phone keeps no key that opens the account without it. */
+  askPasskey: boolean
+  onAskPasskey(ask: boolean): void
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -85,6 +91,16 @@ export function SettingsScreen({
         <SettingsGroup
           rows={[{ kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide }]}
         />
+      </Section>
+      <Section label={copy.security}>
+        <SettingsGroup
+          rows={[
+            { kind: "switch", label: copy.askPasskey, on: askPasskey, onChange: onAskPasskey },
+          ]}
+        />
+        <Text variant="caption" tone="secondary">
+          {copy.askPasskeyNote}
+        </Text>
       </Section>
       <Section label={copy.about}>
         <SettingsGroup

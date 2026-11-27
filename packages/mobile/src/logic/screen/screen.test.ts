@@ -9,7 +9,7 @@ const page = {
   network: "sandbox",
   threads: true,
   prover: "wasm",
-  prefs: { hideBalances: false },
+  prefs: { hideBalances: false, askPasskeyOnOpen: false },
 } as const
 const LOADING: WalletState = { ...page, wallet: "loading" }
 const READY: WalletState = { ...page, wallet: "ready" }

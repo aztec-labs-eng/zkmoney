@@ -53,6 +53,8 @@ export interface EngineNative {
   rememberedAccount(): string | null
   forgetRememberedAccount(): void
   signInWithPasskey(credentialId: string | null): Promise<string | null>
+  keepsAccount(): boolean
+  openKeptAccount(): Promise<string | null>
   addListener(
     event: "onState",
     listener: (event: { state: string | null }) => void,
@@ -117,6 +119,17 @@ export interface EngineClient {
    * the page and its wallet. Never rejects. Undefined when the user dismissed the passkey sheet.
    */
   signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
+  /**
+   * Whether the phone keeps an account that opens without its passkey. Asked of the phone each
+   * time: a sign-in, a sign-out, Settings and iOS or Android itself change it.
+   */
+  keepsAccount(): boolean
+  /**
+   * Opens the account the phone kept, without its passkey. It starts the page, and the kept key
+   * goes from the phone to the page, never through here. Never rejects. Undefined when the phone
+   * keeps none.
+   */
+  openKeptAccount(): Promise<EngineReply<"reopen"> | undefined>
   /**
    * The signed-in account's Store named `name`. The page sends its value while something
    * subscribes, and the same object comes back for the same name.
@@ -314,6 +327,19 @@ export function createEngineClient(native: EngineNative): EngineClient {
         // started. With one, iOS could not ask.
         const code = named ?? (state ? "account.unlockFailed" : "wallet.notReady")
         return { ok: false, failure: { code, detail: String(e) } }
+      } finally {
+        reread()
+      }
+    },
+    keepsAccount: () => native.keepsAccount(),
+    async openKeptAccount() {
+      try {
+        await start()
+        const reply = await native.openKeptAccount()
+        return reply === null ? undefined : JSON.parse(reply)
+      } catch (e) {
+        const code = SIGN_IN_FAILURES[String((e as { code?: unknown } | null)?.code)]
+        return { ok: false, failure: { code: code ?? "wallet.notReady", detail: String(e) } }
       } finally {
         reread()
       }

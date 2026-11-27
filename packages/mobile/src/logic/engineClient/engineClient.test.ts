@@ -24,7 +24,7 @@ function fakeNative(
   let post: (event: { state: string | null }) => void = () => {}
   const calls: string[] = []
   const answer = () => (reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply))
-  const phone = { remembered }
+  const phone = { remembered, kept: false }
   const native: EngineNative = {
     start: () => (calls.push("start"), Promise.resolve(last && JSON.stringify(last))),
     // Each echoes which native call ran, so a request sent the wrong way shows.
@@ -37,6 +37,8 @@ function fakeNative(
     rememberedAccount: () => phone.remembered,
     forgetRememberedAccount: () => void (phone.remembered = null),
     signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
+    keepsAccount: () => phone.kept,
+    openKeptAccount: () => (calls.push("open kept"), answer()),
     addListener(event: string, listener: (event: never) => void) {
       if (event === "onState") post = listener as typeof post
       return { remove() {} }
@@ -135,6 +137,34 @@ test("a passkey sign-in starts the page first, and asks for the passkey it is gi
   await client.start()
   await client.signInWithPasskey()
   assert.deepEqual(calls, ["start", "ask bWF5YQ", "ask null"])
+})
+
+test("a kept account opens without a passkey, and nothing opens when the phone keeps none", async () => {
+  const { native, calls, phone } = fakeNative(
+    null,
+    '{"ok":true,"value":{"address":"0x1","tag":"ada"}}',
+  )
+  const client = createEngineClient(native)
+  assert.equal(client.keepsAccount(), false)
+  phone.kept = true
+  assert.equal(client.keepsAccount(), true)
+  assert.deepEqual(await client.openKeptAccount(), {
+    ok: true,
+    value: { address: "0x1", tag: "ada" },
+  })
+  assert.deepEqual(calls, ["start", "open kept"])
+
+  const none = createEngineClient(fakeNative(null, null).native)
+  assert.equal(await none.openKeptAccount(), undefined)
+})
+
+test("a kept account the phone could not hand over is a reply, never a rejection", async () => {
+  const late = createEngineClient(fakeNative(null, coded("WalletEnginePageNotLoaded")).native)
+  const notLoaded = await late.openKeptAccount()
+  assert.equal(notLoaded && !notLoaded.ok && notLoaded.failure.code, "wallet.notReady")
+  const refused = createEngineClient(fakeNative(null, new Error("the Keychain refused")).native)
+  const failed = await refused.openKeptAccount()
+  assert.equal(failed && !failed.ok && failed.failure.code, "wallet.notReady")
 })
 
 test("a sign-in names a phone with no passkey and a page that did not load in time", async () => {
