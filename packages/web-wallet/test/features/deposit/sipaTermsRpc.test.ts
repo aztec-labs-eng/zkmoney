@@ -4,7 +4,7 @@
  * the forwarding-table row and the portal's cap, and nothing for the deposit-token list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import type { Address, Hex } from "viem"
 import {
   createPortalCapacityRegistry,
@@ -114,6 +114,7 @@ describe("a pending deposit's reason on a cold page", () => {
           .sipaPortalTerms(
             {
               forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as Address,
+              rowKey: SipaIntent.Deposit,
               intent: SipaIntent.Deposit,
             },
             DEMO_L1_TOKEN,

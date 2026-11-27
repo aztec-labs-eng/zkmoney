@@ -1,5 +1,6 @@
 import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
 import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { SipaSweepDeployArgs } from "@obsidion/sdk"
 import type { Database, Reads, Write } from "../store/database"
 import { WalletError, type Failure } from "../errors"
 import {
@@ -25,23 +26,93 @@ import {
 export type { SIPADepositPhase }
 export * from "./sipaDepositTransition"
 
+/** The account that may recover a SIPA's balance, as its address commits to it. */
+type AccountRecovery = {
+  recoveryAccount: Address
+  recoveryCommitment: Hex
+  accountFactory: Address
+  /** The ForwardingTable the address commits to; its rows route each sweep. */
+  forwardingTable: Address
+}
+
+/**
+ * What a SIPA's address commits to. `factory` is a SIPA of a per-type factory, which pins the
+ * forwarding table. `account` is one of the intent factory, whose clones also commit to the rollup
+ * version and the table.
+ */
 export type SipaOrigin = {
   sipaFactory: Address
   implementation: Address
   intentHash: Hex
-  rollupVersion: string
   resweepable: boolean
 } & (
-  | { protocol: "legacy-eoa"; recoveryAddress: Address }
-  | {
-      protocol: "account"
-      recoveryAccount: Address
-      recoveryCommitment: Hex
-      accountFactory: Address
-      /** The ForwardingTable the address commits to; its rows route each sweep. */
-      forwardingTable: Address
-    }
+  | { protocol: "legacy-eoa"; rollupVersion: string; recoveryAddress: Address }
+  | ({ protocol: "account"; rollupVersion: string } & AccountRecovery)
+  | ({ protocol: "factory" } & AccountRecovery)
 )
+
+/** The create2 args `origin` deploys with, in its factory's shape. */
+export function originDeployArgs(origin: SipaOrigin): SipaSweepDeployArgs {
+  const common = {
+    implementation: origin.implementation,
+    intentHash: origin.intentHash,
+    resweepable: origin.resweepable,
+  }
+  switch (origin.protocol) {
+    case "legacy-eoa":
+      return {
+        ...common,
+        rollupVersion: BigInt(origin.rollupVersion),
+        recoveryAddress: origin.recoveryAddress,
+      }
+    case "account":
+      return {
+        ...common,
+        rollupVersion: BigInt(origin.rollupVersion),
+        recoveryCommitment: origin.recoveryCommitment,
+        forwardingTable: origin.forwardingTable,
+      }
+    case "factory":
+      return { ...common, recoveryCommitment: origin.recoveryCommitment }
+  }
+}
+
+/** The origin of the SIPA `sipaFactory` deploys with `args`; an account's recovery names `recovery`. */
+export function sipaOriginOf(
+  sipaFactory: Address,
+  args: SipaSweepDeployArgs,
+  recovery: Omit<AccountRecovery, "recoveryCommitment" | "forwardingTable"> & {
+    forwardingTable?: Address
+  },
+): SipaOrigin {
+  const common = {
+    sipaFactory,
+    implementation: args.implementation,
+    intentHash: args.intentHash,
+    resweepable: args.resweepable,
+  }
+  if ("recoveryAddress" in args) {
+    return {
+      ...common,
+      protocol: "legacy-eoa",
+      rollupVersion: args.rollupVersion.toString(),
+      recoveryAddress: args.recoveryAddress,
+    }
+  }
+  const forwardingTable =
+    "forwardingTable" in args ? args.forwardingTable : recovery.forwardingTable
+  if (!forwardingTable) throw new WalletError("invariant", "a SIPA origin with no forwarding table")
+  const account = {
+    ...common,
+    recoveryAccount: recovery.recoveryAccount,
+    accountFactory: recovery.accountFactory,
+    recoveryCommitment: args.recoveryCommitment,
+    forwardingTable,
+  }
+  return "rollupVersion" in args
+    ? { ...account, protocol: "account", rollupVersion: args.rollupVersion.toString() }
+    : { ...account, protocol: "factory" }
+}
 
 /**
  * One claimed sweep of a SIPA. The record's amount fields describe the latest; the ledger keeps

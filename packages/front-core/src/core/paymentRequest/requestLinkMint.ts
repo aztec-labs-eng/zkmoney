@@ -51,11 +51,14 @@ export function sipaLinkPreimage(origin: SipaOrigin): SipaLinkPreimage {
   }
 }
 
-/** 4 bytes naming the deployment a SIPA was derived under, so a payer can tell a code's address is current. */
+/**
+ * 4 bytes naming the deployment a SIPA was derived under, so a payer can tell a code's address is
+ * current. A per-type factory's SIPA commits to no rollup version.
+ */
 export function sipaDeploymentTag(deployment: {
   sipaFactory: string
   implementation: string
-  rollupVersion: string | bigint
+  rollupVersion?: string | bigint
 }): string {
   return keccak256(
     encodePacked(
@@ -63,7 +66,7 @@ export function sipaDeploymentTag(deployment: {
       [
         deployment.sipaFactory as Address,
         deployment.implementation as Address,
-        BigInt(deployment.rollupVersion),
+        BigInt(deployment.rollupVersion ?? 0),
       ],
     ),
   ).slice(0, 10)

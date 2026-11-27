@@ -32,6 +32,7 @@ export const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
 export const OWNER = "0x00000000000000000000000000000000000000a1" as Address
 export const SIPA = "0x00000000000000000000000000000000000000b2" as Address
 export const BENEFICIARY = "0x00000000000000000000000000000000000000b5" as Address
+export const REGISTRATION_SIPA = "0x00000000000000000000000000000000000000c5" as Address
 export const L2 = `0x${"cd".repeat(32)}` as Hex
 export const NO_NAME = `0x${"00".repeat(32)}` as Hex
 
@@ -67,26 +68,30 @@ export const ENV: OxideRegistrationEnv = {
 export const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex }
 export const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
 /** A controller deployed before oxide raised the R1 install limits. */
-export const EARLIER_R1_GAS = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n }
+export const EARLIER_R1_GAS = {
+  verification: 50_000n,
+  callBase: 85_000n,
+  callPerWord: 30_000n,
+  batchCall: 20_000n,
+}
 
 export const DERIVATION: RegistrationDerivation = {
   sipaAddress: SIPA,
   sipaArgs: {
-    implementation: zeroAddress,
+    implementation: REGISTRATION_SIPA,
     intentHash: registrationCommitment(RECORD),
     recoveryCommitment: `0x${"00".repeat(32)}`,
-    rollupVersion: ENV.rollupVersion,
     resweepable: false,
   },
   origin: {
-    protocol: "account",
+    protocol: "factory",
     sipaFactory: zeroAddress,
-    implementation: zeroAddress,
+    implementation: REGISTRATION_SIPA,
     intentHash: registrationCommitment(RECORD),
     recoveryCommitment: `0x${"00".repeat(32)}`,
+    forwardingTable: zeroAddress,
     recoveryAccount: OWNER,
     accountFactory: ENV.factory,
-    rollupVersion: String(ENV.rollupVersion),
     resweepable: false,
   },
   recipient: L2,

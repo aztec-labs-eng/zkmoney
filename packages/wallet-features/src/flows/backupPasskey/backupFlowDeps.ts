@@ -1,6 +1,6 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
 import {
   backupLinks,
   deriveBootstrapKey,
@@ -50,6 +50,7 @@ import {
   fundingAmount,
   isWithdrawalSpent,
   nextOperationId,
+  OxideSipaIntent,
   predictAccountAddressLocally,
   prepareBackupRotation,
   quoteBackupSweep,
@@ -59,6 +60,7 @@ import {
   readTokenBalanceAt,
   rotationUserOpHash,
   settledBlockNumber,
+  sipaFactoryOf,
   verifyPersistedRotation,
   type AlphaAuthProvider,
   type BackupPasskeyAdd,
@@ -456,7 +458,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     l1ChainId: config.l1ChainId,
     networkId: wallet.networkId,
     token: tuple.token,
-    sipaFactory: tuple.factory,
+    generations: sipaGenerations(envTuple),
     accountFactory: await ownerFactory(),
   })
   /** The paylinks `account` made that the add takes back, from this device's links. */
@@ -523,7 +525,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         builtOver: rotation.builtOver,
         add: rotation.add,
         implementation: rotation.implementation,
-        sipaFactory: tuple.factory,
+        sipaFactory: sipaFactoryOf(tuple.generation, OxideSipaIntent.AddPasskey),
         metadataRegistry: tuple.metadataRegistry,
       }),
     // The sweep is quoted over what the deposit address holds once the saved funding is released,

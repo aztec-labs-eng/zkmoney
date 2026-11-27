@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
   run: vi.fn<(deps: SipaRecoveryDeps) => Promise<Hex>>(),
   readDeployed: vi.fn(async () => true),
   readContract: vi.fn(async () => 10n),
-  tuple: { token: `0x${"11".repeat(20)}`, sipaFactory: `0x${"22".repeat(20)}` },
+  tuple: { token: `0x${"11".repeat(20)}`, registrationSIPAFactory: `0x${"22".repeat(20)}` },
 }))
 const secret = new Fr(123n)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -61,8 +61,7 @@ const l2Address = `0x${"77".repeat(32)}` as Hex
 const sipaArgs = {
   implementation: `0x${"88".repeat(20)}` as Address,
   intentHash: nameHash,
-  recoveryAddress: owner,
-  rollupVersion: 7n,
+  recoveryCommitment: `0x${"99".repeat(31)}` as Hex,
   resweepable: false,
 }
 const deposit: SipaDeposit = {
@@ -121,7 +120,7 @@ describe("registration recovery derivation", () => {
         masterSecret: secret,
       })
       expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([
-        { protocol: "legacy-eoa", sipaFactory: h.tuple.sipaFactory, args: sipaArgs },
+        { protocol: "account", sipaFactory: h.tuple.registrationSIPAFactory, args: sipaArgs },
       ])
     },
   )

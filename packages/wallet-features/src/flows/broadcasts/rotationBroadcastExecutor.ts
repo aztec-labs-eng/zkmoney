@@ -46,6 +46,7 @@ import {
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
   OxideSipaIntent,
+  sipaFactoryOf,
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
@@ -157,7 +158,7 @@ export function rotationExecutor(
         intentHash: rotation.deployArgs.intentHash,
         sipa,
         deployed,
-        sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+        sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.AddPasskey),
         intent: OxideSipaIntent.AddPasskey,
         deployArgs: rotation.deployArgs,
         intentData: encodeAddPasskeyIntentData(rotation.intent),

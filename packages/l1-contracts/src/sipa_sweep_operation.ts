@@ -15,6 +15,12 @@ import {
 } from 'viem';
 
 import { DepositSubsidyAbi, ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
+import {
+  type IntentSipaDeployArgs,
+  type SipaIntent,
+  encodeIntentDeployAndSweepForSubsidy,
+  encodeIntentDeploySIPA,
+} from './intent_sipa.js';
 import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa.js';
 import { type SweepArgs, encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
 import { type SipaCloneArgs, encodeDeploySIPA } from './sipa_factory.js';
@@ -59,9 +65,12 @@ export interface BuildSipaSweepOperationParams {
 export interface BuildSipaDeployAndSweepOperationParams extends BuildSipaSweepOperationParams {
   /** The factory that deploys the SIPA. */
   sipaFactory: Address;
-  deployArgs: SipaCloneArgs | LegacySipaDeployArgs;
+  deployArgs: SipaCloneArgs | LegacySipaDeployArgs | IntentSipaDeploy;
   multicall3?: Address;
 }
+
+/** An intent-factory SIPA: its intent is what that factory's subsidy deploys it by. */
+export type IntentSipaDeploy = IntentSipaDeployArgs & { intent: SipaIntent };
 
 /** The sweep sub-call: through the deposit subsidy when there is one, straight at the SIPA otherwise. */
 function sweepCall(params: BuildSipaSweepOperationParams): Aggregate3Call {
@@ -88,15 +97,19 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
  * `deployArgs`, otherwise a Multicall3 batch. Use `buildSipaSweepOperation` for a SIPA that already has code.
  */
 export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweepOperationParams): BroadcastL1Operation {
-  if (params.depositSubsidy && !('recoveryAddress' in params.deployArgs)) {
-    const callData = encodeDeployAndSweepForSubsidy(
-      {
-        sipaFactory: params.sipaFactory,
-        recoveryCommitment: params.deployArgs.recoveryCommitment,
-        resweepable: params.deployArgs.resweepable,
-      },
-      params.sweepArgs,
-    );
+  const { deployArgs } = params;
+  if (params.depositSubsidy && !('recoveryAddress' in deployArgs)) {
+    const callData =
+      'forwardingTable' in deployArgs
+        ? encodeIntentDeployAndSweepForSubsidy(deployArgs, params.sweepArgs)
+        : encodeDeployAndSweepForSubsidy(
+            {
+              sipaFactory: params.sipaFactory,
+              recoveryCommitment: deployArgs.recoveryCommitment,
+              resweepable: deployArgs.resweepable,
+            },
+            params.sweepArgs,
+          );
     return {
       target: EthAddress.fromString(params.depositSubsidy),
       payoutToken: EthAddress.fromString(params.payoutToken),
@@ -109,9 +122,11 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
     // We allow failure to prevent relayer grief attack where just deploying could prevent relayers from sweeping.
     allowFailure: true,
     callData:
-      'recoveryAddress' in params.deployArgs
-        ? encodeLegacySipaDeploy(params.deployArgs)
-        : encodeDeploySIPA(params.deployArgs),
+      'recoveryAddress' in deployArgs
+        ? encodeLegacySipaDeploy(deployArgs)
+        : 'forwardingTable' in deployArgs
+        ? encodeIntentDeploySIPA(deployArgs)
+        : encodeDeploySIPA(deployArgs),
   };
   return {
     target: EthAddress.fromString(params.multicall3 ?? MULTICALL3_ADDRESS),

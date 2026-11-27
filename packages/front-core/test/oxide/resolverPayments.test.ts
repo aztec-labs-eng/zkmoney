@@ -6,7 +6,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { encodeDepositIntentData } from "@obsidion/l1-contracts/intent.js"
-import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
@@ -20,8 +20,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   return {
     ...actual,
     readAccountResolution: mocks.readAccountResolution,
-    readDepositSIPAImplementation: vi.fn(async (_client: unknown, factory: string) =>
-      factory.toLowerCase() === SUSDS_FACTORY ? SUSDS_IMPLEMENTATION : DAI_IMPLEMENTATION,
+    readDepositSIPAImplementation: vi.fn(
+      async (_client: unknown, generation: { sipaFactory: string }) =>
+        generation.sipaFactory.toLowerCase() === SUSDS_FACTORY
+          ? SUSDS_IMPLEMENTATION
+          : DAI_IMPLEMENTATION,
     ),
   }
 })
@@ -78,6 +81,7 @@ const deployment = (asset: "DAI" | "sUSDS"): ResolverDeployment =>
     ? {
         portal: DAI_PORTAL as Address,
         sipaFactory: DAI_FACTORY as Address,
+        intentFactory: true,
         forwardingTable: DAI_TABLE as Address,
         implementation: DAI_IMPLEMENTATION as Address,
         rollupVersion: ROLLUP_VERSION,
@@ -89,6 +93,7 @@ const deployment = (asset: "DAI" | "sUSDS"): ResolverDeployment =>
     : {
         portal: SUSDS_PORTAL as Address,
         sipaFactory: SUSDS_FACTORY as Address,
+        intentFactory: true,
         forwardingTable: SUSDS_TABLE as Address,
         implementation: SUSDS_IMPLEMENTATION as Address,
         rollupVersion: ROLLUP_VERSION,
@@ -106,16 +111,18 @@ async function resolverHandsOut(d: ResolverDeployment, day: number, nonce: numbe
   const salt = deriveSharedSecret(STEALTH_PUBLIC, RESOLVER_SCALAR, day, nonce)
   const recipientCommitment = (await computeStealthRecipientHash(salt, RECIPIENT)).toString() as Hex
   const intentHash = keccak256(encodeDepositIntentData(recipientCommitment))
-  const address = computeSIPAAddress({
-    sipaFactory: EthAddress.fromString(d.sipaFactory),
-    implementation: EthAddress.fromString(d.implementation),
-    intentHash: Buffer.from(intentHash.slice(2), "hex"),
-    recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(d.recoveryAccount)),
-    forwardingTable: EthAddress.fromString(d.forwardingTable),
+  const address = computeIntentSIPAAddress(d.sipaFactory, {
+    implementation: d.implementation,
+    intentHash,
+    recoveryCommitment: deriveRecoveryCommitment(
+      salt,
+      EthAddress.fromString(d.recoveryAccount),
+    ).toString() as Hex,
+    forwardingTable: d.forwardingTable,
     rollupVersion: d.rollupVersion,
     resweepable: true,
   })
-  return { address: address.toString().toLowerCase(), salt, recipientCommitment, intentHash }
+  return { address: address.toLowerCase(), salt, recipientCommitment, intentHash }
 }
 
 async function handedOut(d: ResolverDeployment, day: number, nonces: number[]) {

@@ -1,5 +1,4 @@
 import type { Pace } from "@obsidion/core/cadence"
-import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
@@ -86,8 +85,8 @@ export interface OxideL1Reader {
   readAccountMetadataRegistry(registry: Address): Promise<Address>
   /** The account's metadata record, or null when it has none. */
   readUserRecord(accountMetadataRegistry: Address, account: Address): Promise<UserRecordArg | null>
-  /** The R1 install gas limits of the controller the registry names, which rebuilds the op it sweeps. */
-  readR1InstallGas(registry: Address): Promise<R1InstallGas>
+  /** The R1 install gas limits of a registration SIPA implementation, which rebuilds the op it sweeps. */
+  readR1InstallGas(registrationSIPA: Address): Promise<R1InstallGas>
   /** The account's installed r1 keys — the enter flow's passkey match. */
   getAuthKeys(account: Address): Promise<readonly AuthKeyEntry[]>
   /**
@@ -171,7 +170,7 @@ export interface RegistrationDerivationInput {
 export interface RegistrationDerivation {
   sipaAddress: Address
   /** CREATE2 args (incl. the nonzero `registration`) a relayer deploys the clone with. */
-  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
+  sipaArgs: SipaDeployArgs
   origin: SipaOrigin
   /** ABI-encoded registration intent — the `registrationData` the sweep passes to `register`. */
   registrationData: Hex
@@ -217,7 +216,7 @@ export type RegistrationSipaDeriver = (
  *  `SIPA` event from. */
 export interface RegistrationBroadcastPayload {
   sipaAddress: Address
-  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
+  sipaArgs: SipaDeployArgs
   registrationData: Hex
   consentSig: Hex
   bootstrap: Address
@@ -322,15 +321,17 @@ export async function buildRegistrationR1Install(
   l1: Pick<RegistrationL1Reads, "readR1InstallGas">,
   r1Key: R1PublicKeyArg,
   credentialId: string,
+  /** The implementation the registration SIPA clones. */
+  registrationSIPA: Address,
 ): Promise<R1InstallArg> {
   const entryPoint = requireEntryPoint(env)
-  const metadata = credentialIdToMetadata(credentialId)
-  const gas = await l1.readR1InstallGas(env.registry)
-  const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata, gas)
+  const keys = [{ key: r1Key, metadata: credentialIdToMetadata(credentialId) }]
+  const gas = await l1.readR1InstallGas(registrationSIPA)
+  const op = buildR1InstallUserOp(owner, 0n, keys, gas)
   const userOpHash = computeUserOpHash(env.l1ChainId, entryPoint, op)
   const bootstrap = deriveBootstrapKey(masterSecret)
   const signature = await bootstrap.sign({ hash: userOpHash })
-  return { qx: r1Key.qx, qy: r1Key.qy, metadata, signature }
+  return { keys, signature }
 }
 
 /**
@@ -351,11 +352,6 @@ async function consentFor(
   passkey?: AccountPasskey,
 ): Promise<Hex> {
   const metadata = await l1.readAccountMetadataRegistry(env.registry)
-  if ("recoveryAddress" in derivation.sipaArgs) {
-    return deriveBootstrapKey(masterSecret).sign({
-      hash: consentDigest(derivation.recordData, env.l1ChainId, metadata, derivation.sipaAddress),
-    })
-  }
   return signAccountDigest({
     account,
     chainId: env.l1ChainId,
@@ -693,6 +689,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     l1,
     deps.r1Key,
     deps.credentialId,
+    derivation.sipaArgs.implementation,
   )
   const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
 
@@ -1047,6 +1044,7 @@ async function rebuildBody(
     signDeps.l1,
     signDeps.r1Key,
     signDeps.credentialId,
+    derivation.sipaArgs.implementation,
   )
   // The scalar re-derives from the master secret.
   if (signDeps.persistStealthScalar)

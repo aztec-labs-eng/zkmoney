@@ -46,7 +46,6 @@ import {
   DEFAULT_CONTRACTS,
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   SANDBOX_CLAIM_FPC_PASSWORD,
-  SANDBOX_REGISTRATION_BENEFICIARY_ID,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
 import {
@@ -78,13 +77,11 @@ import {
 export { createAztecDeploymentWallet }
 import {
   DepositSubsidyAbi,
-  ForwardingTableAbi,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   NamePortalAbi,
   MintableTokenAbi,
   MintableTokenBytecode,
-  RegistrationControllerAbi,
   StablecoinWithdrawalSubsidyAbi,
 } from "@obsidion/l1-contracts/artifacts.js"
 import {
@@ -104,28 +101,34 @@ import {
   MockWETH9Bytecode,
   deploySwapEscrowFactory,
 } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
 import {
+  ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  blessSIPAImplementation,
+  type SIPAFactories,
+  addForwardingTableRow,
+  defaultSweepGasCeilings,
+  deployAccountMetadataRegistry,
+  deployAddPasskeySIPAFactory,
+  deployDepositSIPAFactory,
   deployForwardingTable,
+  deployNameRegistry,
   deployOxideAccountFactory,
   deployOperationExecutor,
   deployOxidePaymaster,
   deployPlainWithdrawalExecutor,
-  deploySIPAImplementations,
+  deployRegistrationSIPAFactory,
   deployStablecoinWithdrawalExecutor,
   deployStablecoinWithdrawalSubsidy,
   deployNamePortal,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
-  deploySIPAFactory,
   deploySIPAResolver,
   deployDepositSubsidy,
+  readSIPAImplementations,
 } from "@obsidion/l1-contracts/deploy/index.js"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
-import { deployAddPasskeySIPA } from "@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js"
+import { readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
+import { setRegistrationFactory } from "@obsidion/l1-contracts/registration_controller.js"
 import {
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -140,12 +143,13 @@ import {
   setResolverOperator,
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
+  updateAccountMetadataRegistry,
   updateRegistrationController,
   updateResolver,
 } from "@obsidion/l1-contracts/name_registry.js"
 import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { type PortalArgs, PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
-import { deployCanonicalEntryPoint, deployNameRegistryStack } from "@obsidion/sdk/test"
+import { deployCanonicalEntryPoint } from "@obsidion/sdk/test"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
   predictOxideTokenInstanceWithArtifact,
@@ -181,8 +185,8 @@ const DEFAULT_PAYMASTER_SIGNER_KEY =
   "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a"
 const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
 /**
- * Stand-in FPC funder: registration fee beneficiary 1 and the forwarding table's beneficiary. Anvil account 1, unused
- * by any other sandbox role.
+ * Stand-in FPC funder: the forwarding table's beneficiary, which the registration fee pays. Anvil account 1, unused by
+ * any other sandbox role.
  */
 const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 /** The plain withdrawal executor's `FEE()`: 0.1 DAI, the devnext figure. */
@@ -277,7 +281,17 @@ const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_REGISTRY", field: "nameRegistry", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_ACCOUNT_FACTORY", field: "accountFactory", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_PAYMASTER", field: "paymaster", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_SIPA_FACTORY", field: "sipaFactory", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_DEPOSIT_SIPA_FACTORY", field: "depositSIPAFactory", pattern: L1_ADDRESS },
+  {
+    env: "OXIDE_SANDBOX_REGISTRATION_SIPA_FACTORY",
+    field: "registrationSIPAFactory",
+    pattern: L1_ADDRESS,
+  },
+  {
+    env: "OXIDE_SANDBOX_ADD_PASSKEY_SIPA_FACTORY",
+    field: "addPasskeySIPAFactory",
+    pattern: L1_ADDRESS,
+  },
   {
     env: "OXIDE_SANDBOX_RESOLVER_PROOF_VERIFIER",
     field: "resolverProofVerifier",
@@ -344,6 +358,27 @@ const SKY_ROW = "susds"
 /** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
 const SKY_DEPOSIT_BENEFICIARY_FEE = () =>
   BigInt(env("OXIDE_SANDBOX_SKY_BENEFICIARY_FEE", String(10n ** 16n)))
+
+/** Lists the sUSDS row for deposit SIPAs only: sUSDS registers no name. */
+function addSkyRow(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  forwardingTable: Address,
+  sky: Pick<SkyBridge, "sUsds" | "portal">,
+  fees: { depositSIPAFactory: Address; sweepTip: bigint },
+): Promise<void> {
+  return addForwardingTableRow(walletClient, publicClient, forwardingTable, {
+    token: sky.sUsds,
+    portal: sky.portal,
+    factories: [
+      {
+        sipaFactory: fees.depositSIPAFactory,
+        beneficiaryFee: SKY_DEPOSIT_BENEFICIARY_FEE(),
+        sweepTip: fees.sweepTip,
+      },
+    ],
+  })
+}
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -494,7 +529,9 @@ function envOutputs(): OxideSandboxOutputs {
     registry: req("OXIDE_SANDBOX_REGISTRY"),
     accountFactory: req("OXIDE_SANDBOX_ACCOUNT_FACTORY"),
     paymaster: req("OXIDE_SANDBOX_PAYMASTER"),
-    sipaFactory: req("OXIDE_SANDBOX_SIPA_FACTORY"),
+    depositSIPAFactory: req("OXIDE_SANDBOX_DEPOSIT_SIPA_FACTORY"),
+    registrationSIPAFactory: req("OXIDE_SANDBOX_REGISTRATION_SIPA_FACTORY"),
+    addPasskeySIPAFactory: req("OXIDE_SANDBOX_ADD_PASSKEY_SIPA_FACTORY"),
     resolverProofVerifier: req("OXIDE_SANDBOX_RESOLVER_PROOF_VERIFIER"),
     portal: req("OXIDE_SANDBOX_PORTAL"),
     forwardingTable: req("OXIDE_SANDBOX_FORWARDING_TABLE"),
@@ -641,19 +678,24 @@ const SANDBOX_SUBSIDY_GAS_PRICE_FLOOR = 10n ** 10n
 async function configureSandboxDepositSubsidy(
   client: ExtendedViemWalletClient,
   publicClient: ReturnType<typeof createPublicClient>,
-  args: { depositSubsidy: EthAddress; token: Address; priceFeed: EthAddress },
+  args: {
+    depositSubsidy: EthAddress
+    token: Address
+    priceFeed: EthAddress
+    addPasskeySIPAFactory: Address
+  },
 ): Promise<void> {
   const subsidy = {
     address: args.depositSubsidy.toString() as Address,
     abi: DepositSubsidyAbi,
   } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
-  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] =
+  const [[, sweepGas], deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] =
     await Promise.all([
       publicClient.readContract({
         ...subsidy,
         functionName: "$sweepGasCeilings",
-        args: [SipaIntent.AddPasskey],
+        args: [args.addPasskeySIPAFactory],
       }),
       publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
       publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
@@ -1092,20 +1134,29 @@ async function deploySharedContracts(c: {
     return contractAddress
   }
   const token = c.feeToken ?? (await deployDai())
-  // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
-  // adds the real FPC funder later via addBeneficiary.
-  const domainOwnerAddress = privateKeyToAccount(c.domainOwnerKey).address
+  // The SIPA factories pin the generation's forwarding table, so they and the resolver on the deposit factory
+  // deploy with it, not here.
   checkRegistrationPricing()
-  const {
-    nameRegistry: registry,
+  const registry = await deployNameRegistry(
+    walletClient,
+    publicClient,
+    deployer.address,
+    privateKeyToAccount(c.domainOwnerKey).address,
+  )
+  const accountMetadataRegistry = await deployAccountMetadataRegistry(
+    walletClient,
+    publicClient,
+    registry,
+  )
+  await updateAccountMetadataRegistry(
+    walletClient as any,
+    publicClient as any,
+    registry,
     accountMetadataRegistry,
-    sipaFactory,
-    sipaResolver,
-  } = await deployNameRegistryStack(walletClient, publicClient, verifier, domainOwnerAddress)
+  )
   const { namePortal, registrationController } = await deployNameRelay({
     ...c,
     registry,
-    sipaFactory,
     accountFactory,
     token,
   })
@@ -1116,8 +1167,6 @@ async function deploySharedContracts(c: {
     accountMetadataRegistry,
     accountFactory,
     paymaster,
-    sipaFactory,
-    sipaResolver,
     resolverProofVerifier: verifier,
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
@@ -1127,20 +1176,15 @@ async function deploySharedContracts(c: {
 }
 
 /**
- * Payment policy, owner consent, and the 4337 account deploy live in the RegistrationController;
- * the registry is registration-agnostic until its owner blesses one via
- * updateRegistrationController. Registration sweeps resolve it live
- * (registry.registrationController()), so an unblessed registry cannot register.
  * The NamePortal relays a claimed name to the L2 address a registration names, on a rollup of
- * `aztecRegistry`. The controller binds it immutably, so it must exist before the controller.
+ * `aztecRegistry`. The RegistrationController holds the payment policy. The registry points at it
+ * once it allows a registration factory (bindNameCore).
  */
 async function deployNameRelay(c: {
   l1RpcUrl: string
   relayerKey: Hex
-  domainOwnerKey: Hex
   aztecRegistry: Address
   registry: Address
-  sipaFactory: Address
   accountFactory: Address
   token: Address
 }): Promise<{ namePortal: Address; registrationController: Address }> {
@@ -1150,7 +1194,6 @@ async function deployNameRelay(c: {
     chain: foundry,
     transport: http(c.l1RpcUrl),
   })
-  const domainOwner = privateKeyToAccount(c.domainOwnerKey)
   const namePortal = await deployNamePortal(
     walletClient,
     publicClient,
@@ -1162,33 +1205,60 @@ async function deployNameRelay(c: {
     walletClient,
     publicClient,
     c.registry,
-    c.sipaFactory,
-    c.accountFactory,
-    namePortal,
     c.token,
     registrationScheduleMin(),
     registrationScheduleFee(),
-    domainOwner.address,
   )
-  // `updateRegistrationController` is Ownable-gated, and deployNameRegistryStack passes the
-  // deployer as the registry owner (the domain owner only signs name claims).
-  await updateRegistrationController(
-    walletClient as any,
-    publicClient as any,
-    c.registry,
-    registrationController,
-  )
-  await seedFeeBeneficiary(walletClient, publicClient, registrationController)
   return { namePortal, registrationController }
 }
 
 /**
- * Deploys a new name core on adopted accounts. The registry keeps existing names and points to the new resolver.
+ * Binds a generation's SIPA factories to the name contracts, in l1-deployer's name-core order: the
+ * controller allows the registration factory, then the registry points at the controller and at a
+ * new resolver on the deposit factory. The table must list the factories' rows first. Returns the
+ * resolver.
+ */
+async function bindNameCore(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  c: {
+    registry: Address
+    registrationController: Address
+    verifier: Address
+    factories: SIPAFactories
+  },
+): Promise<Address> {
+  await setRegistrationFactory(
+    walletClient,
+    publicClient,
+    c.registrationController,
+    c.factories.registrationSIPAFactory,
+    true,
+  )
+  await updateRegistrationController(
+    walletClient as any,
+    publicClient as any,
+    c.registry,
+    c.registrationController,
+  )
+  const sipaResolver = await deploySIPAResolver(
+    walletClient,
+    publicClient,
+    c.registry,
+    c.factories.depositSIPAFactory,
+    c.verifier,
+  )
+  await updateResolver(walletClient as any, publicClient as any, c.registry, sipaResolver)
+  return sipaResolver
+}
+
+/**
+ * Deploys a new resolver verifier, NamePortal and controller on adopted accounts. The registry keeps
+ * existing names.
  */
 async function deployNameCore(c: {
   l1RpcUrl: string
   relayerKey: Hex
-  domainOwnerKey: Hex
   aztecRegistry: Address
   registry: Address
   accountFactory: Address
@@ -1196,12 +1266,7 @@ async function deployNameCore(c: {
 }): Promise<
   Pick<
     SharedAddresses,
-    | "sipaFactory"
-    | "sipaResolver"
-    | "resolverProofVerifier"
-    | "zkTranscriptLib"
-    | "namePortal"
-    | "registrationController"
+    "resolverProofVerifier" | "zkTranscriptLib" | "namePortal" | "registrationController"
   >
 > {
   const publicClient = anvilPublicClient(c.l1RpcUrl)
@@ -1211,51 +1276,12 @@ async function deployNameCore(c: {
     chain: foundry,
     transport: http(c.l1RpcUrl),
   })
-  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, deployer.address)
   const { verifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
     walletClient,
     publicClient,
   )
-  const sipaResolver = await deploySIPAResolver(
-    walletClient,
-    publicClient,
-    c.registry,
-    sipaFactory,
-    verifier,
-  )
-  await updateResolver(walletClient as any, publicClient as any, c.registry, sipaResolver)
-  const relay = await deployNameRelay({ ...c, sipaFactory })
-  return { sipaFactory, sipaResolver, resolverProofVerifier: verifier, zkTranscriptLib, ...relay }
-}
-
-/**
- * Registrations commit to `SANDBOX_REGISTRATION_BENEFICIARY_ID` (1, the first operator-added funder),
- * but construction seeds only id 0; with a non-zero fee every sweep would revert on the missing
- * beneficiary. Add it right after deploy (registry-owner gated), asserting it lands on the expected id.
- * Override the address with OXIDE_SANDBOX_FEE_BENEFICIARY.
- */
-async function seedFeeBeneficiary(
-  registryOwnerClient: ReturnType<typeof createWalletClient>,
-  publicClient: ReturnType<typeof createPublicClient>,
-  registrationController: Address,
-): Promise<void> {
-  const beneficiary = feeBeneficiary()
-  const { request, result } = await publicClient.simulateContract({
-    account: registryOwnerClient.account,
-    address: registrationController,
-    abi: RegistrationControllerAbi,
-    functionName: "addBeneficiary",
-    args: [beneficiary],
-  } as any)
-  const id = BigInt(result as bigint)
-  if (id !== SANDBOX_REGISTRATION_BENEFICIARY_ID) {
-    throw new Error(
-      `fee beneficiary landed on id ${id}, expected ${SANDBOX_REGISTRATION_BENEFICIARY_ID}`,
-    )
-  }
-  const hash = await registryOwnerClient.writeContract(request as any)
-  await publicClient.waitForTransactionReceipt({ hash })
-  console.log(`  Fee beneficiary ${id}: ${beneficiary}`)
+  const relay = await deployNameRelay(c)
+  return { resolverProofVerifier: verifier, zkTranscriptLib, ...relay }
 }
 
 /** The Aztec node's info, once its L1 contracts are on the L1 that `l1RpcUrl` serves. */
@@ -1448,7 +1474,11 @@ export async function deploySandboxOnRoots(params: {
   const portal = EthAddress.fromString(dai.portal!)
   const priceFeed = EthAddress.fromString(root.priceFeed)
   const operationExecutor = EthAddress.fromString(root.channel.operationExecutor)
-  const sipaFactory = EthAddress.fromString(root.nameCore.sipaFactory!)
+  const factories: SIPAFactories = {
+    depositSIPAFactory: root.nameCore.depositSIPAFactory as Address,
+    registrationSIPAFactory: root.nameCore.registrationSIPAFactory as Address,
+    addPasskeySIPAFactory: root.nameCore.addPasskeySIPAFactory as Address,
+  }
   const forwardingTable = root.forwardingTable.forwardingTable as Address
 
   console.log("Deploying the ERC-4337 EntryPoint and paymaster...")
@@ -1476,13 +1506,14 @@ export async function deploySandboxOnRoots(params: {
       bridgePortal,
       operationExecutor,
       priceFeed,
-      sipaFactory,
+      defaultSweepGasCeilings(factories),
     )
   const depositSubsidy = await depositSubsidyOf(portal)
   await configureSandboxDepositSubsidy(extendedClient, publicClient, {
     depositSubsidy,
     token,
     priceFeed,
+    addPasskeySIPAFactory: factories.addPasskeySIPAFactory,
   })
   const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(extendedClient, publicClient, token)
 
@@ -1547,24 +1578,10 @@ export async function deploySandboxOnRoots(params: {
       : undefined
     const skyRows: Pick<OxideSandboxOutputs, "bridges" | "features"> = {}
     if (sky) {
-      const hash = await walletClient.writeContract({
-        address: forwardingTable,
-        abi: ForwardingTableAbi,
-        functionName: "addRow",
-        args: [
-          sky.sUsds,
-          sky.portal,
-          [
-            {
-              intent: SipaIntent.Deposit,
-              beneficiaryFee: SKY_DEPOSIT_BENEFICIARY_FEE(),
-              sweepTip: DEPOSIT_SWEEP_FEE,
-            },
-          ],
-        ],
+      await addSkyRow(walletClient, publicClient, forwardingTable, sky, {
+        depositSIPAFactory: factories.depositSIPAFactory,
+        sweepTip: DEPOSIT_SWEEP_FEE,
       })
-      const receipt = await publicClient.waitForTransactionReceipt({ hash })
-      if (receipt.status !== "success") throw new Error(`the sUSDS row's addRow ${hash} reverted`)
       const plain = await plainExecutorOf(EthAddress.fromString(sky.portal))
       Object.assign(
         skyRows,
@@ -1594,7 +1611,7 @@ export async function deploySandboxOnRoots(params: {
       accountMetadataRegistry: root.accounts.accountMetadataRegistry,
       accountFactory: root.accounts.accountFactory,
       paymaster,
-      sipaFactory: sipaFactory.toString(),
+      ...factories,
       sipaResolver: root.nameCore.resolver!,
       resolverProofVerifier: root.nameCore.resolverVerifier!,
       zkTranscriptLib: root.nameCore.resolverTranscript,
@@ -1608,8 +1625,9 @@ export async function deploySandboxOnRoots(params: {
       portal: portal.toString(),
       forwardingTable,
       feeToken: token,
-      depositSIPAImplementation: root.nameCore.depositSIPA,
-      registrationSIPAImplementation: root.nameCore.registrationSIPA,
+      depositSIPAImplementation: root.nameCore["depositSIPAFactory.IMPLEMENTATION"],
+      registrationSIPAImplementation: root.nameCore["registrationSIPAFactory.IMPLEMENTATION"],
+      addPasskeySIPAImplementation: root.nameCore["addPasskeySIPAFactory.IMPLEMENTATION"],
       depositSubsidy: depositSubsidy.toString(),
       withdrawalSubsidy: dai["plainWithdrawalExecutor.SUBSIDY"]!,
       proverSubsidy: dai.proverSubsidy!,
@@ -1643,10 +1661,7 @@ export async function deployLocalOxideSandbox(params: {
   pcr0: Buffer
   /** Adopt these shared L1 contracts (the source band's) instead of deploying them. */
   adoptShared?: SharedAddresses
-  /**
-   * With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation).
-   * Required when the adopted SIPA factory predates the add-passkey intent: blessing that intent on it reverts.
-   */
+  /** With `adoptShared`: keep only its accounts and token, and deploy a new verifier, NamePortal and controller. */
   newNameCore?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
@@ -1690,7 +1705,7 @@ export async function deployLocalOxideSandbox(params: {
     throw new Error(`a fork's Sky converts mainnet DAI, not the adopted fee token ${adopted}`)
 
   // Shared L1 contracts: adopt the source band's set (both bands then share one token/registry/
-  // factory set — the migration reclaim needs the exited token to be the destination portal's
+  // account factory set — the migration reclaim needs the exited token to be the destination portal's
   // underlying), or deploy fresh when running a standalone band.
   let shared =
     params.adoptShared ??
@@ -1721,7 +1736,6 @@ export async function deployLocalOxideSandbox(params: {
         ...(await deployNameCore({
           l1RpcUrl: params.l1RpcUrl,
           relayerKey,
-          domainOwnerKey,
           aztecRegistry: l1.registryAddress.toString() as Address,
           registry: shared.registry as Address,
           accountFactory: shared.accountFactory as Address,
@@ -1735,10 +1749,8 @@ export async function deployLocalOxideSandbox(params: {
         ...(await deployNameRelay({
           l1RpcUrl: params.l1RpcUrl,
           relayerKey,
-          domainOwnerKey,
           aztecRegistry: l1.registryAddress.toString() as Address,
           registry: shared.registry as Address,
-          sipaFactory: shared.sipaFactory as Address,
           accountFactory: shared.accountFactory as Address,
           token: shared.token as Address,
         })),
@@ -1834,71 +1846,78 @@ export async function deployLocalOxideSandbox(params: {
     })
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
-    // A forwarding table routes this generation's SIPAs, one row per token, at each intent's sweep tip — the
-    // registration one registers a name on the way through, so it charges more than a plain deposit. Only the fee
-    // token registers. The factory approves the table and blesses fresh implementations for it.
+    // A forwarding table routes this generation's SIPAs, one row per token, at each factory's sweep tip. Each factory
+    // pins the table, so the table lists no rows until the factories exist. Only the fee token registers.
     const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
       owner: deployer.address,
       rollupVersion,
       beneficiary: feeBeneficiary(),
-      rows: [
-        {
-          token: token as Address,
-          portal: portalContract.address.toString() as Address,
-          intents: [
-            {
-              intent: SipaIntent.Deposit,
-              beneficiaryFee: 0n,
-              sweepTip: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
-            },
-            {
-              intent: SipaIntent.Registration,
-              beneficiaryFee: 0n,
-              sweepTip: registrationSweepFee(),
-            },
-            {
-              intent: SipaIntent.AddPasskey,
-              beneficiaryFee: 0n,
-              sweepTip: ADD_PASSKEY_SWEEP_FEE,
-            },
-          ],
-        },
-        ...(sky
-          ? [
-              {
-                token: sky.sUsds,
-                portal: sky.portal,
-                intents: [
-                  {
-                    intent: SipaIntent.Deposit,
-                    beneficiaryFee: SKY_DEPOSIT_BENEFICIARY_FEE(),
-                    sweepTip: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
-                  },
-                ],
-              },
-            ]
-          : []),
-      ],
+      rows: [],
     })
-    const { depositSIPAImplementation, registrationSIPAImplementation } =
-      await deploySIPAImplementations(walletClient, publicClient, {
-        sipaFactory: shared.sipaFactory as Address,
-        forwardingTable,
-        nameRegistry: shared.registry as Address,
-      })
-    if (!shared.namePortal)
-      throw new Error("The add-passkey SIPA needs a NamePortal; none in the shared set")
-    const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
+    if (!shared.namePortal || !shared.registrationController)
+      throw new Error(
+        "The SIPA factories need a NamePortal and a controller; none in the shared set",
+      )
+    const names = {
       accountFactory: shared.accountFactory as Address,
       nameRegistry: shared.registry as Address,
       namePortal: shared.namePortal as Address,
+      forwardingTable,
+    }
+    const factories: SIPAFactories = {
+      depositSIPAFactory: await deployDepositSIPAFactory(
+        walletClient,
+        publicClient,
+        forwardingTable,
+      ),
+      registrationSIPAFactory: await deployRegistrationSIPAFactory(
+        walletClient,
+        publicClient,
+        names,
+      ),
+      addPasskeySIPAFactory: await deployAddPasskeySIPAFactory(walletClient, publicClient, names),
+    }
+    const depositSweepTip = BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE)))
+    await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
+      token: token as Address,
+      portal: portalContract.address.toString() as Address,
+      factories: [
+        {
+          sipaFactory: factories.depositSIPAFactory,
+          beneficiaryFee: 0n,
+          sweepTip: depositSweepTip,
+        },
+        {
+          sipaFactory: factories.registrationSIPAFactory,
+          beneficiaryFee: 0n,
+          sweepTip: registrationSweepFee(),
+        },
+        {
+          sipaFactory: factories.addPasskeySIPAFactory,
+          beneficiaryFee: 0n,
+          sweepTip: ADD_PASSKEY_SWEEP_FEE,
+        },
+      ],
     })
-    await blessSIPAImplementation(
-      walletClient,
-      publicClient,
-      shared.sipaFactory as Address,
+    if (sky) {
+      await addSkyRow(walletClient, publicClient, forwardingTable, sky, {
+        depositSIPAFactory: factories.depositSIPAFactory,
+        sweepTip: depositSweepTip,
+      })
+    }
+    const sipaResolver = await bindNameCore(walletClient, publicClient, {
+      registry: shared.registry as Address,
+      registrationController: shared.registrationController as Address,
+      verifier: shared.resolverProofVerifier as Address,
+      factories,
+    })
+    const [
+      { depositSIPAImplementation, registrationSIPAImplementation },
       addPasskeySIPAImplementation,
-    )
+    ] = await Promise.all([
+      readSIPAImplementations(publicClient, factories),
+      readSIPAImplementation(publicClient, factories.addPasskeySIPAFactory),
+    ])
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
@@ -1911,17 +1930,16 @@ export async function deployLocalOxideSandbox(params: {
         portal,
         operationExecutor,
         priceFeed,
-        EthAddress.fromString(shared.sipaFactory),
+        defaultSweepGasCeilings(factories),
       )
     const depositSubsidy = await depositSubsidyOf(portalContract.address)
     await configureSandboxDepositSubsidy(extendedClient, publicClient, {
       depositSubsidy,
       token: token as Address,
       priceFeed,
+      addPasskeySIPAFactory: factories.addPasskeySIPAFactory,
     })
-    console.log(
-      `Add-passkey SIPA implementation ${addPasskeySIPAImplementation}; DAI deposit subsidy configured and funded`,
-    )
+    console.log(`SIPA factories deployed; DAI deposit subsidy configured and funded`)
     // The deployed bridges' fee by default, paid to the stand-in FPC funder.
     // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.
     const withdrawalFee = BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", DEFAULT_WITHDRAWAL_FEE))
@@ -2061,8 +2079,8 @@ export async function deployLocalOxideSandbox(params: {
       accountMetadataRegistry,
       accountFactory: shared.accountFactory,
       paymaster: shared.paymaster,
-      sipaFactory: shared.sipaFactory,
-      sipaResolver: shared.sipaResolver,
+      ...factories,
+      sipaResolver,
       resolverProofVerifier: shared.resolverProofVerifier,
       zkTranscriptLib: shared.zkTranscriptLib,
       registrationController: shared.registrationController,
@@ -2077,6 +2095,7 @@ export async function deployLocalOxideSandbox(params: {
       feeToken: shared.token,
       depositSIPAImplementation,
       registrationSIPAImplementation,
+      addPasskeySIPAImplementation,
       depositSubsidy: depositSubsidy.toString(),
       withdrawalSubsidy: withdrawalSubsidy.toString(),
       proverSubsidy: proverSubsidy.toString(),
@@ -2184,7 +2203,7 @@ for the DAI bridge from those supplied addresses.`)
   const chainId = env("OXIDE_SANDBOX_CHAIN_ID", DEFAULT_CHAIN_ID)
   const manifestPath = resolve(String(values.manifestPath))
   // Partial adoption: point the destination band at the source band's manifest to reuse its shared
-  // L1 contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
+  // L1 contracts (token/registry/accounts) and deploy only the per-generation set. Both bands then
   // share one token, so the migration's exited source token IS the destination portal's underlying.
   const adoptSharedFrom = env("OXIDE_SANDBOX_ADOPT_SHARED_FROM")
   const adoptShared = adoptSharedFrom
@@ -2314,7 +2333,6 @@ for the DAI bridge from those supplied addresses.`)
         OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
         OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: outputs.registry,
         OXIDE_RESOLVER_ADDRESS: outputs.sipaResolver,
-        OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: outputs.sipaFactory,
         OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(
           "OXIDE_RESOLVER_L2_ACCOUNT_SECRET",
           DEFAULT_RESOLVER_L2_ACCOUNT_SECRET,

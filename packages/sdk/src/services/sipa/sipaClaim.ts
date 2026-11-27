@@ -16,8 +16,13 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { computeSiloedDepositMessageNullifier } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import { encodeDeploySIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
+  encodeIntentDeploySIPA,
+  type IntentSipaDeployArgs,
+} from "@obsidion/l1-contracts/intent_sipa.js"
+import {
   encodeRegistrationProofs,
   encodeLegacyRegistrationProofs,
+  type LegacyR1InstallArg,
   type R1InstallArg,
   type SignedTermsArg,
 } from "@obsidion/l1-contracts/intent.js"
@@ -412,7 +417,7 @@ export const encodeRecoverErc20Call = encodeRecoverCall
 
 type RecoveryDeployment =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
-  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
+  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs | IntentSipaDeployArgs }
   /** Encoded by the generation whose factory it calls. */
   | { protocol: "account"; sipaFactory: Address; deployCall: Hex }
 
@@ -448,11 +453,7 @@ export function buildSipaRecoverCall(params: {
       target: deployment.sipaFactory,
       allowFailure: false,
       callData:
-        "deployCall" in deployment
-          ? deployment.deployCall
-          : deployment.protocol === "legacy-eoa"
-          ? encodeLegacySipaDeploy(deployment.args)
-          : encodeDeploySIPA(deployment.args),
+        "deployCall" in deployment ? deployment.deployCall : encodeSipaDeploy(deployment.args),
     })
   }
   if (!calls.length && params.recoveries.length === 1)
@@ -477,7 +478,13 @@ export function buildSipaRecoverCall(params: {
  * deposit fee returns to them. Submission is the caller's channel (external
  * wallet pays gas).
  */
-export type SipaSweepDeployArgs = SipaDeployArgs | LegacySipaDeployArgs
+export type SipaSweepDeployArgs = SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
+
+/** The `deploySIPA` calldata of the factory that `args` belongs to. */
+function encodeSipaDeploy(args: SipaSweepDeployArgs): Hex {
+  if ("recoveryAddress" in args) return encodeLegacySipaDeploy(args)
+  return "forwardingTable" in args ? encodeIntentDeploySIPA(args) : encodeDeploySIPA(args)
+}
 
 export function buildSipaSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
@@ -497,10 +504,7 @@ export function buildSipaSweepCall(params: {
     {
       target: params.sipaFactory,
       allowFailure: false,
-      callData:
-        "recoveryAddress" in params.deployArgs
-          ? encodeLegacySipaDeploy(params.deployArgs)
-          : encodeDeploySIPA(params.deployArgs),
+      callData: encodeSipaDeploy(params.deployArgs),
     },
     { target: params.sipa, allowFailure: false, callData: sweepData },
   ]
@@ -533,8 +537,8 @@ export function buildRegistrationSweepCall(params: {
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
-  /** The passkey install the sweep bundles through the EntryPoint. */
-  r1Install: R1InstallArg
+  /** The passkey install the sweep bundles through the EntryPoint: the single-key one on a legacy SIPA. */
+  r1Install: R1InstallArg | LegacyR1InstallArg
   token: Address
   /** Credited the deposit fee — the user's own L1 address for a self-sweep. */
   relayer: Address
@@ -549,18 +553,28 @@ export function buildRegistrationSweepCall(params: {
       token: params.token,
       relayer: params.relayer,
       intentData: params.registrationData,
-      proofs: ("recoveryAddress" in params.deployArgs
-        ? encodeLegacyRegistrationProofs
-        : encodeRegistrationProofs)({
-        consentSig: params.consentSig,
-        bootstrap: params.bootstrap,
-        domainAuth: params.domainAuth,
-        signedTerms: params.signedTerms,
-        r1Install: params.r1Install,
-      }),
+      proofs: registrationProofs(params),
     },
     multicall3: params.multicall3,
   })
+}
+
+function registrationProofs(params: {
+  deployArgs: SipaSweepDeployArgs
+  consentSig: Hex
+  bootstrap: Address
+  domainAuth: DomainAuthArg
+  signedTerms: SignedTermsArg
+  r1Install: R1InstallArg | LegacyR1InstallArg
+}): Hex {
+  const { r1Install, ...proofs } = params
+  const legacy = "recoveryAddress" in params.deployArgs
+  if (legacy !== "qx" in r1Install) {
+    throw new Error("A legacy registration SIPA takes the single-key passkey install, and only it")
+  }
+  return "qx" in r1Install
+    ? encodeLegacyRegistrationProofs({ ...proofs, r1Install })
+    : encodeRegistrationProofs({ ...proofs, r1Install })
 }
 
 /**

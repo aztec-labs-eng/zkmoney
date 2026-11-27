@@ -1,11 +1,10 @@
-import { predictLegacySIPA, type LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 /**
  * Wiring helpers that assemble the real collaborators the registration session and
  * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
  * L1 reads backed by a viem PublicClient + @obsidion/l1-contracts.
  */
 
-import { type Address, type Hex, type PublicClient, zeroAddress } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -21,10 +20,9 @@ import { getUserRecord, hasUserRecord } from "@obsidion/l1-contracts/account_met
 import {
   readAccountMetadataRegistry,
   readNameOf,
-  readRegistrationController,
   readUserAddress,
 } from "@obsidion/l1-contracts/name_registry.js"
-import { readR1InstallGas } from "@obsidion/l1-contracts/registration_controller.js"
+import { readR1InstallGas } from "@obsidion/l1-contracts/r1_install.js"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
@@ -32,12 +30,14 @@ import type { DeploymentScans } from "./resolverOperatorRecords"
 import type { SipaDeposits } from "../engine/deposits/sipaDeposits"
 import {
   MAX_NONCE,
-  deriveRecoveryAddress,
   SipaSelfResolver,
   deriveSharedSecret,
   readDepositFee,
   type SipaRoute,
+  isIntentGeneration,
+  OxideSipaIntent,
   readRegistrationSIPAImplementation,
+  sipaFactoryOf,
   selectManifestResolverOperator,
   type SipaK1Point,
   type SipaResolverOperatorRecord,
@@ -235,11 +235,15 @@ export function createRegistrationSipaDeriver(deps: {
   publicClient: PublicClient
   env: OxideRegistrationEnv
   tuple: OxideEnvTuple
-  /** The SIPA factory's address predictions; a test passes fakes. */
-  predict?: { legacy: typeof predictLegacySIPA; sipa: typeof predictSIPA }
+  /** The SIPA factory's address prediction; a test passes a fake. */
+  predict?: typeof predictSIPA
 }): RegistrationSipaDeriver {
-  const predict = deps.predict ?? { legacy: predictLegacySIPA, sipa: predictSIPA }
-  const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
+  const predict = deps.predict ?? predictSIPA
+  // The NameRegistry's controller takes only the per-type factory's registration SIPAs.
+  if (isIntentGeneration(deps.tuple)) {
+    throw new WalletError("config.invalid", "the deployment publishes no registration SIPA factory")
+  }
+  const sipaFactory = sipaFactoryOf(deps.tuple, OxideSipaIntent.Registration)
   const forwardingTable = requireNonZeroL1Address(
     deps.tuple.forwardingTable,
     "forwardingTable",
@@ -249,7 +253,7 @@ export function createRegistrationSipaDeriver(deps: {
   const registrationImplementation = () => {
     const read = (implementationRead ??= readRegistrationSIPAImplementation(
       deps.publicClient,
-      sipaFactory,
+      deps.tuple,
     ))
     void bestEffort("unknown", read).then((implementation) => {
       if (implementation === undefined && implementationRead === read)
@@ -292,56 +296,25 @@ export function createRegistrationSipaDeriver(deps: {
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
     const implementation = await registrationImplementation()
-    const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
-    const common = {
+    const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: registration,
-      rollupVersion: deps.env.rollupVersion,
+      recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
       resweepable: false,
     }
-    const sipaArgs: SipaDeployArgs | LegacySipaDeployArgs =
-      (deps.tuple.sipaRecoveryProtocol ?? "legacy-eoa") === "legacy-eoa"
-        ? {
-            ...common,
-            recoveryAddress: deriveRecoveryAddress(
-              stealth.publicKey,
-              resolution.messageSecret,
-            ).toString() as Address,
-          }
-        : { ...common, recoveryCommitment, forwardingTable }
-    const sipaAddress =
-      "recoveryAddress" in sipaArgs
-        ? await predict.legacy(deps.publicClient, sipaFactory, sipaArgs)
-        : await predict.sipa(
-            deps.publicClient,
-            sipaFactory,
-            implementation,
-            registration,
-            recoveryCommitment,
-            deps.env.rollupVersion,
-            false,
-            forwardingTable,
-          )
+    const sipaAddress = await predict(deps.publicClient, sipaFactory, sipaArgs)
     return {
       sipaAddress,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
-      origin:
-        "recoveryAddress" in sipaArgs
-          ? {
-              protocol: "legacy-eoa",
-              sipaFactory,
-              ...sipaArgs,
-              rollupVersion: sipaArgs.rollupVersion.toString(),
-            }
-          : {
-              protocol: "account",
-              sipaFactory,
-              ...sipaArgs,
-              rollupVersion: sipaArgs.rollupVersion.toString(),
-              recoveryAccount: input.owner,
-              accountFactory: deps.env.factory,
-            },
+      origin: {
+        protocol: "factory",
+        sipaFactory,
+        ...sipaArgs,
+        forwardingTable,
+        recoveryAccount: input.owner,
+        accountFactory: deps.env.factory,
+      },
       registrationData,
       recordData,
       registration,
@@ -484,12 +457,7 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
       (await hasUserRecord(client, accountMetadataRegistry, account))
         ? await getUserRecord(client, accountMetadataRegistry, account)
         : null,
-    // A registry from before the controller split names none and holds the limits itself.
-    readR1InstallGas: async (registry) => {
-      const controller =
-        (await bestEffort("unknown", readRegistrationController(client, registry))) ?? zeroAddress
-      return readR1InstallGas(client, controller === zeroAddress ? registry : controller)
-    },
+    readR1InstallGas: (registrationSIPA) => readR1InstallGas(client, registrationSIPA),
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: async (account, max) =>
       (await readAuthKeysBounded(publicClient, account, max)).entries,

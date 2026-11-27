@@ -23,12 +23,17 @@ import {
   deriveSelfSipaSecret,
   epochDay,
   readAccountResolution,
+  isIntentGeneration,
   readDepositSIPAImplementation,
   selfSipaNonce,
 } from "@obsidion/sdk"
+import { sipaFactoryFor, sipaGenerations } from "@obsidion/core/oxide"
 import { logger } from "../utils/logger"
 
-import { computeAccountSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import {
+  computeAccountSIPAAddress,
+  computeIntentSIPAAddress,
+} from "../core/services/deposits/sipa/sipaAddress"
 import {
   computeStealthRecipientHash,
   deriveSharedSecret,
@@ -58,7 +63,10 @@ const DAY_MS = 86_400_000
 /** A deployment an address of this account's commits to. */
 export interface SipaDeployment {
   portal: Address
+  /** The deposit factory. */
   sipaFactory: Address
+  /** Whether it is the intent factory, whose addresses also commit to the rollup version and table. */
+  intentFactory: boolean
   /** The ForwardingTable every address the resolver hands out commits to. */
   forwardingTable: Address
   /** The factory's deposit implementation, which every address the resolver hands out clones. */
@@ -86,10 +94,18 @@ export function selfDeployment(
   tokens: readonly SipaFundingToken[],
 ): SipaDeployment | undefined {
   const { forwardingTable, accountFactory } = tuple
-  if (tuple.sipaRecoveryProtocol !== "account" || !forwardingTable || !accountFactory) return
+  const sipaFactory = sipaFactoryFor(tuple, "deposit")
+  if (
+    tuple.sipaRecoveryProtocol !== "account" ||
+    !forwardingTable ||
+    !accountFactory ||
+    !sipaFactory
+  )
+    return
   return {
     portal: tuple.portal as Address,
-    sipaFactory: tuple.sipaFactory as Address,
+    sipaFactory: sipaFactory as Address,
+    intentFactory: isIntentGeneration(tuple),
     forwardingTable: forwardingTable as Address,
     accountFactory: accountFactory as Address,
     implementation,
@@ -144,9 +160,15 @@ export async function readResolverDeployments(deps: {
       continue
     }
     const table = resolution.operator.forwardingTable.toLowerCase()
-    const source = deps.sources.find((s) => s.tuple.forwardingTable?.toLowerCase() === table)
-    const { sipaFactory, accountFactory } = source?.tuple ?? {}
-    if (!source || !sipaFactory || !accountFactory) {
+    const found = deps.sources.flatMap((source) =>
+      sipaGenerations(source.tuple)
+        .filter((g) => g.forwardingTable?.toLowerCase() === table)
+        .map((generation) => ({ source, generation })),
+    )[0]
+    const source = found?.source
+    const sipaFactory = found && sipaFactoryFor(found.generation, "deposit")
+    const accountFactory = source?.tuple.accountFactory
+    if (!found || !source || !sipaFactory || !accountFactory) {
       logger.warn(`[resolverPayments] the resolver routes through ${table}, outside this profile`)
       continue
     }
@@ -154,11 +176,9 @@ export async function readResolverDeployments(deps: {
     out.push({
       portal: source.tuple.portal as Address,
       sipaFactory: sipaFactory as Address,
-      forwardingTable: source.tuple.forwardingTable as Address,
-      implementation: await readDepositSIPAImplementation(
-        deps.publicClient,
-        sipaFactory as Address,
-      ),
+      intentFactory: isIntentGeneration(found.generation),
+      forwardingTable: found.generation.forwardingTable as Address,
+      implementation: await readDepositSIPAImplementation(deps.publicClient, found.generation),
       rollupVersion: resolution.rollupVersion,
       resolverPublicKey: resolution.operator.resolverPublicKey,
       recoveryAccount: deps.recoveryAccount,
@@ -244,15 +264,22 @@ async function deriveCandidate(
     implementation: deployment.implementation,
     recipientCommitment: recipientHash.toString() as Hex,
   })
-  const sipaAddress = computeAccountSIPAAddress({
+  const common = {
     sipaFactory: EthAddress.fromString(deployment.sipaFactory),
     implementation: EthAddress.fromString(deployment.implementation),
     intentHash: Buffer.from(intentHash.slice(2), "hex"),
     recoveryCommitment,
-    forwardingTable: EthAddress.fromString(deployment.forwardingTable),
-    rollupVersion: deployment.rollupVersion,
     resweepable,
-  }).toString() as Address
+  }
+  const sipaAddress = (
+    deployment.intentFactory
+      ? computeIntentSIPAAddress({
+          ...common,
+          forwardingTable: EthAddress.fromString(deployment.forwardingTable),
+          rollupVersion: deployment.rollupVersion,
+        })
+      : computeAccountSIPAAddress(common)
+  ).toString() as Address
   return {
     deployment,
     day,
@@ -261,11 +288,12 @@ async function deriveCandidate(
     messageSecret: salt.toString(),
     recipientHash: recipientHash.toString(),
     origin: {
-      protocol: "account",
+      ...(deployment.intentFactory
+        ? { protocol: "account", rollupVersion: deployment.rollupVersion.toString() }
+        : { protocol: "factory" }),
       sipaFactory: deployment.sipaFactory,
       implementation: deployment.implementation,
       intentHash,
-      rollupVersion: deployment.rollupVersion.toString(),
       resweepable,
       accountFactory: deployment.accountFactory,
       forwardingTable: deployment.forwardingTable,

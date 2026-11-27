@@ -23,7 +23,9 @@ import {
   buildDepositIntent,
   buildSipaSweepCall,
   classifyPortalCapError,
+  OxideSipaIntent,
   SELF_BROADCAST_RESWEEPABLE,
+  sipaFactoryOf,
   type PortalCapErrorKind,
   type SipaSweepDeployArgs,
   type SipaFundingStatus,
@@ -32,6 +34,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import {
   computeAccountSIPAAddress,
+  computeIntentSIPAAddress,
   computeSIPAAddress,
 } from "../../core/services/deposits/sipa/sipaAddress"
 import {
@@ -43,7 +46,7 @@ import type { SipaSweepSubject } from "../../oxide/sipaProcessingObserver"
 import type { L1ExitChannel } from "../page/page"
 import { requireTupleField } from "../registration/registrationFacts"
 import { settlementOf, type DepositTokens } from "./depositTokens"
-import type { SipaDeposit, SipaDeposits } from "./sipaDeposits"
+import { originDeployArgs, type SipaDeposit, type SipaDeposits } from "./sipaDeposits"
 
 /**
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
@@ -113,6 +116,7 @@ export function revertedSweepError(
 
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
+  /** The deposit factory. */
   sipaFactory: Address
   /** The deployment's ForwardingTable: part of the CREATE2 preimage, and its rows route the sweep. */
   forwardingTable: Address
@@ -160,22 +164,7 @@ export function sweepDeployArgs(
   manifest: SweepManifest,
   implementation: Address,
 ): SipaSweepDeployArgs {
-  if (record.origin) {
-    const origin = record.origin
-    const common = {
-      implementation: origin.implementation,
-      intentHash: origin.intentHash,
-      rollupVersion: BigInt(origin.rollupVersion),
-      resweepable: origin.resweepable,
-    }
-    return origin.protocol === "account"
-      ? {
-          ...common,
-          recoveryCommitment: origin.recoveryCommitment,
-          forwardingTable: origin.forwardingTable,
-        }
-      : { ...common, recoveryAddress: origin.recoveryAddress }
-  }
+  if (record.origin) return originDeployArgs(record.origin)
   const { intentHash } = buildDepositIntent({
     implementation,
     recipientCommitment: record.recipientHash as Hex,
@@ -273,7 +262,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
     )
   }
   return {
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.Deposit),
     forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
     portal: requireTupleField(tuple, "portal") as Address,
     rollupVersion: BigInt(rollupVersion),
@@ -327,20 +316,25 @@ export function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployA
     sipaFactory: EthAddress.fromString(sipaFactory),
     implementation: EthAddress.fromString(args.implementation),
     intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
-    rollupVersion: args.rollupVersion,
     resweepable: args.resweepable,
   }
+  if ("recoveryAddress" in args) {
+    return computeSIPAAddress({
+      ...common,
+      rollupVersion: args.rollupVersion,
+      recoveryAddress: EthAddress.fromString(args.recoveryAddress),
+    }).toString() as Address
+  }
+  const recoveryCommitment = Fr.fromString(args.recoveryCommitment)
   return (
-    "recoveryAddress" in args
-      ? computeSIPAAddress({
+    "forwardingTable" in args
+      ? computeIntentSIPAAddress({
           ...common,
-          recoveryAddress: EthAddress.fromString(args.recoveryAddress),
-        })
-      : computeAccountSIPAAddress({
-          ...common,
-          recoveryCommitment: Fr.fromString(args.recoveryCommitment),
+          recoveryCommitment,
+          rollupVersion: args.rollupVersion,
           forwardingTable: EthAddress.fromString(args.forwardingTable),
         })
+      : computeAccountSIPAAddress({ ...common, recoveryCommitment })
   ).toString() as Address
 }
 

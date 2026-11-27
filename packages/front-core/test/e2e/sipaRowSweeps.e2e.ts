@@ -21,7 +21,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { deployForwardingTable } from "@obsidion/l1-contracts/deploy/index.js"
 import { SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"

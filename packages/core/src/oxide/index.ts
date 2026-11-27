@@ -41,7 +41,12 @@ export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export * from "./profileHoldings.js"
-export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
+export {
+  sipaFactoriesOf,
+  sipaFactoryFor,
+  sipaGenerationOf,
+  sipaGenerations,
+} from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -309,6 +314,9 @@ export function parseDeployment(entry: Record<string, unknown>): {
     entryPoint: optionalString(entry.entryPoint),
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
+    depositSIPAFactory: optionalString(entry.depositSIPAFactory),
+    registrationSIPAFactory: optionalString(entry.registrationSIPAFactory),
+    addPasskeySIPAFactory: optionalString(entry.addPasskeySIPAFactory),
     sipaRecoveryProtocol: sipaRecoveryProtocol(entry.sipaRecoveryProtocol),
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
@@ -316,6 +324,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     resolverOperator: optionalString(entry.resolverOperator),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
+    addPasskeySIPAImplementation: optionalString(entry.addPasskeySIPAImplementation),
     forwardingTable: optionalString(entry.forwardingTable),
     feeToken: optionalString(entry.feeToken),
     depositSubsidy: optionalString(entry.depositSubsidy),
@@ -462,7 +471,12 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
  * features names the factory on the bridge itself. Two such features for one bridge fail the entry: the escrow address
  * derives from the factory, so a guess could send a withdrawal to an escrow that no factory deploys.
  */
-function featureFactory(features: unknown, bridgeId: unknown, project: string, contract: string): string | undefined {
+function featureFactory(
+  features: unknown,
+  bridgeId: unknown,
+  project: string,
+  contract: string,
+): string | undefined {
   if (typeof bridgeId !== "string") return undefined
   const matches = (parseFeatures(features) ?? []).filter(
     (feature) => feature.project === project && Object.values(feature.bridges).includes(bridgeId),

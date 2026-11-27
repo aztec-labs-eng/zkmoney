@@ -111,9 +111,9 @@ const tuple = {
 } satisfies OxideEnvTuple
 
 describe("sweepManifestFrom", () => {
-  it("names the manifest field a thin deployment is missing", () => {
+  it("names the factory a thin deployment is missing", () => {
     const { sipaFactory: _dropped, ...thin } = tuple
-    expect(() => sweepManifestFrom(thin)).toThrow(/sipaFactory/)
+    expect(() => sweepManifestFrom(thin)).toThrow(/deposit factory/)
   })
 
   // The self-sweep claims no deposit subsidy, so a deployment that omits it still sweeps.
@@ -436,7 +436,11 @@ describe("selfSweepDeposit", () => {
       })
       await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
       // The deposit row of the table the address commits to.
-      expect(readTerms).toHaveBeenCalledWith({ forwardingTable: FORWARDING_TABLE, intent: 1 })
+      expect(readTerms).toHaveBeenCalledWith({
+        forwardingTable: FORWARDING_TABLE,
+        rowKey: 1,
+        intent: 1,
+      })
       expect(read).toHaveBeenCalledWith(
         expect.objectContaining({ portal: PORTAL, token: TUPLE_TOKEN }),
       )

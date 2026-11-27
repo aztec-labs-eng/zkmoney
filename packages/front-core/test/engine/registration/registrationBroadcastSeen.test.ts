@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { Address, Hex } from "viem"
+import type { Address } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -17,7 +17,7 @@ const TUPLE = {
   token: "0x0000000000000000000000000000000000000004",
   l2Token: `0x${"0a".repeat(32)}`,
   portal: "0x0000000000000000000000000000000000000012",
-  sipaFactory: "0x0000000000000000000000000000000000000013",
+  registrationSIPAFactory: "0x0000000000000000000000000000000000000013",
   forwardingTable: "0x0000000000000000000000000000000000000014",
   sipaRecoveryProtocol: "account",
 } as unknown as OxideEnvTuple
@@ -32,12 +32,8 @@ const derive = createRegistrationSipaDeriver({
     namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
   }),
   tuple: TUPLE,
-  predict: {
-    legacy: async () => "0x00000000000000000000000000000000000000a1",
-    // A CREATE2 address is a function of the committed intent, so the fake answers one per intent.
-    sipa: async (_client: unknown, _factory: unknown, _impl: unknown, intentHash: Hex) =>
-      `0x${intentHash.slice(-40)}` as Address,
-  } as never,
+  // A CREATE2 address is a function of the committed intent, so the fake answers one per intent.
+  predict: async (_client, _factory, { intentHash }) => `0x${intentHash.slice(-40)}` as Address,
 })
 
 const OWNER = "0x00000000000000000000000000000000000000c3" as Address

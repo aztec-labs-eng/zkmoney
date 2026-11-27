@@ -13,6 +13,7 @@ import {
   type OxideDeployment,
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
+  sipaGenerations,
 } from "@obsidion/core/oxide"
 import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } from "@obsidion/sdk"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
@@ -174,17 +175,23 @@ export function createChainFacts(
   })
   const sipaDeploymentTable = query<[string], OxideDeploymentTable>("sipaDeploymentTable", {
     load: async (forwardingTable, signal) => {
-      const { deployment: current } = await deployment.read(signal)
+      const { deployment: current, pinned } = await deployment.read(signal)
       if (current.forwardingTable?.toLowerCase() === lower(forwardingTable)) {
         return table.read(signal)
       }
+      // An earlier table keys its rows by its own set's factories or intents.
+      const { sipaGeneration: _, ...rest } = current
+      const sipaGeneration = sipaGenerations(pinned.tuple).find(
+        (generation) => lower(generation.forwardingTable ?? "") === lower(forwardingTable),
+      )
       const pinnedPortals = new Set(current.bridges.map(({ portal }) => lower(portal)))
       const others = (await bridges.read(signal))
         .filter(({ portal }) => !pinnedPortals.has(lower(portal)))
         .map(bridgeOfTuple)
       return readDeploymentTable(client(), {
-        ...current,
+        ...rest,
         forwardingTable,
+        ...(sipaGeneration ? { sipaGeneration } : {}),
         bridges: [...current.bridges, ...others],
       })
     },

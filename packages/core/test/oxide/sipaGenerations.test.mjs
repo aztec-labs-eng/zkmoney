@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { pinnedOxideDeployment, sipaGenerationOf, sipaGenerations } from "../../dist/oxide/index.js"
+import {
+  pinnedOxideDeployment,
+  sipaFactoryFor,
+  sipaGenerationOf,
+  sipaGenerations,
+} from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
@@ -151,4 +156,35 @@ test("earlier sets are frozen with the tuple", () => {
   const { priorSipaGenerations } = tupleOf(doc)
   assert.ok(Object.isFrozen(priorSipaGenerations))
   assert.ok(Object.isFrozen(priorSipaGenerations[0]))
+})
+
+test("a publish of per-type factories keeps the intent factory's set as the earlier one", () => {
+  const typed = {
+    depositSIPAFactory: a("t1"),
+    registrationSIPAFactory: a("t2"),
+    addPasskeySIPAFactory: a("t3"),
+    forwardingTable: a("t4"),
+    depositSIPAImplementation: a("t5"),
+    registrationSIPAImplementation: a("t6"),
+    addPasskeySIPAImplementation: a("t7"),
+  }
+  const doc = manifest(
+    [
+      {
+        updatedAt: "2026-11-01T00:00:00.000Z",
+        ...set("b"),
+        depositSIPAFactory: null,
+        registrationSIPAFactory: null,
+        addPasskeySIPAFactory: null,
+        addPasskeySIPAImplementation: null,
+      },
+    ],
+    typed,
+  )
+  const [current, prior] = sipaGenerations(tupleOf(doc))
+  assert.equal(sipaFactoryFor(current, "add-passkey"), a("t3"))
+  assert.equal(sipaFactoryFor(prior, "add-passkey"), a("b1"))
+  const origin = { sipaFactory: a("b1"), forwardingTable: a("b2") }
+  assert.deepEqual(sipaGenerationOf(tupleOf(doc), origin), prior)
+  assert.deepEqual(sipaGenerationOf(tupleOf(doc), { sipaFactory: a("t2") }), current)
 })
