@@ -3,6 +3,7 @@
  * the contact only on the user's explicit "Add contact" (AE10). The stash and the messaging client
  * are the web's, so they reach it as deps.
  */
+import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import {
   accountContacts,
@@ -85,6 +86,10 @@ export function openConnectReceiveFlow(
   const state = memoryStore<ConnectReceiveState>({ sheet: { kind: "loading" }, adding: false })
   const s = () => state.get()
   const dispatch = (event: ConnectReceiveEvent) => state.set(connectReceiveTransition(s(), event))
+  const refused = (code: ErrorCode, context: string) => {
+    const error = new WalletError(code)
+    errors.report(error, context, { message: errors.message(error) })
+  }
   /** The latest start's: a replayed start keeps the first one's preview. */
   let shown: AbortSignal | undefined
   let taken = false
@@ -93,14 +98,12 @@ export function openConnectReceiveFlow(
     try {
       const result = await deps.preview(stash)
       if (shown?.aborted) return
-      if (result.kind === "error") {
-        errors.report(new Error(result.message), "contacts:connect-preview")
-      }
+      if (result.kind === "error") refused(result.code, "contacts:connect-preview")
       dispatch({ type: "previewed", result })
     } catch (error) {
       if (shown?.aborted) return
       errors.report(error, "contacts:connect-preview", { message: copy.unreadable })
-      dispatch({ type: "previewed", result: { kind: "error", message: copy.unreadable } })
+      dispatch({ type: "previewed", result: { kind: "error", code: toFailure(error).code } })
     }
   }
 
@@ -127,8 +130,8 @@ export function openConnectReceiveFlow(
       } else if (result.kind === "conflict") {
         dispatch({ type: "conflict", existing: result.contact })
       } else {
-        errors.report(new Error(result.message), "contacts:connect-confirm")
-        dispatch({ type: "failed", message: result.message })
+        refused(result.code, "contacts:connect-confirm")
+        dispatch({ type: "failed", code: result.code })
       }
     },
   }

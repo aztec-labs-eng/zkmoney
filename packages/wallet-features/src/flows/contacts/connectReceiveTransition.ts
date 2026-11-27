@@ -1,4 +1,5 @@
 /** The connect landing's state: the sheet over the contacts directory, and whether an add runs. */
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "@obsidion/front-core/headless"
 import type { ConnectPreview, ConnectPreviewResult } from "./connectReceive"
 
@@ -7,7 +8,7 @@ export type ConnectSheet =
   | { kind: "confirm"; preview: ConnectPreview }
   | { kind: "self-scan" }
   | { kind: "conflict"; scanned: Contact; existing: Contact }
-  | { kind: "error"; message: string }
+  | { kind: "error"; code: ErrorCode }
 
 export interface ConnectReceiveState {
   sheet: ConnectSheet
@@ -20,7 +21,7 @@ export type ConnectReceiveEvent =
   | { type: "added" }
   /** Nothing was added: `existing`, a stored row under another tag, matched the scan. */
   | { type: "conflict"; existing: Contact }
-  | { type: "failed"; message: string }
+  | { type: "failed"; code: ErrorCode }
 
 export function connectReceiveTransition(
   s: ConnectReceiveState,
@@ -41,6 +42,6 @@ export function connectReceiveTransition(
           }
         : { ...s, adding: false }
     case "failed":
-      return { adding: false, sheet: { kind: "error", message: e.message } }
+      return { adding: false, sheet: { kind: "error", code: e.code } }
   }
 }

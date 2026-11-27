@@ -1,5 +1,6 @@
 /** The connect landing: the stash it takes once, the preview it shows, and the add it confirms. */
 import { describe, expect, it } from "vitest"
+import { toFailure, type ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "@obsidion/front-core/headless"
 import type { ConnectStash } from "../../../src/connectStash"
 import copy from "../../../src/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
@@ -16,6 +17,9 @@ import {
 const STASH: ConnectStash = { hash: "#packet" }
 const ALICE: Contact = { name: "alice", tag: "alice", address: "0x22", addressKind: "aztec-l2" }
 const PREVIEW = { contact: ALICE } as ConnectPreview
+
+/** The fake platform's words for a code. */
+const wordsFor = (code: ErrorCode) => `words for ${code}`
 
 /** A promise the test settles. */
 function later<T>() {
@@ -46,6 +50,7 @@ function world(stash: ConnectStash | null = STASH) {
       errors: {
         report: (error: unknown, context: string, options?: { message?: string }) =>
           void reported.push({ error, context, message: options?.message }),
+        message: (error: unknown) => wordsFor(toFailure(error).code),
       },
     } as unknown as ConnectReceiveDeps["platform"],
   }
@@ -100,14 +105,15 @@ describe("the connect landing", () => {
   it.each([
     {
       name: "a refused packet",
-      end: (w: ReturnType<typeof world>) => w.previewing.resolve({ kind: "error", message: "bad" }),
-      sheet: { kind: "error", message: "bad" },
-      report: { context: "contacts:connect-preview", message: undefined },
+      end: (w: ReturnType<typeof world>) =>
+        w.previewing.resolve({ kind: "error", code: "connect.tagMismatch" }),
+      sheet: { kind: "error", code: "connect.tagMismatch" },
+      report: { context: "contacts:connect-preview", message: wordsFor("connect.tagMismatch") },
     },
     {
       name: "a failed read",
       end: (w: ReturnType<typeof world>) => w.previewing.reject(new Error("down")),
-      sheet: { kind: "error", message: copy.unreadable },
+      sheet: { kind: "error", code: "unknown" },
       report: { context: "contacts:connect-preview", message: copy.unreadable },
     },
   ])("reports $name and leaves through the error sheet", async ({ end, sheet, report }) => {
@@ -155,10 +161,12 @@ describe("adding the contact", () => {
   it("reports a failed add and leaves through the error sheet", async () => {
     const w = await previewed()
     const adding = w.flow.add()
-    const failed = { kind: "error", message: "book closed" } as const
+    const failed = { kind: "error", code: "connect.invalid" } as const
     w.confirming.resolve(failed)
     await adding
     expect(w.flow.state.get().sheet).toEqual(failed)
-    expect(w.reported).toMatchObject([{ context: "contacts:connect-confirm" }])
+    expect(w.reported).toMatchObject([
+      { context: "contacts:connect-confirm", message: wordsFor("connect.invalid") },
+    ])
   })
 })
