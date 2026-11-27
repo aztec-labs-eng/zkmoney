@@ -21,19 +21,18 @@ export default migrated({
     "src/ui/cutover/withdrawSheets.tsx",
     "src/ui/migration/OldVersionLeftoversNotice.tsx",
     // ZKM-1941
-    "src/ui/receive/PrintedCard.tsx",
+    "src/ui/receive/PrintedCard/PrintedCard.tsx",
     "src/ui/receive/ReceiveCodeFace.tsx",
-    "src/ui/receive/ReceiveScreen.tsx",
+    "src/ui/receive/ReceiveScreen/ReceiveScreen.tsx",
     "src/ui/requests/NonContactRequestsScreen.tsx",
     // ZKM-1942
     "src/ui/paylink/ClaimProgressModal.tsx",
     "src/ui/paylink/LinkRecoverModal.tsx",
     "src/ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
     "src/ui/paylink/PaylinkInfoModal.tsx",
-    "src/ui/paylink/PaylinkVisitorScreen.tsx",
+    "src/ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.tsx",
     // ZKM-1943
     "src/ui/contacts/ConnectPendingNotice.tsx",
-    "src/ui/contacts/ConnectReceiveScreen.tsx",
     "src/ui/contacts/PayAmountForm.tsx",
     "src/ui/contacts/PayConfirmForm.tsx",
     "src/ui/contacts/PayWorking.tsx",

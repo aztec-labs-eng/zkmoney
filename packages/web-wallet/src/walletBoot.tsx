@@ -10,7 +10,6 @@ import { markInAppBrowser } from "./platform/inAppHost"
 import { warmBoot } from "./bootWarmup"
 import { openPage, type PageBoot } from "./app/sessionDeps"
 import { claimActiveTab } from "./ActiveTabGate/ActiveTabGate"
-import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { pagePace } from "./platform/pagePace"
 import { documentVisible } from "./platform/browserPlatform"
 import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOrigin"
@@ -44,8 +43,7 @@ async function realBoot(
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
   const page = openPage(config, { onboardingMock, pace, ...root })
-  // Google's OAuth popup only relays a token to the active tab, so it never takes the lock.
-  if (location.pathname !== GOOGLE_CALLBACK_PATH) claimActiveTab(page)
+  claimActiveTab(page)
   return { ...config, page }
 }
 

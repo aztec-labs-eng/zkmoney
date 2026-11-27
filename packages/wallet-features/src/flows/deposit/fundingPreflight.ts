@@ -83,6 +83,7 @@ async function readWithin(store: PortalCapacityStore): Promise<PortalCapacitySta
     return await Promise.race([
       store.refreshForSubmit(),
       new Promise<PortalCapacityState>((resolve) => {
+        // eslint-disable-next-line local/timer-in-view -- ZKM-2312
         timer = setTimeout(() => resolve(store.getState()), PROCEED_READ_WAIT_MS)
       }),
     ])

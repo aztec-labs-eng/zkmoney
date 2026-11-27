@@ -37,6 +37,16 @@ export type ErrorCode =
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
+  /**
+   * A connect link or code that is malformed, tampered, or of an unknown version or kind, or one
+   * whose contact add failed.
+   */
+  | "connect.invalid"
+  /**
+   * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
+   * tag the registry doesn't know is not a mismatch.
+   */
+  | "connect.tagMismatch"
   | "request.undelivered"
   | "messaging.anotherTab"
   | "messaging.unsupported"

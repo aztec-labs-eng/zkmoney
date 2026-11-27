@@ -286,7 +286,7 @@ export function openPage(
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
-  const host = browserHost(current, analytics, demo)
+  const host = browserHost(current, analytics)
   const platform = browserPlatform(config.network, pace, {
     ...host,
     provers: browserProvers(noirWasm, host.telemetry),
@@ -379,7 +379,7 @@ export function openPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
-    chainClock: chainClock(query, wallet),
+    chainClock: chainClock(query, wallet, now),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
       : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),

@@ -1,6 +1,5 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
-import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { warmSyncBackend } from "./platform/barretenberg"
 import { ACTIVE_TAB_LOCK } from "./platform/storage/activeTabLifecycle"
 import type { FreshOrigin } from "./platform/storage/freshOrigin"
@@ -21,8 +20,8 @@ async function walletRunsElsewhere(): Promise<boolean> {
 export async function warmBoot(pathname: string, origin: FreshOrigin): Promise<void> {
   // Before this page creates a wallet database of its own.
   void origin.check()
-  // A pay page's PXE waits for a screen to need it, and the sign-in popup boots none.
-  if (isPayPath(pathname) || pathname === GOOGLE_CALLBACK_PATH) return
+  // A pay page's PXE waits for a screen to need it.
+  if (isPayPath(pathname)) return
   if (await walletRunsElsewhere()) return
   // The PXE's largest download.
   const barretenberg = warmSyncBackend()

@@ -20,6 +20,7 @@ import {
   type L1ExitStage,
   registrationOverLimit,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
@@ -51,7 +52,7 @@ import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { failureCode, useAnalytics } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { askRules } from "../../../app/askRules"

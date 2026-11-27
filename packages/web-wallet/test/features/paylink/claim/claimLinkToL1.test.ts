@@ -248,8 +248,6 @@ describe("claimLinkToL1", () => {
       undefined,
       "DAI",
       undefined,
-      undefined,
-      undefined,
       tip,
     )
     expect(burnArgs().opts.proverTip).toBe(tip)
@@ -271,8 +269,6 @@ describe("claimLinkToL1", () => {
         vi.fn(),
         undefined,
         "DAI",
-        undefined,
-        undefined,
         undefined,
         tip,
       ),
@@ -430,48 +426,6 @@ describe("claimLinkToL1", () => {
     })
   })
 
-  it("burns to a pre-planned leg's escrow without planning again", async () => {
-    const escrow = `0x${"ee".repeat(20)}` as Address
-    const leg = {
-      output: "ETH",
-      source: PORTAL_ONLY,
-      plan: {
-        escrow,
-        escrowArgs: {
-          nonce: `0x${"07".repeat(32)}`,
-          recoveryCommitment: `0x${"c0".repeat(32)}`,
-          relayerTip: RELAYER_TIP,
-        },
-        recovery: { account: ACCOUNT, salt: { toString: () => "0x5a" } },
-      },
-      factory: SWAP_TUPLE.swapEscrowFactoryV2,
-    } as never
-    // No factory in the tuple: planning here would throw, so the leg must be taken as given.
-    const record = await claimLinkToL1(
-      deps(),
-      "frag-planned",
-      RECIPIENT,
-      screener,
-      vi.fn(),
-      undefined,
-      "ETH",
-      SWAP_COMMIT,
-      undefined,
-      leg,
-    )
-    const { recipient, opts } = burnArgs()
-    expect(recipient).toBe(escrow)
-    expect(opts.withdrawal).toEqual({
-      tuple: PORTAL_ONLY,
-      l1: expect.anything(),
-      swap: expect.objectContaining({
-        escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
-      }),
-    })
-    expect(record.swapEscrow).toBe(escrow)
-    expect(record.swapOutput).toBe("ETH")
-  })
-
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP
@@ -508,8 +462,6 @@ describe("claimLinkToL1", () => {
         undefined,
         "ETH",
         SWAP_COMMIT,
-        undefined,
-        undefined,
         tip,
       ),
     ).rejects.toThrow(/nothing left to swap/)

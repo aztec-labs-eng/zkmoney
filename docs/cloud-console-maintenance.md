@@ -4,9 +4,7 @@ title: Error-report maintenance
 
 # Error-report maintenance
 
-> The cloud console this page mentions is deprecated and no longer used. Report maintenance still applies.
-
-zkmoney-api stores user-submitted error reports in the `error_reports` table. The wallet owns that table, its read contract and its maintenance. The cloud console only reads the `cloud_console_error_reports` view described in [the read contract](cloud-console-read-contract.md). It has no write access and runs no maintenance.
+zkmoney-api stores user-submitted error reports in the `error_reports` table. The wallet owns that table, its read contract and its maintenance. The `cloud_console_error_reports` view, described in [the read contract](cloud-console-read-contract.md), is what hides expired and unclassified reports from readers.
 
 This runbook covers two manual operations in `packages/backend/zkmoney-api/src/maintenance/`:
 
@@ -120,11 +118,11 @@ Execution also needs `--execute --evidence <path>`. Passing `--evidence` without
 
 - `verifiedBy`: the person who verified the provenance.
 - `evidenceReferences`: non-empty list of change records or other references.
-- `workersStoppedAt`: a time by which every task running a build with the report export worker had stopped, as recorded in the environment's [cutover record](cloud-console-cutover.md#deploy-and-confirm-that-the-workers-have-stopped). It must not be in the future.
+- `workersStoppedAt`: a time by which every task running a build with the report export worker had stopped, as recorded in the environment's cutover record. It must not be in the future.
 
 The CLI checks that the evidence matches the scope and that the database policy row names the same environment. It cannot check the deployment facts behind the evidence. The person in `verifiedBy` is responsible for them.
 
-Classification must wait until every task running a build with the report export worker has stopped. Current builds do not contain the worker. An earlier build's worker sends reports whose `report_environment` matches its tier and that are less than 90 days old and not yet delivered, so a running one would export the rows that classification labels. Take the latest `workersStoppedAt` from the environment's [cutover record](cloud-console-cutover.md#per-environment-cutover-record).
+Classification must wait until every task running a build with the report export worker has stopped. Current builds do not contain the worker. An earlier build's worker sends reports whose `report_environment` matches its tier and that are less than 90 days old and not yet delivered, so a running one would export the rows that classification labels. Take the latest `workersStoppedAt` from the environment's cutover record.
 
 In a Fargate task, pass the evidence as an environment override and write it to a file inside the container. Set `ARGS` to the full `classify … --execute` arguments, build the overrides as below, then run the same `run-task` commands as above. Keep secrets and report text out of the evidence, because task overrides are visible to anyone who can describe the task. ECS limits all overrides of one task to 8192 characters, so keep `evidenceReferences` to short identifiers such as change-record IDs:
 
@@ -144,7 +142,7 @@ Record these items in the change record:
 1. The preview line, before any `--execute`, or the preview failure when the count did not finish.
 2. The approval for the purge, or the evidence file for classification.
 3. The run event (`error_report_retention` or `error_report_classification`) and the `…_remaining` line.
-4. For a purge, that the console still shows reports from the last 90 days, and that an expired report ID returns not found.
+4. For a purge, that `error_reports` still holds the reports from the last 90 days, and that an expired report ID is gone.
 
 ## Interruption and retry
 
@@ -158,7 +156,7 @@ Each batch is a separate statement and commits on its own. If a task stops, lose
 
 - **Ingest.** Report inserts continue during a run. New reports are never expired, so the purge does not touch them. Batches lock only the rows they change and skip rows locked elsewhere.
 - **Report export.** Current builds do not export reports to PostHog. Tasks from earlier builds do until the environment's `workersStoppedAt`, and [Legacy classification](#legacy-classification) waits for that time. While such a task runs, a purge can delete a report that the task has claimed near the 90-day edge, and the task can still send that report.
-- **Cloud console readers.** Expired reports are already hidden, so a purge does not change what readers see. Classification makes the classified rows visible if they are newer than 90 days.
+- **View readers.** Expired reports are already hidden, so a purge does not change what readers see. Classification makes the classified rows visible if they are newer than 90 days.
 - **Other tables.** Maintenance reads `cloud_console_policy` and changes only `error_reports`. It does not touch usage events, paylink events, or their views and exports.
 - **Connections.** A run uses at most two connections from the zkmoney-api database user, next to the running service's pool. Include it in the database connection budget.
 

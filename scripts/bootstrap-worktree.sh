@@ -66,7 +66,7 @@ pnpm install "${install_args[@]}"
 CACHE_ROOT=${OBSIDION_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
 # build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.
 OXIDE_L1_DIST=vendor/oxide/dist/l1_contracts
-# Same inputs as CI's dist cache of this directory (build-dist-chain), plus the forge version.
+# The inputs that decide the forge output.
 forge_key() {
   {
     git -C vendor/oxide rev-parse HEAD

@@ -3,18 +3,14 @@ import {
   bestEffort,
   clearClaimStash,
   committedProverTip,
-  type EmailClaimOwner,
   type LinkFunding,
   memoryStore,
-  obtainEmailClaimProof,
   type RegistrationTerms,
   type AddressScreener,
   type Claims,
-  type EmailClaimStage,
-  GoogleSignInCancelled,
   type Page,
   type PageChainCore,
-  type ReadonlyStore,
+  type ChainClock,
   type Session,
   subscribeToChainSeconds,
   type WalletPlatform,
@@ -24,12 +20,11 @@ import {
   paylinkWindowRevert,
   ticketSignupFunding,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { EmailMismatchError, type PaylinkL1Proof } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { fmt } from "../../fmt"
-import type { PlannedLeg, SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
+import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
 import { claimWindowRevertCopy } from "../../paylink/claimWindowRevert"
@@ -46,7 +41,6 @@ import {
   claimLinkToL1,
   claimSponsoredLink,
   emitLinkOpened,
-  readyPaylinkDeps,
   type LinkPage,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
@@ -57,14 +51,9 @@ import {
 } from "./ticketContinuation"
 import { fundingRefusalCopy } from "../../paylink/ticketHold"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
-import type { CreateStage, PaymentLink } from "../../paylink/types"
+import type { PaymentLink } from "../../paylink/types"
 import { failureCodeOf, retryableFailure } from "../../operations/operations"
 import copy from "../../paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
-
-export type ClaimStage = CreateStage | EmailClaimStage
-
-/** The beats the claim sheet holds the user for before the passkey. */
-export type ClaimBeat = EmailClaimStage | "building"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -75,9 +64,6 @@ export interface ClaimToL1Choice {
   receiveAsset: WithdrawalReceiveAsset
   /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
   quote?: SwapCommit
-  zkProof?: PaylinkL1Proof
-  /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: PlannedLeg
   /** Another chain: the burn pays an Across escrow for the recipient there. */
   bridge?: BridgeOutChoice
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
@@ -89,18 +75,17 @@ type ClaimPlatform = Pick<WalletPlatform, "passkey" | "errors">
 
 /**
  * The session a claim sheet runs in: the page's claims of links, its clock and this tab's stash,
- * the account once entered, and what an email-locked claim proves with.
+ * and the account once entered.
  */
-export type ClaimFlowSession = Session &
-  EmailClaimOwner & {
-    claims: Claims
-    page: StashPage &
-      LinkPage &
-      Pick<Page, "platform"> & {
-        chain: Pick<PageChainCore, "resolveTag">
-        chainClock: ReadonlyStore<number | undefined>
-      }
-  }
+export type ClaimFlowSession = Session & {
+  claims: Claims
+  page: StashPage &
+    LinkPage &
+    Pick<Page, "platform"> & {
+      chain: Pick<PageChainCore, "resolveTag">
+      chainClock: ChainClock
+    }
+}
 
 /** Home's claim sheet for one stashed link. */
 export interface ClaimState {
@@ -114,7 +99,6 @@ export interface ClaimState {
   noteMissed: boolean
   /** A claim this sheet started is at work. */
   claiming: boolean
-  beat?: ClaimBeat
   l1Open: boolean
   /** The sheet gave up deciding whether the link funds the registration: the plain prompt shows. */
   detectExpired: boolean
@@ -184,7 +168,7 @@ export function retryable(e: unknown): boolean {
 }
 
 const cancelled = (platform: Pick<ClaimPlatform, "passkey">, e: unknown) =>
-  platform.passkey.isCancelled(e) || e instanceof GoogleSignInCancelled
+  platform.passkey.isCancelled(e)
 
 /** Why a claim failed, for its review; undefined for a cancel, which says nothing. */
 export function claimFailureReason(e: unknown, platform: ClaimPlatform): string | undefined {
@@ -203,9 +187,7 @@ export function showClaimFailure(
   platform: Pick<WalletPlatform, "errors">,
 ): void {
   const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
-  if (e instanceof EmailMismatchError) {
-    platform.errors.notice({ title: copy.emailMismatch, message: reason })
-  } else if (windowCopy) {
+  if (windowCopy) {
     platform.errors.notice(windowCopy)
   } else {
     platform.errors.report(e, "paylink:claim", { title: copy.claimFailed, message: reason })
@@ -214,35 +196,17 @@ export function showClaimFailure(
 
 /** Resolves to the claim tx hash. `saved`: the terms write the burn is priced off. */
 async function runClaim(
-  own: EmailClaimOwner,
   deps: SponsoredPaylinkDeps,
   fragment: string,
-  link: PaymentLink,
-  onStage: (stage: ClaimStage) => void,
   fundRegistration: boolean,
   saved: Promise<void>,
-  signal?: AbortSignal,
   automatic = false,
 ): Promise<string> {
   const { platform } = deps.session.page
   const { tabStash } = platform.storage
   try {
     await saved
-    const zkProof =
-      link.flavor === "email"
-        ? await obtainEmailClaimProof(
-            own,
-            (await readyPaylinkDeps(deps)).account.getAddress(),
-            {
-              paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-              email: link.email,
-              commitment: link.commitment,
-            },
-            onStage,
-            signal,
-          )
-        : undefined
-    const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof, {
+    const txHash = await claimSponsoredLink(deps, fragment, undefined, {
       fundRegistration,
       dropRetryable: automatic,
     })
@@ -254,11 +218,11 @@ async function runClaim(
     if (e instanceof TxInFlightError) {
       // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
       clearClaimStash(tabStash, fragment)
-    } else if (!(e instanceof EmailMismatchError) && !cancelled(platform, e)) {
+    } else if (!cancelled(platform, e)) {
       console.error("paylink claim failed", e)
       platform.telemetry.event("action_failed", {
         action: "paylink:claim",
-        code: platform.telemetry.failureCode(e),
+        code: failureCode(e),
       })
     }
     throw e
@@ -291,7 +255,6 @@ export function openClaimFlow(
   let handedOff = false
   /** A claim this sheet started is at work. */
   let mine = false
-  let signIn: AbortController | null = null
   let stopWatch: (() => void) | undefined
   let stall: ReturnType<typeof setTimeout> | undefined
   const released = new Set<string>()
@@ -303,13 +266,13 @@ export function openClaimFlow(
   }
   const finish = () => {
     mine = false
-    signIn = null
     session.claims.end(fragment)
   }
 
   const armStall = () => {
     clearTimeout(stall)
     if (state.get().readSettled) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     stall = setTimeout(() => {
       if (running()) return armStall()
       set({ readSettled: true, noteMissed: true })
@@ -444,6 +407,7 @@ export function openClaimFlow(
       if (running() && !latest().requested) return latest().onDone()
       shown = true
       set({ link, seedOnly: readBefore(session.page, fragment) })
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1942
       const detect = setTimeout(
         () => latest().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,
@@ -491,17 +455,9 @@ export function openClaimFlow(
         return false
       }
       begin()
-      set({ claiming: true, beat: undefined })
-      // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
-      const abort = new AbortController()
-      signIn = abort
-      const stage = (s: ClaimStage) => {
-        // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
-        if (onScreen() && state.get().claiming && s !== "proving" && s !== "submitting")
-          set({ beat: s as ClaimBeat })
-      }
+      set({ claiming: true })
       void io
-        .claim(session, deps, fragment, link, stage, fundRegistration, saved, abort.signal)
+        .claim(deps, fragment, fundRegistration, saved)
         .finally(finish)
         .then(
           () => onScreen() && handOff(),
@@ -540,8 +496,6 @@ export function openClaimFlow(
           choice.walletName,
           choice.receiveAsset,
           choice.quote,
-          choice.zkProof,
-          choice.swap,
           choice.proverTip,
           choice.bridge,
         )
@@ -555,6 +509,5 @@ export function openClaimFlow(
     },
     retryRead: reread,
     openL1: (open: boolean) => set({ l1Open: open }),
-    cancelSignIn: () => signIn?.abort(),
   }
 }
