@@ -16,14 +16,6 @@ import styles from "./PlaceScreen.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY
 
-/** In an option's card, if it has one: the managers on the help page. */
-function optionHelp({ managersLink }: BackupAddOption) {
-  if (!managersLink) return null
-  return (
-    <SheetLink label={managersLink.label} href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`} />
-  )
-}
-
 /** Beside an option's title, if it can reach a key: what a key keeps. */
 function keyHint({ keyWarning }: BackupAddOption) {
   if (!keyWarning) return undefined
@@ -47,6 +39,8 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
   const group = useId()
   const { telemetry } = useSession().page.platform
   const option = place.options.find((o) => o.id === place.selected)
+  // The option that names the help page's managers; its link sits under all the options.
+  const managersLink = place.options.find((o) => o.managersLink)?.managersLink
   // Windows Hello on Windows 10 gives no key, so this computer can't hold the backup there.
   const windows10 = option?.id === "computer" && device && windowsHelloBackupWarning(device)
   const advice = [...(option?.advice ?? []), ...(windows10 ? [windows10] : [])]
@@ -88,11 +82,15 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
             {...(o.badge && { badge: picker[o.badge] })}
             hint={keyHint(o)}
             disabled={busy}
-          >
-            {optionHelp(o)}
-          </ChoiceCard>
+          />
         ))}
       </div>
+      {managersLink && (
+        <SheetLink
+          label={managersLink.label}
+          href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`}
+        />
+      )}
       {advice.length > 0 && (
         <div className="ww-phone-steps__advice" data-testid="backup-add-advice">
           {advice.map((text) => (
