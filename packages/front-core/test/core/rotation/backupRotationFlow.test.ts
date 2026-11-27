@@ -2212,7 +2212,7 @@ describe("the move", () => {
   it("stops on a refused envelope as attention until the user tries again, and pauses when the sponsored uses ran out", async () => {
     const { deps, store } = harness()
     ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new Error("Balance too low"),
+      new WalletError("backupPasskey.envelopeRefused", "Balance too low"),
     )
     await store.put(signedRecord("rerooted"))
     const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
@@ -2362,7 +2362,7 @@ describe("taking back paylinks", () => {
   it("stops a refund the transfer's envelope refused as attention, until the user tries again", async () => {
     const { deps, store } = harness({ links: ["row-a"] })
     const refund = deps.move.refund as ReturnType<typeof vi.fn>
-    refund.mockRejectedValueOnce(new Error("Balance too low"))
+    refund.mockRejectedValueOnce(new WalletError("backupPasskey.envelopeRefused", "Balance too low"))
     await store.put(signedRecord("rerooted"))
     const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "move", suspended: "rerooted" })

@@ -9,7 +9,6 @@ import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { L1_SWEEP_RECHECK_DEPTH } from "@obsidion/core/constants"
 import {
   BackupSetConflictError,
-  isSpendEnvelopeRefusal,
   VerificationUnavailableError,
   type PersistedRotation,
   type PersistedRotationVerdict,
@@ -976,6 +975,9 @@ function nodeRefusal(err: unknown): TxRejectedError | undefined {
   return undefined
 }
 
+/** A simulation refused the send's envelope, as the send's deps converted it. */
+const envelopeRefused = (err: unknown) => toFailure(err).code === "backupPasskey.envelopeRefused"
+
 /**
  * Whether a send's refusal stops the move: the node refused it for a reason no new proof clears,
  * so sending it again would be refused again. It is logged under its code, and the move waits for
@@ -1198,7 +1200,7 @@ async function sendNextChunk(
     const declined = !auth && !withdrawn && deps.move.declined(err)
     const refusal = sent === undefined ? undefined : nodeRefusal(err)
     const spent = spentCover(auth, err)
-    const envelope = isSpendEnvelopeRefusal(err)
+    const envelope = envelopeRefused(err)
     // A chunk that got its hash is past the claim; the write over it declines, unless the node
     // refused that hash. A chunk whose cover the node refused asks for an approval from then on,
     // the refusal kept on the cover's send. A covered chunk the node turned away for its envelope,
@@ -1397,7 +1399,7 @@ async function sendNextRefund(
         }),
       )
     }
-    if (isSpendEnvelopeRefusal(err) || (await refusedForGood(refusal))) {
+    if (envelopeRefused(err) || (await refusedForGood(refusal))) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
     }
     if (!declined && !withdrawn && !spent && !refusal && refundable === "now") throw err

@@ -1,4 +1,4 @@
-import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -11,7 +11,6 @@ import {
   deriveStealthKey,
   FUNDING_STATUS,
   fundingFits,
-  isPaylinkAlreadySpentRevert,
   loadRecords,
   observeSipas,
   operationIndex,
@@ -80,7 +79,6 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
-  PreauthorizationMismatchError,
   type PreauthorizedIntents,
   type RecoveryMetadata,
   type RotationIntent,
@@ -94,6 +92,7 @@ import {
   type StrandedSession,
 } from "../deposit/strandedToken"
 import { markCreatedHere } from "../migration/upgradeLock"
+import { moveSendFailure } from "./moveSendFailure"
 import { runOperation, type RunSession } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import {
@@ -139,16 +138,6 @@ const covering = (auth: SendAuth) => ({
     ...(auth.witness && { witness: AuthWitness.fromString(auth.witness) }),
   },
 })
-
-/**
- * A covered send's failure, under `backupPasskey.coverSpent` when the node or the sdk refuses the
- * cover itself: the send's intent is not one the signature covers, or its nullifier is already
- * spent. Any other failure is the send's own.
- */
-const coverFailure = (err: unknown) =>
-  err instanceof PreauthorizationMismatchError || isPaylinkAlreadySpentRevert(err)
-    ? new WalletError("backupPasskey.coverSpent", toFailure(err).detail, { cause: err })
-    : err
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -965,7 +954,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           })
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } catch (err) {
-          throw auth ? coverFailure(err) : err
+          throw moveSendFailure(err, !!auth)
         } finally {
           sending = undefined
         }
@@ -1002,7 +991,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             auth && covering(auth),
           )
         } catch (err) {
-          throw auth ? coverFailure(err) : err
+          throw moveSendFailure(err, !!auth)
         } finally {
           sending = undefined
         }

@@ -68,7 +68,7 @@ function node(over: Parameters<typeof harness>[0] = {}, written: string[][] = [I
   }
   const { send, refund } = run.deps.move
   run.deps.move.send = vi.fn(async (...args: Parameters<typeof send>) => {
-    if (args[1] > run.world.shape.balance) throw new Error("Balance too low")
+    if (args[1] > run.world.shape.balance) throw new WalletError("backupPasskey.envelopeRefused", "Balance too low")
     cover(args[4])
     await send(...args)
     const balance = run.world.shape.balance - args[1]
