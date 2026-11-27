@@ -72,7 +72,7 @@ export const BACKUP = {
   credentialId: `0x${"c3".repeat(20)}` as Hex,
   envelope: `0x01${"e4".repeat(61)}` as Hex,
 }
-/** A controller deployed before oxide raised the R1 install limits. */
+/** A registration SIPA implementation built before oxide raised the R1 install limits. */
 export const EARLIER_R1_GAS = {
   verification: 50_000n,
   callBase: 85_000n,

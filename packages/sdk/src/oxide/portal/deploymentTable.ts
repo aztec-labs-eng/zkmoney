@@ -39,8 +39,11 @@ export async function readDeploymentTable(
   client: PublicClient,
   deployment: OxideDeployment,
 ): Promise<OxideDeploymentTable> {
-  if (!deployment.forwardingTable || !deployment.sipaGeneration) {
+  if (!deployment.forwardingTable) {
     throw new Error(`Deployment ${deployment.label} publishes no forwarding table`)
+  }
+  if (!deployment.sipaGeneration) {
+    throw new Error(`Deployment ${deployment.label} publishes no SIPA factory`)
   }
   const forwardingTable = deployment.forwardingTable as Address
   const generation = deployment.sipaGeneration

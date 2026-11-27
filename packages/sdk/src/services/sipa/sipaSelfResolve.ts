@@ -136,6 +136,9 @@ export class SipaSelfResolver {
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
     const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
+    if (args.protocol !== "legacy-eoa" && generation.sipaFactory && !generation.forwardingTable) {
+      throw new Error("intent-factory SIPA set has no forwarding table")
+    }
     const sipaArgs: SelfResolvedSipa["sipaArgs"] =
       args.protocol === "legacy-eoa"
         ? {

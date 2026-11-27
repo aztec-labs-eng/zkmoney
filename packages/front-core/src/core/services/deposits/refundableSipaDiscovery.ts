@@ -6,6 +6,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { isAllZeroHex, sipaFactoryFor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { isIntentGeneration } from "@obsidion/sdk"
 
 import {
   computeAccountSIPAAddress,
@@ -42,7 +43,7 @@ export async function deriveRefundableSipaSources(args: {
 }): Promise<RefundableSipaSource[]> {
   const { rollupVersion, depositSIPAImplementation } = args.tuple
   const depositFactory = sipaFactoryFor(args.tuple, "deposit")
-  const intentFactory = !!args.tuple.sipaFactory
+  const usesIntentFactory = isIntentGeneration(args.tuple)
   const accountProtocol = args.tuple.sipaRecoveryProtocol === "account"
   if (accountProtocol && !args.recoveryAccount) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
@@ -51,12 +52,12 @@ export async function deriveRefundableSipaSources(args: {
         "discovery needs the owner's recovery account",
     )
   }
-  if (!depositFactory || (intentFactory && !/^\d+$/.test(rollupVersion))) {
+  if (!depositFactory || (usesIntentFactory && !/^\d+$/.test(rollupVersion))) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("oxide tuple lacks a SIPA factory / numeric rollupVersion")
   }
   const { forwardingTable } = args.tuple
-  if (accountProtocol && intentFactory && (!forwardingTable || isAllZeroHex(forwardingTable))) {
+  if (accountProtocol && usesIntentFactory && (!forwardingTable || isAllZeroHex(forwardingTable))) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `oxide tuple for portal ${args.tuple.portal} publishes no forwardingTable — its SIPA ` +
@@ -125,7 +126,7 @@ export async function deriveRefundableSipaSources(args: {
               rollupVersion: BigInt(rollupVersion),
               recoveryAddress: deriveRecoveryAddress(args.stealthPublicKey, secret),
             })
-          : intentFactory
+          : usesIntentFactory
           ? computeIntentSIPAAddress({
               ...common,
               recoveryCommitment: recoveryCommitment(),

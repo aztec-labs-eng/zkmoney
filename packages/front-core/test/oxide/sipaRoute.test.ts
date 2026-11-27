@@ -8,7 +8,6 @@ import {
   sipaRecordIntent,
   sipaRecordIntentOf,
   sipaRecordRoute,
-  sipaRouteKey,
 } from "../../src/oxide/sipaRoute"
 
 const FORWARDING_TABLE = `0x${"fb".repeat(20)}` as Address
@@ -80,7 +79,7 @@ describe("sipaRoute", () => {
       intent: SipaIntent.AddPasskey,
       rowKey: SipaIntent.AddPasskey,
     })
-    expect(sipaRouteKey(addPasskey!)).not.toBe(sipaRouteKey(deposit!))
+    expect(deposit?.rowKey).toBe(SipaIntent.Deposit)
   })
 
   it("keys a per-type factory's record by the factory that deployed it", () => {

@@ -30,7 +30,7 @@ const RESOLVER = secp256k1.ProjectivePoint.BASE.multiply(0x0a0b0c0dn).toAffine()
 const deployment: ResolverDeployment = {
   portal: PORTAL,
   sipaFactory: FACTORY,
-  intentFactory: true,
+  protocol: "account",
   forwardingTable: TABLE,
   implementation: DEPOSIT_IMPL,
   rollupVersion: BigInt(TUPLE.rollupVersion),
