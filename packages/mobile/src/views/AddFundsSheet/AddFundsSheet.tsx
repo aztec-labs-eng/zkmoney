@@ -10,7 +10,6 @@ import {
   ListRow,
   Notice,
   SearchField,
-  Sheet,
   SheetHead,
   Text,
   TextButton,
@@ -45,7 +44,7 @@ interface Props {
   onClose(): void
 }
 
-/** Add money: the network, and the token a deposit address on Ethereum takes. */
+/** Add money, in the receive sheet: the network, and the token a deposit address on Ethereum takes. */
 export function AddFundsSheet({ engine, onPick, wallet, onConnectWallet, onBack, onClose }: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
@@ -73,7 +72,7 @@ export function AddFundsSheet({ engine, onPick, wallet, onConnectWallet, onBack,
     setChoosing(false)
   }
   return (
-    <Sheet onClose={onClose}>
+    <>
       <SheetHead
         title={copy.title}
         onBack={onBack}
@@ -169,7 +168,7 @@ export function AddFundsSheet({ engine, onPick, wallet, onConnectWallet, onBack,
           </View>
         </Notice>
       )}
-    </Sheet>
+    </>
   )
 }
 

@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native"
-import { Disc, ListRow, Sheet, SheetHead, space } from "@obsidion/mobile-ds"
+import { Disc, ListRow, SheetHead, space } from "@obsidion/mobile-ds"
 import { copy } from "./ReceiveSheet.copy"
 
 interface Props {
@@ -10,10 +10,10 @@ interface Props {
   onClose(): void
 }
 
-/** Receive's first ask: funds from the user's own wallet, or from someone else. */
+/** Receive's first ask, in the receive sheet: funds from the user's own wallet, or from someone else. */
 export function ReceiveSheet({ onYourself, onSomeoneElse, onClose }: Props) {
   return (
-    <Sheet onClose={onClose}>
+    <>
       <SheetHead title={copy.title} onClose={onClose} />
       <View style={styles.rows}>
         <ListRow
@@ -29,7 +29,7 @@ export function ReceiveSheet({ onYourself, onSomeoneElse, onClose }: Props) {
           onPress={onSomeoneElse}
         />
       </View>
-    </Sheet>
+    </>
   )
 }
 

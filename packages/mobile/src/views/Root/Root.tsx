@@ -1,4 +1,5 @@
 import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import { Sheet } from "@obsidion/mobile-ds"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
@@ -333,34 +334,39 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     />
   ) : opened ? (
     <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
-  ) : account && receiving === "whom" ? (
-    <ReceiveSheet
-      onYourself={() => setReceiving("addFunds")}
-      onSomeoneElse={() => {
-        setReceiving(undefined)
-        openRequest()
-      }}
-      onClose={() => setReceiving(undefined)}
-    />
-  ) : account && receiving === "addFunds" ? (
-    <AddFundsSheet
-      engine={engine}
-      onPick={(token) => {
-        setReceiving(undefined)
-        setDepositToken(token)
-        open("deposit")
-      }}
-      wallet={wallet}
-      onConnectWallet={() => setReceiving("wallet")}
-      onBack={() => setReceiving("whom")}
-      onClose={() => setReceiving(undefined)}
-    />
-  ) : account && receiving === "wallet" ? (
-    <WalletPickerSheet
-      onConnected={() => setReceiving("addFunds")}
-      onBack={() => setReceiving("addFunds")}
-      onClose={() => setReceiving(undefined)}
-    />
+  ) : account && receiving ? (
+    // One sheet for every step, so going back and forth moves inside it instead of presenting another.
+    <Sheet onClose={() => setReceiving(undefined)}>
+      {receiving === "whom" ? (
+        <ReceiveSheet
+          onYourself={() => setReceiving("addFunds")}
+          onSomeoneElse={() => {
+            setReceiving(undefined)
+            openRequest()
+          }}
+          onClose={() => setReceiving(undefined)}
+        />
+      ) : receiving === "addFunds" ? (
+        <AddFundsSheet
+          engine={engine}
+          onPick={(token) => {
+            setReceiving(undefined)
+            setDepositToken(token)
+            open("deposit")
+          }}
+          wallet={wallet}
+          onConnectWallet={() => setReceiving("wallet")}
+          onBack={() => setReceiving("whom")}
+          onClose={() => setReceiving(undefined)}
+        />
+      ) : (
+        <WalletPickerSheet
+          onConnected={() => setReceiving("addFunds")}
+          onBack={() => setReceiving("addFunds")}
+          onClose={() => setReceiving(undefined)}
+        />
+      )}
+    </Sheet>
   ) : (
     !account &&
     page.sheet && (

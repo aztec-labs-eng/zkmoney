@@ -6,7 +6,6 @@ import {
   GradientSpinner,
   GroupLabel,
   ListRow,
-  Sheet,
   SheetHead,
   Text,
   TextButton,
@@ -21,7 +20,7 @@ import { copy, LEARN_MORE_URL } from "./WalletPickerSheet.copy"
 
 const LOGO = 28
 
-/** Connect a wallet (B1): the wallets on this phone, then the popular ones, paired over WalletConnect. */
+/** Connect a wallet (B1), in the receive sheet: the wallets on this phone, then the popular ones, paired over WalletConnect. */
 export function WalletPickerSheet({
   onConnected,
   onBack,
@@ -35,6 +34,8 @@ export function WalletPickerSheet({
   const [installed, setInstalled] = useState<ReadonlySet<string>>(new Set())
   const [pairing, setPairing] = useState<string>()
   const [failed, setFailed] = useState(false)
+  // Leaving the picker stops a pairing still waiting on a wallet.
+  useEffect(() => () => void cancelConnect(), [])
   useEffect(() => {
     void Promise.all(
       WALLETS.map(async (w) => ((await Linking.canOpenURL(w.scheme)) ? w.scheme : undefined)),
@@ -59,11 +60,6 @@ export function WalletPickerSheet({
     installed.has(wallet.scheme)
       ? void pair(wallet.name, (uri) => pairingLink(wallet, uri))
       : void Linking.openURL(wallet.store)
-  const leave = (then: () => void) => () => {
-    void cancelConnect()
-    then()
-  }
-  const close = leave(onClose)
   const groups = walletGroups(installed)
   const row = (wallet: Wallet) => (
     <ListRow
@@ -80,8 +76,8 @@ export function WalletPickerSheet({
     />
   )
   return (
-    <Sheet onClose={close}>
-      <SheetHead title={copy.title} onBack={leave(onBack)} onClose={close} />
+    <>
+      <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
       {pairing && (
         <Text tone="secondary" align="center">
           {fill(copy.opening, { wallet: pairing })}
@@ -124,7 +120,7 @@ export function WalletPickerSheet({
           onPress={() => void disconnect()}
         />
       )}
-    </Sheet>
+    </>
   )
 }
 
