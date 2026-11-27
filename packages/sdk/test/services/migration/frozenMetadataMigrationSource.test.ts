@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   FrozenMetadataMigrationSource,
   selectFrozenBatch,

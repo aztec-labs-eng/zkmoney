@@ -7,8 +7,8 @@ import type { BlockParameter } from "@aztec-labs/stdlib/block"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
-import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
+import { encodeL1OperationCalldata } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import type { Address } from "viem"
 import {
   buildClaimSponsorPayload,

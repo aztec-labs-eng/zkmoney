@@ -1,12 +1,12 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
-import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 import {
   sipaERC20RecoveryDigest,
   sipaETHRecoveryDigest,
-} from "@oxide/l1-contracts/sipa_recovery.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 

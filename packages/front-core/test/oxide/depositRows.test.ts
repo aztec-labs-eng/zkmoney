@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { pinnedOxideDeployment, type OxideDeploymentTable } from "@obsidion/core/oxide"
 import { depositRows, mainDepositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
 

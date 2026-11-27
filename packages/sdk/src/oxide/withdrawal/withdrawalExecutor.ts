@@ -1,8 +1,8 @@
 // A bridge's withdrawal executor: the L1 contract a burn pays, which takes the protocol fee and pays
 // out the rest. Its terms are immutables, so a burn's fee is its executor's `FEE` whenever read.
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
-import { PlainWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
+import { PlainWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { getAddress, isAddressEqual, zeroAddress, type Address, type PublicClient } from "viem"
 
 /**

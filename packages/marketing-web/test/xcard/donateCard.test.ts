@@ -28,6 +28,7 @@ function mount(
     source?: Partial<CardSource>
     amount?: number
     copyText?: (text: string) => Promise<boolean>
+    inAppBrowser?: boolean
   } = {},
 ) {
   const root = document.createElement("div")
@@ -45,7 +46,7 @@ function mount(
     amount: options.amount,
     walletOrigin: WALLET,
     source: async () => source,
-    openTab,
+    openTab: options.inAppBrowser ? undefined : openTab,
     copyText: options.copyText,
     every: (ms, run) => {
       expect(ms).toBe(REFRESH_MS)
@@ -105,6 +106,18 @@ describe("the donation card", () => {
     input.dispatchEvent(new Event("input"))
     card.donate()?.click()
     expect(card.openTab).toHaveBeenCalledWith(donateUrl(WALLET, LINK, MAX_DOLLARS))
+  })
+
+  it("in an app's own browser, Donate opens the wallet in place and stays on the card's page", async () => {
+    const card = mount({ inAppBrowser: true })
+    await settle()
+    const donate = card.donate()!
+    expect(donate.href).toBe(donateUrl(WALLET, LINK, 50))
+    expect(donate.target).toBe("_self")
+    donate.addEventListener("click", (event) => event.preventDefault())
+    donate.click()
+    await settle()
+    expect(card.donate()).toBe(donate)
   })
 
   it("framed by another site, copies the tapped amount's wallet link and opens nothing", async () => {

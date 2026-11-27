@@ -1,12 +1,12 @@
 # iac/modules
 
-Reusable Terraform. Roots call `app-tier`; `app-tier` composes its private submodules and the generic `lib/` modules.
+Reusable Terraform. Roots call `app-tier` and `oxide-periphery`; each composes its private submodules and the generic `lib/` modules.
 
 ```mermaid
 flowchart TB
-  roots["Roots<br/>zkmoney-app, accounts/*"]
-  tier["app-tier<br/>what a tier is"]
-  priv["app-tier/modules/*<br/>tier-private compositions"]
+  roots["Roots<br/>zkmoney-app, oxide-periphery, accounts/*"]
+  tier["app-tier, oxide-periphery<br/>what a tier or an Oxide environment is"]
+  priv["app-tier/modules/*, oxide-periphery/*<br/>private compositions"]
   lib["lib/*<br/>single-purpose building blocks"]
   roots --> tier
   roots --> lib
@@ -15,7 +15,7 @@ flowchart TB
   priv --> lib
 ```
 
-Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bootstrap `-target` addresses are the one exception).
+Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bootstrap `-target` addresses are the one exception), and nothing outside `oxide-periphery` uses its submodules.
 
 ## Where a new module goes
 
@@ -38,6 +38,10 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `web-wallet/preview-host` | The prod-backed preview host for `*.preview.zk.money` (staging) |
 | [`cloud-console-reader`](app-tier/modules/cloud-console-reader/README.md) | Deprecated. IAM role and KMS key so the cloud console can read one tier's error reports |
 
+## oxide-periphery
+
+[`oxide-periphery`](oxide-periphery/README.md) is the resolver gateway, the relayers, the L1 observer and the OTel collector of one wallet target, set by [`iac/oxide-periphery/services.tf`](../oxide-periphery/services.tf). Its submodules came from oxide's Terraform; its README lists where each file came from.
+
 ## lib
 
 | Module | Creates | Key inputs | Used by |
@@ -45,7 +49,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `alert-topic` | KMS-encrypted SNS topic for alarms | `name`, `allow_rds_events` | `accounts/prod` |
 | `bastion` | SSM-only EC2 host (no ingress, no SSH) with `psql` and `jq` | `name_prefix`, `vpc_id`, `subnet_id` | app-tier |
 | `cloudfront-origin` | CloudFront in front of an HTTPS origin, with cache and header-forwarding policies | `origin_domain_name`, `aliases`, `forward_headers`, `origin_custom_headers`, `web_acl_arn`, `cache_ttl` | app-tier (account-service, zkmoney-api) |
-| `ecr-repo` | ECR repo with a lifecycle policy, immutable by default | `name`, `keep_image_count`, `image_tag_mutability` | app-tier |
+| `ecr-repo` | ECR repo with a lifecycle policy, immutable by default | `name`, `keep_image_count`, `image_tag_mutability` | app-tier, oxide-periphery |
 | [`ecs-service`](lib/ecs-service/README.md) | One Fargate HTTP service behind the ALB | `name`, `image`, `container_port`, `listener_rule`, `runtime_secret_arns` | app-tier |
 | `eventbridge-cron-task` | Scheduled one-shot Fargate task (EventBridge Scheduler) | `name`, `image`, `command`, `schedule_expression` | No active consumers |
 | `geo-policy` | Nothing; outputs the blocked countries and regions | none | app-tier WAFs |

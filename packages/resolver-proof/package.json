@@ -1,0 +1,32 @@
+{
+  "name": "@obsidion/resolver-proof",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aztec-foundation/bb.js": "v6.0.0",
+    "@aztec-foundation/noir-noir_js": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@obsidion/contracts": "workspace:*",
+    "@obsidion/resolver-lib": "workspace:*"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@types/node": "^22.19.6",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}

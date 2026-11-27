@@ -10,7 +10,9 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { ForwardingTableAbi, OxidePortalAbi, SipaIntent } from "@oxide/l1-contracts"
+import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { defaultConfig, testPage } from "../../support/page"

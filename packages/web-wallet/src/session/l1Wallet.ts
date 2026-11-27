@@ -13,7 +13,7 @@ import {
 } from "viem"
 import type { Config } from "wagmi"
 import {
-  L1_PLACEHOLDER_NAME,
+  UNLABELED_L1_NAME,
   batch,
   derived,
   liveStore,
@@ -425,6 +425,6 @@ export function pickAccount(
 export function savedInWallet(entry: Contact, walletName: string | null): boolean {
   const saved = entry.l1Wallet
   const from = saved?.provenance === "deposit-attested" && !saved.userLabeled && saved.walletName
-  if (!from || from === L1_PLACEHOLDER_NAME || !walletName) return true
+  if (!from || from === UNLABELED_L1_NAME || !walletName) return true
   return from.trim().toLowerCase() === walletName.trim().toLowerCase()
 }

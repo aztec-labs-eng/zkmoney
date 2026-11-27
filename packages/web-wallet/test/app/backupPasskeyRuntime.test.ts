@@ -9,7 +9,7 @@ import {
   RootPasskeyRequiredError,
   type Session,
 } from "@obsidion/front-core"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { encodeUserHandle, runBackupPasskeyCreation } from "@obsidion/passkey-web"
 import { RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"

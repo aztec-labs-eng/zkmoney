@@ -22,7 +22,7 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import { makeRollupNonCanonical } from "@obsidion/sdk/test"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { isAbsorbedAtFrozenTip } from "@oxide/oxide-client/deposit_refund_eligibility.js"
 import { foundry } from "viem/chains"
@@ -46,9 +46,9 @@ const FINALITY_BLOCKS = 64
 const env = (name: string, fallback = "") => process.env[name] || fallback
 
 function retiredPortal(): string {
-  const [entry] = readSandboxManifest(SANDBOX_HISTORIC_MANIFEST_PATH).deployments
-  if (!entry) throw new Error(`${SANDBOX_HISTORIC_MANIFEST_PATH} names no retired portal`)
-  return entry.portal
+  const [bridge] = readSandboxManifest(SANDBOX_HISTORIC_MANIFEST_PATH).deployments[0]?.bridges ?? []
+  if (!bridge) throw new Error(`${SANDBOX_HISTORIC_MANIFEST_PATH} names no retired portal`)
+  return bridge.portal
 }
 
 /** The mock enclave co-signs refunds only for the portal it was started for. */
@@ -136,16 +136,16 @@ async function freezeSiblings(
 ): Promise<void> {
   const { deployments } = readSandboxManifest(SANDBOX_MANIFEST_PATH)
   const own = (address: string) => address.toLowerCase() === portal.toLowerCase()
-  const label = deployments.find((entry) => own(entry.portal))?.label
-  if (label === undefined)
+  const deployment = deployments.find((d) => d.bridges.some((bridge) => own(bridge.portal)))
+  if (deployment === undefined)
     throw new Error(`${SANDBOX_MANIFEST_PATH} has no bridge for portal ${portal}`)
-  for (const entry of deployments) {
-    if (entry.label !== label || own(entry.portal)) continue
-    const sibling = new OxidePortalContract(l1Client, entry.portal as Hex)
+  for (const bridge of deployment.bridges) {
+    if (own(bridge.portal)) continue
+    const sibling = new OxidePortalContract(l1Client, bridge.portal as Hex)
     if (await sibling.isFrozen()) continue
     await racingRelayer(() => sibling.freeze({ waitForReceipt: true }))
     console.log(
-      `Froze portal ${entry.portal} of the same deployment; the mock TEE refunds none of its funds`,
+      `Froze portal ${bridge.portal} of the same deployment; the mock TEE refunds none of its funds`,
     )
   }
 }

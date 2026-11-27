@@ -34,14 +34,13 @@ import {
   deployNameRegistry,
   deploySIPAFactory,
   deploySIPAImplementations,
-  deployAddPasskeySIPA,
   DEFAULT_FORWARDING_TABLE_INTENTS,
-  MintableTokenAbi,
-  MintableTokenBytecode,
-  readForwardingTableRow,
-  SipaIntent,
-} from "@oxide/l1-contracts"
-import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
+} from "@obsidion/l1-contracts/deploy/index.js"
+import { deployAddPasskeySIPA } from "@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
   readBlessedImplementations,
   readDepositSIPAImplementation,

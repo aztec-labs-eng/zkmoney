@@ -7,7 +7,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { quoteStablecoinPayout } from "../../../src/oxide/withdrawal/stablecoinPayoutQuote.js"
 
 const EXECUTOR = getAddress(`0x${"5c".repeat(20)}`)

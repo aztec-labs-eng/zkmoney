@@ -1,7 +1,7 @@
 /** The move check: the one shape a backup add leaves, and nothing else, moves a record's account. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveBootstrapKey, type OxideIdentityDeps } from "@obsidion/front-core"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"

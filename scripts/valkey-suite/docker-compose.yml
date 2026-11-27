@@ -1,0 +1,40 @@
+# A test's disposable Valkey and the test itself, as one CI3 compose project (scripts/valkey-suite.sh, through
+# ci3/run_compose_test). The test reads OXIDE_TEST_REDIS_URL and runs no docker of its own.
+#
+# Both services are on the host's network, as the Postgres suites' are: a project network would add an interface, and
+# every browser on the host drops its in-flight requests when one appears or goes (E2E tests run beside these). Valkey
+# listens on loopback, on a port of the run's own.
+services:
+  valkey:
+    image: valkey/valkey:7-alpine
+    network_mode: host
+    command: ["valkey-server", "--bind", "127.0.0.1", "--port", "${VALKEY_PORT}", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -p $${VALKEY_PORT} ping"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+    environment:
+      VALKEY_PORT: ${VALKEY_PORT}
+
+  suite:
+    image: aztecprotocol/build:3.2
+    network_mode: host
+    user: "${HOST_UID}:${HOST_GID}"
+    cpuset: ${CPU_LIST:-}
+    volumes:
+      - ${HOST_HOME}:${HOST_HOME}
+      - ${REPO_ROOT}:${REPO_ROOT}
+      - ${GIT_COMMON_DIR}:${GIT_COMMON_DIR}
+    tmpfs:
+      - /tmp:exec,size=8g
+    working_dir: ${REPO_ROOT}/${PACKAGE}
+    environment:
+      HOME: ${HOST_HOME}
+      OXIDE_TEST_REDIS_URL: redis://127.0.0.1:${VALKEY_PORT}
+      NODE_OPTIONS: ${NODE_OPTIONS:-}
+      FORCE_COLOR: ${FORCE_COLOR:-}
+    entrypoint: ["scripts/run_test.sh", "${TEST}"]
+    depends_on:
+      valkey:
+        condition: service_healthy

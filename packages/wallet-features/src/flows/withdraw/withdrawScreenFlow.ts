@@ -22,6 +22,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
+import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { submitBridgeOut } from "./bridgeOut"
 import {
   answerFloor,
@@ -96,14 +97,6 @@ export type WithdrawScreenSession = WithdrawSession & {
     WithdrawFlowDeps,
     "l1Wallet" | "bridgeOutQuote" | "swapQuote"
   > & { activeExecutorTerms: WithdrawFlowDeps["executorTerms"] }
-}
-
-/** A send's proving report: the stage it reached, and whether it finished or the user cancelled it. */
-export interface ProvingOutcome {
-  start(stage: string): void
-  updateStage(stage: string): void
-  finish(): void
-  cancel(): void
 }
 
 /** The hand-off a send's surface shows: its beat, and the leave that hands the operation to the bell. */
