@@ -7,7 +7,6 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { TxReceipt } from "@aztec-labs/stdlib/tx"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import type { TxSendResultImmediate } from "@aztec-labs/aztec.js/contracts"
 import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
@@ -423,11 +422,8 @@ export interface PasskeyTypes {
 export {
   TokenActionEnum,
   PaylinkActionEnum,
-  TransactionStatusEnum,
   QueueStatus,
   TransactionProgress,
-  OtherActionEnum,
-  Visibility,
 } from "../constants/index.js"
 
 // ── Transaction result types ─────────────────────────────────────────
@@ -468,9 +464,6 @@ export type PayToEmailCreateResult = BaseTransactionResult & {
   email: string
 }
 
-export type PayToEmailClaimResult = BaseTransactionResult & {
-  receipt: TxReceipt
-}
 export type PayToEmailRefundResult = BaseTransactionResult
 
 export type PayToEmailSendTransactionResult = {
@@ -489,11 +482,6 @@ export type PayToEmailCreateTransactionResult = {
   initHash: string
   classID: string
   ciphertext: Fr[]
-}
-
-export type PayToEmailClaimTransactionResult = {
-  txPromise: Promise<PayToEmailClaimResult>
-  txHash: Promise<string>
 }
 
 export type PayToEmailRefundTransactionResult = {
