@@ -17,15 +17,16 @@ export const walletAt = (wallets: readonly EngineWallet[] | undefined, address: 
 /** Letters and digits only, so "etherfi" finds "ether.fi Cash". */
 const folded = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
 
-/** The named wallets a typed name starts, the one it spells out first. */
+/** The named wallets whose name holds the typed letters: the one it spells out, then those it starts. */
 export function walletsNamed(wallets: readonly EngineWallet[], typed: string): EngineWallet[] {
   const q = folded(typed)
   if (!q) return []
   const named = wallets.flatMap((w) => (w.name ? [{ w, key: folded(w.name) }] : []))
-  const starts = named.filter(({ key }) => key.startsWith(q))
-  return [...starts.filter(({ key }) => key === q), ...starts.filter(({ key }) => key !== q)].map(
-    ({ w }) => w,
-  )
+  const rank = (key: string) => (key === q ? 0 : key.startsWith(q) ? 1 : 2)
+  return named
+    .filter(({ key }) => key.includes(q))
+    .sort((a, b) => rank(a.key) - rank(b.key))
+    .map(({ w }) => w)
 }
 
 /** The one wallet a typed name spells out, as Enter takes it: never a prefix or a tie. */

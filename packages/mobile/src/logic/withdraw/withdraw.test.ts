@@ -16,13 +16,15 @@ test("keeps the first six characters and the last four", () => {
   assert.equal(shortAddress(ADDRESS), "0x7a3F…C000")
 })
 
-test("finds a wallet by its name without its punctuation, the one spelled out first", () => {
+test("finds a wallet by any part of its name without its punctuation, the one spelled out first", () => {
   const card = { address: "0x1", name: "ether.fi Cash" }
   const etherfi = { address: "0x2", name: "Etherfi" }
   const unnamed = { address: "0x3" }
   assert.deepEqual(walletsNamed([card, etherfi, unnamed], "etherfi"), [etherfi, card])
   assert.deepEqual(walletsNamed([card, unnamed], "etherfic"), [card])
   assert.deepEqual(walletsNamed([card, unnamed], "rainbow"), [])
+  const box = { address: "0x4", name: "Cashbox" }
+  assert.deepEqual(walletsNamed([card, box, etherfi], "cash"), [box, card])
   assert.deepEqual(walletsNamed([card, unnamed], ".."), [])
 })
 
