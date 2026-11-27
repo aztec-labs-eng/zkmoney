@@ -1,4 +1,4 @@
-import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
+import { adapters } from "@obsidion/l1-contracts/multi_step/index.js"
 import { erc4626Abi } from "viem"
 import type { Address, PublicClient } from "viem"
 import { executorAdapter } from "../holdingDeployment.js"

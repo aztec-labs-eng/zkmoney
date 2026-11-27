@@ -18,7 +18,7 @@ import {
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import { openDatabase } from "../../../src/engine/store/database"
 import { createOperations } from "../../../src/engine/operations/operations"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"

@@ -1,6 +1,6 @@
 # zk.money wallet
 
-Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST.json` records the private source commit and the exact Oxide pin used for this export. This preview has not been released. Aztec is pinned to `5.2.0`.
+Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST.json` records the private source commit and the exact Oxide pin used for this export. This preview has not been released. Aztec is pinned to `6.0.0`.
 
 ## Layout
 
@@ -8,10 +8,14 @@ Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST
 | --- | --- |
 | `packages/web-wallet` | The browser wallet (React + Vite). The PXE runs in the browser. |
 | `packages/web-wallet-desktop` | The Electron launcher that serves the built web wallet locally. |
-| `packages/core`, `contracts`, `sdk`, `front-core` | The wallet stack: shared types, Noir contracts, contract calls, and app logic. |
+| `packages/core`, `contracts`, `sdk`, `front-core`, `wallet-features` | The wallet stack: shared types, Noir contracts and circuits, contract calls, app logic, and each wallet domain's screen logic. |
 | `packages/config-client`, `passkey-web`, `design/web`, `metrics-policy` | Libraries that the wallet imports. |
+| `packages/l1-contracts` | The zk.money L1 contracts in Solidity, their ABIs, and the TypeScript that calls them. |
+| `packages/app-client`, `watcher-lib` | The L1 operation, quote and withdrawal clients, and the L1 log scanning and sanctions screening, that the relayer and the resolver use. |
+| `packages/backend/oxide-relayer` | The relayer. See [Relayer](#relayer). |
+| `packages/backend/resolver-service`, `packages/resolver-proof`, `packages/resolver-lib` | The SIPA resolver gateway, its proofs, and its resolution math. See [Resolver](#resolver). |
 | `packages/oxide-build` | Builds the vendored Oxide packages. |
-| `vendor/oxide` | The selected Oxide package dependency closure, the relayer source, and the refund and resolver circuits, at the commit in `EXPORT-MANIFEST.json`. |
+| `vendor/oxide` | The selected Oxide package dependency closure, the Oxide L1 contracts, and the refund circuits, at the commit in `EXPORT-MANIFEST.json`. |
 
 ## Prerequisites
 
@@ -20,8 +24,8 @@ Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST
 | Node.js | the release in `.nvmrc` |
 | pnpm | 9.14.4 (`corepack enable`) |
 | Yarn | 4 (`corepack` supplies it for `vendor/oxide/l1-contracts`) |
-| Foundry (`forge`) | 1.4 or later |
-| Aztec toolchain | 5.2.0 (`aztec`, `aztec-nargo`) |
+| Foundry (`forge`) | 1.8.5 |
+| Aztec toolchain | 6.0.0 (`aztec`, `aztec-nargo`) |
 | rsync, bash | any; macOS and Linux have them |
 | Google Chrome | any; the desktop app opens the installed Chrome (or set `CHROME_PATH`) |
 
@@ -84,30 +88,42 @@ To make the desktop app use your own host, set `OBSIDION_ENCLAVE_TARGET` or the 
 
 ## Relayer
 
-`vendor/oxide/yarn-project/oxide-relayer` is the Oxide relayer. It completes L1 operations for users, so that users do not need ETH for gas. `vendor/oxide/yarn-project/telemetry` and `vendor/oxide/yarn-project/watcher-lib` are its Oxide dependencies. These packages come from the Oxide commit in `EXPORT-MANIFEST.json`.
+`packages/backend/oxide-relayer` is the Oxide relayer. It completes L1 operations for users, so that users do not need ETH for gas. It builds on `packages/app-client`, `packages/watcher-lib` and `packages/l1-contracts`, and on Oxide packages in `vendor/oxide` from the Oxide commit in `EXPORT-MANIFEST.json`.
 
 To build the relayer, clone the repository and run `pnpm install --frozen-lockfile` as in [Build](#build). Then run:
 
 ```shell
-pnpm build-contracts        # compiles the Broadcaster contract, among others
-pnpm build:relayer          # runs Oxide's own binding generator, then compiles the relayer
-node vendor/oxide/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js run --help
+pnpm build-contracts        # writes the Broadcaster contract's artifact, among others
+pnpm build:relayer          # builds the Oxide packages and the L1 contracts, then compiles the relayer
+node packages/backend/oxide-relayer/dist/bin/oxide-relayer.js run --help
 ```
 
-For the relayer configuration, see [vendor/oxide/yarn-project/oxide-relayer/README.md](vendor/oxide/yarn-project/oxide-relayer/README.md).
+For the relayer configuration, see [packages/backend/oxide-relayer/README.md](packages/backend/oxide-relayer/README.md).
+
+## Resolver
+
+`packages/backend/resolver-service` is the SIPA resolver gateway. It answers the EIP-3668 (CCIP-Read) requests of the Resolver module: for an ENS name it returns a fresh SIPA (Segregated Incoming Payment Address) with a proof of the resolver circuit. The resolver does not watch or broadcast SIPAs. The wallet finds its own SIPAs. `packages/resolver-proof` generates the proofs from the pinned resolver circuit that `pnpm build-contracts` writes.
+
+To build the resolver, clone the repository and run `pnpm install --frozen-lockfile` as in [Build](#build). Then run:
+
+```shell
+pnpm build-contracts        # writes the pinned resolver circuit, among others
+pnpm build:resolver
+node packages/backend/resolver-service/dist/main.js
+```
+
+The Resolver module accepts only proofs signed with a resolver key that is registered on L1. The public key of `OXIDE_RESOLVER_PRIVATE_KEY` must be the key of a resolver entry in the `NameRegistry`. For the configuration and the run modes, see [packages/backend/resolver-service/README.md](packages/backend/resolver-service/README.md).
 
 ## Circuits
 
-`vendor/oxide/noir-projects` holds the Noir source of the Oxide circuits whose proofs L1 contracts verify. `refund_lib` is the library of the refund circuits.
+These are the Noir sources of the Oxide circuits whose proofs L1 contracts verify. The refund circuits are in `vendor/oxide/noir-projects`, with their library `refund_lib`. The resolver circuit is in `packages/contracts/circuits`.
 
 | Circuit | L1 verifier | Contract that uses the verifier |
 | --- | --- | --- |
-| `frozen_notes_refund` | `src/generated/FrozenNotesRefundVerifier.sol` | `OxidePortal` |
-| `frozen_deposits_refund` | `src/generated/FrozenDepositsRefundVerifier.sol` | `OxidePortal` |
-| `unprocessed_deposit_refund` | `src/generated/UnprocessedDepositRefundVerifier.sol` | `OxidePortal` |
-| `resolver_circuit` | `src/pinned/PinnedResolverVerifier.sol` | The Resolver module |
-
-The verifier paths are in `vendor/oxide/l1-contracts`.
+| `vendor/oxide/noir-projects/frozen_notes_refund` | `vendor/oxide/l1-contracts/src/generated/FrozenNotesRefundVerifier.sol` | `OxidePortal` |
+| `vendor/oxide/noir-projects/frozen_deposits_refund` | `vendor/oxide/l1-contracts/src/generated/FrozenDepositsRefundVerifier.sol` | `OxidePortal` |
+| `vendor/oxide/noir-projects/unprocessed_deposit_refund` | `vendor/oxide/l1-contracts/src/generated/UnprocessedDepositRefundVerifier.sol` | `OxidePortal` |
+| `packages/contracts/circuits/resolver_circuit` | `packages/l1-contracts/solidity/src/pinned/PinnedResolverVerifier.sol` | The Resolver module |
 
 To compile the circuits and check them against the verifiers, run [Build](#build) to `pnpm build-contracts`, then run:
 

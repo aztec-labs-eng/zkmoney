@@ -1,6 +1,5 @@
 package money.zk.walletengine
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.StatFs
 import android.os.SystemClock
@@ -38,8 +37,7 @@ internal object ChonkProver {
   /** The page's name for the handler that makes proofs of this Aztec version. */
   const val HANDLER = "zkmProverV6"
 
-  /** Both figures are provisional (docs/mobile/README.md, "Proving"). */
-  private const val LOW_MEMORY_BELOW_BYTES = 3L shl 30
+  /** The figure is provisional (docs/mobile/README.md, "Proving"). */
   private const val LOW_MEMORY_FREE_BYTES = 1L shl 30
 
   /** Whether the app was built with the prover: `pnpm prover:sync` copies it in. */
@@ -54,27 +52,14 @@ internal object ChonkProver {
     }
   }
 
-  private var mode: Boolean? = null
-
   /**
-   * Chosen once, because a low memory proof changes the library's allocator and its memory budget
-   * for the rest of the process. A debug build takes `--ez ZKMProverLowMemory true` or `false`
-   * on the launch intent instead.
+   * Normal mode on every phone: barretenberg 6.0.0's low memory mode takes as much memory as normal
+   * mode, and more time (docs/mobile/native-prover.md, "Parity test"). A debug build takes
+   * `--ez ZKMProverLowMemory true` on the launch intent instead.
    */
-  @Synchronized
-  private fun lowMemory(context: Context, launch: android.content.Intent?): Boolean {
-    mode?.let { return it }
-    val key = "ZKMProverLowMemory"
-    val chosen = if (WalletEngineModule.debuggable(context) && launch?.hasExtra(key) == true) {
-      launch.getBooleanExtra(key, false)
-    } else {
-      val memory = ActivityManager.MemoryInfo()
-      (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
-      memory.totalMem < LOW_MEMORY_BELOW_BYTES
-    }
-    mode = chosen
-    return chosen
-  }
+  private fun lowMemory(context: Context, launch: android.content.Intent?): Boolean =
+    WalletEngineModule.debuggable(context) &&
+      launch?.getBooleanExtra("ZKMProverLowMemory", false) == true
 
   /** Each proof's steps, for as long as it runs, out of the app's backups. */
   private fun work(context: Context) = File(context.noBackupFilesDir, "zkm-prover")

@@ -5,7 +5,7 @@ import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 
 import {
   computeAccountSIPAAddress,

@@ -1,0 +1,391 @@
+# Builds the mobile app on EAS from the checked-out commit, and can send each build to the testers.
+#
+# Git ignores the wallet page and the native prover, and EAS's images cannot build either. So this
+# workflow builds both from the commit, hands them to EAS with the app's source, and records their
+# hashes in the run's summary (docs/mobile/README.md#releasing-the-app). Each prover job caches its
+# build under a key made from the prover's pin, scripts and sources, so a later run with the same
+# inputs takes it instead of compiling, and the summary names the run that compiled each prover.
+#
+# Start it from the Actions tab or with `gh workflow run mobile-eas.yml --ref <branch>`. GitHub
+# offers a workflow_dispatch workflow only from the default branch, so until this file is on main a
+# label on a pull request starts it for the pull request's head: eas-<staging|production>-build builds
+# that variant on both platforms, and eas-<staging|production>-submit also sends it to TestFlight and to
+# the Play internal track. A label that ends in -ios or -android builds that platform alone.
+#
+# Secrets: EXPO_TOKEN, a token of the Expo account that owns the project; OXIDE_SUBMODULE_PAT;
+# MOBILE_STAGING_NODE_API_KEY and MOBILE_PRODUCTION_NODE_API_KEY, the app's own node gateway keys for
+# the staging and production pages, separate from the web wallet's; and
+# MOBILE_PRODUCTION_L1_RPC_URL, a mainnet L1 RPC that keeps old event logs. The staging page's
+# other settings are the `Preview` environment's,
+# which mirror staging, as the web wallet's staging previews use them. The signing credentials and
+# the App Store Connect and Play keys stay on EAS.
+
+name: Mobile — EAS build
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: Build to make
+        type: choice
+        options: [staging, production]
+        default: staging
+      platform:
+        description: Platforms to build
+        type: choice
+        options: [all, ios, android]
+        default: all
+      submit:
+        description: Send each build to TestFlight and to the Play internal track
+        type: boolean
+        default: false
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-eas-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AZTEC_VERSION: "6.0.0"
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.label.name, 'eas-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      variant: ${{ steps.plan.outputs.variant }}
+      platform: ${{ steps.plan.outputs.platform }}
+      submit: ${{ steps.plan.outputs.submit }}
+    steps:
+      - id: plan
+        env:
+          LABEL: ${{ github.event.label.name }}
+          VARIANT: ${{ inputs.variant }}
+          PLATFORM: ${{ inputs.platform }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if [[ ! "$LABEL" =~ ^eas-(staging|production)-(build|submit)(-(ios|android))?$ ]]; then
+              echo "::error::$LABEL names no release. The labels are eas-<staging|production>-<build|submit>, such as eas-staging-submit, and may end in -ios or -android."
+              exit 1
+            fi
+            VARIANT=${BASH_REMATCH[1]} PLATFORM=${BASH_REMATCH[4]:-all} SUBMIT=false
+            if [ "${BASH_REMATCH[2]}" = submit ]; then SUBMIT=true; fi
+          fi
+          { echo "variant=$VARIANT"; echo "platform=$PLATFORM"; echo "submit=$SUBMIT"; } >> "$GITHUB_OUTPUT"
+          echo "Builds \`$VARIANT\` for $PLATFORM. Sends to the testers: $SUBMIT." >> "$GITHUB_STEP_SUMMARY"
+
+  page:
+    name: Wallet page
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: Preview
+      deployment: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      # The step env is the page's whole configuration (packages/mobile/README.md#sign-in-with-a-passkey).
+      # Its node key is the app's own; its other settings are the ones the web wallet's staging previews
+      # build with.
+      - name: Build the page for staging
+        if: needs.plan.outputs.variant == 'staging'
+        env:
+          VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
+          VITE_NODE_API_KEY: ${{ secrets.MOBILE_STAGING_NODE_API_KEY }}
+          VITE_L1_RPC_URL:
+            ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          VITE_PASSKEY_ENVIRONMENT: staging
+        run: |
+          if [ -z "$VITE_NODE_API_KEY" ]; then
+            echo "::error::Set the MOBILE_STAGING_NODE_API_KEY secret: the mobile app's own staging gateway key, not the web wallet's (packages/mobile/README.md#sign-in-with-a-passkey)."
+            exit 1
+          fi
+          pnpm --filter @obsidion/mobile-engine build --mode staging
+
+      # The web wallet's production settings, with the app's own node key in place of the web wallet's
+      # (packages/mobile/README.md#build-the-production-version). The key ships in the page.
+      - name: Build the page for production
+        if: needs.plan.outputs.variant == 'production'
+        env:
+          VITE_NETWORK: mainnet
+          VITE_CONFIG_PROFILE_URL: https://cdn.zk.money/profiles/v6/current.json
+          VITE_CONFIG_EXPECTED_PROFILE_ID: prod-v6
+          VITE_NODE_API_KEY: ${{ secrets.MOBILE_PRODUCTION_NODE_API_KEY }}
+          VITE_L1_RPC_URL: ${{ secrets.MOBILE_PRODUCTION_L1_RPC_URL }}
+          VITE_PASSKEY_ENVIRONMENT: production
+        run: |
+          if [ -z "$VITE_NODE_API_KEY" ]; then
+            echo "::error::Set the MOBILE_PRODUCTION_NODE_API_KEY secret: the mobile app's own production gateway key, not the web wallet's (packages/mobile/README.md#build-the-production-version)."
+            exit 1
+          fi
+          if [ -z "$VITE_L1_RPC_URL" ]; then
+            echo "::error::Set the MOBILE_PRODUCTION_L1_RPC_URL secret: a mainnet L1 RPC that keeps old event logs. The profile's public node refuses them (packages/mobile/README.md#build-the-production-version)."
+            exit 1
+          fi
+          pnpm --filter @obsidion/mobile-engine build --mode mainnet
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine-page
+          path: packages/mobile-engine/dist
+          if-no-files-found: error
+          retention-days: 30
+
+  # The cache key holds the inputs the repository fixes: the pin, the prover's scripts and sources,
+  # and the selected Xcode. A miss compiles from an empty build cache.
+  prover-ios:
+    name: Native prover (iOS)
+    needs: plan
+    if: needs.plan.outputs.platform != 'android'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The Xcode the framework has been built and tested with (docs/mobile/native-prover.md#build).
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Read the Xcode version for the cache key
+        id: xcode
+        run: |
+          version=$(xcodebuild -version | awk '/^Xcode/ { v = $2 } /^Build version/ { b = $3 } END { print v "-" b }')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            packages/mobile-prover/dist/ZkmProverV6.xcframework
+            packages/mobile-prover/dist/ZkmProverV6.json
+            packages/mobile-prover/dist/ios.origin
+          key:
+            mobile-prover-ios-xcode-${{ steps.xcode.outputs.version }}-${{
+            hashFiles('packages/mobile-prover/pins/v6.json', 'packages/mobile-prover/scripts/**',
+            'packages/mobile-prover/src/**') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Build the XCFramework
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: packages/mobile-prover
+        run: |
+          node scripts/build.mjs v6
+          echo "The iOS prover: compiled in run [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from commit $GITHUB_SHA." > dist/ios.origin
+
+      # A tarball keeps the framework's file modes, which an artifact's zip drops.
+      - name: Pack
+        working-directory: packages/mobile-prover
+        run:
+          tar -czf prover-ios.tgz dist/ZkmProverV6.xcframework dist/ZkmProverV6.json dist/ios.origin
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: prover-ios
+          path: packages/mobile-prover/prover-ios.tgz
+          if-no-files-found: error
+          retention-days: 30
+
+  # Cached as the iOS prover is. On a miss, GitHub's standard Linux runner took 46 and 82 minutes in
+  # two runs to compile both ABIs.
+  prover-android:
+    name: Native prover (Android)
+    needs: plan
+    if: needs.plan.outputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            packages/mobile-prover/dist/android
+            packages/mobile-prover/dist/ZkmProverV6.android.json
+            packages/mobile-prover/dist/android.origin
+          key:
+            mobile-prover-android-${{ hashFiles('packages/mobile-prover/pins/v6.json',
+            'packages/mobile-prover/scripts/**', 'packages/mobile-prover/src/**') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Build the Android libraries
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: packages/mobile-prover
+        run: |
+          node scripts/build-android.mjs v6
+          echo "The Android prover: compiled in run [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from commit $GITHUB_SHA." > dist/android.origin
+
+      - name: Pack
+        working-directory: packages/mobile-prover
+        run:
+          tar -czf prover-android.tgz dist/android dist/ZkmProverV6.android.json dist/android.origin
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: prover-android
+          path: packages/mobile-prover/prover-android.tgz
+          if-no-files-found: error
+          retention-days: 30
+
+  eas:
+    name: EAS build
+    needs: [plan, page, prover-ios, prover-android]
+    if: >-
+      always() && needs.page.result == 'success' && !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      VARIANT: ${{ needs.plan.outputs.variant }}
+      PLATFORM: ${{ needs.plan.outputs.platform }}
+      SUBMIT: ${{ needs.plan.outputs.submit }}
+      APP_VARIANT: ${{ needs.plan.outputs.variant }}
+    defaults:
+      run:
+        working-directory: packages/mobile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: engine-page
+          path: packages/mobile-engine/dist
+
+      - if: needs.prover-ios.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: prover-ios
+          path: packages/mobile-prover
+
+      - if: needs.prover-android.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: prover-android
+          path: packages/mobile-prover
+
+      - name: Unpack the prover
+        working-directory: packages/mobile-prover
+        run: for f in prover-*.tgz; do tar -xzf "$f"; done
+
+      - run: pnpm install --frozen-lockfile
+
+      # engine:sync refuses a page whose passkey domain the APP_VARIANT build does not name.
+      - name: Copy the page and the prover into the app
+        run: pnpm engine:sync && pnpm prover:sync
+
+      - name: Record what the build ships
+        run: |
+          fence='```'
+          {
+            echo "### What this build ships"
+            echo
+            echo "The \`$VARIANT\` build of commit $GITHUB_SHA. The wallet page's index.html: $(sha256sum ../mobile-engine/dist/index.html | cut -c1-64)."
+            for origin in ../mobile-prover/dist/*.origin; do
+              echo
+              cat "$origin"
+            done
+            for record in ../mobile-prover/dist/*.json; do
+              printf '\n%s:\n\n%sjson\n' "$(basename "$record")" "$fence"
+              cat "$record"
+              printf '\n%s\n' "$fence"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # After the summary, so a run without the token still checks the page, the prover and their sync.
+      - name: Check the Expo token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Set the EXPO_TOKEN secret: a token of the Expo account that owns the project (docs/mobile/README.md#releasing-the-app)."
+            exit 1
+          fi
+
+      # EAS makes up a keystore for an app it holds none for when it builds without a person, and
+      # Play refuses a bundle that key signs, as it refuses one any other wrong key signs. So the
+      # Android build waits until EAS holds the variant's upload key, the one whose SHA-256 is its
+      # uploadCertificate in app.config.ts (packages/mobile/README.md#set-up-eas-once).
+      - name: Check that EAS holds the upload key
+        if: needs.plan.outputs.platform != 'ios'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          read -r project id certificate < <(node --no-warnings --input-type=module -e 'const { default: c, VARIANTS } = await import("./app.config.ts"); console.log("@" + c.owner + "/" + c.slug, c.android.package, VARIANTS[process.env.APP_VARIANT].uploadCertificate)')
+          query='query($project: String!, $id: String) { app { byFullName(fullName: $project) { androidAppCredentials(filter: { applicationIdentifier: $id }) { androidAppBuildCredentialsList { isDefault androidKeystore { sha256CertificateFingerprint } } } } } }'
+          response=$(curl -fsS https://api.expo.dev/graphql -H "authorization: Bearer $EXPO_TOKEN" -H "content-type: application/json" \
+            -d "$(jq -n --arg q "$query" --arg p "$project" --arg id "$id" '{query: $q, variables: {project: $p, id: $id}}')")
+          if jq -e .errors <<< "$response" > /dev/null; then
+            echo "::error::EAS did not say which keys it holds for $id: $(jq -c '[.errors[].message]' <<< "$response")"
+            exit 1
+          fi
+          held=$(jq -r '[.data.app.byFullName.androidAppCredentials[].androidAppBuildCredentialsList[] | select(.isDefault and .androidKeystore != null)] | if length == 1 then .[0].androidKeystore.sha256CertificateFingerprint // "" else "" end' <<< "$response")
+          if [ -z "$held" ]; then
+            echo "::error::EAS holds no upload key for $id, so it would sign the build with a key it makes up. Upload the key first (packages/mobile/README.md#set-up-eas-once)."
+            exit 1
+          fi
+          if [ "$(tr -d : <<< "$held" | tr A-F a-f)" != "$(tr -d : <<< "$certificate" | tr A-F a-f)" ]; then
+            echo "::error::EAS would sign $id with the key whose SHA-256 is $held, and Play takes only the upload key, $certificate (uploadCertificate in packages/mobile/app.config.ts). Replace the keystore on EAS (packages/mobile/README.md#set-up-eas-once)."
+            exit 1
+          fi
+
+      # The store shows each build's number. EAS's page shows the number that app.config.ts gave on
+      # this runner, which can be a minute or more before the build machine's
+      # (docs/mobile/README.md#releasing-the-app).
+      - name: Build on EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          args=(--platform "$PLATFORM" --profile "$VARIANT" --non-interactive --json)
+          if [ "$SUBMIT" = true ]; then args+=(--auto-submit); fi
+          status=0
+          npx --yes eas-cli@27.11.0 build "${args[@]}" > "$RUNNER_TEMP/builds.json" || status=$?
+          node -e '
+            const builds = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8") || "[]")
+            const lines = ["### EAS builds", ""]
+            for (const b of builds) {
+              const url = `https://expo.dev/accounts/${b.app.ownerAccount.name}/projects/${b.app.slug}/builds/${b.id}`
+              const error = b.error ? ` (${b.error.message})` : ""
+              lines.push(`- ${b.platform} ${b.appVersion} (${b.appBuildVersion}): ${b.status}${error}, [build](${url})`)
+            }
+            console.log(lines.join("\n"))
+          ' "$RUNNER_TEMP/builds.json" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"

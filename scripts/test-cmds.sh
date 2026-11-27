@@ -13,6 +13,9 @@
 #                                        resources, which bootstrap.sh's test_cmds joins to the hash
 #   scripts/test-cmds.sh --kind isolated the reader provisioner's suites (ci-full only, never in the default listing),
 #                                        which install psql and a server in a container of their own
+#   scripts/test-cmds.sh --kind app      the app e2e suites moved from Oxide and the relayer's and app-client's anvil
+#                                        suites (ci-full only, never in the default listing), each on its own anvil in a
+#                                        container of its own
 #
 # Assumes a built checkout (./bootstrap.sh, the Makefile's build): a kind's commands need only what the Makefile builds
 # before that kind's -tests target, and so does listing them.
@@ -28,7 +31,7 @@ const run = promisify(execFile)
 const args = process.argv.slice(2)
 const kindAt = args.indexOf("--kind")
 const kind = kindAt >= 0 ? args.splice(kindAt, 2)[1] : undefined
-if (kind !== undefined && !["unit", "chain", "e2e", "v5", "isolated"].includes(kind))
+if (kind !== undefined && !["unit", "chain", "e2e", "v5", "isolated", "app"].includes(kind))
   throw new Error(`unknown --kind ${kind}`)
 const want = (k) => kind === undefined || kind === k
 const filters = args
@@ -60,6 +63,8 @@ const pkgs = JSON.parse(execFileSync("pnpm", ["-r", "ls", "--depth", "-1", "--js
 await Promise.all(
   pkgs
     .filter((p) => p.path !== root && !p.name?.startsWith("@oxide/")) // the vendored oxide workspace runs its own CI
+    // app-e2e reads Oxide's e2e harness, which only app-deps builds, so the app kind lists its typecheck.
+    .filter((p) => p.name !== "@obsidion/app-e2e")
     .map(async (p) => {
       const dir = rel(p.path)
       const scripts = JSON.parse(readFileSync(`${p.path}/package.json`, "utf8")).scripts ?? {}
@@ -116,6 +121,9 @@ medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScro
 // The mobile page's encrypted stores in Chromium (WebKit runs by hand: CI's image has no WebKit).
 medium.push(runTest("packages/mobile-engine", "test:browser"))
 
+// The L1 contracts' forge suite, and their format and generated-test checks, on Foundry as sandbox-env's test:native.
+medium.push(runTest("packages/l1-contracts", "test:forge"), runTest("packages/l1-contracts", "check:forge"))
+
 // wallet-features bundled with Metro and compiled with hermesc, as the React Native app runs it. hermesc ships no Linux
 // arm64 build, so such a host leaves the check out; run there by hand, the script says why it can't.
 if (process.platform !== "linux" || process.arch === "x64")
@@ -155,6 +163,28 @@ if (kind === "v5")
 if (kind === "isolated")
   // The reader provisioner's suites fetch Postgres 16 into their container and start a server there.
   medium.push(`:ISOLATE=1:NET=1:CPUS=4:TIMEOUT=900s scripts/run_test.sh packages/backend/zkmoney-api test:provisioner`)
+
+if (kind === "app") {
+  medium.push(runTest("packages/app-e2e", "typecheck"))
+  // Each suite starts its own anvil and Aztec node on loopback, so it runs apart from the stand-ins. The resolver
+  // gateway's suite runs beside a disposable Valkey, as one compose project of its own (scripts/valkey-suite.sh).
+  for (const file of await vitestFiles(`${root}/packages/app-e2e`))
+    slow.push(
+      file === "src/resolver_service.test.ts"
+        ? `:CPUS=8:TIMEOUT=1800s ${runTest("packages/app-e2e", file)}`
+        : `:ISOLATE=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=1800s ${runTest("packages/app-e2e", file)}`,
+    )
+  // The inter-rollup migration suite runs its pinned older source from the release copy that v5-deps fetched. Its
+  // current-code source stages from the checkout and fetches the toolchain's solc and Barretenberg's reference strings
+  // when they are not cached, so it keeps the network.
+  slow.push(
+    `:ISOLATE=1:NET=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=3600s ${runTest("packages/app-e2e", "src/inter_rollup.migration.ts")}`,
+  )
+  // The relayer's and app-client's suites that start their own anvil, on the toolchain's anvil as the suites above.
+  for (const pkg of ["packages/backend/oxide-relayer", "packages/app-client"])
+    for (const file of await vitestFiles(`${root}/${pkg}`, ["-c", "vitest.anvil.config.ts"]))
+      medium.push(`:ISOLATE=1:CPUS=4:TIMEOUT=900s ${runTest(pkg, file)}`)
+}
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
 // Two tests at one line run under one command.

@@ -4,7 +4,7 @@
  * minimum deposit for one name — absent terms, the contract falls back to its immutable schedule.
  * `nonce` is single-use on-chain, a namespace separate from the domain-auth nonce.
  *
- * `@oxide/l1-contracts` does not export a builder for this yet, so this is a local implementation —
+ * `@obsidion/l1-contracts` does not export a builder for this yet, so this is a local implementation —
  * but the type string, field order, and domain below are pinned byte-for-byte against the
  * RegistrationController contract's `SIGNED_TERMS_TYPEHASH` and its `EIP712("Oxide RegistrationController",
  * "1")` domain. That domain is the terms contract's own — NOT the registry's, which NameClaim

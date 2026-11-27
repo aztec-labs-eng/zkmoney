@@ -41,7 +41,7 @@ describe("declaredWithdrawals", () => {
 describe("assertWalletWithdrawals", () => {
   const recipient = EthAddress.fromNumber(7)
   const executor = EthAddress.fromNumber(2)
-  const finalizationRequestBroadcastParams = {} as never
+  const buildFinalizationRequestCall = {} as never
   const payouts = {
     plain: plainUserPayload(recipient),
     stablecoin: stablecoinUserPayload(recipient),
@@ -54,7 +54,7 @@ describe("assertWalletWithdrawals", () => {
         ...withdraw(amount),
         executor,
         userPayload,
-        finalizationRequestBroadcastParams,
+        buildFinalizationRequestCall,
       })
       const context = { executor, fee: 10n }
       expect(decodeWalletWithdrawalPayload(userPayload)).toMatchObject({

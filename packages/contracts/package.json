@@ -9,7 +9,8 @@
     ".": {
       "import": "./dist/index.js",
       "require": "./dist/index.js"
-    }
+    },
+    "./artifacts/target/resolver_circuit/*": "./src/artifacts/target/resolver_circuit/*"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -b",

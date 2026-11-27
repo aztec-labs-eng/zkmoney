@@ -19,19 +19,18 @@ enum ChonkProver {
     let errorDescription: String?
   }
 
-  /// Both figures are provisional (docs/mobile/README.md, "Proving").
-  private static let lowMemoryBelowBytes: UInt64 = 3 << 30
+  /// The figure is provisional (docs/mobile/README.md, "Proving").
   private static let lowMemoryFreeBytes = 1 << 30
 
+  /// Normal mode on every phone: barretenberg 6.0.0's low memory mode takes as much memory as
+  /// normal mode, and more time (docs/mobile/native-prover.md, "Parity test").
   private static let lowMemory: Bool = {
     #if DEBUG
-    // A launch argument, `-ZKMProverLowMemory YES` or `NO`, lands in the defaults.
-    let key = "ZKMProverLowMemory"
-    if UserDefaults.standard.object(forKey: key) != nil {
-      return UserDefaults.standard.bool(forKey: key)
-    }
+    // A launch argument, `-ZKMProverLowMemory YES`, lands in the defaults.
+    return UserDefaults.standard.bool(forKey: "ZKMProverLowMemory")
+    #else
+    return false
     #endif
-    return ProcessInfo.processInfo.physicalMemory < lowMemoryBelowBytes
   }()
 
   /// In Release too: each proof's time, mode, outcome and size, and what its CRS cost. Numbers and

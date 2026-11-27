@@ -35,6 +35,7 @@ import type {
   EngineState,
   PasskeyAssertion,
   ProtocolVersion,
+  QueuedPayment,
   ScanReading,
   SignInStep,
 } from "../protocol"
@@ -45,6 +46,7 @@ import { heldPasskey } from "./passkeyCreation"
 import type { BridgedSession } from "./bridged"
 import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
+import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
 import { storeBridge, type Bridged } from "./storeBridge"
 
@@ -69,6 +71,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
+  /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
+  queued: QueuedPayments
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
@@ -179,10 +183,14 @@ export function createEngine(deps: EngineDeps): Engine {
   const balance = memoryStore<EngineBalance | undefined>(undefined)
   /** The open account's fee read, which it polls while the page follows it. */
   const fees = memoryStore<QueryState<boolean> | undefined>(undefined)
+  /** The open account's queued payment that a restart dropped, as `balance` follows its own. */
+  const dropped = memoryStore<QueuedPayment | undefined>(undefined)
+  /** When this page began: an Operation begun before it is an earlier page's. */
+  const pageStart = deps.now()
 
   const state = derived(
-    [wallet, opened, openedAt, signingIn, balance, deps.lifecycle.busy, prefs, fees],
-    (booted, held, at, entering, figure, busy, set, fee): EngineState => ({
+    [wallet, opened, openedAt, signingIn, balance, dropped, deps.lifecycle.busy, prefs, fees],
+    (booted, held, at, entering, figure, lost, busy, set, fee): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -203,6 +211,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(at !== undefined && { openedAt: at }),
           ...(figure && { balance: figure }),
           ...(fee?.status === "ready" && fee.value && { feesTooHigh: true as const }),
+          ...(lost && { dropped: lost }),
         },
       }),
       ...(busy && { busy }),
@@ -252,6 +261,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const payment =
     <K extends BusyWork>(held: OpenedAccount, kind: K) =>
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
+      // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
+      void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
       const { flow, run } = held.bridged.payments[kind]
       const { amount, tag: typed } = params as { amount: string; tag?: unknown }
@@ -314,6 +325,7 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopEndings = () => {}
   let stopBalance = () => {}
   let stopFees = () => {}
+  let stopDropped = () => {}
   const handlers: Handlers = {
     storeSubscribe: async (params) => bridge.subscribe(params),
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
@@ -354,11 +366,16 @@ export function createEngine(deps: EngineDeps): Engine {
         }
         step("opening")
         const held = await found.open(tag)
+        // The app's payment Stores show the payment an earlier page left, as this page's own.
+        const left = await bestEffort("unknown", held.bridged.lastPayment(pageStart))
+        if (left) deps.payment.hear({ kind: "restored", run: left })
         openedAt.set(deps.now())
         balance.set(held.balance.get())
         stopBalance = held.balance.subscribe(() => balance.set(held.balance.get()))
         fees.set(held.feesTooHigh.get())
         stopFees = held.feesTooHigh.subscribe(() => fees.set(held.feesTooHigh.get()))
+        dropped.set(held.queued.dropped.get())
+        stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
         opened.set(held)
         stopEndings = followEndings(held)
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
@@ -409,6 +426,17 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async queueAction(params) {
+      const { queued } = signedIn()
+      if (params.action === "forget") {
+        await queued.forget()
+        return null
+      }
+      const payment = queuedOf(params)
+      if (!payment) throw new WalletError("invariant", "the queued payment is not one")
+      await queued.hold(payment)
+      return null
+    },
     async savePrefs(changes) {
       const next = { ...prefs.get(), ...changes }
       prefs.set(next)
@@ -437,6 +465,7 @@ export function createEngine(deps: EngineDeps): Engine {
       stopEndings()
       stopBalance()
       stopFees()
+      stopDropped()
       opened.get()?.close()
       wallet.close()
     },

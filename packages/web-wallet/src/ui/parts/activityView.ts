@@ -8,13 +8,13 @@ import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositFunder,
   depositAmounts,
-  depositPhaseCopy,
   failureReason,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
   neverCreditsL2,
-  upgradeRunStatus,
+  shownSipaPhase,
+  upgradeRunStep,
   validateAddress,
   type ContactRow,
   type CreatorLinkAction,
@@ -29,6 +29,9 @@ import {
   type UpgradeRun,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
+import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
+import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
 import { fmt } from "../../lib/fmt"
 import copy from "./ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "./format"
@@ -165,16 +168,17 @@ export function depositRowAmount(
 }
 
 /**
- * The badge under a deposit row's amount, from front-core's `DEPOSIT_PHASE_COPY` so the row, the
- * detail sheet and the bell read the same word. A claimed deposit carries no badge.
+ * The badge under a deposit row's amount, from `DEPOSIT_PHASE_COPY` so the row, the detail sheet
+ * and the bell read the same word. A claimed deposit carries no badge.
  */
 export function depositRowStatusLabel(record: SipaDeposit): StatusLabel | undefined {
-  return depositPhaseCopy(record).pill as StatusLabel | undefined
+  return DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill as StatusLabel | undefined
 }
 
-/** An upgrade's row status (`upgradeRunStatus`), which the row draws a badge for. */
+/** An upgrade's row status (`upgradeRunStep`), which the row draws a badge for. */
 export function upgradeRowStatusLabel(run: UpgradeRun): StatusLabel | undefined {
-  return upgradeRunStatus(run) as StatusLabel | undefined
+  const step = upgradeRunStep(run)
+  return step && (upgradeStepLabel(step) as StatusLabel)
 }
 
 /** The note a transaction's detail shows: the transfer's own memo, else the note of the request it paid. */
@@ -210,12 +214,12 @@ export function linkRowView(item: LinkItem): ActivityRowView {
   const failure = op?.cause === "interrupted" ? { code: "tx.interrupted" as const } : undefined
   return {
     id: item.id,
-    counterparty: view.title,
+    counterparty: PAYLINK_ROW_TITLE[view.kind],
     avatarIcon: "link",
     timestamp: rowTimestamp(link.timestamp),
     timestampMs: link.timestamp,
     amount: `-${usdCents(item.amount)}`,
-    statusLabel: view.statusLabel,
+    statusLabel: view.state && PAYLINK_ROW_STATUS[view.state],
     status,
     error: failureReason({ status, action: PaylinkActionEnum.PAY, failure }),
     txHash: link.txHash || undefined,
@@ -242,14 +246,14 @@ export const rowView = (item: RowItem): ActivityRowView =>
 export function txRowView(item: TxItem): ActivityRowView {
   const { tx, link } = item
   const counterparty = link
-    ? link.title
+    ? PAYLINK_ROW_TITLE[link.kind]
     : tx.action === "faucet"
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
     ? sendLabel(tx as TokenTransaction, item.contact)
     : receiveLabel((tx as TokenTransaction).from, item.contact)
   const statusLabel: StatusLabel | undefined = link
-    ? link.statusLabel
+    ? link.state && PAYLINK_ROW_STATUS[link.state]
     : tx.status === "pending"
     ? copy.status.pending
     : tx.status === "failed"

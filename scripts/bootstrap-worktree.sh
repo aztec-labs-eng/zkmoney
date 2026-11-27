@@ -54,7 +54,14 @@ export -n OXIDE_PAT GH_TOKEN GITHUB_TOKEN
 step "submodules"
 ${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive
 step "pnpm install"
-pnpm install --frozen-lockfile
+install_args=(--frozen-lockfile)
+if [[ -n "${BOOTSTRAP_INSTALL_FILTERS:-}" ]]; then
+  read -r -a install_filters <<< ". $BOOTSTRAP_INSTALL_FILTERS"
+  for filter in "${install_filters[@]}"; do
+    install_args+=(--filter "$filter")
+  done
+fi
+pnpm install "${install_args[@]}"
 
 CACHE_ROOT=${OBSIDION_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
 # build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.

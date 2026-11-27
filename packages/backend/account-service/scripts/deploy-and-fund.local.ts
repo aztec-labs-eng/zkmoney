@@ -47,7 +47,8 @@ import {
   http,
   parseEther,
 } from "viem"
-import { EntryPointAbi, OxidePaymasterAbi, deployOxidePaymaster } from "@oxide/l1-contracts"
+import { EntryPointAbi, OxidePaymasterAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { deployOxidePaymaster } from "@obsidion/l1-contracts/deploy/index.js"
 
 import { ENTRYPOINT, chainFor, createL1PublicClient } from "../src/clients.js"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"

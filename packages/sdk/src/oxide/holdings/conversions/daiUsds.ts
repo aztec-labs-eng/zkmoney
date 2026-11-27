@@ -1,6 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
-import { SkyConverterAdapterAbi } from "@oxide/l1-contracts/artifacts.js"
-import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
+import { SkyConverterAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { adapters } from "@obsidion/l1-contracts/multi_step/index.js"
 import { isAddressEqual } from "viem"
 import { atPar } from "../conversion.js"
 import type { ConversionAdapter } from "../conversion.js"

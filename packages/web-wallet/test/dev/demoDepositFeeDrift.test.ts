@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { DEPOSIT_SWEEP_FEE } from "@oxide/l1-contracts/deploy/deploy_forwarding_table.js"
+import { DEPOSIT_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
 import { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP, DEMO_WITHDRAWAL_FEE } from "../../src/dev/fakeL1Rpc"
 
 /** The DAI bridge seed of the environment oxide's pin deploys. */

@@ -115,11 +115,11 @@ describe("a link in the feed", () => {
     "reads its %s operation alone, whatever its funding's chain row says",
     (state) => {
       const status = FUNDING_STATUS[state]
-      const shown = paylinkRowView(link, { status, create: true, nowSec: 1 }).statusLabel
+      const shown = paylinkRowView(link, { status, create: true, nowSec: 1 }).state
       for (const chain of ["pending", "success", "failed"] as const) {
         const f = feed({ rows: set([funding(chain)]), operations: set([op({ state, txHash: H })]) })
         const item = linkItem(f.items)
-        expect(item).toMatchObject({ funding: state, view: { statusLabel: shown } })
+        expect(item).toMatchObject({ funding: state, view: { state: shown } })
         expect(f.csv.links[0].status).toBe(status)
         expect(f.items).toHaveLength(1)
       }
