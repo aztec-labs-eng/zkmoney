@@ -139,7 +139,7 @@ fi
 step "1/3  Wiping build artifacts"
 
 # Root packages: dist/ + tsbuildinfo
-for pkg in core contracts sdk front-core web-bench; do
+for pkg in core contracts sdk front-core; do
   rm_path "$REPO_ROOT/packages/$pkg/dist" \
           "$REPO_ROOT/packages/$pkg/tsconfig.tsbuildinfo"
 done
