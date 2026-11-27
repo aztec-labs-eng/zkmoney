@@ -31,9 +31,6 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
 }))
 vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
-  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
-  isWalletDisconnect: () => false,
-  isWrongNetwork: () => false,
   getL1Clients: async () => ({
     walletClient: { writeContract: h.writeContract },
     account: ACCOUNT,

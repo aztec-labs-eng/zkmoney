@@ -44,7 +44,6 @@ import { HashRow, l1Links, whenLabel } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../parts/screening"
 import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
-import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
@@ -62,7 +61,11 @@ import {
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
-import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import {
+  isWalletRejection,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "@obsidion/front-core"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
