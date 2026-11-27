@@ -1092,24 +1092,28 @@ export async function moveRotation(
         depositBound ||= fresh.bound === "upper"
         recut.push(...fresh.chunks.map((c) => ({ token, amount: c.amount.toString() })))
       }
-      const trimmed: MoveRun = {
+      const resized: MoveRun = {
         ...run,
         m: kept.length + recut.length,
         depositBound,
         // A decline holds only over a chunk still to send.
         declined: recut.length > 0 ? run.declined : undefined,
-        chunks: kept,
       }
-      const next = applied(
-        { ...current, move: { runs: [...runs.slice(0, -1), trimmed] } },
-        recut.map(
+      const trimmed = chunks
+        .map((c, i): MoveSendEvent | undefined =>
+          planned.includes(c) ? { type: "trimmed", send: { chunk: i } } : undefined,
+        )
+        .reverse()
+      const next = applied({ ...current, move: { runs: [...runs.slice(0, -1), resized] } }, [
+        ...trimmed,
+        ...recut.map(
           (plan, i): MoveSendEvent => ({
             type: "planned",
             send: { chunk: kept.length + i },
             plan,
           }),
         ),
-      )
+      ])
       current = await save(deps, current, write(current, { move: next.move }))
       runs = current.move!.runs
       run = runs.at(-1)!
