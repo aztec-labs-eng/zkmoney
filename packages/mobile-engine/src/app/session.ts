@@ -55,7 +55,7 @@ import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExe
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { registrationWork } from "@obsidion/wallet-features/flows/registration/registrationWork"
+import { registrationWork } from "@obsidion/wallet-features/flows/registrationWork"
 import {
   activityReads,
   contactActivity,
