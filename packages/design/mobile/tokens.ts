@@ -225,6 +225,10 @@ export const size = {
   balanceEye: 16,
   /** The disc on the card of the person Send found. */
   foundAvatar: 48,
+  /** An icon tile's disc, its icon, and the width its label may take under it. */
+  iconTileDisc: 56,
+  iconTileIcon: 24,
+  iconTile: 72,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */

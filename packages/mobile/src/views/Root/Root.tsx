@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalSt
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
+import { walletAt, walletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
@@ -39,6 +40,7 @@ import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { SendSheet } from "../SendSheet/SendSheet"
+import { WalletScreen } from "../WalletScreen/WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { Shell } from "../Shell/Shell"
@@ -73,6 +75,9 @@ function useTick(on: boolean) {
   }, [on])
 }
 
+/** The page over a tab's page: a contact's, or a saved wallet's by its address. */
+type Over = { kind: "person"; person: Person } | { kind: "wallet"; address: string }
+
 /**
  * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
  * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
@@ -92,8 +97,9 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const askedEarly = useRef(false)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
-  /** The contact page open over the tab, if any. */
-  const [person, setPerson] = useState<Person>()
+  /** The contact or saved wallet page open over the tab, if any. */
+  const [over, setOver] = useState<Over>()
+  const person = over?.kind === "person" ? over.person : undefined
   /** Where Contacts' back goes: the page it was opened from. */
   const [contactsFrom, setContactsFrom] = useState<Opener>("send")
   /** How many rows Activity shows: a page more each time it nears its end. */
@@ -145,7 +151,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     const asked = asking(Date.now(), credentialId)
     setSignIn(asked)
     setTab("wallet")
-    setPerson(undefined)
+    setOver(undefined)
     setDetail(undefined)
     setMenu(false)
     setScanning(false)
@@ -192,13 +198,13 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const payOnWallet = useCallback(() => {
     setPaying(undefined)
     setTab("wallet")
-    setPerson(undefined)
+    setOver(undefined)
     setShown(ROWS_PER_PAGE)
   }, [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
-    setPerson(undefined)
+    setOver(undefined)
     setShown(ROWS_PER_PAGE)
   }
   const openSend = (query = "") => {
@@ -213,9 +219,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
-  const where: Where = { tab, contactsFrom, person: !!person }
+  const where: Where = { tab, contactsFrom, person: !!over }
+  const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
-  const goBack = (to: Where) => (to.tab === tab ? setPerson(undefined) : open(to.tab))
+  const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
   /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
   const action =
     screen.name === "home"
@@ -249,17 +256,33 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
   const opened = detail && (account?.activity?.items.find(({ id }) => id === detail.id) ?? detail)
-  // Its avatar opens whoever the funds moved with, unless their page is already open.
+  // Its mark opens whoever the funds moved with, or the wallet they left for or came from, unless
+  // its page is already open.
   const them = opened && counterpartyOf(opened)
-  const theirPage =
+  const wallet =
+    opened?.kind === "withdrawal"
+      ? opened.address
+      : opened?.kind === "deposit"
+      ? opened.from
+      : undefined
+  const theirPage = (name: string, next: Over) => ({
+    name,
+    open: () => {
+      setDetail(undefined)
+      setOver(next)
+    },
+  })
+  const contact =
     them && them.tag !== person?.tag
-      ? {
-          tag: them.tag,
-          open: () => {
-            setDetail(undefined)
-            setPerson(them)
+      ? theirPage(`@${them.tag}`, { kind: "person", person: them })
+      : wallet && !(over?.kind === "wallet" && over.address.toLowerCase() === wallet.toLowerCase())
+      ? theirPage(
+          walletTitle(walletAt(account?.contacts?.wallets, wallet) ?? { address: wallet }),
+          {
+            kind: "wallet",
+            address: wallet,
           },
-        }
+        )
       : undefined
   const sheet = paying ? (
     <PaySheet
@@ -273,7 +296,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       onWallet={payOnWallet}
     />
   ) : opened ? (
-    <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+    <TxDetailSheet item={opened} onClose={closeDetail} contact={contact} />
   ) : account && receiving === "whom" ? (
     <ReceiveSheet
       onYourself={() => setReceiving("addFunds")}
@@ -334,9 +357,9 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
-          tab === "activity" && !person ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
+          tab === "activity" && !over ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
         }
-        onOpen={setPerson}
+        onOpen={openPerson}
         onSend={openSend}
         onPay={(tag, amount) => pay({ kind: "tag", tag, amount })}
         onRequest={openRequest}
@@ -369,18 +392,30 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       >
         {(holds) =>
           holds === "person" ? (
-            person &&
-            account && (
-              <ContactScreen
-                key={person.tag}
+            over?.kind === "wallet" && account ? (
+              <WalletScreen
+                key={over.address}
                 engine={engine}
                 account={account}
-                person={person}
-                onBack={() => setPerson(undefined)}
-                onRemoved={openContacts}
-                onSend={(tag) => pay({ kind: "tag", tag })}
+                address={over.address}
+                onBack={() => setOver(undefined)}
+                onSend={(address) => pay({ kind: "address", address })}
                 onOpen={setDetail}
               />
+            ) : (
+              person &&
+              account && (
+                <ContactScreen
+                  key={person.tag}
+                  engine={engine}
+                  account={account}
+                  person={person}
+                  onBack={() => setOver(undefined)}
+                  onRemoved={openContacts}
+                  onSend={(tag) => pay({ kind: "tag", tag })}
+                  onOpen={setDetail}
+                />
+              )
             )
           ) : (
             <>
@@ -431,8 +466,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
               {holds === "withdraw" && account && (
                 <WithdrawScreen
                   engine={engine}
+                  wallets={account.contacts?.wallets ?? []}
                   onBack={() => open("wallet")}
                   onSend={(address) => pay({ kind: "address", address })}
+                  onWallet={(address) => setOver({ kind: "wallet", address })}
                 />
               )}
               {holds === "request" && account && (
@@ -470,7 +507,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   engine={engine}
                   account={account}
                   onBack={() => open(contactsFrom)}
-                  onOpen={setPerson}
+                  onOpen={openPerson}
                 />
               )}
             </>
@@ -488,7 +525,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           }}
           onContact={({ tag, address }) => {
             setScanning(false)
-            setPerson({ tag, address })
+            openPerson({ tag, address })
           }}
         />
       )}
