@@ -19,6 +19,7 @@ import {
   paylinkWindowRevert,
   ticketSignupFunding,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { Address } from "viem"
@@ -219,7 +220,7 @@ async function runClaim(
       console.error("paylink claim failed", e)
       platform.telemetry.event("action_failed", {
         action: "paylink:claim",
-        code: platform.telemetry.failureCode(e),
+        code: failureCode(e),
       })
     }
     throw e
