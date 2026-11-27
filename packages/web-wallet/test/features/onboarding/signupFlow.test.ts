@@ -85,6 +85,7 @@ async function open(
     drawTag,
     getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
     createAccount: vi.fn(),
+    claimTag: vi.fn(),
     reuse: vi.fn(),
     viewLink: vi.fn(async () => ({ flavor: "direct" })),
     claimLink: vi.fn(async () => {}),
@@ -517,5 +518,39 @@ describe("the pending step's exits", () => {
     const completed = io.fireOnboarding.mock.calls.filter(([e]) => e === "onboarding_completed")
     expect(completed).toHaveLength(1)
     expect(navigate).toHaveBeenCalled()
+  })
+})
+
+describe("a completed signup's resumed flag", () => {
+  const completions = (io: { fireOnboarding: ReturnType<typeof vi.fn> }) =>
+    io.fireOnboarding.mock.calls.filter(([e]) => e === "onboarding_completed").map(([, p]) => p)
+
+  it("is false for the account this screen's own passkey created", async () => {
+    const { flow, io, session } = await open()
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.createAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockResolvedValueOnce({ kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` })
+    flow.leaveTerms(true)
+    await vi.waitFor(() => expect(completions(io)).toHaveLength(1))
+    expect(completions(io)[0]).toMatchObject({ resumed: false })
+  })
+
+  it("is true for a pending record an earlier visit left, entered with its passkey", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await seedRegistration(record)
+    const { flow, io, rerender } = await open()
+    expect(flow.state.get().step).toBe("pending")
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    const account = { getAddress: () => ({ toString: () => record.l2Address }) }
+    io.reuse.mockResolvedValueOnce({ account })
+    await flow.settlePendingPaylink()
+    expect(io.reuse).toHaveBeenCalledOnce()
+    expect(completions(io)).toEqual([expect.objectContaining({ resumed: true })])
   })
 })
