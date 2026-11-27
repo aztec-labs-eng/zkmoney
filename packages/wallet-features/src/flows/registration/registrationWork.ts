@@ -61,11 +61,7 @@ export type RegistrationSession = RegistrationBroadcastStores &
       FundingPage &
       Pick<Page, "config" | "platform" | "query" | "wallClock">
     auth: { getSecretKey(): Promise<AnchoredKey["msk"] | undefined> }
-    device: ReadonlyStore<{
-      storageId: string | null
-      msk: string | null
-      credentialId?: string | null
-    }>
+    device: ReadonlyStore<{ credentialId?: string | null }>
   }
 
 export interface RegistrationPorts {
@@ -73,6 +69,8 @@ export interface RegistrationPorts {
   contractService: Service<ContractService>
   /** The session holds an account, whose name's addresses the seeding Tasks derive. */
   hasAccount: boolean
+  /** The device holds the session's key, so the name the registration enters is saved for it. */
+  signedIn(): boolean
   /** Wakes the broadcasts Task, which sends what a registration owes. */
   wakeBroadcasts(): void
   /** The deposit rail's last pass, which an open ask follows. */
@@ -104,7 +102,7 @@ export function registrationWork(
   session: RegistrationSession,
   ports: RegistrationPorts,
 ): RegistrationWork {
-  const { page, registrations, sipaDeposits, withdrawals, identity, namespace } = session
+  const { page, registrations, sipaDeposits, withdrawals, identity } = session
   const { askRules, admissionRules } = page.platform.registrationAsks
   const { wakeBroadcasts } = ports
   const front = registrationRebuildFront(page, session)
@@ -116,10 +114,7 @@ export function registrationWork(
     registrations,
     sipaDeposits,
     identity,
-    signedIn: () => {
-      const { storageId, msk } = session.device.get()
-      return storageId === namespace.id && msk !== null
-    },
+    signedIn: ports.signedIn,
     save: (saved) => page.platform.session.saveIdentity(page, saved),
     now: page.now,
   })

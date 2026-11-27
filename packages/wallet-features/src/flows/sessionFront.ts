@@ -938,6 +938,10 @@ export function sessionFront(
       wallet,
       contractService,
       hasAccount: Boolean(account),
+      signedIn: () => {
+        const { storageId, msk } = page.device.get()
+        return storageId === namespace.id && msk !== null
+      },
       wakeBroadcasts,
       railWatch: pipeline?.observedAt,
     },
