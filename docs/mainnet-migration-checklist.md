@@ -108,7 +108,7 @@ These mainnet L2 contract slots come only from the mainnet L2 deployment, all em
 | `passwordFPC`     | mainnet L2 contract deployment (oxide/deploy) |
 | `adminAccount`    | mainnet L2 contract deployment (oxide/deploy) |
 
-`initFPC()` skips `sponsorFPC` with a warning when it is absent, so its absence does not block
+The wallet never reads `sponsorFPC` at boot, so its absence does not block
 boot. (The manifest `accountFactory` is a separate onboarding blocker — oxide must ship it in
 their mainnet manifest, or onboarding fails closed; see the §1 gate.)
 

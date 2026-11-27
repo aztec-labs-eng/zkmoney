@@ -104,11 +104,10 @@ typeof SharedArrayBuffer       // "function"
 
 ## Fees
 
-We intentionally go through our own `sponsorFPC` (address taken from the profile snapshot),
-**not** the generic `SponsoredFPC`
-that ships with `aztec.js`. `ObsidionWallet.getDefaultSendOptions` picks
-`ObsidionFeeJuicePaymentMethod` for `FPCPaymentType.SPONSOR_FPC`, so no extra wiring is
-needed — it's whatever the default send options resolve to.
+The bench registers our own `sponsorFPC` (address taken from the profile snapshot) with the
+PXE at boot, **not** the generic `SponsoredFPC` that ships with `aztec.js`.
+`ObsidionWallet.getDefaultSendOptions` has no default fee payer (it throws
+`FeeUnavailableError`), so a transfer needs its fee options passed explicitly.
 
 ## Files
 
