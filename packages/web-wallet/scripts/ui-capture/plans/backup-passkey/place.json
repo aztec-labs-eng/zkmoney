@@ -20,6 +20,17 @@
       "action": "screenshot",
       "file": "a3-place.png",
       "state": "A3: where the backup lives, on a laptop"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "About security keys",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "a3-place-key-hint.png",
+      "state": "A3: the security key's ? hint opened"
     }
   ],
   "finalScreenshot": false

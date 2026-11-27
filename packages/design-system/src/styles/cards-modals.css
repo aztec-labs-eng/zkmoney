@@ -1016,10 +1016,14 @@
   background: var(--surface-card);
   line-height: normal;
 }
-.zkm-choice-card__choice {
+.zkm-choice-card__row {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-12);
+}
+.zkm-choice-card__choice {
+  display: flex;
+  flex: none;
   cursor: pointer;
 }
 /* Stretched over the whole card, so a press anywhere but on a help control picks it. */
@@ -1042,7 +1046,8 @@
   padding-left: calc(20px + 12px);
   pointer-events: none;
 }
-.zkm-choice-card__help :is(a, button, input, select, textarea, [role="tooltip"]) {
+.zkm-choice-card__help :is(a, button, input, select, textarea, [role="tooltip"]),
+.zkm-choice-card__text :is(a, button, [role="tooltip"]) {
   pointer-events: auto;
 }
 .zkm-choice-card--checked {
@@ -1088,7 +1093,10 @@
   background: radial-gradient(circle, var(--text-primary) 4px, transparent 4.5px),
     var(--gradient-brand);
 }
+/* Over the label's stretched press, which a press on the words falls through to. */
 .zkm-choice-card__text {
+  position: relative;
+  pointer-events: none;
   display: flex;
   flex: 1;
   flex-direction: column;
