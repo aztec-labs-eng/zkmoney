@@ -76,6 +76,25 @@ const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K)
   return value
 }
 
+/**
+ * Whether the PXE holds an account other than `found`'s. The one-key accounts its own keys derive
+ * are its own: a rotated account pays its sponsored batches through the one that holds its ClaimFPC
+ * note, which the PXE then holds.
+ */
+export async function holdsOtherAccount(
+  held: readonly string[],
+  found: Pick<SignedIn, "msk" | "address" | "passkeys">,
+  deriveAddress: SignInChain["deriveAddress"],
+): Promise<boolean> {
+  const others = held.filter((other) => !same(other, found.address))
+  if (others.length === 0) return false
+  const own =
+    found.passkeys.length < 2
+      ? []
+      : await Promise.all(found.passkeys.map((key) => deriveAddress(found.msk, [key])))
+  return others.some((other) => !own.some((address) => same(address, other)))
+}
+
 /** Signs accounts in on `ctx`'s wallet. */
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, network, l1ChainId } = ctx
@@ -111,15 +130,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const open = async (
     tuple: OxideEnvTuple,
     found: SignedIn,
+    credentialId: string,
     tag: string,
   ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
-    const provider = new WebAuthnAlphaAuthProvider(
-      key.subarray(0, 32),
-      key.subarray(32),
-      passkeySigner(page.sign, key, page.payment.hear),
-      found.passkeys,
-    )
+    const signerOver = (passkeys: readonly string[]) =>
+      new WebAuthnAlphaAuthProvider(
+        key.subarray(0, 32),
+        key.subarray(32),
+        passkeySigner(page.sign, key, page.payment.hear),
+        passkeys,
+      )
+    const provider = signerOver(found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)
     const recipient = account.getAddress()
 
@@ -150,6 +172,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         resolveTag,
         linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
       },
+      passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
+      signerOver,
     })
     const { teeSigner } = session
     // A sign-in and a balance need none of these, so each exists once a payment asks for it.
@@ -217,13 +241,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
-      const found = await signIn(await signInChain(tuple), assertion)
+      const reads = await signInChain(tuple)
+      const found = await signIn(reads, assertion)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
-        stale: held.some((other) => !same(other.address.toString(), found.address)),
+        stale: await holdsOtherAccount(
+          held.map((other) => other.address.toString()),
+          found,
+          reads.deriveAddress,
+        ),
         ...(found.tag && { tag: found.tag }),
         name: found.name,
-        open: (tag) => open(tuple, found, tag),
+        open: (tag) => open(tuple, found, assertion.credentialId, tag),
       }
     },
   }
