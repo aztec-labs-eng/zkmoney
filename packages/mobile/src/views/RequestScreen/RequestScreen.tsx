@@ -1,22 +1,8 @@
 import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState } from "react"
-import { Modal, Pressable, Share, StyleSheet, useWindowDimensions, View } from "react-native"
-import {
-  Button,
-  Disc,
-  Field,
-  Icon,
-  opacity,
-  Qr,
-  QrCard,
-  radius,
-  ScreenHeader,
-  size,
-  space,
-  Text,
-  usePalette,
-} from "@obsidion/mobile-ds"
+import { Share, StyleSheet, View } from "react-native"
+import { Button, Field, QrCard, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -28,8 +14,11 @@ import {
   type TagCheck,
 } from "../../logic/pay/pay"
 import { paidRequest } from "../../logic/receive/receive"
-import { rowTime } from "../../logic/time/time"
 import { Debug } from "../FailureMessage/FailureMessage"
+import { FullScreenCode } from "../FullScreenCode/FullScreenCode"
+import { LinkReadyLine } from "../LinkReadyLine/LinkReadyLine"
+import { RequestReceived } from "../RequestReceived/RequestReceived"
+import { ShareTag } from "../ShareTag/ShareTag"
 import { debugText } from "../../logic/failure/failure"
 import { copy } from "./RequestScreen.copy"
 
@@ -56,14 +45,11 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const [attempt, setAttempt] = useState(0)
   /** The link Copy link copied last. */
   const [copied, setCopied] = useState<string>()
-  const [tagCopied, setTagCopied] = useState(false)
-  const [large, setLarge] = useState(false)
   const request = payRequest("request", { amount, note, target: "tag", tag: "" }, IDLE)
   const params = request && JSON.stringify(request.params)
   const named = !!account.tag
   const problem = amountProblem(amount)
   const minted = useRef(false)
-  const { color } = usePalette()
 
   useEffect(() => {
     if (!named || !params) return
@@ -90,7 +76,6 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const isCopied = !!current && copied === current
   const asksAmount = checkAmount(amount) === "ok"
   const paid = paidRequest(account.activity?.items, link?.id)
-  const tag = `${account.tag}${copy.tagDomain}`
 
   const onShare = async () => {
     if (!current) return
@@ -110,10 +95,6 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
     await Clipboard.setStringAsync(current)
     setCopied(current)
   }
-  const onCopyTag = async () => {
-    await Clipboard.setStringAsync(tag)
-    setTagCopied(true)
-  }
   const again = () => {
     setFailure(undefined)
     setAttempt((n) => n + 1)
@@ -125,36 +106,13 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
     again()
   }
 
-  if (paid) {
-    return (
-      <>
-        <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
-        <View style={styles.received}>
-          <Disc icon="check" size={size.resultMark} />
-          <Text variant="title" align="center">
-            {fill(copy.received, { amount: paid.amount.replace(/^\+/, "") })}
-          </Text>
-          <Text tone="secondary" align="center">
-            {[paid.note, rowTime(paid.ts, Date.now())].filter(Boolean).join(" · ")}
-          </Text>
-        </View>
-        <View style={styles.buttons}>
-          <View style={styles.half}>
-            <Button buttonStyle="secondary" title={copy.toWallet} onPress={onBack} />
-          </View>
-          <View style={styles.half}>
-            <Button title={copy.newLink} onPress={newLink} />
-          </View>
-        </View>
-      </>
-    )
-  }
-
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {!named ? (
         <Text tone="secondary">{copy.noTag}</Text>
+      ) : paid ? (
+        <RequestReceived paid={paid} onBack={onBack} onNewLink={newLink} />
       ) : (
         <>
           <QrCard
@@ -164,37 +122,9 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
             label={copy.code}
             title={failure ? copy.notReady : copy.scan}
             lead={failure ? copy.notReadyLine : engine.demo ? copy.demo.payFrom : copy.payFrom}
-            action={
-              // Kept while a new link mints, so the card holds its height.
-              link &&
-              !failure && (
-                <Pressable
-                  accessibilityRole="button"
-                  hitSlop={space[8]}
-                  disabled={!current}
-                  onPress={() => setLarge(true)}
-                  style={({ pressed }) => [styles.inline, pressed && styles.pressed]}
-                >
-                  <Icon name="qr-code" size={16} color={color.textPrimary} />
-                  <Text variant="captionMed">{copy.fullScreen}</Text>
-                </Pressable>
-              )
-            }
-            footer={
-              <View style={styles.tagRow}>
-                <Text variant="caption" tone="secondary">
-                  {copy.orTag}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={copy.copyTag}
-                  onPress={() => void onCopyTag()}
-                  style={({ pressed }) => [styles.tag, pressed && styles.pressed]}
-                >
-                  <TagChip tag={account.tag ?? ""} copied={tagCopied} />
-                </Pressable>
-              </View>
-            }
+            // Kept while a new link mints, so the card holds its height.
+            action={link && !failure && <FullScreenCode value={current} label={copy.code} />}
+            footer={<ShareTag tag={account.tag ?? ""} />}
           />
           {failure && <Debug text={debugText(failure)} />}
           <Field
@@ -219,11 +149,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
             autoCorrect
           />
           <View style={styles.foot}>
-            {isCopied && (
-              <View style={styles.readyLine}>
-                <Ready amount={asksAmount ? shownAmount(amount) : undefined} />
-              </View>
-            )}
+            {isCopied && <LinkReadyLine amount={asksAmount ? shownAmount(amount) : undefined} />}
             <View style={styles.buttons}>
               <View style={styles.half}>
                 <Button
@@ -248,66 +174,9 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
               </View>
             </View>
           </View>
-          {current && <LargeCode value={current} visible={large} onClose={() => setLarge(false)} />}
         </>
       )}
     </>
-  )
-}
-
-function TagChip({ tag, copied }: { tag: string; copied: boolean }) {
-  const { color } = usePalette()
-  return (
-    <View style={[styles.chip, { backgroundColor: color.control, borderColor: color.divider }]}>
-      <Text variant="captionMed" tone="secondary">
-        <Text variant="captionBold">{tag}</Text>
-        {copy.tagDomain}
-      </Text>
-      <Icon name={copied ? "check" : "copy"} size={16} color={color.textPrimary} />
-    </View>
-  )
-}
-
-function Ready({ amount }: { amount?: string }) {
-  const { color } = usePalette()
-  return (
-    <>
-      <Icon name="check" size={16} color={color.textSecondary} />
-      <Text variant="caption" tone="secondary" style={styles.shrink}>
-        <Text variant="captionBold">{copy.ready}</Text>
-        {amount ? fill(copy.readyLine.amount, { amount }) : copy.readyLine.any}
-      </Text>
-    </>
-  )
-}
-
-/** The code as large as the phone shows it, for a camera across a table. A tap closes it. */
-function LargeCode({
-  value,
-  visible,
-  onClose,
-}: {
-  value: string
-  visible: boolean
-  onClose(): void
-}) {
-  const { color } = usePalette()
-  const { width, height } = useWindowDimensions()
-  const side = Math.min(width, height) - 2 * space[32]
-  return (
-    <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={copy.close}
-        onPress={onClose}
-        style={[styles.large, { backgroundColor: color.canvas }]}
-      >
-        <View style={[styles.largeTile, { backgroundColor: color.white }]}>
-          <Qr value={value} size={side - 2 * space[16]} label={copy.code} />
-        </View>
-        <Text tone="secondary">{copy.tapToClose}</Text>
-      </Pressable>
-    </Modal>
   )
 }
 
@@ -316,28 +185,4 @@ const styles = StyleSheet.create({
   foot: { flexGrow: 1, justifyContent: "flex-end", gap: space[12] },
   buttons: { flexDirection: "row", gap: space[16] },
   half: { flex: 1 },
-  readyLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
-  received: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: space[12] },
-  inline: { flexDirection: "row", alignItems: "center", gap: 6 },
-  tagRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space[12],
-  },
-  tag: { flexShrink: 1 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[8],
-    paddingVertical: 7,
-    paddingLeft: space[10],
-    paddingRight: space[8],
-    borderRadius: radius[8],
-    borderWidth: 1,
-  },
-  pressed: { opacity: opacity.pressed },
-  shrink: { flexShrink: 1 },
-  large: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[24] },
-  largeTile: { padding: space[16], borderRadius: radius[16] },
 })
