@@ -12,28 +12,33 @@ import type {
 import copy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 
 /** The fee and its breakdown. */
-function costFacts({ funding, fixed }: IntroCost): Fact[] {
+function costFact({ funding, fixed }: IntroCost): Fact {
   const { fee } = addCost(funding)
   // The network part carries Faster's tip.
   const [network, fixedCents] = feeSplit(fee, fixed)
-  return [
-    {
-      label: copy.cost,
-      value: fmt(copy.costValue, { amount: usdFromCents(fee) }),
-      hint: {
-        label: copy.costHint.title,
-        title: copy.costHint.title,
-        rows: [
-          { label: copy.costHint.fixed, value: usdFromCents(fixedCents) },
-          { label: copy.costHint.network, value: usdFromCents(network) },
-        ],
-        note: copy.costHint.note,
-        // Below, it would cover the Time row and the first step.
-        above: true,
-      },
+  return {
+    label: copy.cost,
+    value: fmt(copy.costValue, { amount: usdFromCents(fee) }),
+    hint: {
+      label: copy.costHint.title,
+      title: copy.costHint.title,
+      rows: [
+        { label: copy.costHint.fixed, value: usdFromCents(fixedCents) },
+        { label: copy.costHint.network, value: usdFromCents(network) },
+      ],
+      note: copy.costHint.note,
+      // Below, it would cover the Time row and the first step.
+      above: true,
     },
-  ]
+  }
 }
+
+/** A figure still being read shimmers, as a fee being quoted does. */
+const reading = (figure: string) => (
+  <span className="ww-available" aria-busy>
+    {figure}
+  </span>
+)
 
 /** A2: what the add costs and takes, before the first passkey prompt. */
 export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
@@ -41,10 +46,16 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
   const { telemetry } = useSession().page.platform
   const minutes = eta === undefined ? undefined : Math.ceil(eta / 60)
   const facts: Fact[] = [
-    ...(cost ? costFacts(cost) : []),
-    ...(minutes === undefined
-      ? []
-      : [{ label: copy.time, value: fmt(copy.timeValue, { minutes }) }]),
+    cost
+      ? costFact(cost)
+      : { label: copy.cost, value: reading(fmt(copy.costValue, { amount: usdFromCents(0n) })) },
+    {
+      label: copy.time,
+      value:
+        minutes === undefined
+          ? reading(fmt(copy.timeValue, { minutes: "-" }))
+          : fmt(copy.timeValue, { minutes }),
+    },
   ]
   return (
     <>
@@ -76,7 +87,7 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
           testId: "backup-continue",
         }}
       >
-        {facts.length > 0 && <FactBox facts={facts} />}
+        <FactBox facts={facts} />
         {/* Above the steps, so it shows without scrolling. */}
         {links > 0 && (
           <InfoBox title={links === 1 ? copy.links.one : fmt(copy.links.many, { count: links })}>

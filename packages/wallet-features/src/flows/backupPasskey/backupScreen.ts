@@ -293,16 +293,13 @@ export type BackupScreen =
    * the key list, which waits on the read.
    */
   | { id: "loading"; rotation: boolean; cancelled?: boolean }
-  /** A1: the key list and its add, with what the add costs and takes once read. */
+  /** A1: the key list and its add. */
   | {
       id: "keys"
       keys: readonly BackupKey[]
       /** How many keys the chain lists, rows that did not decode included. */
       count: number
       add: BackupAddState
-      cost?: IntroCost
-      /** In seconds, once the release is read. */
-      eta?: number
       place?: BackupAddOptions
       device?: BackupDevice
       busy: boolean
@@ -522,7 +519,10 @@ const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
   "installed",
 ])
 
-/** Whether the add's time shows: on the key list's add, a start screen, the pay step or the wait after paying. */
+/**
+ * Whether the add's time is read: from the key list's add, ahead of the start screen that shows it,
+ * and on the pay step or the wait after paying.
+ */
 export const timeShows = (
   input: Pick<BackupScreenInput, "addable" | "keys" | "saved">,
 ): boolean => {
@@ -574,22 +574,12 @@ function startScreen(
   const add = addState(input, keys)
   const device = input.entry?.device
   const place = placeOf(input)
-  const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
-  const tip = facts ? openingTip(input, facts) : 0n
-  const cost: IntroCost | undefined = facts?.quote && {
-    funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
-    fixed: facts.quote.fixed,
-  }
-  const etas = addEtas(input)
-  const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
   if (input.start === undefined || add.kind === "none" || add.kind === "checking")
     return {
       id: "keys",
       keys: rowsOf(keys),
       count: typeof keys === "object" ? keys.count : 0,
       add,
-      ...(cost && { cost }),
-      ...(eta !== undefined && { eta }),
       ...(place && { place }),
       ...(device && { device }),
       busy: input.busy,
@@ -605,6 +595,14 @@ function startScreen(
   const opened = input.entry?.place?.selected
   if (input.start === "place" && place && opened)
     return { id: "place", place, opened, ...(device && { device }), busy: input.busy }
+  const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
+  const tip = facts ? openingTip(input, facts) : 0n
+  const cost: IntroCost | undefined = facts?.quote && {
+    funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
+    fixed: facts.quote.fixed,
+  }
+  const etas = addEtas(input)
+  const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
   return {
     id: "intro",
     links: add.links,

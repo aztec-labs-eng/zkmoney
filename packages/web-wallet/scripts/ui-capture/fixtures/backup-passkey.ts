@@ -160,6 +160,7 @@ const SHORT_WITHDRAWING = entry({
 const fitsUntipped = (amount: bigint) => amount <= FUNDING
 const TIP_SHORT = entry({ facts: { ...FACTS, fits: fitsUntipped } })
 const NO_ROUTE = entry({ facts: { ...FACTS, routeLive: false } })
+const { quote: _quote, ...UNQUOTED } = FACTS
 /** A one-key account that may start an add. */
 const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput> => ({
   saved: null,
@@ -390,6 +391,12 @@ export const BACKUP_FIXTURES = {
     screen: "intro",
     keys: [SIGN_UP],
     input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER, entry: TIP_SHORT }),
+  },
+  // A2 while the add's cost and time are still read.
+  "intro-reading": {
+    screen: "intro",
+    keys: [SIGN_UP],
+    input: start({ start: "intro", release: undefined, entry: entry({ facts: UNQUOTED }) }),
   },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
   // B1-B4

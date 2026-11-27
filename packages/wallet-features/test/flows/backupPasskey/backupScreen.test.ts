@@ -924,7 +924,7 @@ describe("selectBackupScreen, the add", () => {
     })
   })
 
-  it("quotes the add's cost and time on A1 and A2 at the speed the pay step opens on", () => {
+  it("quotes the add's cost and time on A2 at the speed the pay step opens on, and not on A1", () => {
     const quote = { total: (6n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 10n }
     const funding = { sent: 2n * DAI, credited: (14n * DAI) / 10n }
     const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
@@ -946,11 +946,10 @@ describe("selectBackupScreen, the add", () => {
       eta: 120 + 180 + TAIL,
       cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
     })
-    expect(intro({ release: RELEASE, offer, start: undefined })).toMatchObject({
-      id: "keys",
-      eta: 120 + 180 + TAIL,
-      cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
-    })
+    const keys = intro({ release: RELEASE, offer, start: undefined })
+    expect(keys).toMatchObject({ id: "keys" })
+    expect(keys).not.toHaveProperty("eta")
+    expect(keys).not.toHaveProperty("cost")
     const standard = { eta: 120 + 600 + TAIL, cost }
     expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
       standard,
