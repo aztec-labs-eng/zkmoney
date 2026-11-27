@@ -16,7 +16,6 @@ export default {
   chooseOwnFree: "Choose your own for free",
   chooseOwnPaid: "Choose your own · {price}",
   // Proposed copy, pending review: a past user's free tag is picked, so another costs the price.
-  chooseAnotherPaid: "Choose another · {price}",
   addPasskey: "Add passkey",
   // Proposed copy, pending review: the backup row before a backup exists, and its button.
   backupMissing: "Not added",

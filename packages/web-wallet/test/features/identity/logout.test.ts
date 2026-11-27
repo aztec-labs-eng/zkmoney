@@ -69,6 +69,18 @@ describe("logout", () => {
     expect(createSignupStash(tabStash).state.get()).toEqual(page.signup.state.get())
   })
 
+  it("forgets a past user's check, so the next signup is not shown as verified", async () => {
+    await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
+    page.pastUser.setVerified({
+      account: "0xa",
+      proof: "0x01",
+      publicInputs: ["0x01", "0x02", "0x03", "0x04"],
+      tag: "picked",
+    })
+    await logout(page, stopPxe)
+    expect(page.pastUser.state.get().verified).toBeUndefined()
+  })
+
   it("keeps a session for every read until the page leaves", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa" })
     const open = openTestSession()

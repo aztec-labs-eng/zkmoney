@@ -59,7 +59,7 @@ export function pastUserReducer(state: PastUserState, event: PastUserEvent): Pas
 
 /**
  * A past user verified before any passkey: the old wallet and its owner-less proof, kept for the tab
- * until a grant spends it. `tag` is the tag the grant went to.
+ * until a sign-out. `tag` is the tag picked for it, which the claim's grant spends it on.
  */
 export interface PastUserVerified extends PastUserProof {
   account: Hex

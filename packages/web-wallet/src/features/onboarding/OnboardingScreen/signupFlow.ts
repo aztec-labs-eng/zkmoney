@@ -124,7 +124,12 @@ import { expectsEarned, hasDepositAdmission } from "../../registration/admission
 import { labelSessionPasskey } from "../../registration/chooseOwnName"
 import { forceRegistrationTick } from "../renewQuote"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
-import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
+import {
+  grantPastUser,
+  PastUserAlreadyUsedError,
+  PastUserNameTakenError,
+  type PastUserProof,
+} from "../../registration/pastUserClaim"
 import {
   commitRegistrationProverTip,
   feeField,
@@ -719,21 +724,16 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     void createAccountStep()
   }
 
-  /** The visitor's own tag: free when a past user's proof earns its grant, else paid. */
+  /**
+   * The visitor's own tag: free for a past user, else paid. A past user's proof earns its grant only
+   * at the claim, so every pick before it stays free.
+   */
   const pickOwnTag = async (name: string) => {
     const verified = pastUser.state.get().verified
-    const free = verified !== undefined && verified.tag === undefined
+    const free = verified !== undefined
     if (free) {
-      try {
-        signup.stashDrawnGrant(name, await grantPastUser(session.page, verified, name))
-      } catch (err) {
-        // A spent proof never earns a grant: the pick falls back to the paid price.
-        if (!(err instanceof PastUserAlreadyUsedError)) throw err
-        pastUser.claimedAtGrant()
-        return
-      }
       pastUser.setVerified({ ...verified, tag: name })
-      // The drawn tag's grant is gone: the pick is what a reload resumes.
+      // The pick is what a reload resumes.
       signup.setDrawnOffer(name)
     }
     choose({ tag: name, route: free ? "past_user" : "paid" }, name)
@@ -1188,6 +1188,16 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     })
   }
 
+  /** Spends a past user's proof on the tag being claimed; a taken tag is refused before it burns. */
+  const earnPastUserGrant = async (verified: PastUserProof, tag: string) => {
+    try {
+      return await grantPastUser(session.page, verified, tag)
+    } catch (err) {
+      if (err instanceof PastUserNameTakenError) throw new NameTakenError("registered", tag)
+      throw err
+    }
+  }
+
   /** Claims the tag in the session the keys were handed to, then routes the outcome. */
   const claimAndApply = async (
     keys: OnboardingKeys,
@@ -1205,6 +1215,9 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     handOff(keys)
     const { handle } = s()
     const tag = replacing?.refunded?.tag ?? replacing?.replaced?.tag ?? handle
+    const verified = pastUser.state.get().verified
+    if (route === "past_user" && verified && !signup.grantToken(tag))
+      signup.stashDrawnGrant(tag, await earnPastUserGrant(verified, tag))
     const outcome = await io.claimTag(
       session,
       tag,
@@ -1382,6 +1395,14 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
 
   /** A refused name goes back to the field with the reason, keys still in hand. */
   const steerAfterNameRefusal = (err: unknown): boolean => {
+    if (err instanceof PastUserAlreadyUsedError) {
+      markAttempts("superseded")
+      // The proof was spent before: the pick stays at the paid price, and the check says why.
+      choose({ tag: s().handle, route: "paid" })
+      pastUser.claimedAtGrant()
+      steerToInvite()
+      return true
+    }
     if (!(err instanceof NameTakenError)) return false
     markAttempts("superseded")
     // The name is gone: the draft reopens the choice, with the refusal, for the account kept.

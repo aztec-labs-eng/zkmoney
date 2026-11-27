@@ -105,21 +105,16 @@ function ActivationSteps(props: {
               {fmt(copy.tag, { tag: props.tag })}
             </span>
           </h2>
-          {(props.verified || props.tagActions) && (
-            <span className="ww-activation__tag-actions">
-              {props.verified && (
-                <span
-                  className="ww-activation__verified"
-                  data-testid="activation-past-user-verified"
-                >
-                  <Icon name="check-circle" size={14} />
-                  {copy.pastUser.verifiedTitle}
-                </span>
-              )}
-              {props.tagActions}
-            </span>
+          {props.tagActions && (
+            <span className="ww-activation__tag-actions">{props.tagActions}</span>
           )}
         </div>
+        {props.verified && (
+          <span className="ww-activation__verified" data-testid="activation-past-user-verified">
+            <Icon name="check-circle" size={14} />
+            {copy.pastUser.verifiedTitle}
+          </span>
+        )}
         <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
       </header>
       <div className="ww-activation__list">
@@ -199,41 +194,33 @@ function StepHero(props: {
 function TagActions(props: {
   tag: string
   free: boolean
-  /** A past user's free pick is spent on the current tag: another one is paid. */
-  spent: boolean
   onChooseOwn: () => void
-  /** Absent once a re-roll would forfeit a past user's spent grant. */
-  onReroll?: () => Promise<void>
+  onReroll: () => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
-  const reroll = props.onReroll
   return (
     <>
-      {reroll && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-activation__chip"
-          data-testid="activation-reroll-tag"
-          aria-label={fmt(copy.rerollLabel, { tag: props.tag })}
-          disabled={busy}
-          onClick={() => {
-            setBusy(true)
-            void reroll().finally(() => setBusy(false))
-          }}
-        >
-          <Icon name="refresh" size={12} />
-          {copy.reroll}
-        </button>
-      )}
+      <button
+        type="button"
+        className="zkm-btn-reset ww-activation__chip"
+        data-testid="activation-reroll-tag"
+        aria-label={fmt(copy.rerollLabel, { tag: props.tag })}
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          void props.onReroll().finally(() => setBusy(false))
+        }}
+      >
+        <Icon name="refresh" size={12} />
+        {copy.reroll}
+      </button>
       <button
         type="button"
         className="zkm-btn-reset ww-activation__chip"
         data-testid="activation-choose-own"
         onClick={props.onChooseOwn}
       >
-        {props.free
-          ? copy.chooseOwnFree
-          : fmt(props.spent ? copy.chooseAnotherPaid : copy.chooseOwnPaid, { price: PAY_PRICE })}
+        {props.free ? copy.chooseOwnFree : fmt(copy.chooseOwnPaid, { price: PAY_PRICE })}
       </button>
     </>
   )
@@ -387,16 +374,11 @@ export function ActivationDraft(props: {
   const root = saved.root ?? props.madePasskey
   const backup = saved.backup ?? props.madeBackup
   const verifying = useStore(pastUser.state, (s) => s.open)
-  // Verified and not yet spent: the own tag is free.
+  // A past user's proof is spent only at the claim, so every pick before it is free.
   const verified = useStore(pastUser.state, (s) => s.verified)
-  const free = verified !== undefined && verified.tag === undefined
-  // A chosen name is paid unless it is the drawn one kept, or this past user's proof earned it.
-  const earned =
-    free ||
-    props.chosen === props.drawn ||
-    (verified !== undefined && verified.tag === props.chosen)
-  // A past user's free pick spent their proof: a re-roll would lose it for good.
-  const pastUserPick = props.chosen !== undefined && verified?.tag === props.chosen
+  const free = verified !== undefined
+  // A chosen name is paid unless it is the drawn one kept, or a past user's.
+  const earned = free || props.chosen === props.drawn
   const tag = props.chosen ?? props.drawn
   const steps = activationSteps({ account: root !== undefined, deposited: false })
   const deposit = depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT)
@@ -413,9 +395,8 @@ export function ActivationDraft(props: {
         <TagActions
           tag={tag}
           free={free}
-          spent={pastUserPick}
           onChooseOwn={props.onChooseOwn}
-          onReroll={pastUserPick ? undefined : props.onReroll}
+          onReroll={props.onReroll}
         />
       }
       steps={steps}

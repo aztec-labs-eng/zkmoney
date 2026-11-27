@@ -859,8 +859,9 @@
     background: rgba(var(--ink-rgb), 0.18);
   }
 }
-/* A past user's checked-out wallet, beside the tag. */
+/* A past user's checked-out wallet, under the tag. */
 .ww-activation__verified {
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 4px;

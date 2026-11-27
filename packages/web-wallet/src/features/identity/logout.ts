@@ -14,6 +14,7 @@ type LeavingPage = {
   leaving: Store<Leaving>
   pace: Pick<Pace, "wait">
   signup: { clear(): void }
+  pastUser: { setVerified(verified: undefined): void }
 }
 
 /** Stops the page's PXE, if it booted. */
@@ -43,6 +44,7 @@ export async function logout(
     return
   }
   page.signup.clear()
+  page.pastUser.setVerified(undefined)
   // Before the PXE stops: a task that ran against a stopped PXE would fail and save a backoff.
   stopSession()
   await leave(page, stopPxe)
