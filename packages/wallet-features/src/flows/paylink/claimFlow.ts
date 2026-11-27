@@ -14,7 +14,7 @@ import {
   GoogleSignInCancelled,
   type Page,
   type PageChainCore,
-  type ReadonlyStore,
+  type ChainClock,
   type Session,
   subscribeToChainSeconds,
   type WalletPlatform,
@@ -98,7 +98,7 @@ export type ClaimFlowSession = Session &
       LinkPage &
       Pick<Page, "platform"> & {
         chain: Pick<PageChainCore, "resolveTag">
-        chainClock: ReadonlyStore<number | undefined>
+        chainClock: ChainClock
       }
   }
 
