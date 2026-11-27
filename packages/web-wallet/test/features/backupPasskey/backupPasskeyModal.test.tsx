@@ -496,6 +496,26 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
   })
 
+  it.each([
+    [
+      "Unavailable",
+      "backup-unavailable-close",
+      () => (h.facts = { ...FACTS, routeLive: false, quote: undefined }),
+    ],
+    [
+      "First passkey",
+      "backup-first-passkey-close",
+      () => h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) }),
+    ],
+    ["the add's read failure", "backup-entry-close", () => (h.facts = "unreadable")],
+  ])("closes the sheet from %s's Close", async (_, close, hold) => {
+    hold()
+    await mount()
+    await walkTo("intro")
+    await act(async () => byTestId(close)!.click())
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
     // The publish, the funding and two moves.
     setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } })
@@ -873,22 +893,21 @@ describe("the Passkeys sheet's sign-out", () => {
     const prompt = () => document.querySelector('[aria-label="Log out"]')
     expect(prompt()).not.toBeNull()
     expect(panel()).toBeNull()
-    // Cancel goes back to B4, and B4's Close back to the step it was raised over.
+    // Cancel goes back to B4, whose Close leaves as the close button does: asking, over a saved add.
     const cancel = [...prompt()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")
     await act(async () => cancel!.click())
     await flush()
     expect(prompt()).toBeNull()
     expect(signOut()).not.toBeNull()
-    const close = [...container.querySelectorAll("button")].find((b) => b.textContent === "Close")
-    await act(async () => close!.click())
+    await act(async () => byTestId("backup-first-passkey-close")!.click())
     await flush()
-    expect(approveButton()).not.toBeNull()
+    expect(byTestId("backup-leave-confirm")).not.toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 })
 
 describe("the network's sheet raised over a step", () => {
-  it("closes back to the step a missing route stopped", async () => {
+  it("leaves the sheet as the close button does, asking first over a saved add", async () => {
     await rotations.put(createdRecord())
     const flow = makeFlowDeps({ store: rotations }).deps
     vi.mocked(flow.prepare).mockRejectedValueOnce(new RotationRouteNotLiveError("off"))
@@ -903,7 +922,9 @@ describe("the network's sheet raised over a step", () => {
     )
     await act(async () => close!.click())
     await flush()
-    expect(approveButton()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    await act(async () => byTestId("backup-leave-confirm")!.click())
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 

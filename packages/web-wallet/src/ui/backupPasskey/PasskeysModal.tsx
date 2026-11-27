@@ -270,7 +270,7 @@ export function PasskeysModal({
             {...(refreshing && { refreshing })}
             {...(onAction && { onAction })}
             onReadKeys={readAgain}
-            onClose={onClose}
+            onClose={close}
             finish={finish}
             {...(from && { from })}
           />

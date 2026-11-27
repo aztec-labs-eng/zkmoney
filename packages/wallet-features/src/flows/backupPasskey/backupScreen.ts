@@ -450,7 +450,7 @@ export interface BackupActions {
   retryRead(read: BackupRead): void
   /** Opens what clears an entry block. */
   act?(action: EntryAction): void
-  /** Closes the sheet; the add goes on without it. */
+  /** Leaves the sheet as its close button does: the add goes on without it. */
   close?(): void
 }
 
