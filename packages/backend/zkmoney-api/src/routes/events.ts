@@ -85,6 +85,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   // phases, failures and exits, and the funds found at the account's earlier address.
   "backup_sheet_opened",
   "backup_add_tapped",
+  "backup_add_checked",
   "backup_intro_answered",
   "backup_place_chosen",
   "backup_pay_submitted",
@@ -325,7 +326,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   attention: enumOf("stranded", "route", "corrupt", "move"),
   // migration_started: the batch approvals the upgrade asks for.
   batches: INT,
-  // backup_add_tapped / backup_block_action: what holds a blocked backup back.
+  // backup_add_checked / backup_block_action: what holds a blocked backup back.
   block: enumOf(
     "first_passkey",
     "registered",
@@ -340,7 +341,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "synced",
     "uses",
   ),
-  // backup_add_tapped: how many things hold a blocked backup back.
+  // backup_add_checked: how many things hold a blocked backup back.
   blocks: enumOf("1", "2", "3+"),
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
@@ -494,7 +495,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   duration_ms: INT,
   deposit_intent: BOOL,
   enclave_ms: INT,
-  // backup_add_tapped: the backup screen the add was tapped on.
+  // backup_add_checked: what a tap of the add found: ready, or the sheet that holds it.
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
   // backup_intro_answered: the most the add takes from paying, once read.
   eta: enumOf("<5m", "<15m", "<30m", ">=30m"),
@@ -591,7 +592,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
-  // backup_add_tapped: the open payment links when the add was tapped.
+  // backup_add_checked: on a ready add, the open paylinks it takes back.
   links: enumOf("0", "1", "2+"),
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
   method: enumOf("picker", "existing", "fresh", "etherfi"),
