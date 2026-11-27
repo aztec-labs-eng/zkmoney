@@ -125,8 +125,3 @@ output "tag_redirect_distribution_domain" {
   description = "Wildcard tag-redirect CloudFront domain — null outside prod."
   value       = module.app_tier.tag_redirect_distribution_domain
 }
-
-output "cloud_console_reader" {
-  description = "cloud-console reader role, parameter, key and console registry fields. Null while this tier has no reader."
-  value       = module.app_tier.cloud_console_reader
-}
