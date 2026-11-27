@@ -132,7 +132,7 @@ import {
   upgradeProgress,
   upgradeSteps,
 } from "@obsidion/wallet-features/cutover/upgradeProgress"
-import { WINDOW_ENDS } from "../../../upgradeFreeze"
+import { WINDOW_ENDS } from "../../withdraw/upgradeWindow"
 import { useBackGuard } from "../../../platform/backGuard"
 import { useHaltReport } from "../haltReport"
 import {
