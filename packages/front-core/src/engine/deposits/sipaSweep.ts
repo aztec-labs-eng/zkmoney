@@ -25,6 +25,7 @@ import {
   classifyPortalCapError,
   OxideSipaIntent,
   SELF_BROADCAST_RESWEEPABLE,
+  isIntentDeployArgs,
   sipaFactoryOf,
   type PortalCapErrorKind,
   type SipaSweepDeployArgs,
@@ -118,10 +119,10 @@ export function revertedSweepError(
 export interface SweepManifest {
   /** The deposit factory. */
   sipaFactory: Address
-  /** The deployment's ForwardingTable: part of the CREATE2 preimage, and its rows route the sweep. */
+  /** The deployment's ForwardingTable: its rows route the sweep. */
   forwardingTable: Address
   portal: Address
-  /** Part of the CREATE2 preimage. */
+  /** Part of an intent-factory or legacy SIPA's CREATE2 preimage. */
   rollupVersion: bigint
   token: Address
 }
@@ -129,7 +130,7 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
-  /** The deposit implementation new SIPAs clone (`SIPAFactory.implementationFor`). */
+  /** The implementation the deposit factory clones for new SIPAs. */
   implementation: Address
   /** The row portal's `TX_AMOUNT_CAP()`. */
   txAmountCap: bigint
@@ -327,7 +328,7 @@ export function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployA
   }
   const recoveryCommitment = Fr.fromString(args.recoveryCommitment)
   return (
-    "forwardingTable" in args
+    isIntentDeployArgs(args)
       ? computeIntentSIPAAddress({
           ...common,
           recoveryCommitment,

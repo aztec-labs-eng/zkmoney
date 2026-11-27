@@ -32,14 +32,14 @@ const TOKEN = addr(0xd4)
 const TARGET = addr(0xee)
 
 /** A rotation whose deploy args commit to `committed` with its own salt. */
-function rotationFor(committed: Address, typed = false) {
+function rotationFor(committed: Address, { perType = false } = {}) {
   const salt = Fr.random()
   const { rollupVersion, forwardingTable, ...args } = storedRotation().deployArgs
   return storedRotation({
     sharedSecretSalt: salt.toString() as Hex,
     deployArgs: {
       ...args,
-      ...(typed ? {} : { rollupVersion, forwardingTable }),
+      ...(perType ? {} : { rollupVersion, forwardingTable }),
       recoveryCommitment: deriveRecoveryCommitment(
         salt,
         EthAddress.fromString(committed),
@@ -106,7 +106,7 @@ describe("rotationDepositOrigin", () => {
   })
 
   it("deploys a per-type rotation through the add-passkey factory of its implementation", async () => {
-    const rotation = rotationFor(storedRotation().owner, true)
+    const rotation = rotationFor(storedRotation().owner, { perType: true })
     const { run, sendTransaction } = recover(rotation)
     expect(await run).toBe(word(0xab))
     const [, data] = sendTransaction.mock.calls[0]!

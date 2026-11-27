@@ -27,7 +27,6 @@ export const IntentSIPAFactoryAbi = parseAbi([
   'function deploySIPA(address implementation, bytes32 intentHash, bytes32 recoveryCommitment, uint256 rollupVersion, bool resweepable, address table) returns (address)',
   'function predictSIPA(address implementation, bytes32 intentHash, bytes32 recoveryCommitment, uint256 rollupVersion, bool resweepable, address table) view returns (address)',
   'function implementationFor(uint8 intent) view returns (address implementation)',
-  'function intentOf(address implementation) view returns (uint8 intent)',
   'function sipaIntentOf(address clone) view returns (uint8)',
   'function cloneImplementation(address clone) view returns (address implementation)',
   'function approvedTable(address table) view returns (bool approved)',
@@ -49,7 +48,7 @@ export const IntentForwardingTableAbi = parseAbi([
   'function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
 ]);
 
-/** The creation args of an intent-factory SIPA. `implementation` is the intent type. */
+/** The creation args of an intent-factory SIPA. */
 export interface IntentSipaDeployArgs {
   implementation: Address;
   intentHash: Hex;
@@ -86,20 +85,6 @@ export async function readIntentSIPAImplementation(
     functionName: 'implementationFor',
     args: [intent],
   });
-}
-
-/** The intent `implementation` is blessed as, or `None`. Blessing is add-only. */
-export async function readBlessedIntent(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  implementation: Address,
-): Promise<SipaIntent> {
-  return (await publicClient.readContract({
-    address: sipaFactory,
-    abi: IntentSIPAFactoryAbi,
-    functionName: 'intentOf',
-    args: [implementation],
-  })) as SipaIntent;
 }
 
 export async function predictIntentSIPA(

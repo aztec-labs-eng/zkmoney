@@ -1,6 +1,6 @@
 import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
 import type { SIPADepositPhase } from "@obsidion/core/types"
-import type { SipaSweepDeployArgs } from "@obsidion/sdk"
+import { isIntentDeployArgs, type SipaSweepDeployArgs } from "@obsidion/sdk"
 import type { Database, Reads, Write } from "../store/database"
 import { WalletError, type Failure } from "../errors"
 import {
@@ -99,8 +99,7 @@ export function sipaOriginOf(
       recoveryAddress: args.recoveryAddress,
     }
   }
-  const forwardingTable =
-    "forwardingTable" in args ? args.forwardingTable : recovery.forwardingTable
+  const forwardingTable = isIntentDeployArgs(args) ? args.forwardingTable : recovery.forwardingTable
   if (!forwardingTable) throw new WalletError("invariant", "a SIPA origin with no forwarding table")
   const account = {
     ...common,

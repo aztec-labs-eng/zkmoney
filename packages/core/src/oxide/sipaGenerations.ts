@@ -27,10 +27,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+const TYPE_FACTORIES: readonly Field[] = [
+  "depositSIPAFactory",
+  "registrationSIPAFactory",
+  "addPasskeySIPAFactory",
+]
+
+/** A set with the intent factory has no per-type factories, whatever a revision left in `state`. */
 function generationOf(state: State): SipaGeneration | undefined {
   if (!state.sipaFactory && !state.depositSIPAFactory) return undefined
   const generation: SipaGeneration = {}
-  for (const field of FIELDS) if (state[field]) generation[field] = state[field]
+  for (const field of FIELDS) {
+    if (state.sipaFactory && TYPE_FACTORIES.includes(field)) continue
+    if (state[field]) generation[field] = state[field]
+  }
   return generation
 }
 
@@ -49,7 +59,7 @@ export function sipaFactoryFor(
 }
 
 /** Every factory of `generation`. */
-export function sipaFactoriesOf(generation: SipaGeneration): string[] {
+function sipaFactoriesOf(generation: SipaGeneration): string[] {
   return [
     generation.sipaFactory,
     generation.depositSIPAFactory,

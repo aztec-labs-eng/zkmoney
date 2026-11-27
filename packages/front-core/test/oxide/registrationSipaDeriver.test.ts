@@ -102,13 +102,13 @@ describe("createRegistrationSipaDeriver", () => {
     })
   })
 
-  it("refuses the intent factory, whose registrations the controller no longer takes", () => {
+  it("refuses the intent factory, whose registrations the controller does not take", () => {
     const { registrationSIPAFactory: _, ...rest } = TUPLE
     const tuple = { ...rest, sipaFactory: TUPLE.registrationSIPAFactory } as OxideEnvTuple
     const env = oxideEnvFromTuple(tuple, ENV_OPTS)
     expect(() =>
       createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict }),
-    ).toThrow(/no registration SIPA factory/)
+    ).toThrow(/the deployment has the intent factory/)
   })
 
   it("refuses a deployment that names no table", () => {

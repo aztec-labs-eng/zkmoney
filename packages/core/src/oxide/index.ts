@@ -41,12 +41,7 @@ export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export * from "./profileHoldings.js"
-export {
-  sipaFactoriesOf,
-  sipaFactoryFor,
-  sipaGenerationOf,
-  sipaGenerations,
-} from "./sipaGenerations.js"
+export { sipaFactoryFor, sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)

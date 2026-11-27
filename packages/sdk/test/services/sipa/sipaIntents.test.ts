@@ -29,6 +29,7 @@ const DEPOSIT_IMPL = addr("de90")
 const ZERO = addr("")
 const TIP = 5n * 10n ** 17n
 const ONE_ETH = 10n ** 18n
+const INTENT_SET = { sipaFactory: FACTORY }
 
 type Config = [bigint, bigint, bigint]
 const CONFIG: Config = [TIP, 10_000n * ONE_ETH, ONE_ETH]
@@ -83,7 +84,6 @@ function fakeClient(
 }
 
 const client = (fake: ReturnType<typeof fakeClient>) => fake as unknown as PublicClient
-const INTENT_SET = { sipaFactory: FACTORY }
 
 describe("readSweepRouteLiveness", () => {
   it("names the first reason a deposit route is dead", async () => {

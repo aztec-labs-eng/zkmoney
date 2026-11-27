@@ -570,14 +570,6 @@ export * from "./registration.js"
 // The protocol constants that only zk.money's code reads, mirrored in Solidity and Noir.
 export * from "./zkMoneyConstants.js"
 
-/**
- * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
- * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the
- * first real funder the operator adds via `addBeneficiary`. Committed into the SIPA address and the
- * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
- */
-export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
-
 /** The L1 assets a swap-on-withdraw can deliver in place of DAI. */
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
 
