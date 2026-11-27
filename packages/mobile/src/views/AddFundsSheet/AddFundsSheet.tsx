@@ -2,18 +2,29 @@ import type { DepositToken, EngineFailure } from "@obsidion/mobile-engine/protoc
 import { useEffect, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import {
+  ChainIcon,
   Chip,
-  Disc,
+  CoinIcon,
   GradientSpinner,
   GroupLabel,
   ListRow,
+  Notice,
+  SearchField,
   Sheet,
   SheetHead,
+  Text,
+  TextButton,
   space,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { CONNECT_WALLET } from "../../logic/receive/receive"
+import {
+  CONNECT_WALLET,
+  NETWORKS,
+  OTHER_NETWORKS,
+  searchTokens,
+  type Network,
+} from "../../logic/receive/receive"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./AddFundsSheet.copy"
 
@@ -27,10 +38,14 @@ interface Props {
   onClose(): void
 }
 
-/** Add funds: the network, Ethereum alone, and the token a deposit address takes. */
+/** Add money: the network, and the token a deposit address on Ethereum takes. */
 export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose }: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
+  const [network, setNetwork] = useState<Network>("ethereum")
+  const [choosing, setChoosing] = useState(false)
+  const [query, setQuery] = useState("")
+  const [searching, setSearching] = useState(false)
   useEffect(() => {
     let current = true
     void engine.request("depositTokens", null).then((reply) => {
@@ -42,7 +57,12 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
       current = false
     }
   }, [engine])
-  // ponytail: no token search: the list holds a few tokens. Add it when the list outgrows a sheet.
+  const shown = tokens && searchTokens(tokens, query)
+  const name = copy.networks[network]
+  const pickNetwork = (next: Network) => {
+    setNetwork(next)
+    setChoosing(false)
+  }
   return (
     <Sheet onClose={onClose}>
       <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
@@ -51,17 +71,47 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
       )}
       <View style={styles.group}>
         <GroupLabel>{copy.network}</GroupLabel>
-        <ListRow leading={<Disc letter="E" tone="control" size={40} />} title={copy.ethereum} />
+        <ListRow leading={<ChainIcon chain={network} size={40} />} accessibilityLabel={name}>
+          <Text variant="label" style={styles.grow}>
+            {name}
+          </Text>
+          {OTHER_NETWORKS && (
+            <TextButton label={copy.change} onPress={() => setChoosing((open) => !open)} />
+          )}
+        </ListRow>
+        {choosing &&
+          NETWORKS.filter((n) => n !== network).map((n) => (
+            <ListRow
+              key={n}
+              leading={<ChainIcon chain={n} size={40} />}
+              title={copy.networks[n]}
+              onPress={() => pickNetwork(n)}
+            />
+          ))}
       </View>
+      <SearchField
+        value={query}
+        onChangeText={setQuery}
+        focused={searching}
+        onFocusChange={setSearching}
+        label={copy.search}
+        placeholder={copy.search}
+        clear={{ label: copy.clear, onPress: () => setQuery("") }}
+        alone
+      />
       <View style={styles.group}>
-        {tokens && <GroupLabel>{fill(copy.tokens, { count: String(tokens.length) })}</GroupLabel>}
-        {tokens?.map((token) => (
+        {shown && (
+          <GroupLabel>
+            {fill(copy.tokens, { network: name, count: String(shown.length) })}
+          </GroupLabel>
+        )}
+        {shown?.map((token) => (
           <ListRow
             key={token.address}
-            leading={<Disc letter={token.symbol.slice(0, 1)} tone="control" size={40} />}
-            title={token.symbol}
-            subtitle={copy.ethereum}
-            onPress={() => onPick(token)}
+            leading={<CoinIcon symbol={token.symbol} chain={network} />}
+            title={`${token.name} ${token.symbol}`}
+            subtitle={name}
+            onPress={network === "ethereum" ? () => onPick(token) : undefined}
           />
         ))}
         {!tokens && !failure && (
@@ -71,11 +121,20 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
         )}
         {failure && <FailureMessage failure={failure} />}
       </View>
+      {network !== "ethereum" && (
+        <Notice icon="info" tone="warn" title={fill(copy.walletOnly, { network: name })}>
+          <View style={styles.start}>
+            <TextButton label={copy.switchToEthereum} onPress={() => pickNetwork("ethereum")} />
+          </View>
+        </Notice>
+      )}
     </Sheet>
   )
 }
 
 const styles = StyleSheet.create({
   group: { gap: space[8] },
+  grow: { flex: 1 },
+  start: { alignSelf: "flex-start" },
   busy: { alignItems: "center", paddingVertical: space[24] },
 })

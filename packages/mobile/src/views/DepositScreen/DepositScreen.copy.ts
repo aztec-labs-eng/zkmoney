@@ -1,6 +1,6 @@
 /** `{symbol}` is a token's symbol, `{minutes}` whole minutes, `{sent}` and `{credited}` figures. */
 export const copy = {
-  title: "Add funds",
+  title: "Add money",
   back: "Back",
   code: "Deposit address",
   copy: "Copy address",

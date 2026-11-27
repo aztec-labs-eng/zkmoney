@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native"
 import {
   Button,
   Card,
+  CoinIcon,
   DetailRows,
   Disc,
   GradientSpinner,
@@ -58,7 +59,7 @@ function Step({ state, title, line }: { state: StepState; title: string; line?: 
   )
 }
 
-/** Add funds' deposit address for one token, and the deposit to it as it arrives. */
+/** Add money's deposit address for one token, and the deposit to it as it arrives. */
 export function DepositScreen({ engine, token, onBack }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
@@ -115,7 +116,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <View style={styles.hero}>
-        <Disc letter={token.symbol.slice(0, 1)} size={size.sheetAvatar} />
+        <CoinIcon symbol={token.symbol} chain="ethereum" size={size.sheetAvatar} />
         <Text variant="heading" align="center">
           {title}
         </Text>

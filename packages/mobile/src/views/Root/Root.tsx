@@ -104,7 +104,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [menu, setMenu] = useState(false)
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
-  /** Receive's sheet: who the funds come from, then Add funds' token. */
+  /** Receive's sheet: who the funds come from, then Add money's token. */
   const [receiving, setReceiving] = useState<"whom" | "addFunds">()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
