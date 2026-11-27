@@ -684,6 +684,7 @@ async function linkVoucher(
       { wallet: deps.wallet, contractService: deps.contractService, sponsor },
       params,
     )
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     uses = await withTimeout(read, timeoutMs)
   } catch (err) {
     throw new VoucherReadError(err)
@@ -703,6 +704,7 @@ export async function voucherAvailable(
   readAllowance = readClaimFpcAllowance,
 ): Promise<boolean> {
   try {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     return await withTimeout(
       (async () => {
         const deps = await readyPaylinkDeps(input)
@@ -939,6 +941,7 @@ export async function claimSponsoredLink(
       },
       (op) => {
         // From inside the gate: a background proof the claim waits out is not its preparation.
+        // eslint-disable-next-line local/timer-in-view -- ZKM-1942
         const prepare = deadline(
           CLAIM_PREPARE_TIMEOUT_MS,
           () =>
@@ -1290,6 +1293,7 @@ async function registrationPublish(
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS)
   } catch (err) {
     throw new RegistrationFundingError(
@@ -1361,6 +1365,7 @@ async function registrationPublish(
         release()
         if (!noted) throw err
         await noted
+        // eslint-disable-next-line local/timer-in-view -- ZKM-1942
         await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS).catch(
           // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           () => {},
@@ -2003,6 +2008,7 @@ async function verifiedSenderTag(
 ): Promise<string | undefined> {
   if (!tag || !from) return undefined
   try {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     const resolution = await withTimeout(
       page.chain.resolveTag(tag, { fresh: false, signIn: false }),
       SENDER_TAG_CHECK_TIMEOUT_MS,
@@ -2039,6 +2045,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
     // read cannot pin the screen's status check; without it the link shows as claimable now and
     // the contract still gates the claim.
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
     const { page } = deps.session
     const decimals = tokenDecimalsForNetwork(page.config.network)
