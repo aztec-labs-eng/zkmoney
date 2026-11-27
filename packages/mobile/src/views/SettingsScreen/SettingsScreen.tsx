@@ -10,6 +10,7 @@ import {
 } from "@obsidion/mobile-ds"
 import type { ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
+import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import { copy } from "./SettingsScreen.copy"
 
@@ -20,8 +21,9 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
- * Settings: the account's @tag, then the look, Hide balance, and what the app and the network are,
- * with the web's links, the Terms and the Privacy Policy.
+ * Settings: the account's @tag, then the look, Hide balance, whether Face ID or a fingerprint opens
+ * the wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
+ * Policy.
  */
 export function SettingsScreen({
   tag,
@@ -29,6 +31,9 @@ export function SettingsScreen({
   onLook,
   hidden,
   onHide,
+  unlock,
+  unlockOn,
+  onUnlock,
   network,
   app,
   pageBuild,
@@ -42,6 +47,11 @@ export function SettingsScreen({
   /** The balances are hidden, as Wallet's eye hides them. */
   hidden: boolean
   onHide(hide: boolean): void
+  /** How the phone checks its owner. Absent on a phone with no such sensor: no switch shows. */
+  unlock?: UnlockMethod
+  /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
+  unlockOn: boolean
+  onUnlock(on: boolean): void
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -83,8 +93,26 @@ export function SettingsScreen({
       </Section>
       <Section label={copy.privacy}>
         <SettingsGroup
-          rows={[{ kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide }]}
+          rows={[
+            { kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide },
+            ...(unlock
+              ? [
+                  {
+                    kind: "switch",
+                    label: copy.unlock[unlock.kind],
+                    on: unlock.ready && unlockOn,
+                    onChange: onUnlock,
+                    disabled: !unlock.ready,
+                  } as const,
+                ]
+              : []),
+          ]}
         />
+        {unlock && (
+          <Text variant="caption" tone="secondary">
+            {unlock.ready ? copy.unlockNote : copy.unlockSetUp[unlock.kind]}
+          </Text>
+        )}
       </Section>
       <Section label={copy.about}>
         <SettingsGroup

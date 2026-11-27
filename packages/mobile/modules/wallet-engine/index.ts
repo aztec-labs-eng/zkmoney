@@ -51,6 +51,30 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * (`WalletEnginePageNotLoaded`), or the page could not take the answer.
    */
   signInWithPasskey(credentialId: string | null): Promise<string | null>
+  /**
+   * Whether the phone keeps an account that opens with Face ID, Touch ID, or a fingerprint or face
+   * on Android: one a sign-in kept, for the faces and fingers set up then. Read at once, so the
+   * launch knows whether to show the passkey sheet. A false answer also deletes a key an earlier
+   * install left on iOS, or one the phone can't open now.
+   */
+  keepsAccount(): boolean
+  /**
+   * How the phone checks its owner, read at once: Face ID or Touch ID on iOS, `biometrics` on
+   * Android. `ready` when one is set up and the app may use it. Null with no such sensor.
+   */
+  unlockMethod(): { kind: "faceID" | "touchID" | "biometrics"; ready: boolean } | null
+  /**
+   * Asks for Face ID, Touch ID, or a fingerprint or face once the app is in front, then hands the
+   * account the phone kept to the page's `reopen`, once the page has loaded. `opened` carries the
+   * page's reply. `cancelled` when the person closed the check, `fallback` when they chose their
+   * passkey, `invalidated` when the key no longer opens and is gone, and `none` when the phone
+   * keeps none. The key goes from the Keychain or the Keystore to the page and never reaches
+   * JavaScript. Its passkey signs the account's payments from then on.
+   */
+  openKeptAccount(): Promise<
+    | { outcome: "opened"; reply: string }
+    | { outcome: "none" | "cancelled" | "fallback" | "invalidated" }
+  >
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")
