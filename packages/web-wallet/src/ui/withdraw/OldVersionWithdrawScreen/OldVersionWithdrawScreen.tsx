@@ -15,15 +15,15 @@ import {
 import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
-import { showReportableError } from "../../errors/errorModal"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../parts/format"
-import { useScreenedAddress } from "../parts/screening"
-import { isWalletRejection } from "../../session/l1Wallet"
-import { useL1Wallet } from "../../session/useL1Wallet"
-import { desktopBridgeChannel, injectedWalletChannel } from "../../session/l1ExitChannels"
+import { showReportableError } from "../../../errors/errorModal"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../parts/format"
+import { useScreenedAddress } from "../../parts/screening"
+import { isWalletRejection } from "../../../session/l1Wallet"
+import { useL1Wallet } from "../../../session/useL1Wallet"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../../session/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
@@ -49,18 +49,18 @@ import {
   withdrawingCopy,
 } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
-import { notifyIfArmed } from "../../platform/notify"
-import { TextButton } from "../cutover/parts"
-import { WINDOW_ENDS } from "../../upgradeFreeze"
-import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
-import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
+import { notifyIfArmed } from "../../../platform/notify"
+import { TextButton } from "../../cutover/parts"
+import { WINDOW_ENDS } from "../../../upgradeFreeze"
+import { DestinationSheet, ReviewSheet } from "../../cutover/withdrawSheets"
+import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "../withdrawScreens"
 import {
   zkMoneyExit,
   type AccountAmounts,
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
 } from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
-import { useSession } from "../../session/session"
+import { useSession } from "../../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
 const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({

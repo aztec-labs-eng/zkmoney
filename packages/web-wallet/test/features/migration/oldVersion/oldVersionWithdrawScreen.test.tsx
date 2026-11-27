@@ -87,7 +87,7 @@ const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = aw
 )
 const { shortL1Addr } = await import("../../../../src/ui/parts/format")
 const { OldVersionWithdrawScreen } = await import(
-  "../../../../src/ui/withdraw/OldVersionWithdrawScreen"
+  "../../../../src/ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen"
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`
