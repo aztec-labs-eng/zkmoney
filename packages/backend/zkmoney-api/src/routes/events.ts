@@ -908,17 +908,19 @@ export function sanitizeForwardedProps(
 }
 
 // Envelope grammars. The analytics id is a crypto.randomUUID() — anything else (including a 0x
-// address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
-// the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
+// address, which is hex too) forwards as "anonymous". The app version forwards only when it has a
+// declared version's shape (FORWARDED_APP_VERSION); platform is the closed client set.
 export const FORWARDED_DISTINCT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** The mobile app's wallet page, on each phone platform. */
+export const APP_PLATFORMS: ReadonlySet<string> = new Set(["ios", "android"])
+
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
   "marketing-web",
   "campaign-web",
-  "ios",
-  "android",
+  ...APP_PLATFORMS,
 ])
 
 export function forwardedDistinctId(sessionId: string | undefined): string {
@@ -926,17 +928,25 @@ export function forwardedDistinctId(sessionId: string | undefined): string {
 }
 
 /**
- * Exact allowlist of exported build identities (shared with the paylink forwarder): the values
- * our clients actually declare. Any other value — including the baked 40-hex commit SHA — drops:
- * shape rules can't tell a SHA from an unprefixed address, and even a truncated pass-through is a
- * chunked-exfiltration channel (five 8-hex events reassemble an address under one analytics id).
- * Build identity for deployed SHAs lives in Postgres only. Extend this set when a client ships a
- * new declared version.
+ * Exported build identities (shared with the paylink forwarder): `dev`, the campaign's `1`, and a
+ * semver release such as the mobile app's `0.0.1`, so a new release needs no change here. Any
+ * other value, including the baked 40-hex commit SHA, drops: shape rules can't tell a SHA from an
+ * unprefixed address, and a hex pass-through, even truncated, is a chunked-exfiltration channel
+ * (five 8-hex events reassemble an address under one analytics id). A release is digits only:
+ * three numbers and an optional alpha, beta or rc number, each of at most four digits, so no
+ * address or SHA fits that shape. Its at most 16 chosen digits are more than one forwarded int prop
+ * holds (below FORWARDED_INT_MAX, 13 digits), but a consented event can already carry every int
+ * prop in FORWARDED_PROPS, so a release gives a client no new kind of room. Build identity for
+ * deployed SHAs lives in Postgres only. The mobile app declares its release with its build number
+ * as build metadata (`0.0.1+202611271002`): the release forwards, and the build number stays in
+ * Postgres.
  */
-export const FORWARDED_APP_VERSIONS: ReadonlySet<string> = new Set(["dev", "1"])
+export const FORWARDED_APP_VERSION =
+  /^(?:dev|1|(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?)(?:\+\d{1,16})?)$/
 
 export function forwardedAppVersion(appVersion: string | undefined): string | undefined {
-  return appVersion && FORWARDED_APP_VERSIONS.has(appVersion) ? appVersion : undefined
+  const match = appVersion?.match(FORWARDED_APP_VERSION)
+  return match ? match[1] ?? match[0] : undefined
 }
 
 export function forwardedEnvelope(
@@ -970,8 +980,9 @@ export function viewerGeo(header: string | undefined): Record<string, string> {
 }
 
 /**
- * The envelope the wallet's consent-gated `fireEvent` sends. The API cannot see consent; the
- * wallet enforces it, and any client can send this shape.
+ * The envelope the wallet's consent-gated `fireEvent` sends, from the web wallet or the mobile
+ * app's wallet page. The API cannot see consent; the wallet enforces it, and any client can send
+ * this shape.
  */
 export function isConsentedWalletEvent(row: {
   event: string
@@ -981,7 +992,8 @@ export function isConsentedWalletEvent(row: {
 }): boolean {
   return (
     WALLET_USAGE_EVENTS.has(row.event) &&
-    row.platform === "web" &&
+    row.platform !== null &&
+    (row.platform === "web" || APP_PLATFORMS.has(row.platform)) &&
     row.session_id !== null &&
     FORWARDED_DISTINCT_ID.test(row.session_id) &&
     row.app_version !== null &&
@@ -1345,12 +1357,12 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
 
 /**
  * The fronts whose onboarding rows keep their platform: the wallet's signup front, and the mobile
- * app's wallet page on iOS and Android. Each keeps its build version in Postgres only.
+ * app's wallet page on iOS and Android. Each keeps its build version in Postgres; only the app's
+ * listed release also reaches PostHog.
  */
 export const ONBOARDING_PLATFORMS: ReadonlySet<string> = new Set([
   PASSKEY_SIGNUP_PLATFORM,
-  "ios",
-  "android",
+  ...APP_PLATFORMS,
 ])
 
 const OnboardingEventSchema = EventSchema.extend({
