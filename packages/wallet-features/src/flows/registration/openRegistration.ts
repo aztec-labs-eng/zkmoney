@@ -55,10 +55,11 @@ export function registrationDepositOwed(own: OpenRegistrationReads): boolean {
   return open?.stage !== undefined && depositOwed(open.stage)
 }
 
-/** `registrationDepositOwed`, kept current. */
+/** `registrationDepositOwed`, kept current: false until the registrations load. */
 export const registrationOwed = (own: OpenRegistrationReads): ReadonlyStore<boolean> =>
-  derived([own.registrations.view, own.sipaDeposits.view, own.withdrawals.list, own.identity], () =>
-    registrationDepositOwed(own),
+  derived(
+    [own.registrations.view, own.sipaDeposits.view, own.withdrawals.list, own.identity],
+    ({ loaded, failed }) => (loaded || failed) && registrationDepositOwed(own),
   )
 
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */

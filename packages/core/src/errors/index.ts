@@ -47,8 +47,6 @@ export type ErrorCode =
    * tag the registry doesn't know is not a mismatch.
    */
   | "connect.tagMismatch"
-  /** A scan arrived while another was still running. */
-  | "connect.scanInFlight"
   | "request.undelivered"
   | "messaging.anotherTab"
   | "messaging.unsupported"
