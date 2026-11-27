@@ -26,10 +26,9 @@ export default {
     body: "Once your backup is set up, create new ones.",
   },
   links: {
-    one: "Your open payment link will be cancelled",
-    oneDetail: "Its funds move with your balance.",
-    many: "Your {count} open payment links will be cancelled",
-    manyDetail: "Their funds move with your balance.",
+    one: "Your open paylink will be cancelled",
+    many: "Your open paylinks will be cancelled",
+    detail: "The money goes back to your balance.",
   },
   // Opens the picker.
   choose: "Choose where to save it",

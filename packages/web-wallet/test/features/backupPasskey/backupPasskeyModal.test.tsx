@@ -550,11 +550,11 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
   })
 
-  it("says the add cancels the open payment links, and counts their refunds against the allowance", async () => {
+  it("says the add cancels the open paylinks, and counts their refunds against the allowance", async () => {
     h.facts = { ...FACTS, links: 2 }
     await mount()
     await walkTo("intro")
-    expect(text()).toContain(fmt(introCopy.links.many, { count: 2 }))
+    expect(text()).toContain(introCopy.links.many)
     await act(async () => root.unmount())
     container.remove()
     // The publish, the funding, two refunds and two moves: one more than five uses.
