@@ -120,7 +120,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
             title={copy.scan}
             lead={engine.demo ? copy.demo.payFrom : copy.payFrom}
           />
-          {failure && <FailureMessage failure={failure} />}
+          {failure && <FailureMessage failure={failure} reports={engine.reports} />}
           <View style={styles.foot}>
             <View style={styles.half}>
               <Button

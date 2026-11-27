@@ -10,7 +10,9 @@ import {
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./PaymentNotice.copy"
 
 interface Props {
@@ -19,6 +21,8 @@ interface Props {
   activity?: EngineActivity
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
+  /** The failures the person reported, for Report under a payment that failed. */
+  reports: Reports
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
 }
@@ -27,7 +31,7 @@ interface Props {
  * Wallet's notice on the payment it carries once the pay sheet closed: the beat while the page
  * proves and sends, and a few seconds of "Sent" once the node has it.
  */
-export function PaymentNotice({ payment, activity, paused, onRetry }: Props) {
+export function PaymentNotice({ payment, activity, paused, reports, onRetry }: Props) {
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
   const notice = paymentNotice(payment, activity, paused, now)
   const words = notice && wordsOf(notice)
@@ -55,6 +59,9 @@ export function PaymentNotice({ payment, activity, paused, onRetry }: Props) {
               onRetry(notice.tag ? { kind: "tag", tag: notice.tag } : { kind: "link" })
             }
           />
+          {payment?.step === "failed" && (
+            <ReportAction failure={payment.failure} title={words.title} reports={reports} />
+          )}
         </Notice>
       )
     case "unconfirmed":

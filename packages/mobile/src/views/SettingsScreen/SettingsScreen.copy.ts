@@ -11,6 +11,7 @@ export const copy = {
   backgrounds: { flat: "Flat", film: "Film", fine: "Fine" } satisfies Record<Background, string>,
   privacy: "Privacy",
   hideBalance: "Hide balance",
+  usageData: "Share usage data",
   about: "About",
   network: "Network",
   version: "Version",
