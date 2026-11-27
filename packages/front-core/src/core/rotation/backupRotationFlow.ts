@@ -970,10 +970,26 @@ async function sendAuth(
   }
 }
 
-/** The node refused the transaction outright: it never entered the mempool, and never will. */
-function nodeRejected(err: unknown): boolean {
-  for (let e = err; e instanceof Error; e = e.cause) if (e instanceof TxRejectedError) return true
-  return false
+/** The node's refusal of the transaction outright: it never entered the mempool, and never will. */
+function nodeRefusal(err: unknown): TxRejectedError | undefined {
+  for (let e = err; e instanceof Error; e = e.cause) if (e instanceof TxRejectedError) return e
+  return undefined
+}
+
+/**
+ * Whether a send's refusal stops the move: the node refused it for a reason no new proof clears,
+ * so sending it again would be refused again. It is logged under its code, and the move waits for
+ * the user's retry.
+ */
+async function refusedForGood(refusal: TxRejectedError | undefined): Promise<boolean> {
+  if (!refusal || refusal.retryable) return false
+  await bestEffort(
+    "backupPasskey.sendRefused",
+    Promise.reject(
+      new WalletError("backupPasskey.sendRefused", refusal.reasons.join(", "), { cause: refusal }),
+    ),
+  )
+  return true
 }
 
 /**
@@ -1173,7 +1189,6 @@ async function sendNextChunk(
     sent = txHash as Hex
   }
   let withdrawn = false
-  let rejected = false
   try {
     if (auth) await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, undefined, auth)
     else await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, signal)
@@ -1181,7 +1196,7 @@ async function sendNextChunk(
     // The screen the tap came from closed before the passkey answered: the chunk waits for the next tap.
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
-    rejected = sent !== undefined && nodeRejected(err)
+    const refusal = sent === undefined ? undefined : nodeRefusal(err)
     const spent = spentCover(auth, err)
     const envelope = isSpendEnvelopeRefusal(err)
     // A chunk that got its hash is past the claim; the write over it declines, unless the node
@@ -1198,16 +1213,16 @@ async function sendNextChunk(
       ...(declined && { declined: true as const }),
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     }).catch(() => undefined)
-    if (sent && rejected) {
+    if (sent && refusal) {
       await bestEffort(
         "unknown",
         apply({ type: "rejected", send, txHash: sent, ...(spent && { refused: spent }) }),
       )
     }
-    if (envelope) {
+    if (envelope || (await refusedForGood(refusal))) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !spent && !rejected) throw err
+    if (!declined && !withdrawn && !spent && !refusal) throw err
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
@@ -1355,7 +1370,7 @@ async function sendNextRefund(
   } catch (err) {
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
-    const rejected = sent !== undefined && nodeRejected(err)
+    const refusal = sent === undefined ? undefined : nodeRefusal(err)
     const refundable =
       withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
     later = refundable === "later"
@@ -1370,7 +1385,7 @@ async function sendNextRefund(
       ...(declined && { declined: true as const }),
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     }).catch(() => undefined)
-    if (sent && rejected) {
+    if (sent && refusal) {
       await bestEffort(
         "unknown",
         apply({
@@ -1382,10 +1397,10 @@ async function sendNextRefund(
         }),
       )
     }
-    if (isSpendEnvelopeRefusal(err)) {
+    if (isSpendEnvelopeRefusal(err) || (await refusedForGood(refusal))) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !spent && !rejected && refundable === "now") throw err
+    if (!declined && !withdrawn && !spent && !refusal && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")

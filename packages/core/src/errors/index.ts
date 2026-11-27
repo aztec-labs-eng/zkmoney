@@ -163,6 +163,8 @@ export type ErrorCode =
   | "backupPasskey.firstPasskeyRequired"
   /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
   | "backupPasskey.coverSpent"
+  /** The node refused a move's send for a reason no new proof clears; `detail` holds its reasons. */
+  | "backupPasskey.sendRefused"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

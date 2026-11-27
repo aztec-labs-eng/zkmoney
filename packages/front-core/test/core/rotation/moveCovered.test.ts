@@ -41,7 +41,9 @@ const coverSpent = (detail: string) => new WalletError("backupPasskey.coverSpent
 /** The node's refusal of the hash a covered send got, its intent spent, as the flow's deps throw it. */
 const rejection = () =>
   new WalletError("backupPasskey.coverSpent", "Existing nullifier", {
-    cause: new TxRejectedError(word(0x1ff), new Error("Invalid tx: Existing nullifier")),
+    cause: new TxRejectedError(word(0x1ff), new Error("Invalid tx: Existing nullifier"), [
+      "Existing nullifier",
+    ]),
   })
 
 /**
@@ -281,6 +283,29 @@ describe("a move the pay's approval covers", () => {
     expect(chunk?.preauth).toBeUndefined()
     expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
   })
+
+  it.each([
+    ["no new proof clears", "Invalid proof", { phase: "attention", attention: "move" }, "planned"],
+    ["a new proof clears", "Block header not found", { phase: "rerooted" }, "submitted"],
+  ] as const)(
+    "plans a covered chunk refused for a reason %s again with its cover, and sends it again only then",
+    async (_case, reason, parked, again) => {
+      const run = node()
+      await run.store.put(confirmed({ preauth: preauth([transfer(3n * DAI, 0x41)]) }))
+      const send = run.deps.move.send
+      run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
+        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+        throw new TxRejectedError(word(0x1ff), new Error(`Invalid tx: ${reason}`), [reason])
+      })
+      const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+      expect(refused.record).toMatchObject(parked)
+      expect(chunks(refused.record)).toEqual([["planned", 0]])
+      expect(refused.record.preauth?.sends[0]?.failure).toBeUndefined()
+      run.deps.move.send = send
+      const next = await resumeRotation(run.deps, refused.record)
+      expect(chunks(next.record)).toEqual([[again, 0]])
+    },
+  )
 
   it("takes a link the node refused back again at once, asking for an approval", async () => {
     const run = harness({ links: ["link-1"] })
