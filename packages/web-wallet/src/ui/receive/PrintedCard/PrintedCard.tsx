@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { StyledQr } from "../../parts/StyledQr"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { CODE_LOGO } from "../ReceiveCodeFace"
@@ -103,6 +103,14 @@ export function useSaveCard(tag: string) {
   /** The last saved card: its URL lives until the next save replaces it or the screen goes. */
   const [saved, setSaved] = useState<string>()
   useDomEffect(() => (saved ? () => URL.revokeObjectURL(saved) : undefined), [saved])
+  /** The screen has gone, so a card that finishes rendering after it is revoked at once. */
+  const closed = useRef(false)
+  useDomEffect(() => {
+    closed.current = false
+    return () => {
+      closed.current = true
+    }
+  }, [])
   const save = async () => {
     const qr = document.querySelector<SVGSVGElement>(".ww-print-card svg")
     if (!qr || saving) return
@@ -113,7 +121,8 @@ export function useSaveCard(tag: string) {
       a.href = url
       a.download = `${tag}-zk-money.png`
       a.click()
-      setSaved(url)
+      if (closed.current) URL.revokeObjectURL(url)
+      else setSaved(url)
     } catch (err) {
       console.warn("[receive] card image failed:", err)
     } finally {
