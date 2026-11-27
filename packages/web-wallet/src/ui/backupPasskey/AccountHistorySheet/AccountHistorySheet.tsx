@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react"
 import {
   ConfirmationSheetDetailRow,
   GradientSpinner,
@@ -13,6 +12,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../parts/format"
 import { Modal } from "../../parts/Modal"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../parts/MoveSteps/MoveSteps"
 import stepsCopy from "../../parts/MoveSteps/MoveSteps.copy"
 import {
@@ -25,6 +25,7 @@ import {
   reportMoveEnded,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
+import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
@@ -40,13 +41,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const watcher = getPreviousAccountWatcher()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const hideBal = useStore(session.device, (s) => s.hideBalances)
-  const leave = useRef<AbortController | undefined>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    const controller = new AbortController()
-    leave.current = controller
-    return () => controller.abort()
-  }, [])
+  const leave = useScreenFlow({}, (latest) => openScreenAttempt(latest))
   // A check's failure is its outcome, published in the watcher's state.
   const check = walletBuilt
     ? () =>
@@ -66,7 +61,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
         ? history.status.forecast?.approvals
         : undefined
     void watcher
-      .move({ signal: leave.current?.signal })
+      .move({ signal: leave.begin() })
       .then((outcome) =>
         reportMoveEnded(
           session.page.platform.telemetry,

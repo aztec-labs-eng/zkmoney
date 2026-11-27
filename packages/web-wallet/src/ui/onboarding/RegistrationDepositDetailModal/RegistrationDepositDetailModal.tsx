@@ -1,5 +1,5 @@
 import { Modal } from "../../parts/Modal"
-import { useEffect, useRef, useState, type MutableRefObject } from "react"
+import { useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import {
   useDepositAdmission,
@@ -44,13 +44,16 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useWalletPrompt, useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
-import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import {
+  isGateCancelled,
+  openCeremonyGate,
+} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
-import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
+import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useAnalytics } from "../../../lib/analytics"
 import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
@@ -76,6 +79,7 @@ import {
   type DepositTerms,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../parts/InfoButton/InfoButton"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
 import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
@@ -380,20 +384,13 @@ export function ManualSweepAction({
     useDepositTokens(session, "registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const screener = useScreener()
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(session)
+  const ceremony = useScreenFlow(session, (latest) => openCeremonyGate(latest))
+  const { gate, cancel: cancelGate } = ceremony
+  const gateState = useStore(ceremony.state)
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
   // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
   // already marked that cancel; any other removal is only an unmount.
-  const op = useRef<AbortController | undefined>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(
-    () => () => {
-      attempt.current?.unmounted()
-      cancelGate()
-      op.current?.abort()
-    },
-    [attempt, cancelGate],
-  )
+  const op = useScreenFlow({ attempt, cancel: cancelGate }, (latest) => openScreenAttempt(latest))
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
@@ -444,9 +441,7 @@ export function ManualSweepAction({
     try {
       request = prompt.begin()
       setStage("passkey")
-      op.current?.abort()
-      op.current = new AbortController()
-      const signal = op.current.signal
+      const signal = op.begin()
       const signIn = session.page.platform.passkey.passkeyTelemetry.begin({
         ceremony: "unlock",
         flow: "deposit",
