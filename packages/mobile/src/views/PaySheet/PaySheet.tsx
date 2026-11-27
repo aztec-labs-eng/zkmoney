@@ -39,6 +39,7 @@ import {
   type TagCheck,
 } from "../../logic/pay/pay"
 import {
+  holdsNext,
   linkConfirmation,
   onWallet,
   paymentSince,
@@ -56,14 +57,13 @@ import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
-export type PayTo =
-  | {
-      kind: "tag"
-      tag: string
-      /** What the sheet opens with: the dollars of a send typed into the search. */
-      amount?: string
-    }
-  | { kind: "link" }
+export type PayTo = ({ kind: "tag"; tag: string } | { kind: "link" }) & {
+  /**
+   * What the sheet opens with: the dollars of a send typed into the search, or of the payment Try
+   * again repeats.
+   */
+  amount?: string
+}
 
 interface Props {
   engine: EngineClient
@@ -107,6 +107,8 @@ export function PaySheet({
   /** When the person confirmed, while the page holds the payment until the last one lands. */
   const [waitingSince, setWaitingSince] = useState<number>()
   const queue = useRef<QueuedPayment>(undefined)
+  /** The page keeps the queued payment, so a restart that drops it can say so. */
+  const kept = useRef(false)
   /** The last payment failed while this one waited, so it goes only if the person says so. */
   const [held, setHeld] = useState(false)
   /** When the sheet asked the page for the payment, while the page pays. */
@@ -116,7 +118,7 @@ export function PaySheet({
   const working = askedAt !== undefined && !replied
   /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
   const attempt = useRef(0)
-  const [amount, setAmount] = useState(to.kind === "tag" ? to.amount ?? "" : "")
+  const [amount, setAmount] = useState(to.amount ?? "")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
@@ -167,6 +169,8 @@ export function PaySheet({
   }, [carried, toWallet])
 
   const send = async (confirmed: PayRequest) => {
+    // The page takes the queued payment out once it hears the request.
+    kept.current = false
     const mine = ++attempt.current
     setWaitingSince(undefined)
     setReplied(false)
@@ -202,6 +206,16 @@ export function PaySheet({
     setWaitingSince(Date.now())
     queue.current = queuePayment(() => void send(request))
     queue.current.hear(payment, inFront)
+    if (!holdsNext(payment) || request.method === "createRequestLink") return
+    kept.current = true
+    const { amount } = request.params
+    const tag = "tag" in request.params ? request.params.tag : undefined
+    void engine.request("queueAction", {
+      action: "hold",
+      kind: request.method,
+      amount,
+      ...(tag && { tag }),
+    })
   }
   useEffect(() => {
     if (queue.current?.hear(payment, inFront)) setHeld(true)
@@ -213,7 +227,10 @@ export function PaySheet({
   }
   // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
-    if (queue.current?.cancel() ?? true) onClose()
+    if (!(queue.current?.cancel() ?? true)) return
+    if (kept.current) void engine.request("queueAction", { action: "forget" })
+    kept.current = false
+    onClose()
   }
 
   if (link) {

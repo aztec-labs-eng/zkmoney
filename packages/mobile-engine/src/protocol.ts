@@ -12,9 +12,10 @@ import type {
   SignedInAccount,
 } from "./protocol/account"
 import type { ContactRequests } from "./protocol/contacts"
+import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
-import type { PaymentRequests } from "./protocol/payments"
+import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
@@ -23,6 +24,7 @@ import type { BridgedActions, StoreRequests } from "./protocol/stores"
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
@@ -38,9 +40,10 @@ export type * from "./protocol/stores"
  * now reads from the `paymentRun` and `operations` Stores, and a payment replies once in a block.
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
- * place of the figures and names the app worded itself.
+ * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
+ * the `deposits` Store.
  */
-export type ProtocolVersion = 6
+export type ProtocolVersion = 7
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -59,6 +62,11 @@ export interface EngineAccount extends SignedInAccount {
   openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
+  /**
+   * A payment the person queued behind the last one, which a restart of the page or the app dropped
+   * before it went. Absent once the app asks for a payment.
+   */
+  dropped?: QueuedPayment
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
@@ -95,6 +103,7 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
+    DepositRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ScanRequests,

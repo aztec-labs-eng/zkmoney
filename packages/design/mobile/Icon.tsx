@@ -13,6 +13,8 @@ const glyphs = {
   "arrow-up-right-bold": redesignIcons["arrow-up-right-bold"],
   "chevron-right": redesignIcons["caret-right"],
   "chevron-left": redesignIcons["caret-left"],
+  "chevron-down": icons["chevron-down"],
+  "chevron-up": icons["chevron-up"],
   "close": redesignIcons.x,
   "x-bold": redesignIcons["x-bold"],
   "circle-notch": redesignIcons["circle-notch-bold"],

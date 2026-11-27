@@ -47,6 +47,28 @@ export const SETTLE_MS = 5_000
 /** How long a demo paylink can be claimed, were it real. */
 const CLAIMABLE_MS = 7 * 86_400_000
 
+/** The tokens the demo's deposit address takes. Its deposits never arrive: it reads no chain. */
+const DEMO_TOKENS = [
+  {
+    address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    symbol: "USDC",
+    name: "USD Coin",
+    decimals: 6,
+  },
+  {
+    address: "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    symbol: "USDT",
+    name: "Tether USD",
+    decimals: 6,
+  },
+  {
+    address: "0x6b175474e89094c44da98b954eedeac495271d0f",
+    symbol: "DAI",
+    name: "Dai",
+    decimals: 18,
+  },
+]
+
 /** The newest block, which nothing in the demo reads. */
 const BLOCK = 1_024
 
@@ -246,6 +268,8 @@ export function createDemoEngineClient(
       return { txHash, url: demoLink("paylink", id) }
     },
     createRequestLink: async () => ({ url: demoLink("request", ++made) }),
+    // The demo keeps nothing past the app's life, so a restart drops no queued payment.
+    queueAction: async () => null,
     async addContact({ tag, address }) {
       const found = PEOPLE.find((p) => p.tag === tag)
       if (!found) refuse("contact.unregistered", `nobody in the demo is @${tag}`)
@@ -269,6 +293,14 @@ export function createDemoEngineClient(
       })
       return null
     },
+    depositTokens: async () => DEMO_TOKENS,
+    depositAddress: async () => ({
+      address: `0x${"de70".repeat(10)}`,
+      fee: "$0.50",
+      min: "$1",
+      max: "$5,000",
+      minutes: 7,
+    }),
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
   }

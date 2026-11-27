@@ -25,11 +25,13 @@ import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
+import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
+import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -193,6 +195,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       running: session.operations.running,
       activity,
       contacts,
+      deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
         prepare: connected,
         tag,
@@ -217,6 +220,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         }),
       balance: session.accountSync.balance,
       refresh: session.accountSync.refresh,
+      queued: await openQueued(session.db),
       close: session.close,
     }
   }

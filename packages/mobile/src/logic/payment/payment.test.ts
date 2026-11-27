@@ -12,6 +12,7 @@ import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
 import { copy } from "./payment.copy.ts"
 import {
+  droppedNotice,
   followPayment,
   holdsNext,
   INCLUDED_WAIT_MS,
@@ -23,6 +24,7 @@ import {
   paymentRow,
   paymentSince,
   queuePayment,
+  retryOf,
   SENT_NOTE_MS,
   shownLink,
   sheetBeat,
@@ -340,6 +342,31 @@ test("Wallet's notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("passkey"), NOTHING, false, NOW), undefined)
 })
 
+test("Wallet's notice says a queued payment a restart dropped, a send's or a paylink's", () => {
+  assert.equal(droppedNotice(undefined), undefined)
+  assert.deepEqual(droppedNotice({ kind: "send", amount: "5", tag: "bob" }), {
+    amount: "$5.00",
+    tag: "bob",
+    kind: "dropped",
+  })
+  assert.deepEqual(droppedNotice({ kind: "createPaylink", amount: "12.5" }), {
+    amount: "$12.50",
+    kind: "dropped",
+  })
+})
+
+test("Try again opens the pay sheet to the same payee with the same amount", () => {
+  assert.deepEqual(retryOf({ amount: "25", tag: "leo" }), {
+    kind: "tag",
+    tag: "leo",
+    amount: "25",
+  })
+  assert.deepEqual(retryOf({ amount: "12.5" }), {
+    kind: "link",
+    amount: "12.5",
+  })
+})
+
 test("a send's row leads Wallet's activity from its proof until the page lists its transfer", () => {
   assert.deepEqual(paymentRow(at("proving"), NOTHING, NOW), {
     counterparty: "@leo",
@@ -519,6 +546,48 @@ test("the payment Store joins the run with its own Operation alone, and moves on
         ["settled", false],
       ],
     )
+    stop()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test("a payment an earlier page left holds the next one and the balance, and gives up five minutes after its proof", () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })
+  try {
+    const proved = NOW - 60_000
+    const left = held<PaymentRun | undefined>({
+      ...RUN,
+      step: "sending",
+      since: proved,
+      restored: true,
+    })
+    const operations = held<RecordsView<OperationView>>({
+      records: [op("sent", { startedAt: RUN.startedAt })],
+      loaded: true,
+      failed: false,
+    })
+    const payment = followPayment(left, operations)
+    const stop = payment.subscribe(() => {})
+    assert.deepEqual(payment.get(), {
+      ...SEND,
+      operationId: "send-1",
+      step: "sent",
+      since: proved,
+      txHash: HASH,
+    })
+    assert.equal(holdsNext(payment.get()), true)
+    const balance = { atomic: "100000000", decimals: 6, symbol: "USD" }
+    assert.equal(spendable(balance, payment.get())?.atomic, "75000000")
+    mock.timers.tick(INCLUDED_WAIT_MS - 60_000)
+    assert.deepEqual(payment.get(), {
+      ...SEND,
+      operationId: "send-1",
+      step: "settled",
+      since: proved + INCLUDED_WAIT_MS,
+      txHash: HASH,
+      inBlock: false,
+    })
     stop()
   } finally {
     mock.timers.reset()

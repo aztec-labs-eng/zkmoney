@@ -8,6 +8,7 @@ import {
   createSubscriptionChecks,
   balanceScope,
   bestEffort,
+  broadcastState,
   derived,
   fixed,
   keyedService,
@@ -25,11 +26,14 @@ import {
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
   selectEntry,
+  sipaBroadcasts,
+  sponsoredRail,
   stageIdentity,
   syncCatchUp,
   task,
   UpgradeActivity,
   type BalanceEntry,
+  type DepositTokensConfig,
   type Page,
   type ReadonlyStore,
   type Requests,
@@ -45,6 +49,9 @@ import {
 } from "@obsidion/front-core/headless"
 import { refuse } from "../platform/mobilePlatform"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
+import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
+import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
+import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import {
   activityReads,
@@ -55,7 +62,12 @@ import {
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import type { ObsidionAccount, RecoveredPaylinkParams, TokenService } from "@obsidion/sdk"
+import type {
+  ObsidionAccount,
+  ObsidionWallet,
+  RecoveredPaylinkParams,
+  TokenService,
+} from "@obsidion/sdk"
 import type { EngineBalance } from "../protocol"
 
 /** Front-core's page, with what a Session reads of it beside. */
@@ -94,8 +106,11 @@ export interface AccountSyncDeps {
 /** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
 type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 
-/** What a Session reads of `page` beyond front-core's page. Each read builds on its first use. */
-export function mobilePage(page: Page) {
+/**
+ * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
+ * `deposits` names and orders the tokens a deposit address takes, as the profile lists them.
+ */
+export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "assets" | "portals">) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
     {},
@@ -119,7 +134,7 @@ export function mobilePage(page: Page) {
   return {
     ...page,
     // The page holds no Savings and reads no retired rollup.
-    config: { ...config, holdings: undefined, sourceRollups: undefined },
+    config: { ...config, ...deposits, holdings: undefined, sourceRollups: undefined },
     chain: {
       ...page.chain,
       holdings: reads.holdings,
@@ -173,6 +188,9 @@ export function depositsSettled(
 
 /** The page registers no name, so no signup holds funds. */
 const NO_CUSTODY = memoryStore(false).readonly
+
+/** The app adds no backup passkey and registers no name, so it owes neither broadcast. */
+const OWES_NONE = { landed: async () => false, send: refuse("rotation or registration broadcast") }
 
 /**
  * The page's part of each Session. The page detects no registrations, so the Task the core wakes
@@ -242,6 +260,16 @@ const mobileFront =
     const claimReadAt = memoryStore<number | undefined>(undefined)
     const sipaKeys = openSipaKeys(page, core.wallet, account, () => auth.getSecretKey())
     const sipaDiscovery = openSipaDiscovery(page, core.wallet, core.contractService)
+    const subscriptionChecks = createSubscriptionChecks(page.query)
+    /** The core with what a sponsored broadcast reads beside it. */
+    const sponsored = {
+      ...core,
+      page,
+      auth,
+      subscriptionChecks,
+      oweFpcRefuel: fees.oweFpcRefuel,
+    }
+    const wakeBroadcasts = () => void core.wake(broadcasts.task)
     const deposits = sipaPipeline({
       store: core.sipaDeposits,
       registrations: core.registrations,
@@ -267,16 +295,48 @@ const mobileFront =
         claimReadAt.set(page.now())
         return scan.refreshBalance()
       },
-      // ponytail: the page publishes no address. Add sipaBroadcasts once a deposit to the name
-      // must reach the account without the web wallet.
-      wakeBroadcasts: () => {},
+      wakeBroadcasts,
       page,
     })
+    // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked. Add
+    // `sipaAddresses.pool` if handing out an address while its broadcast proves is too slow.
+    const sipaAddresses = createSipaAddresses({
+      page,
+      store: core.sipaDeposits,
+      wallet: core.wallet,
+      keys: sipaKeys,
+      discovery: sipaDiscovery,
+      identity: core.identity,
+      railPending: sponsoredRail(
+        { wallet: core.wallet, account, contractService: core.contractService },
+        sponsored,
+      ),
+      wakeBroadcasts,
+      wake: core.wake,
+    })
+    const gate = broadcastGate(page.prover, page.now)
+    const broadcasts = sipaBroadcasts<ObsidionWallet>({
+      ...gate,
+      executors: (wallet) => ({
+        slot: slotExecutor(wallet, { ...sponsored, sipaKeys, sipaDiscovery }),
+        rotation: OWES_NONE,
+        registration: OWES_NONE,
+      }),
+      wallet: core.wallet,
+      db: core.db,
+      store: core.sipaDeposits,
+      operations: core.operations,
+      txState: broadcastState,
+      now: page.now,
+    })
+    const stops: (() => void)[] = []
     return {
       tasks: [
         scan.task,
+        deposits.check,
         deposits.scan,
         deposits.claim,
+        broadcasts.task,
         paylinks.task,
         reorg({
           wallet: core.wallet,
@@ -300,7 +360,7 @@ const mobileFront =
       },
       parts: {
         auth,
-        subscriptionChecks: createSubscriptionChecks(page.query),
+        subscriptionChecks,
         // Only the web's e2e funding parks deposits.
         device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
         requests,
@@ -318,8 +378,8 @@ const mobileFront =
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,
-        // The page shows no deposit address and funds none.
-        sipaAddresses: null,
+        sipaAddresses,
+        // The page funds no deposit from a connected wallet.
         fundDeposit: refuse("deposit funding"),
         accountSync: {
           transactions,
@@ -344,8 +404,13 @@ const mobileFront =
         milestones.mark("oldVersionsRead")
         // A fresh PXE misses the notes of the senders discovery registers until it has them.
         void bestEffort("scan.incomplete", sipaDiscovery().ready())
+        // A broadcast waits out the user's own proof, then runs.
+        stops.push(
+          page.prover.state.subscribe(() => gate.busy() || void core.wake(broadcasts.task)),
+        )
       },
       close: () => {
+        for (const stop of stops) stop()
         sipaKeys.close()
         sipaDiscovery.close()
       },

@@ -1,6 +1,11 @@
 // The signed-in Session's Stores and payments, as the app reaches them by name.
 import { WalletError } from "@obsidion/core/errors"
-import { derived, normalizeTag, type OperationRecord } from "@obsidion/front-core/headless"
+import {
+  derived,
+  loadRecords,
+  normalizeTag,
+  type OperationRecord,
+} from "@obsidion/front-core/headless"
 import {
   sendToContact,
   type SendSession,
@@ -10,7 +15,8 @@ import {
   voucherAvailable,
   type CreateLinkSession,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import type { BridgedActions, BusyWork, OperationView } from "../protocol"
+import { formatUnits } from "viem"
+import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import type { Bridged } from "./storeBridge"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
@@ -34,6 +40,12 @@ export interface BridgedSession {
   payments: { [K in BusyWork]: BridgedPayment<K> }
   /** Gives the Session's token what a payment needs and a balance read does not: its TEE signer. */
   prepare(): Promise<unknown>
+  /**
+   * The payment an earlier page ran, rebuilt from its Operation, while this page has yet to show
+   * how it ended: one still running, or one whose ending came after `pageStart`. Only a payment
+   * Wallet carried, past its passkey, comes back: before that its sheet said how it ended.
+   */
+  lastPayment(pageStart: number): Promise<PaymentRun | undefined>
 }
 
 export interface BridgedDeps extends Pick<BridgedSession, "prepare"> {
@@ -54,12 +66,62 @@ const operationView = (r: OperationRecord): OperationView => ({
   ...(r.endedAt !== undefined && { endedAt: r.endedAt }),
 })
 
+/** The request that pays, by the flow its Operation records. */
+const WORK: Record<string, BusyWork> = { "send": "send", "paylink-create": "createPaylink" }
+
+/**
+ * What an Operation the page's payments recorded pays: a send's transfer names it, and a paylink's
+ * link record holds its amount.
+ */
+async function paidBy(
+  session: Pick<CreateLinkSession, "paylinks">,
+  op: OperationRecord,
+): Promise<Pick<PaymentRun, "amount" | "tag" | "url"> | undefined> {
+  if (op.kind === "send") {
+    const { amountAtomic, token, toTag } = op.payload
+    return {
+      amount: formatUnits(BigInt(amountAtomic), token.decimals),
+      ...(toTag && { tag: toTag }),
+    }
+  }
+  const [link] = await loadRecords(
+    session.paylinks.where("operation", op.operationId.toLowerCase()),
+  )
+  if (!link?.token) return undefined
+  return {
+    amount: formatUnits(link.amountAtomic, link.token.decimals),
+    ...(link.paylink && { url: link.paylink }),
+  }
+}
+
 export function bridgedSession(
   session: SendSession & CreateLinkSession,
   deps: BridgedDeps,
 ): BridgedSession {
   return {
     prepare: deps.prepare,
+    async lastPayment(pageStart) {
+      const [op] = (await loadRecords(session.operations.view))
+        .filter((r) => !r.background && WORK[r.flow] && r.startedAt < pageStart)
+        .sort((a, b) => b.startedAt - a.startedAt)
+      if (!op || (op.txHash === undefined && op.provingStartedAt === undefined)) return undefined
+      // An ending an earlier page heard, or a quiet one, was said already.
+      if (op.endedAt !== undefined && (op.endedAt < pageStart || op.readAt === op.endedAt))
+        return undefined
+      const paid = await paidBy(session, op)
+      if (!paid) return undefined
+      return {
+        kind: WORK[op.flow]!,
+        flow: op.flow,
+        ...paid,
+        startedAt: op.startedAt,
+        step: op.txHash ? "sending" : "proving",
+        since: op.provingStartedAt ?? op.startedAt,
+        restored: true,
+        // An earlier page proved it and this one does not, so a transaction never sent stays unsent.
+        ...(!op.txHash && { failure: { code: "tx.interrupted" } }),
+      }
+    },
     // ponytail: every listed Operation the Session keeps crosses on each change; bridge only recent
     // ones if a long history makes the message slow.
     stores: {

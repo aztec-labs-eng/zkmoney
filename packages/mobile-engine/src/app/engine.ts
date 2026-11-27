@@ -36,17 +36,20 @@ import type {
   KeptAccount,
   PasskeyAssertion,
   ProtocolVersion,
+  QueuedPayment,
   ScanReading,
   SignedInAccount,
   SignInStep,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { BridgedSession } from "./bridged"
 import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
+import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
 import { storeBridge, type Bridged } from "./storeBridge"
 
@@ -63,6 +66,7 @@ export interface OpenedAccount extends Payments {
   refresh(): Promise<void>
   activity: AccountActivity
   contacts: AccountContacts
+  deposits: AccountDeposits
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<ScanReading>
   /** The account's Operations still running, this page's or an earlier page's. */
@@ -71,6 +75,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
   kept: KeptAccount
+  /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
+  queued: QueuedPayments
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
@@ -140,7 +146,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 6
+const PROTOCOL: ProtocolVersion = 7
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -199,10 +205,14 @@ export function createEngine(deps: EngineDeps): Engine {
   const prefs = memoryStore(deps.prefs.read())
   /** The open account's balance. The way in reads it with the account, so it is in the state. */
   const balance = memoryStore<EngineBalance | undefined>(undefined)
+  /** The open account's queued payment that a restart dropped, as `balance` follows its own. */
+  const dropped = memoryStore<QueuedPayment | undefined>(undefined)
+  /** When this page began: an Operation begun before it is an earlier page's. */
+  const pageStart = deps.now()
 
   const state = derived(
-    [wallet, opened, openedAt, signingIn, balance, deps.lifecycle.busy, prefs],
-    (booted, held, at, entering, figure, busy, set): EngineState => ({
+    [wallet, opened, openedAt, signingIn, balance, dropped, deps.lifecycle.busy, prefs],
+    (booted, held, at, entering, figure, lost, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -222,6 +232,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(held.tag && { tag: held.tag }),
           ...(at !== undefined && { openedAt: at }),
           ...(figure && { balance: figure }),
+          ...(lost && { dropped: lost }),
         },
       }),
       ...(busy && { busy }),
@@ -271,6 +282,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const payment =
     <K extends BusyWork>(held: OpenedAccount, kind: K) =>
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
+      // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
+      void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
       const { flow, run } = held.bridged.payments[kind]
       const { amount, tag: typed } = params as { amount: string; tag?: unknown }
@@ -313,6 +326,7 @@ export function createEngine(deps: EngineDeps): Engine {
             paymentRun: deps.payment.run,
             activity: held.activity.list,
             contacts: held.contacts.list,
+            deposits: held.deposits.list,
           },
           actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
         }
@@ -332,6 +346,7 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   let stopEndings = () => {}
   let stopBalance = () => {}
+  let stopDropped = () => {}
   /**
    * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
    * turned that off. A phone with neither set up keeps none, and the account stays open either way.
@@ -387,9 +402,14 @@ export function createEngine(deps: EngineDeps): Engine {
       }
       step("opening")
       const held = await found.open(tag)
+      // The app's payment Stores show the payment an earlier page left, as this page's own.
+      const left = await bestEffort("unknown", held.bridged.lastPayment(pageStart))
+      if (left) deps.payment.hear({ kind: "restored", run: left })
       openedAt.set(deps.now())
       balance.set(held.balance.get())
       stopBalance = held.balance.subscribe(() => balance.set(held.balance.get()))
+      dropped.set(held.queued.dropped.get())
+      stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
       opened.set(held)
       stopEndings = followEndings(held)
       await keepFor(held)
@@ -464,6 +484,17 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async queueAction(params) {
+      const { queued } = signedIn()
+      if (params.action === "forget") {
+        await queued.forget()
+        return null
+      }
+      const payment = queuedOf(params)
+      if (!payment) throw new WalletError("invariant", "the queued payment is not one")
+      await queued.hold(payment)
+      return null
+    },
     async savePrefs(changes) {
       const before = prefs.get()
       const next = { ...before, ...changes }
@@ -473,6 +504,8 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     readScan: async ({ text }) => signedIn().readScan(text),
+    depositTokens: async () => signedIn().deposits.tokens(),
+    depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
   return {
     state,
@@ -493,6 +526,7 @@ export function createEngine(deps: EngineDeps): Engine {
       bridge.close()
       stopEndings()
       stopBalance()
+      stopDropped()
       opened.get()?.close()
       wallet.close()
     },
