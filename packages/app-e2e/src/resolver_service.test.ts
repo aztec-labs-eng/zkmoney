@@ -1,18 +1,12 @@
 import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  TestERC20Abi,
-  TestERC20Bytecode,
-  deployContract,
-  encodeDepositIntentData,
-  predictSIPA,
-} from '@oxide/l1-contracts';
+import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { SipaIntent, predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';

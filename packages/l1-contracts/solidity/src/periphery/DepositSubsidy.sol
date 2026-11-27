@@ -16,7 +16,7 @@ import {USDC, USDT} from "./MainnetAddresses.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {ZkMoneyConstants} from "@periphery/ZkMoneyConstants.sol";
 import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 
 contract DepositSubsidy is Ownable, ReentrancyGuardTransient {

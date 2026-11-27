@@ -1,9 +1,9 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { MAINNET_CHAIN_ID, MAINNET_USDC } from '@oxide/l1-contracts/deposit_tokens.js';
-import { addressKey } from '@oxide/watcher-lib/address-key';
+import { MAINNET_CHAIN_ID, MAINNET_USDC } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { addressKey } from '@obsidion/watcher-lib/address-key';
 
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { Erc4626PriceSource, MAINNET_STEAKUSDC, MAINNET_SUSDS } from './erc4626_price_source.js';
 import { type TokenPrice, type TokenPriceSource, USD_DECIMALS } from './price_oracle.js';

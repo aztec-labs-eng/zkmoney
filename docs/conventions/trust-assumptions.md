@@ -32,17 +32,6 @@ zk.money owns the Oxide periphery: the resolver, the relayers, the SIPAs, the su
 - Owners are trusted to set subsidy fees and gas ceilings safely.
 - Relayers are untrusted and protect their own profit.
 - Sender RPC nodes can link SIPAs to recipients.
-- The party that chooses an Aztec node or a snapshot trusts it to serve honestly, and not to leak information about the queries made (e.g. what IP, timing of individual requests etc.),
-- TEE proxies can deny service but cannot forge signatures.
 - The forwarding-table owner cannot change a token and fees that the table already lists.
-- The forwarding-table owner is trusted to choose the values for stuff it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.
+- The forwarding-table owner is trusted to choose the values for the tokens and SIPA factories it lists later. Funds that wait at a SIPA address for an unlisted token or SIPA factory get the terms that the owner lists later.
 - The forwarding-table owner can change the fee recipient at any time, also for a SIPA that is funded but not swept yet.
-
-## Privacy, supply chain, and economics
-
-- Sealed channels hide content, not message length.
-- The token is not autonomously composable.
-- Lockfiles pin npm package bytes.
-- Package signers are trusted build inputs.
-- Enclave code is a second authorization layer.
-- Prover-tip competition is currently low.

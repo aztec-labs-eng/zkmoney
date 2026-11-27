@@ -38,8 +38,8 @@ function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
   const getBlock = vi.fn((_args: unknown) =>
     Promise.resolve({ number: 100n, gasLimit: 30_000_000n, baseFeePerGas: BASE_FEE, timestamp: L1_TIMESTAMP }),
   );
-  const estimateMaxPriorityFeePerGas = jest.fn(() => Promise.resolve(priorityFee));
-  const multicall = jest.fn((_args: unknown) =>
+  const estimateMaxPriorityFeePerGas = vi.fn(() => Promise.resolve(priorityFee));
+  const multicall = vi.fn((_args: unknown) =>
     Promise.resolve([[1n, USD_PER_ETH, 0n, L1_TIMESTAMP, 1n], Number(ETH_USD_FEED_DECIMALS), L1_TIMESTAMP] as const),
   );
   const client = { simulateBlocks, getBlock, estimateMaxPriorityFeePerGas, multicall } as unknown as PublicClient;

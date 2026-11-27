@@ -1,7 +1,6 @@
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
-import { type ForwardingTableFactoryFees, addForwardingTableRow, deployForwardingTable } from '@oxide/l1-contracts';
-
+import { deployForwardingTable, type ForwardingTableFactoryFees, addForwardingTableRow } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import type { Address, PublicClient } from 'viem';
 
 /**

@@ -12,43 +12,27 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { AccountMetadataRegistryAbi } from '@obsidion/l1-contracts/abis/AccountMetadataRegistry.js';
 import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
 import { MockVerifierAbi, MockVerifierBytecode } from '@obsidion/l1-contracts/abis/MockVerifier.js';
-import { deployDepositSubsidy } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
-import { type ForwardingTableIntentFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
+import { deployDepositSubsidy, defaultSweepGasCeilings, setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import {
+  ADD_PASSKEY_SWEEP_FEE,
+  type ForwardingTableFactoryFees,
+  addForwardingTableFactories,
+  defaultForwardingTableFees,
+} from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployNameRegistryStack } from '@obsidion/l1-contracts/deploy/deploy_name_registry_stack.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
 import {
-  ADD_PASSKEY_SWEEP_FEE,
-  AccountMetadataRegistryAbi,
-  DepositSubsidyAbi,
-  type ForwardingTableFactoryFees,
-  MockVerifierAbi,
-  MockVerifierBytecode,
   type SIPAFactories,
-  addForwardingTableFactories,
-  buildSipaDeployAndSweepOperation,
-  defaultForwardingTableFees,
-  defaultSweepGasCeilings,
   deployAddPasskeySIPAFactory,
-  deployDepositSubsidy,
-  deployNameRegistryStack,
-  deployOperationExecutor,
-  deployOxideAccountFactory,
-  deployPortalFactory,
-  deployRegistrationController,
-  encodeDepositIntentData,
-  predictSIPA,
-  readSIPAImplementation,
   readSIPAImplementations,
-  setRegistrationFactory,
-  setSweepGasCeiling,
-} from '@oxide/l1-contracts';
-import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-
-import { expect } from '@jest/globals';
+} from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
+import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
+import { predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import {
   type Address,
   type GetContractReturnType,

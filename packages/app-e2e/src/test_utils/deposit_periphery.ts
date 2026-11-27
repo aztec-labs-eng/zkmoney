@@ -1,13 +1,10 @@
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  AccountMetadataRegistryAbi,
-  NameRegistryAbi,
-  defaultForwardingTableFees,
-  readSIPAImplementations,
-} from '@oxide/l1-contracts';
-
+import { AccountMetadataRegistryAbi } from '@obsidion/l1-contracts/abis/AccountMetadataRegistry.js';
+import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
+import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { readSIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import type { Address, PublicClient } from 'viem';
 
 import { addTestForwardingTableRows } from './deposit/forwarding_table.js';

@@ -4,20 +4,18 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  PortalFactoryAbi,
-  SIPAAbi,
-  defaultForwardingTableFees,
-  deployOperationExecutor,
-  readSIPAImplementation,
-} from '@oxide/l1-contracts';
-import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@oxide/oxide-relayer';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
+import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
+import { PortalFactoryAbi } from '@oxide/l1-contracts';
 
-import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
+import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
+import { computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
+import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import { type Address, type Hex, type PublicClient, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';

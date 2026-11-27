@@ -3,9 +3,9 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
-import { OperationExecutorAbi, buildSipaSweepOperation } from '@oxide/l1-contracts';
-import { NATIVE_ETH } from '@oxide/l1-contracts/deposit_tokens.js';
-import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
+import { OperationExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
+import { NATIVE_ETH } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { buildSipaSweepOperation, MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   MAX_TRANSACTION_GAS,
@@ -219,7 +219,7 @@ function buildSubmitter(
   const simulateBlocks = vi.fn(async (args: unknown) => [
     { calls: [{ gasUsed: SIMULATED_GAS_USED, ...(await quote(args)) }] },
   ]);
-  const multicall = jest.fn(async (_request: unknown) => [
+  const multicall = vi.fn(async (_request: unknown) => [
     { status: 'success', result: 10n },
     { status: 'success', result: await (overrides.balance ?? (() => Promise.resolve(1n)))() },
   ]);

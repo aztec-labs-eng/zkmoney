@@ -1,6 +1,6 @@
-import { MAINNET_CHAIN_ID } from '@oxide/l1-contracts/deposit_tokens.js';
+import { MAINNET_CHAIN_ID } from '@obsidion/l1-contracts/deposit_tokens.js';
 
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { AztecPriceSource, MAINNET_AZTEC } from './aztec_price_source.js';
 import { USD_DECIMALS } from './price_oracle.js';

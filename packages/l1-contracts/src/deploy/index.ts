@@ -1,9 +1,3 @@
-export { deployFrozenNotesRefundVerifier } from './deploy_frozen_notes_refund_verifier.js';
-export { deployFrozenDepositsRefundVerifier } from './deploy_frozen_deposits_refund_verifier.js';
-export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_deposit_refund_verifier.js';
-export { deployNitroValidator } from './deploy_nitro_validator.js';
-export { type DeployTeeRegistryArgs, deployTeeRegistry } from './deploy_tee_registry.js';
-export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export {
   DEPOSIT_SWEEP_GAS_CEILING,
   REGISTRATION_SWEEP_GAS_CEILING,
@@ -12,7 +6,6 @@ export {
   deployDepositSubsidy,
   setSweepGasCeiling,
 } from './deploy_deposit_subsidy.js';
-export { deployProverSubsidy } from './deploy_prover_subsidy.js';
 export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
 export { deployStablecoinWithdrawalExecutor } from './deploy_stablecoin_withdrawal_executor.js';
 export { deployStablecoinWithdrawalSubsidy } from './deploy_stablecoin_withdrawal_subsidy.js';

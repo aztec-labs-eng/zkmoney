@@ -1,10 +1,10 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
-import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts/abis/PlainWithdrawalSubsidy.js';
-import { type ForwardingTableRow, readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
-import { readOperationExecutorVersion } from '@oxide/l1-contracts/legacy_operation_executor.js';
-import { depositBreakEvenBaseFee, withdrawalMinTip } from '@oxide/oxide-lib/relayer_break_even.js';
+import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
+import { PlainWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/PlainWithdrawalSubsidy.js';
+import { readForwardingTableRow, type ForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
+import { readOperationExecutorVersion } from '@obsidion/l1-contracts/legacy_operation_executor.js';
+import { depositBreakEvenBaseFee, withdrawalMinTip } from '@obsidion/l1-contracts/relayer_break_even.js';
 
 import {
   type Address,

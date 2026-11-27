@@ -1,14 +1,10 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  type UserRecordArg,
-  getUserRecord,
-  hasUserRecord,
-  readAccountMetadataRegistry,
-  readForwardingTableRow,
-  readSIPAFactoryTable,
-  readUserAddress,
-} from '@oxide/l1-contracts';
+import { type UserRecordArg, getUserRecord, hasUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
+import { depositPayoutTokenFor } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { readAccountMetadataRegistry, readUserAddress } from '@obsidion/l1-contracts/name_registry.js';
+import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
+import { readSIPAFactoryTable } from '@obsidion/l1-contracts/sipa_factory.js';
 
 import { type Address, type Hex, type PublicClient, parseAbi, zeroAddress } from 'viem';
 

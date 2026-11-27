@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { type BroadcastL1Operation, L1OperationCondition } from './l1_operation_calldata.js';
 
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'vitest';
 import { type Address, type Hex, encodeFunctionData } from 'viem';
 
 import { encodeAcrossBridgeEscrowDeploy } from './across_bridge_on_withdraw.js';

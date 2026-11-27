@@ -1,7 +1,7 @@
 import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 
 import { AccountMetadataControllerAbi, RegistrationControllerAbi } from './artifacts.js';
-import { maybeWaitForReceipt } from './write_receipt.js';
+import { maybeWaitForReceipt } from '@oxide/l1-contracts/write_receipt.js';
 
 /** A controller's immutable registration fee: the whole fee a registration charges when no signed terms apply. */
 export async function readRegistrationFee(publicClient: PublicClient, controller: Address): Promise<bigint> {

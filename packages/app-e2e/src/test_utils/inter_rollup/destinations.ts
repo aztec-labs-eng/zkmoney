@@ -10,21 +10,15 @@ import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import {
-  type SIPAImplementations,
-  TestERC20Abi,
-  buildSipaDeployAndSweepOperation,
-  defaultForwardingTableFees,
-  encodeDepositIntentData,
-  predictSIPA,
-  readForwardingTableRow,
-  readSIPAImplementations,
-} from '@oxide/l1-contracts';
-import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
-
+import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { readSIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
+import { type SIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js';
+import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
+import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
+import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { type Address, type Hex, type PublicClient, bytesToHex, getAddress, getContract, keccak256 } from 'viem';
 
 import { addTestForwardingTableRows } from '../deposit/forwarding_table.js';

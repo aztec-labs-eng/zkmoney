@@ -24,14 +24,13 @@ import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
 import {
-  CANONICAL_ENTRY_POINT_V08,
-  EntryPointAbi,
-  TestERC20Abi,
-  deployOperationExecutor,
-  getUserRecord,
-  readMetadataStateHash,
-} from '@oxide/l1-contracts';
-import type { Result } from '@oxide/migration-lib/protocol.js';
+  type BroadcastL1Operation,
+  L1OperationCondition,
+  computeL1OperationId,
+} from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { buildMigrationExecutorCall } from '@obsidion/l1-contracts/migration_executor.js';
+import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
+import type { Result } from '@obsidion/migration-lib/protocol.js';
 import {
   type RequiredScenario,
   ScenarioChecklist,

@@ -32,42 +32,26 @@ import { deployAccount, getAuthKeys, signK1UserOpHash } from '@obsidion/l1-contr
 import {
   type ResolverOperatorArg,
   type UserRecordArg,
-  buildR1InstallUserOp,
-  claimName,
-  deployAccount,
-  deployAccountMetadataRegistry,
-  deployDepositSIPAFactory,
-  deployForwardingTable,
-  deployNamePortal,
-  deployOperationExecutor,
-  deployOxideAccountFactory,
-  deployRegistrationController,
-  deployRegistrationSIPAFactory,
-  deployResolverVerifierAndZkTranscriptLib,
-  deploySIPAResolver,
-  encodeDepositIntentData,
   encodeSetUserRecord,
   encodeUserRecordMetadata,
   getUserRecord,
   hasUserRecord,
   readResolverOperator,
-  readUserAddress,
-  setRegistrationFactory,
   setResolverOperator,
   setUserRecord,
   userRecordStateHash,
 } from '@obsidion/l1-contracts/account_metadata_registry.js';
 import { deployAccountMetadataRegistry } from '@obsidion/l1-contracts/deploy/deploy_account_metadata_registry.js';
+import { deployForwardingTable } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
 import { deployResolverVerifierAndZkTranscriptLib } from '@obsidion/l1-contracts/deploy/deploy_resolver_verifier.js';
 import {
-  type SIPAImplementations,
-  blessForwardingTable,
-  deploySIPAImplementations,
-} from '@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js';
+  deployDepositSIPAFactory,
+  deployRegistrationSIPAFactory,
+} from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import { deploySIPAResolver } from '@obsidion/l1-contracts/deploy/deploy_sipa_resolver.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
@@ -86,7 +70,7 @@ import {
   updateResolver,
 } from '@obsidion/l1-contracts/name_registry.js';
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
-import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
+import { readMetadataStateHash, setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
@@ -352,8 +336,14 @@ export class MetadataMigrationHarness {
   ): Promise<MetadataMigrationHarness> {
     const { accounts, wallet, deployL1ContractsValues } = setup.context;
     const publicClient = MetadataMigrationHarness.publicClientOf(setup);
-    const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
-    const notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
+    const broadcaster = (
+      await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({ from: accounts[0] })
+    ).contract;
+    const notification = (
+      await NameNotificationTestContract.deploy(wallet, await getNameNotificationTestArtifact()).send({
+        from: accounts[0],
+      })
+    ).contract;
     const { l1Client } = deployL1ContractsValues;
     const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     // The destination resolver predicts SIPAs of these factories on the destination rollup. No case sweeps one, so

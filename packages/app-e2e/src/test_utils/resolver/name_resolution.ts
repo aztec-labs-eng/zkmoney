@@ -4,29 +4,18 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import {
   type UserRecordArg,
-  addForwardingTableRow,
-  claimName,
-  defaultForwardingTableFees,
-  deployForwardingTable,
-  deployMockPortal,
-  deployNameRegistryStack,
-  deployOxideAccountFactory,
-  deployResolverVerifierAndZkTranscriptLib,
-  readSIPAImplementation,
   setResolverOperator,
   setUserRecord,
 } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import {
-  DEFAULT_FORWARDING_TABLE_INTENTS,
-  deployForwardingTable,
-} from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployForwardingTable, addForwardingTableRow, defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployMockPortal } from '@obsidion/l1-contracts/deploy/deploy_mock_portal.js';
 import { deployNameRegistryStack } from '@obsidion/l1-contracts/deploy/deploy_name_registry_stack.js';
 import { deployResolverVerifierAndZkTranscriptLib } from '@obsidion/l1-contracts/deploy/deploy_resolver_verifier.js';
-import { deploySIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js';
 import { claimName, signDomainAuth, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
 import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
   type Address,
   type Hex,

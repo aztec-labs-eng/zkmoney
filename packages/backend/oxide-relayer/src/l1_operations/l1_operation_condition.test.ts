@@ -1,11 +1,11 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { NATIVE_ETH } from '@oxide/l1-contracts/deposit_tokens.js';
-import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
-import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { NATIVE_ETH } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 
-import { describe, expect, it, type Mock, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,7 +60,7 @@ interface ClientOpts {
 
 function fakePublicClient(opts: ClientOpts = {}) {
   return {
-    multicall: jest.fn((args: { contracts: ReadCall[] }) =>
+    multicall: vi.fn((args: { contracts: ReadCall[] }) =>
       Promise.resolve(args.contracts.map(read => readResult(read, opts))),
     ),
   } as unknown as PublicClient;
@@ -83,7 +83,7 @@ function balanceWatcher(store: StateStore, client: PublicClient = fakePublicClie
   return new BalanceWatcher({ publicClient: client, store, maxAgeMs: MAX_AGE_MS });
 }
 
-const multicalls = (client: PublicClient) => (client.multicall as unknown as jest.Mock).mock.calls;
+const multicalls = (client: PublicClient) => vi.mocked(client.multicall).mock.calls;
 
 /** The balance reads of each Multicall3 call, without its block number read. */
 const balanceReadsOf = (client: PublicClient) =>
@@ -220,7 +220,7 @@ describe('BalanceWatcher', () => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
       const client = fakePublicClient({ balance: 3n });
-      jest.mocked(client.multicall).mockRejectedValueOnce(new Error('RPC unavailable'));
+      vi.mocked(client.multicall).mockRejectedValueOnce(new Error('RPC unavailable'));
       const watcher = balanceWatcher(store, client);
 
       await expect(watcher.runOnce()).rejects.toThrow('RPC unavailable');

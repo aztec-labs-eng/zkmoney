@@ -4,7 +4,7 @@ import {
   encodeL1OperationCalldata,
 } from './l1_operation_calldata.js';
 
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'vitest';
 import { type Hex, decodeAbiParameters, keccak256, parseAbiParameters } from 'viem';
 
 import { type AuthKeyEntry, encodeAddAuthKey, encodeExecuteBatch } from './account.js';

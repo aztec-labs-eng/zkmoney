@@ -1,7 +1,7 @@
 import { STATE_VIEW_ADDRESS, sqrtPriceX96ToEthPerFeeAssetE12 } from '@aztec-labs/ethereum/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { MAINNET_CHAIN_ID } from '@oxide/l1-contracts/deposit_tokens.js';
+import { MAINNET_CHAIN_ID } from '@obsidion/l1-contracts/deposit_tokens.js';
 
 import type { PublicClient } from 'viem';
 

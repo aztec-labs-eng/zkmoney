@@ -65,7 +65,7 @@ import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory
 import { createPublicClient, http } from "viem"
 import { publicKeyToAddress } from "viem/accounts"
 import { readDomainOwner } from "@obsidion/l1-contracts/name_registry.js"
-import type { Address, Hex } from "viem"
+import type { Hex } from "viem"
 import {
   buildClaimFpcConfig,
   assertClaimFpcConfigMatches,
@@ -94,7 +94,6 @@ import {
 } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { derivePasswordFpcInstance } from "./fpc/bootstrapPasswordFpc.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
-import { ensureFunderBeneficiary } from "./registrationBeneficiary.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -328,13 +327,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
-  // Registrations settle fees only to a listed beneficiary, and only the NameRegistry owner lists
-  // one. An unlisted funder stops the deploy here, before any transaction or envelope write.
-  await ensureFunderBeneficiary({
-    l1RpcUrl: env.l1RpcUrl,
-    nameRegistry: oxideRegistry as Address,
-    fpcFunder: oxideTuple.fpcFunder,
-  })
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
   // What a per-call rail's policy names on this network — the product surface it commits entries
   // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.

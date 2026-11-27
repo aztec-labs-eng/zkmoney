@@ -12,52 +12,25 @@ import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@obsidion/app-client/sipa_events.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { ErrorsAbi } from '@obsidion/l1-contracts/abis/Errors.js';
-import { RegistrationControllerAbi } from '@obsidion/l1-contracts/abis/RegistrationController.js';
+import { ForwardingTableAbi } from '@obsidion/l1-contracts/abis/ForwardingTable.js';
+import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { SIPAFactoryAbi } from '@obsidion/l1-contracts/abis/SIPAFactory.js';
 import { getAuthKeys, getBootstrapOwner } from '@obsidion/l1-contracts/account.js';
 import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { deployDepositSubsidy } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
 import { REGISTRATION_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
 import {
   L1OperationCondition,
   computeL1OperationId,
   encodeL1OperationCalldata,
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import {
-  ErrorsAbi,
-  ForwardingTableAbi,
-  ISIPAFactoryAbi,
-  R1_INSTALL_GAS,
-  REGISTRATION_SWEEP_FEE,
-  SIPAAbi,
-  buildSipaSweepOperation,
-  defaultSweepGasCeilings,
-  deployDepositSubsidy,
-  deployOperationExecutor,
-  deployRegistrationController,
-  getAuthKeys,
-  getBootstrapOwner,
-  getSipaSweeps,
-  getUserRecord,
-  readAccountMetadataRegistry,
-  readNameOf,
-  readR1InstallGas,
-  readSIPAImplementation,
-  readUserAddress,
-  setRegistrationFactory,
-  updateRegistrationController,
-} from '@obsidion/l1-contracts/name_registry.js';
-import {
-  R1_INSTALL_CALL_GAS_BASE,
-  R1_INSTALL_CALL_GAS_PER_WORD,
-  R1_INSTALL_VERIFICATION_GAS,
-} from '@obsidion/l1-contracts/r1_install.js';
+import { readAccountMetadataRegistry, readNameOf, readUserAddress, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
+import { R1_INSTALL_GAS, readR1InstallGas } from '@obsidion/l1-contracts/r1_install.js';
+import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
 import { getSipaSweeps } from '@obsidion/l1-contracts/sipa.js';
+import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import { buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation } from '@obsidion/oxide-relayer/index.js';
 import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';

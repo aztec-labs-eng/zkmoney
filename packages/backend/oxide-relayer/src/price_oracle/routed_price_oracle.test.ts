@@ -1,10 +1,10 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { MAINNET_CHAIN_ID, MAINNET_DAI, MAINNET_WBTC, MAINNET_WETH } from '@oxide/l1-contracts/deposit_tokens.js';
-import { ETH_USD_FEED_DECIMALS, priceFeedForChainId } from '@oxide/oxide-client/eth_usd_price_feed.js';
-import { addressKey } from '@oxide/watcher-lib/address-key';
+import { MAINNET_CHAIN_ID, MAINNET_DAI, MAINNET_WBTC, MAINNET_WETH } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { ETH_USD_FEED_DECIMALS, priceFeedForChainId } from '@obsidion/app-client/eth_usd_price_feed.js';
+import { addressKey } from '@obsidion/watcher-lib/address-key';
 
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { MAINNET_AZTEC, MAINNET_AZTEC_POOL_ID } from './aztec_price_source.js';
 import { MAINNET_BTC_USD_FEED } from './chainlink_price_source.js';

@@ -25,39 +25,18 @@ import { NamePortalAbi } from '@obsidion/l1-contracts/abis/NamePortal.js';
 import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
 import { getAuthKeys, signK1UserOpHash } from '@obsidion/l1-contracts/account.js';
 import { type UserRecordArg, getUserRecord, setUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { ADD_PASSKEY_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { ADD_PASSKEY_SWEEP_FEE, defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { deployAddPasskeySIPAFactory } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import {
-  ADD_PASSKEY_SWEEP_FEE,
   CANONICAL_ENTRY_POINT_V08,
-  NamePortalAbi,
-  NameRegistryAbi,
-  OxidePortalAbi,
-  type UserRecordArg,
-  buildR1InstallUserOp,
-  defaultForwardingTableFees,
-  deployAddPasskeySIPAFactory,
-  deployNamePortal,
-  deployOperationExecutor,
-  deployOxideAccountFactory,
   getAccountNonce,
   getUserOpHash,
   handleOps,
-  setSweepGasCeiling,
-  setUserRecord,
-  signK1UserOpHash,
-} from '@oxide/l1-contracts';
-import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import {
-  type AddPasskeySipa,
-  buildAddPasskeySipa,
-  buildAddPasskeySweep,
-  findPasskey,
-} from '@oxide/oxide-client/add_passkey.js';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { fetchSipaEvents, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
+} from '@obsidion/l1-contracts/entrypoint.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,

@@ -6,7 +6,6 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 
 import {
   type R1PublicKeyArg,
-  type UserRecordArg,
   accountPersonalSignHash,
   deployAccount,
   predictAccountAddressLocally,
@@ -22,7 +21,7 @@ import {
 import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { claimName, signDomainAuth, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
-import { SipaIntent, predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import {
   type Address,

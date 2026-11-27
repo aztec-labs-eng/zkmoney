@@ -1,18 +1,18 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
-import { ISIPAFactoryAbi } from '@oxide/l1-contracts/abis/ISIPAFactory.js';
-import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
+import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
+import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
+import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
 import {
   MAINNET_CHAIN_ID,
   NATIVE_ETH,
   depositPayoutPerSentFor,
   depositPayoutTokenFor,
   depositTokenBalanceRead,
-} from '@oxide/l1-contracts/deposit_tokens.js';
-import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
-import { predictSIPA } from '@oxide/l1-contracts/sipa_factory.js';
+} from '@obsidion/l1-contracts/deposit_tokens.js';
+import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
   type SipaDeployCall,
   type SipaSweepTarget,

@@ -3,7 +3,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { encodeDepositIntentData, predictSIPA } from '@oxide/l1-contracts';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
+import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';

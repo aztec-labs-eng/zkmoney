@@ -7,10 +7,7 @@ import type { Tx } from '@aztec-labs/stdlib/tx';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { MAINNET_CHAIN_ID, MAINNET_DAI } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { SipaIntent } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
-  MAINNET_CHAIN_ID,
-  MAINNET_DAI,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
 } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
@@ -130,7 +127,7 @@ function fakeNode(
 /** A client whose balance reads answer `balance` for every recipient. */
 function fakePublicClient(balance = 0n) {
   return {
-    multicall: jest.fn((args: { contracts: { functionName: string }[] }) =>
+    multicall: vi.fn((args: { contracts: { functionName: string }[] }) =>
       Promise.resolve(
         args.contracts.map(read => ({
           status: 'success',

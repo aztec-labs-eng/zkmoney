@@ -2,8 +2,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, NATIVE_ETH } from '@oxide/l1-contracts/deposit_tokens.js';
+import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, NATIVE_ETH } from '@obsidion/l1-contracts/deposit_tokens.js';
 import {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,

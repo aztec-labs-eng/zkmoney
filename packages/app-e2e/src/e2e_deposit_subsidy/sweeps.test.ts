@@ -6,17 +6,7 @@ import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec-labs/ethereum/con
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  DepositSubsidyAbi,
-  type ForwardingTableFactoryFees,
-  buildSipaDeployAndSweepOperation,
-  buildSipaSweepOperation,
-  setSweepGasCeiling,
-  updateRegistrationController,
-} from '@oxide/l1-contracts';
-import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { WEI_PER_ETH, gasCostInToken } from '@oxide/oxide-client/l1_operation_quote.js';
+import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
@@ -24,14 +14,14 @@ import { WEI_PER_ETH, gasCostInToken } from '@obsidion/app-client/l1_operation_q
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
 import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
-import { type ForwardingTableIntentFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { type ForwardingTableFactoryFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
-import { SipaIntent } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -101,7 +91,7 @@ const SUBSIDY_POT = 10_000n * TOKEN;
 type SeedFactoryFees = Record<'sweepTip' | 'beneficiaryFee', string>;
 /** The DAI fees of each SIPA type that the suite sweeps, from the v6-prod name-core seed. */
 const PRODUCTION_SWEEP_FEES: Record<'deposit' | 'registration', { dai: SeedFactoryFees }> = readRootJson(
-  'environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
+  'packages/tooling/l1-deployer/environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
 ).deployment.sweepFees;
 const PRODUCTION_DAI_ROW: Record<'deposit' | 'registration', SeedFactoryFees> = {
   deposit: PRODUCTION_SWEEP_FEES.deposit.dai,
