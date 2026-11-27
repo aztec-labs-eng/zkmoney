@@ -100,13 +100,12 @@ export function ReceiveScreen() {
   const enterFull = () => {
     handOut()
     setFull(true)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    document.documentElement.requestFullscreen?.().catch(() => {})
+    const entering = document.documentElement.requestFullscreen?.()
+    if (entering) void bestEffort("unknown", entering)
   }
   const exitFull = () => {
     setFull(false)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    if (document.fullscreenElement) void bestEffort("unknown", document.exitFullscreen())
   }
   // A payment closes full screen onto the paid state; the next code shows only after Show code.
   useDomEffect(() => {
