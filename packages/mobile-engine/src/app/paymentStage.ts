@@ -22,6 +22,8 @@ export type PaymentEvent =
    * further signature it asked for was refused, and it failed.
    */
   | { kind: "aborted"; failure: EngineFailure }
+  /** An earlier page's payment, rebuilt from its Operation once the account opened again. */
+  | { kind: "restored"; run: PaymentRun }
 
 /** The step each boundary leaves, and the step it enters. */
 const BOUNDARY = {
@@ -32,14 +34,16 @@ const BOUNDARY = {
 
 /**
  * The payment after `event` at `at`. It returns `current` itself when the event does not apply: a
- * boundary heard outside its step, such as a proof the page made for no payment, or any event once
- * the payment failed. The page begins a payment only once the last has ended.
+ * boundary heard outside its step, such as a proof the page made for no payment, any event once
+ * the payment failed, or a restored payment once this page has one of its own. The page begins a
+ * payment only once the last has ended.
  */
 export function paymentTransition(
   current: PaymentRun | undefined,
   event: PaymentEvent,
   at: number,
 ): PaymentRun | undefined {
+  if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
     const { work, flow, amount, tag } = event
     return {

@@ -1,5 +1,6 @@
 import type {
   BusyWork,
+  EngineAccount,
   EngineActivity,
   EngineFailure,
   OperationView,
@@ -139,8 +140,9 @@ export function followPayment(
   const update = () => {
     const r = run.get()
     const operation = r && operationOfRun(r, operations.get()?.records ?? [])
+    // An earlier page's payment waits from its proof, the nearest its Operation tells to the node's.
     if (operation && operation.state !== "local" && seen?.operationId !== operation.operationId)
-      seen = { operationId: operation.operationId, at: now() }
+      seen = { operationId: operation.operationId, at: r.restored ? r.since : now() }
     const next = paymentOf(r, operation, seen?.at ?? now(), now())
     clearTimeout(timer)
     if (next?.step === "sent") timer = setTimeout(update, next.since + INCLUDED_WAIT_MS - now())
@@ -325,6 +327,8 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "unconfirmed" }
     /** It failed once Wallet carried it. Its funds stayed where they were. */
     | { kind: "failed" }
+    /** The person queued it, and a restart of the page or the app dropped it before it went. */
+    | { kind: "dropped" }
   )
 
 /**
@@ -357,6 +361,23 @@ export function paymentNotice(
       return { ...about, kind: "failed" }
     default:
       return undefined
+  }
+}
+
+/** Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount. */
+export const retryOf = ({ amount, tag }: { amount: string; tag?: string }) =>
+  tag ? ({ kind: "tag", tag, amount } as const) : ({ kind: "link", amount } as const)
+
+/**
+ * Wallet's notice on a payment the person queued behind the last one, which a restart of the page
+ * or the app dropped before it went, as the web wallet drops one on a reload.
+ */
+export function droppedNotice(dropped: EngineAccount["dropped"]): PaymentNotice | undefined {
+  if (!dropped) return undefined
+  return {
+    amount: shownAmount(dropped.amount),
+    ...(dropped.tag && { tag: dropped.tag }),
+    kind: "dropped",
   }
 }
 

@@ -36,6 +36,7 @@ import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
+import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -231,6 +232,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         }),
       balance: session.accountSync.balance,
       refresh: session.accountSync.refresh,
+      queued: await openQueued(session.db),
       close: () => {
         stopMessaging()
         session.close()

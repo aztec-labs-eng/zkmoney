@@ -85,6 +85,24 @@ export interface PaymentRun {
   url?: string
   /** Why it failed, in `step`. Its Operation, when it has one, may say so too. */
   failure?: EngineFailure
+  /**
+   * An earlier page ran it, and this page rebuilt it from its Operation after the page or the app
+   * restarted. `since` is then when its proof began, the nearest the Operation tells to when the
+   * node took it.
+   */
+  restored?: true
+}
+
+/**
+ * A payment the person confirmed while the last one waited for its block. The app asks the page
+ * for it once that one lands (docs/mobile/README.md, "Paying and requesting").
+ */
+export interface QueuedPayment {
+  kind: BusyWork
+  /** Decimal text in whole tokens, as the person typed it. */
+  amount: string
+  /** Whom a send pays, in its registered form without the @. */
+  tag?: string
 }
 
 export interface PaymentRequests {
@@ -97,4 +115,13 @@ export interface PaymentRequests {
    * request once it reached them. It fails while the account's XMTP client is not running.
    */
   requestFromContact: { params: ContactRequest; result: null }
+  /**
+   * `hold` keeps the queued payment in the account's records until the app asks for one, so a restart
+   * of the page or the app that drops it can say so (`EngineAccount.dropped`). `forget` takes it
+   * out, for a queued payment the person cancelled. It sends nothing.
+   */
+  queueAction: {
+    params: ({ action: "hold" } & QueuedPayment) | { action: "forget" }
+    result: null
+  }
 }
