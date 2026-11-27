@@ -47,6 +47,7 @@ async function renderIntro(onGone: () => void) {
 describe("GoldenTicketIntro", () => {
   beforeEach(() => void openTestSession())
   afterEach(() => {
+    delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
@@ -73,15 +74,55 @@ describe("GoldenTicketIntro", () => {
     await unmount()
   })
 
-  it("hands the form back once the leaving animation's time is up, even when none ran", async () => {
-    vi.useFakeTimers()
+  it("hands the form back at once when its stylesheet runs no leaving animation", async () => {
     stubPhoneScreen()
     const onGone = vi.fn()
     const { container, unmount } = await renderIntro(onGone)
     await act(async () => container.querySelector("button")!.click())
+    expect(onGone).toHaveBeenCalledTimes(1)
+    expect(container.querySelector(".ww-ticket-intro")).toBeNull()
+    await unmount()
+  })
+
+  it.each([
+    ["finishes", (settle: { finish: () => void; cancel: () => void }) => settle.finish()],
+    ["is cancelled", (settle: { finish: () => void; cancel: () => void }) => settle.cancel()],
+  ])("hands the form back once its leaving animation %s", async (_n, end) => {
+    stubPhoneScreen()
+    // The leaving animation runs, as the stylesheet's does on a phone.
+    const settle = { finish: () => {}, cancel: () => {} }
+    const finished = new Promise<void>((resolve, reject) => {
+      settle.finish = resolve
+      settle.cancel = () => reject(new DOMException("cancelled", "AbortError"))
+    })
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished }],
+    })
+    const onGone = vi.fn()
+    const { container, unmount } = await renderIntro(onGone)
+    const intro = container.querySelector<HTMLButtonElement>(".ww-ticket-intro")!
+    await act(async () => intro.click())
+    expect(intro.dataset.leaving).toBe("true")
     expect(onGone).not.toHaveBeenCalled()
-    await act(async () => vi.advanceTimersByTime(800))
+    await act(async () => end(settle))
     expect(onGone).toHaveBeenCalledTimes(1)
     await unmount()
+  })
+
+  it("hands nothing back when it goes before its leaving animation ends", async () => {
+    stubPhoneScreen()
+    let finish = () => {}
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished }],
+    })
+    const onGone = vi.fn()
+    const { container, unmount } = await renderIntro(onGone)
+    await act(async () => container.querySelector<HTMLButtonElement>(".ww-ticket-intro")!.click())
+    await unmount()
+    await act(async () => finish())
+    expect(onGone).not.toHaveBeenCalled()
   })
 })
