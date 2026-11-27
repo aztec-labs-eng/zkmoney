@@ -54,9 +54,9 @@ import {
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useWithdrawQuote } from "../WithdrawScreen/WithdrawScreen"
-import { shortAddress } from "../../logic/withdraw/withdraw"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
+import { shortAddress, walletAt } from "../../logic/withdraw/withdraw"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, an Ethereum address, or a paylink. */
@@ -276,6 +276,7 @@ export function PaySheet({
     )
   }
 
+  const payee = payeeOf({ tag: toTag ? to.tag : undefined, address }, account.contacts?.wallets)
   const { title, subtitle } =
     to.kind === "tag"
       ? {
@@ -283,9 +284,14 @@ export function PaySheet({
           subtitle: fill(copy.tag.subtitle, { tag: to.tag }),
         }
       : to.kind === "address"
-      ? { ...copy.address, title: fill(copy.address.title, { address: shortAddress(to.address) }) }
+      ? {
+          title: fill(copy.address.title, { address: payee ?? "" }),
+          // A named wallet still shows where the funds go.
+          subtitle: walletAt(account.contacts?.wallets, to.address)?.name
+            ? shortAddress(to.address)
+            : copy.address.subtitle,
+        }
       : copy.link
-  const payee = payeeOf({ tag: toTag ? to.tag : undefined, address })
   const what = payee
     ? fill(paymentCopy.sending, { amount: figure, tag: payee })
     : fill(paymentCopy.creating, { amount: figure })

@@ -14,6 +14,31 @@ export const walletTitle = (wallet: EngineWallet) => wallet.name ?? shortAddress
 export const walletAt = (wallets: readonly EngineWallet[] | undefined, address: string) =>
   wallets?.find((w) => w.address.toLowerCase() === address.toLowerCase())
 
+/** Letters and digits only, so "etherfi" finds "ether.fi Cash". */
+const folded = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+
+/** The named wallets a typed name starts, the one it spells out first. */
+export function walletsNamed(wallets: readonly EngineWallet[], typed: string): EngineWallet[] {
+  const q = folded(typed)
+  if (!q) return []
+  const named = wallets.flatMap((w) => (w.name ? [{ w, key: folded(w.name) }] : []))
+  const starts = named.filter(({ key }) => key.startsWith(q))
+  return [...starts.filter(({ key }) => key === q), ...starts.filter(({ key }) => key !== q)].map(
+    ({ w }) => w,
+  )
+}
+
+/** The one wallet a typed name spells out, as Enter takes it: never a prefix or a tie. */
+export function walletSpelled(
+  wallets: readonly EngineWallet[],
+  typed: string,
+): EngineWallet | undefined {
+  const q = folded(typed)
+  if (!q) return undefined
+  const exact = wallets.filter((w) => w.name && folded(w.name) === q)
+  return exact.length === 1 ? exact[0] : undefined
+}
+
 /** The withdrawals to a wallet and the deposits from it, as its chat shows them. */
 export function walletChat(
   items: readonly ActivityItem[],

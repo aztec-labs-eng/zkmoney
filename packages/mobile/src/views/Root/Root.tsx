@@ -361,7 +361,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         }
         onOpen={openPerson}
         onSend={openSend}
-        onPay={(tag, amount) => pay({ kind: "tag", tag, amount })}
+        onPay={pay}
         onRequest={openRequest}
         onDetail={setDetail}
         onAction={(action) => {
@@ -434,6 +434,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                           payment={payment}
                           dropped={account?.dropped}
                           activity={account?.activity}
+                          wallets={account?.contacts?.wallets}
                           paused={paused}
                           onRetry={pay}
                         />

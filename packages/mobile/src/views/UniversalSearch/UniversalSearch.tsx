@@ -1,7 +1,17 @@
-import type { ActivityItem, EngineContact, EngineReply } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineContact,
+  EngineReply,
+  EngineWallet,
+} from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
-import { linkLike, searchResults, type SearchAction } from "@obsidion/wallet-features/search/search"
+import {
+  linkLike,
+  searchResults,
+  type SearchAction,
+  type SearchResults,
+} from "@obsidion/wallet-features/search/search"
 import {
   enterTarget,
   type Offer,
@@ -29,9 +39,19 @@ import { rowView } from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
+import { fill } from "../../logic/fill/fill"
+import {
+  shortAddress,
+  walletSpelled,
+  walletsNamed,
+  walletTitle,
+} from "../../logic/withdraw/withdraw"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { copy as scanCopy } from "../ScanScreen/ScanScreen.copy"
+import { copy as searchCopy } from "./UniversalSearch.copy"
+import type { PayTo } from "../PaySheet/PaySheet"
+import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 
 const ICONS: Record<SearchAction, IconName> = {
@@ -42,11 +62,14 @@ const ICONS: Record<SearchAction, IconName> = {
   activity: "history-clock",
   settings: "settings",
 }
+const NO_TARGETS = { people: [], activity: [] }
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
 
 interface Props {
   engine: EngineClient
   contacts: readonly EngineContact[]
+  /** The Ethereum wallets the account used, which a typed send names by their names. */
+  wallets: readonly EngineWallet[]
   /** The tags the account last paid or was paid by, newest first; absent until they are read. */
   recent?: readonly string[]
   activity: readonly ActivityItem[]
@@ -56,8 +79,8 @@ interface Props {
   onOpen(person: Person): void
   /** Opens Send with a tag in its search, as a pasted pay link asks. */
   onSend(tag: string): void
-  /** Opens the pay sheet for a typed send. */
-  onPay(tag: string, amount: string): void
+  /** Opens the pay sheet for a typed send, to a tag or a saved wallet. */
+  onPay(to: PayTo): void
   /** Opens Receive for a typed request, with its amount. */
   onRequest(amount: string): void
   onDetail(item: ActivityItem): void
@@ -72,6 +95,7 @@ interface Props {
 export function UniversalSearch({
   engine,
   contacts,
+  wallets,
   recent,
   activity,
   ownTag,
@@ -91,13 +115,20 @@ export function UniversalSearch({
   const shown = typed
     ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
     : []
-  const found = searchResults(
-    query,
-    { people: recentFirst(contacts, recent), activity: shown },
-    now,
-  )
+  // "withdraw 20 to etherfi" pays a saved wallet only. A send pays a tag, or a wallet it names.
+  const withdrawal = /^\s*withdraw\s/i.test(query)
+    ? searchResults(query.trim().replace(/^withdraw/i, "send"), NO_TARGETS, now).intent
+    : undefined
+  const found: SearchResults<EngineContact, (typeof shown)[number]> = withdrawal
+    ? { intent: withdrawal, people: [], activity: [], actions: [] }
+    : searchResults(query, { people: recentFirst(contacts, recent), activity: shown }, now)
   const { intent } = found
-  const lookup = useTagLookup(engine, contacts, registryQuery(query, intent), ownTag)
+  const lookup = useTagLookup(
+    engine,
+    contacts,
+    withdrawal ? "" : registryQuery(query, intent),
+    ownTag,
+  )
   const scanned = useScanned(engine, linkLike(query) ? query.trim() : undefined, contacts)
   const open = focused || query !== ""
   const frame = useSafeAreaFrame()
@@ -109,9 +140,23 @@ export function UniversalSearch({
   const payees = intent
     ? payeesOf(intent, { people: contacts, matches: found.people, recent, registered })
     : []
-  const offers = intent ? offersOf(intent, payees, shownAmount(intent.amount)) : []
+  const offers = intent && !withdrawal ? offersOf(intent, payees, shownAmount(intent.amount)) : []
+  const toWallets =
+    intent?.kind !== "send"
+      ? []
+      : intent.tag
+      ? walletsNamed(wallets, intent.tag)
+      : withdrawal
+      ? wallets
+      : []
   const matched = found.people.length + found.activity.length + found.actions.length > 0
-  const registry = registryRow({ query, intent, offered: offers.length > 0, matched, lookup })
+  const registry = registryRow({
+    query,
+    intent,
+    offered: offers.length + toWallets.length > 0,
+    matched,
+    lookup,
+  })
 
   const leave = () => {
     setQuery("")
@@ -125,7 +170,7 @@ export function UniversalSearch({
   const take = (offer: Offer) => {
     if (!intent) return
     leave()
-    if (intent.kind === "send") onPay(offer.tag, intent.amount)
+    if (intent.kind === "send") onPay({ kind: "tag", tag: offer.tag, amount: intent.amount })
     else onRequest(intent.amount)
   }
   const go = (next: ScanNext) => {
@@ -133,9 +178,18 @@ export function UniversalSearch({
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onOpen(next.contact)
   }
+  const withdraw = (wallet: EngineWallet) => {
+    if (!intent) return
+    leave()
+    onPay({ kind: "address", address: wallet.address, amount: intent.amount })
+  }
   const submit = () => {
     const target = enterTarget(intent, offers)
+    const wallet = intent?.tag ? walletSpelled(wallets, intent.tag) : undefined
     if (target) take(target)
+    // A tag being looked up may yet be offered, and it wins over a wallet's name.
+    else if (lookup.kind === "looking-up") return
+    else if (wallet) withdraw(wallet)
     else if (scanned?.kind === "send" || scanned?.kind === "contact") go(scanned)
   }
 
@@ -156,6 +210,20 @@ export function UniversalSearch({
           onPress={() => take(offer)}
         />
       ))}
+      {intent &&
+        toWallets.map((wallet, index) => (
+          <IntentRow
+            key={wallet.address}
+            announce={offers.length === 0 && index === 0}
+            icon={ICONS.send}
+            title={fill(withdrawal ? searchCopy.withdrawToWallet : searchCopy.sendToWallet, {
+              amount: shownAmount(intent.amount),
+              name: walletTitle(wallet),
+            })}
+            subtitle={wallet.name ? shortAddress(wallet.address) : withdrawCopy.wallet}
+            onPress={() => withdraw(wallet)}
+          />
+        ))}
       {scanned && <LinkRow next={scanned} onGo={go} />}
       {!intent && (
         <PeopleSection
