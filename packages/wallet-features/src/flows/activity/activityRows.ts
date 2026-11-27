@@ -6,12 +6,12 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   depositAmounts,
-  depositPhaseCopy,
   failureReason,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
   neverCreditsL2,
+  shownSipaPhase,
   tokenAmount,
   validateAddress,
   type ContactRow,
@@ -26,6 +26,8 @@ import {
 } from "@obsidion/front-core/headless"
 import copy from "../../activity/activityRow.copy"
 import { contactDisplayName } from "../../contacts/contactsView"
+import { DEPOSIT_PHASE_COPY } from "../../depositPhase"
+import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "../../paylink/paylinkRow"
 import { fmt } from "../../fmt"
 import { truncateMiddle } from "../../truncateMiddle"
 import { usdFigure } from "../../format"
@@ -125,11 +127,11 @@ export function depositRowAmount(
 }
 
 /**
- * The badge under a deposit row's amount, from front-core's `DEPOSIT_PHASE_COPY` so the row, the
- * detail sheet and the bell read the same word. A claimed deposit carries no badge.
+ * The badge under a deposit row's amount, from `DEPOSIT_PHASE_COPY` so the row, the detail sheet
+ * and the bell read the same word. A claimed deposit carries no badge.
  */
 export const depositRowStatusLabel = (record: SipaDeposit): string | undefined =>
-  depositPhaseCopy(record).pill
+  DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill
 
 type DepositItem = Extract<FeedItem, { kind: "deposit" }>
 
@@ -175,11 +177,11 @@ export function linkRow(item: LinkItem): ActivityRow {
   const failure = op?.cause === "interrupted" ? { code: "tx.interrupted" as const } : undefined
   return {
     id: item.id,
-    counterparty: view.title,
+    counterparty: PAYLINK_ROW_TITLE[view.kind],
     avatarIcon: "link",
     timestampMs: link.timestamp,
     amount: `-${usdCents(item.amount)}`,
-    statusLabel: view.statusLabel,
+    statusLabel: view.state && PAYLINK_ROW_STATUS[view.state],
     status,
     error: failureReason({ status, action: PaylinkActionEnum.PAY, failure }),
     txHash: link.txHash || undefined,
@@ -206,14 +208,14 @@ export const activityRow = (item: RowItem): ActivityRow =>
 export function txRow(item: TxItem): ActivityRow {
   const { tx, link } = item
   const counterparty = link
-    ? link.title
+    ? PAYLINK_ROW_TITLE[link.kind]
     : tx.action === "faucet"
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
     ? sendLabel(tx as TokenTransaction, item.contact)
     : receiveLabel((tx as TokenTransaction).from, item.contact)
   const statusLabel = link
-    ? link.statusLabel
+    ? link.state && PAYLINK_ROW_STATUS[link.state]
     : tx.status === "pending"
     ? copy.status.pending
     : tx.status === "failed"

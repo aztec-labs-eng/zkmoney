@@ -13,7 +13,7 @@
  */
 
 import { BaseError, HttpRequestError, type Address, type PublicClient } from "viem"
-import { resolveName } from "@oxide/l1-contracts"
+import { resolveName } from "@obsidion/l1-contracts/sipa_resolver.js"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
@@ -58,4 +58,4 @@ export async function resolveSipaAddress(
  * parity tests consume the contract read through
  * sdk instead of originating it themselves.
  */
-export { predictSIPA } from "@oxide/l1-contracts"
+export { predictSIPA } from "@obsidion/l1-contracts/sipa_factory.js"

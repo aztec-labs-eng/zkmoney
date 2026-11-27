@@ -20,24 +20,24 @@ import {
   SkyRoute,
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
-} from "@oxide/experiments/sky/sky_savings.js"
-import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
-import { L1_OPERATION_BROADCAST_TIERS } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/app-client/sky/sky_savings.js"
+import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { L1_OPERATION_BROADCAST_TIERS } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import {
   ETH_USD_FEED_DECIMALS,
   ETH_USD_MAX_PRICE_AGE_SECONDS,
   weiToUSD,
-} from "@oxide/oxide-client/eth_usd_price_feed.js"
+} from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
-} from "@oxide/oxide-client/l1_operation_quote.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
 import {
   SKY_RELEASE_GAS,
   SkyTipExceedsFundingError,

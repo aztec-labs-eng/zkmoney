@@ -2,26 +2,29 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
-import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
+import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 import {
   buildStablecoinWithdrawal,
   readStablecoinWithdrawalExecutor,
-} from "@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js"
+} from "@obsidion/app-client/executors/stablecoin_withdrawal_executor.js"
 import {
   assertSwapEscrowDeployable,
   buildSwapOnWithdraw,
-} from "@oxide/oxide-client/withdraw_escrows/swap.js"
-import type { FinalizationRequestBroadcastParams } from "@oxide/oxide-client/withdrawal_finalization_request.js"
-import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/app-client/withdraw_escrows/swap.js"
+import {
+  type FinalizationRequestBroadcastParams,
+  finalizationRequestCallFor,
+} from "@obsidion/app-client/withdrawal_finalization_request.js"
+import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   StablecoinWithdrawalRoute,
   encodeStablecoinWithdrawalPayload,
-} from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
-import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
-import { MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
+} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import { MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   BroadcasterContract,
   type ContractService,
@@ -340,6 +343,13 @@ async function planStablecoinPayout(
       EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
   ])
+  // The request targets the executor's subsidy, as buildStablecoinWithdrawal's own request does.
+  const finalizationRequest = {
+    broadcaster,
+    portal: EthAddress.fromString(tuple.portal),
+    target: executor.subsidy,
+    payoutToken: EthAddress.fromString(tuple.token),
+  }
   const swapped = isSwappedPayout(payout)
     ? {
         ...(payout.route === "DAI" ? {} : { outputToken: OUTPUT_TOKENS[payout.route] }),
@@ -358,17 +368,13 @@ async function planStablecoinPayout(
     amount: burn.amount,
     proverTip: burn.proverTip ?? 0n,
     ...swapped,
-    finalizationRequestBroadcastParams: {
-      broadcaster,
-      portal: EthAddress.fromString(tuple.portal),
-      payoutToken: EthAddress.fromString(tuple.token),
-    },
+    finalizationRequestBroadcastParams: finalizationRequest,
   })
   return {
     executor: executor.address,
     plainWithdrawal: { executor: executor.address, fee: executor.fee },
     userPayload: operation.userPayload,
-    finalizationRequest: operation.finalizationRequestBroadcastParams!,
+    finalizationRequest,
     memo: operation.recoveryMemo ?? Buffer.alloc(0),
     broadcasts: [],
   }
@@ -386,7 +392,7 @@ export function nestedWithdrawal(
     userPayload: payout.userPayload,
     amount: burn.amount,
     proverTip: burn.proverTip,
-    finalizationRequestBroadcastParams: payout.finalizationRequest,
+    buildFinalizationRequestCall: finalizationRequestCallFor(payout.finalizationRequest),
     recoveryMemo: payout.memo,
   }
 }
@@ -409,7 +415,7 @@ export async function planWithdrawal(
       userPayload,
       amount: burn.amount,
       proverTip: burn.proverTip ?? 0n,
-      finalizationRequestBroadcastParams: finalizationRequest,
+      buildFinalizationRequestCall: finalizationRequestCallFor(finalizationRequest),
       recoveryMemo: memo,
       authwitNonce: burn.authwitNonce,
     },

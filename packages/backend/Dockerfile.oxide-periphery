@@ -1,0 +1,244 @@
+# syntax=docker/dockerfile:1.7
+# The Oxide periphery services' images, one target each: oxide-relayer, resolver-service and l1-observer
+# (packages/backend/images.json). Build with the repository root as context:
+#   docker build -f packages/backend/Dockerfile.oxide-periphery --target <service> \
+#     --build-arg SERVICE_DIR=packages/backend/<service> --build-arg MAX_BYTES=<ceiling> -t <service> .
+#
+# Up to `deploy` the stages follow Dockerfile.service: the workspace manifests, the pnpm store, the install, the
+# service's dependency closure, and `pnpm deploy --prod` for the one service. Two things differ. The closure needs the
+# vendored Oxide workspace and its Foundry and yarn build (packages/oxide-build), which Dockerfile.service does not
+# carry. And each service runs as its oxide image did, so each target keeps that image's runtime:
+#   oxide-relayer     the relayer CLI as the entry point; state under the /data volume
+#   resolver-service  the CCIP gateway behind the Lambda Web Adapter, solving with noir-execute and proving with the
+#                     native bb over a baked CRS
+#   l1-observer       a Lambda handler under the Lambda runtime interface client
+# The services run their compiled dist/, not tsx.
+#
+# Requires BuildKit.
+
+ARG NODE_IMAGE=node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
+
+# ── manifests ────────────────────────────────────────────────────────────────
+# Every package.json the workspace lists, vendor/oxide's included, so the install walks the same graph.
+FROM ${NODE_IMAGE} AS manifests
+
+WORKDIR /src
+COPY . .
+RUN mkdir -p /repo \
+ && cp pnpm-lock.yaml pnpm-workspace.yaml package.json /repo/ \
+ && if [ -d patches ]; then cp -r patches /repo/; fi \
+ && find packages vendor/oxide -name 'package.json' \
+      -not -path '*/node_modules/*' \
+      -not -path '*/dist/*' \
+      -not -path '*/dest/*' \
+      -print0 \
+    | tar --null -czf - -T - \
+    | tar -xzf - -C /repo/
+
+# ── fetch ────────────────────────────────────────────────────────────────────
+# The pnpm store as a layer keyed on the lockfile. --ignore-scripts for the reason Dockerfile.service gives.
+FROM ${NODE_IMAGE} AS fetch
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /repo
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY patches patches
+RUN pnpm config set store-dir /pnpm/store \
+ && pnpm fetch --ignore-scripts --reporter=silent
+
+# ── deps ─────────────────────────────────────────────────────────────────────
+FROM fetch AS deps
+
+COPY --from=manifests /repo /repo
+RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
+
+# ── build ────────────────────────────────────────────────────────────────────
+# The service and its declared dependency closure. Foundry, yarn and git build the vendored Oxide packages and the
+# zk.money L1 contracts' ABIs; python3, make and g++ build the native modules the deploy stage rebuilds.
+FROM ${NODE_IMAGE} AS build
+
+# As oxide's builders: a release sets the build time from its commit.
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
+
+# Foundry 1.8.5, the release the pinned Aztec toolchain ships and packages/l1-contracts builds with. The older
+# nightly Dockerfile.service pins cannot resolve that project's file-level remapping of ProverSubsidy.sol.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates git python3 make g++ \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL https://github.com/foundry-rs/foundry/releases/download/v1.8.5/foundry_v1.8.5_linux_amd64.tar.gz -o /tmp/foundry.tar.gz \
+ && mkdir -p /opt/foundry/bin \
+ && tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin \
+ && rm /tmp/foundry.tar.gz \
+ && ln -s /opt/foundry/bin/forge /usr/local/bin/forge \
+ && forge --version
+
+WORKDIR /repo
+
+COPY --from=deps /repo/node_modules ./node_modules
+COPY --from=deps /repo/packages ./packages
+COPY --from=deps /repo/vendor ./vendor
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
+COPY patches patches
+COPY vendor vendor
+COPY packages packages
+
+# The contract and circuit artifacts the closure reads, from their committed pins (no Noir compile). The extractor
+# finds the repository root with git, and the context carries no .git.
+RUN git init -q \
+ && node packages/contracts/scripts/pinned-contracts.mjs extract
+
+ARG SERVICE_DIR
+RUN test -n "${SERVICE_DIR}" || { echo "SERVICE_DIR is required: the service's dir in packages/backend/images.json" >&2; exit 1; } \
+ && pnpm --filter "{${SERVICE_DIR}}..." --filter '!@oxide/*' -r --if-present run build
+
+# ── deploy ───────────────────────────────────────────────────────────────────
+# The service's own production closure. MAX_BYTES caps it, as in Dockerfile.service.
+FROM build AS deploy
+
+ARG SERVICE_DIR
+ARG MAX_BYTES
+
+RUN test -n "${MAX_BYTES}" || { echo "MAX_BYTES is required: the service's maxBytes in packages/backend/images.json" >&2; exit 1; }
+RUN pnpm deploy --prod --ignore-scripts --reporter=silent --filter "./${SERVICE_DIR}" /out
+
+# --ignore-scripts leaves sqlite3, the relayer's state store, without its native binding. Its own install fetches the
+# release's prebuilt binding and falls back to node-gyp.
+RUN for dir in /out/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3; do \
+      [ -d "${dir}" ] || continue; \
+      (cd "${dir}" && npm run install); \
+    done
+
+RUN size=$(du -sb /out | cut -f1) \
+ && echo "deploy tree: $((size / 1048576)) MiB (ceiling $((MAX_BYTES / 1048576)) MiB)" \
+ && if [ "${size}" -gt "${MAX_BYTES}" ]; then \
+      echo "ERROR: ${SERVICE_DIR} deploy tree is ${size} bytes, over the ${MAX_BYTES} ceiling in packages/backend/images.json" >&2; \
+      du -sh /out/node_modules/* 2>/dev/null | sort -rh | head -20 >&2; \
+      exit 1; \
+    fi
+
+# ── oxide-relayer ────────────────────────────────────────────────────────────
+# Operators run `docker run <image> run --deployment-env-manifest … --read-l1-rpc …` (README). The state defaults to
+# /data/oxide-relayer-{portal}.sqlite3; mount /data to keep it.
+FROM ${NODE_IMAGE} AS oxide-relayer
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC \
+    NODE_ENV=production
+
+WORKDIR /app
+COPY --from=deploy /out /app
+
+RUN mkdir /data
+VOLUME /data
+
+# Formal release builds set these. Environment builds keep the defaults, so commit provenance does not change
+# otherwise identical runtime bytes; their tags record it.
+ARG OXIDE_RELAYER_VERSION=dev
+ARG GIT_SHA=unknown
+ENV OXIDE_RELAYER_VERSION=${OXIDE_RELAYER_VERSION}
+LABEL org.opencontainers.image.title="oxide-relayer" \
+      org.opencontainers.image.version="${OXIDE_RELAYER_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+
+ENTRYPOINT ["node", "dist/bin/oxide-relayer.js"]
+
+# ── l1-observer ──────────────────────────────────────────────────────────────
+# A Lambda container image: the runtime interface client runs the handler. Its node-gyp imports distutils, which
+# trixie's Python has only through setuptools.
+FROM ${NODE_IMAGE} AS lambda-ric
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-setuptools make g++ cmake autoconf automake libtool unzip curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /ric && cd /ric && npm install --no-save aws-lambda-ric@3
+
+FROM ${NODE_IMAGE} AS l1-observer
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC \
+    NODE_ENV=production \
+    LAMBDA_TASK_ROOT=/app
+
+WORKDIR /app
+COPY --from=deploy /out /app
+COPY --from=lambda-ric /ric/node_modules /ric/node_modules
+
+ENTRYPOINT ["node", "/ric/node_modules/aws-lambda-ric/bin/index.mjs"]
+CMD ["dist/handler.handler"]
+
+# ── resolver-service ─────────────────────────────────────────────────────────
+# The witness solver from the noir release that packages/resolver-proof/scripts/install-noir-execute.sh pins. Without
+# it the gateway falls back to the wasm solver noir_js bundles.
+FROM ${NODE_IMAGE} AS noir-execute
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 packages/resolver-proof/scripts/install-noir-execute.sh /install-noir-execute.sh
+RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute
+
+FROM ${NODE_IMAGE} AS resolver-service
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC \
+    NODE_ENV=production
+
+# Bake the Barretenberg CRS. The native bb backend manages its own CRS from CRS_PATH, and given only a compressed G1
+# it decompresses and WRITES a cache — impossible on a read-only filesystem — so the UNCOMPRESSED ranged G1 is baked
+# instead. 2^19 + 1 points at 64 B/pt covers the 2^18-gate resolver circuit; sizes are asserted so a truncated or
+# redirected fetch fails the build rather than the first proof.
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && mkdir -p /app/.bb-crs /app/.rds-ca \
+    && curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" \
+    && curl -sf -H "Range: bytes=0-33554495" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" \
+    && curl -sf -o /app/.bb-crs/grumpkin_g1_v2.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1_v2.dat" \
+    && test "$(stat -c%s /app/.bb-crs/bn254_g2.dat)" = 128 \
+    && test "$(stat -c%s /app/.bb-crs/bn254_g1.dat)" = 33554496 \
+    && test "$(stat -c%s /app/.bb-crs/grumpkin_g1_v2.flat.dat)" = 16777216 \
+    # The store's TLS is verified against this bundle, not against the public roots, so a store cert rotation within
+    # AWS still validates and a substituted endpoint does not. Two PKIs have to be trusted: instance endpoints present
+    # certs from the RDS CAs, proxy endpoints present certs from Amazon Trust Services, and the store is reached
+    # through the proxy.
+    && curl -sf -o /app/.rds-ca/store-ca-bundle.pem "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem" \
+    && curl -sf -o /tmp/ats-roots.pem "https://www.amazontrust.com/repository/AmazonRootCA1.pem" \
+    && curl -sf "https://www.amazontrust.com/repository/SFSRootCAG2.pem" >> /tmp/ats-roots.pem \
+    # Exactly the two Amazon Trust Services roots the proxy's chain terminates at; without them a proxy connection
+    # fails verification with "unable to get local issuer certificate".
+    && test "$(grep -c 'BEGIN CERTIFICATE' /tmp/ats-roots.pem)" = 2 \
+    && cat /tmp/ats-roots.pem >> /app/.rds-ca/store-ca-bundle.pem \
+    && rm /tmp/ats-roots.pem \
+    && grep -q "BEGIN CERTIFICATE" /app/.rds-ca/store-ca-bundle.pem \
+    && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+ENV CRS_PATH=/app/.bb-crs \
+    OXIDE_RESOLVER_DB_CA_PATH=/app/.rds-ca/store-ca-bundle.pem
+
+# Lambda Web Adapter: translates the Lambda invoke into an HTTP request against the app's own listener, so the same
+# image serves EC2 and Lambda with one HTTP layer. Inert outside Lambda (nothing runs /opt/extensions there).
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0@sha256:3a108c4ceee9e0346a61fc0fc7085017945c664be4eaa2925855b8dd2467227b /lambda-adapter /opt/extensions/lambda-adapter
+ENV AWS_LWA_PORT=8081 \
+    AWS_LWA_READINESS_CHECK_PATH=/health
+
+WORKDIR /app
+COPY --from=deploy /out /app
+
+# Each BB package must select its own native binary. A shared BB_BINARY_PATH makes the v6 wallet use the v5 prover.
+
+COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
+ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute
+
+CMD ["node", "dist/main.js"]

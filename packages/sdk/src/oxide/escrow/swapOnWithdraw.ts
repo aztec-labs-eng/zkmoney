@@ -4,22 +4,25 @@ import {
   LegacySwapEscrowFactoryAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
-  encodeEscrowRecoverERC20,
   encodeLegacySwapEscrowDeploy,
   encodeSwapEscrowDeploy,
   predictLegacySwapEscrowAddressLocally,
   predictSwapEscrowAddressLocally,
   type LegacySwapEscrowArgs,
   type SwapEscrowArgs,
-} from "@oxide/l1-contracts"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { encodeEscrowRecoverERC20 } from "@obsidion/l1-contracts/escrow.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex } from "viem"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
 
 /** The escrow's committed values, re-exported so consumers name the vendored types directly. */
-export type { LegacySwapEscrowArgs, SwapEscrowArgs } from "@oxide/l1-contracts"
+export type {
+  LegacySwapEscrowArgs,
+  SwapEscrowArgs,
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
 export { SWAP_ON_WITHDRAW_OUTPUTS } from "@obsidion/core/constants"
 export type { SwapEscrowOutput, SwapOnWithdrawOutput } from "@obsidion/core/types"
 

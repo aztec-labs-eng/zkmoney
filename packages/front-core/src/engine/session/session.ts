@@ -492,8 +492,14 @@ export async function signerKitOf(
 }
 
 /** An account session's wallet, contracts, account and token, once each is ready. */
-export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
+export async function accountKitOf(
+  session: ChainSession & Pick<Session, "account" | "token">,
+  signal?: AbortSignal,
+) {
   if (!session.token) throw new WalletError("wallet.notReady", "no account session")
-  return { ...(await signerKitOf(session)), tokenService: await session.token.ready() }
+  return {
+    ...(await signerKitOf(session, signal)),
+    tokenService: await session.token.ready(signal),
+  }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>

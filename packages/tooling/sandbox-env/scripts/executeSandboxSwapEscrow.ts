@@ -6,7 +6,7 @@
  *
  * E2E_L1_PRIVATE_KEY selects the executor; without it the script falls back to the anvil deployer.
  */
-import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
+import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"

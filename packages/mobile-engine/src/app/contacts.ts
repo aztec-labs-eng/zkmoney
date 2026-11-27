@@ -51,7 +51,7 @@ export function openContacts({ book, transactions, resolveFresh }: ContactsDeps)
           address,
           ...(autoAdded && { autoAdded: true as const }),
         })),
-        recent: recentContacts(people, sources, RECENT).map(({ tag }) => tag),
+        recent: recentContacts(people, sources, RECENT).flatMap(({ tag }) => (tag ? [tag] : [])),
         complete: hydrated && transfers.loaded,
       }
     },

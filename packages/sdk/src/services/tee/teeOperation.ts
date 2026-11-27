@@ -32,7 +32,6 @@ import {
   hydrateTokenOperation,
 } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import { buildFinalizationRequestCall } from "@oxide/oxide-client/withdrawal_finalization_request.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { TEEMetadata } from "@oxide/oxide-lib/types.js"
 import {
@@ -245,13 +244,8 @@ export async function buildTeeBatchCalls(args: {
   ]
   const operationCalls = args.operations.map((op) => buildOperationCall(op, capsules))
   const finalizationRequests = declared.flatMap((withdrawal, k) =>
-    withdrawal.finalizationRequestBroadcastParams
-      ? [
-          buildFinalizationRequestCall(
-            withdrawal.finalizationRequestBroadcastParams,
-            finalizationData[k]!,
-          ),
-        ]
+    withdrawal.buildFinalizationRequestCall
+      ? [withdrawal.buildFinalizationRequestCall(finalizationData[k]!)]
       : [],
   )
   return { operationCalls, tail: [...args.teeUnsignedInteractions, ...finalizationRequests] }

@@ -9,11 +9,9 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { type Address, type Hex, getAddress, keccak256, recoverAddress } from "viem"
-import {
-  buildR1InstallUserOp,
-  computeUserOpHash,
-  decodeRegistrationIntentData,
-} from "@oxide/l1-contracts"
+import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
+import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
+import { decodeRegistrationIntentData } from "@obsidion/l1-contracts/intent.js"
 
 import {
   encodeRegistrationData,
@@ -93,7 +91,7 @@ describe("registrationData encoding", () => {
     const solidity = readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../../../../vendor/oxide/l1-contracts/src/periphery/RegistrationController.sol",
+        "../../../l1-contracts/solidity/src/periphery/RegistrationController.sol",
       ),
       "utf8",
     )
@@ -290,7 +288,7 @@ describe("startOxideRegistrationSession", () => {
 
 it("signs the original consent digest for an adopted legacy registration SIPA", async () => {
   const { recoveryCommitment: _commitment, ...common } =
-    DERIVATION.sipaArgs as import("@oxide/l1-contracts").SipaDeployArgs
+    DERIVATION.sipaArgs as import("@obsidion/l1-contracts/sipa_factory.js").SipaDeployArgs
   const legacy = { ...DERIVATION, sipaArgs: { ...common, recoveryAddress: OWNER } }
   const { deps } = sessionDeps({ deriveRegistrationSipa: async () => legacy })
   const result = await startOxideRegistrationSession(deps)

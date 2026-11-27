@@ -13,9 +13,13 @@
 import { parseArgs } from "util"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deployMigrationExecutor } from "@oxide/l1-contracts/deploy/deploy_migration_executor.js"
-import { findMigrationFeature, type DeploymentFeature } from "@oxide/l1-contracts/migration.js"
-import { DepositSubsidyAbi, MigrationSubsidyAbi, MintableTokenAbi } from "@oxide/l1-contracts"
+import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
+import { findMigrationFeature, type DeploymentFeature } from "@obsidion/l1-contracts/migration.js"
+import {
+  DepositSubsidyAbi,
+  MigrationSubsidyAbi,
+  MintableTokenAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
 import {
   formatUnits,
   getAddress,
@@ -28,10 +32,10 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 import { atomicWrite } from "./lib/atomicWrite.js"
+import { oxideManifestEntries } from "@obsidion/core/oxide"
 import {
   newestPortal,
   readSandboxManifest,
-  sandboxManifestDocument,
   sandboxPortal,
   sandboxTuple,
   withDeploymentFeature,
@@ -132,9 +136,10 @@ async function main(): Promise<void> {
   if (sameAddress(source, destination)) {
     throw new Error(`the source and destination portals are the same: ${source}`)
   }
-  const entry = live.deployments.find((d) => sameAddress(d.portal, destination))
+  const entries = oxideManifestEntries(live)
+  const entry = entries.find((d) => sameAddress(String(d.portal), destination))
   if (!entry) throw new Error(`${manifestPath} lists no bridge with portal ${destination}`)
-  if (!live.deployments.some((d) => sameAddress(d.portal, source))) {
+  if (!entries.some((d) => sameAddress(String(d.portal), source))) {
     console.warn(`The manifest lists no bridge with portal ${source}; the script continues.`)
   }
   const label = String(entry.label)
@@ -274,7 +279,7 @@ async function main(): Promise<void> {
   )
   // The wallet reads the entry back; fail before the write when it cannot.
   sandboxTuple(next, destination)
-  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(next), null, 2)}\n`)
+  atomicWrite(manifestPath, `${JSON.stringify(next, null, 2)}\n`)
 
   console.log(`Wrote feature ${id} on deployment ${label}: ${manifestPath}`)
   console.log(`  source portal       ${source}`)

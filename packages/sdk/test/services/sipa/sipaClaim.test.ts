@@ -18,11 +18,10 @@ import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import {
   SipaIntent,
   encodeDeploySIPA,
-  encodeRegistrationProofs,
-  encodeSweep,
   type SipaDeployArgs,
-  type SweepArgs,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
+import { encodeSweep, type SweepArgs } from "@obsidion/l1-contracts/sipa.js"
 import {
   buildRegistrationSweepCall,
   buildSipaRecoverCall,

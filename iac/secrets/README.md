@@ -24,6 +24,7 @@ Terraform's [`service-secret`](../modules/lib/service-secret) module only comput
 | `account-service/*`, `zkmoney-api/*` | That service's task role only |
 | `web-wallet/*` | The svc proxy Lambda |
 | `launch-campaign-facts/*` | The campaign's facts forwarder (staging, prod) |
+| `oxide-periphery/<target>/*` | The periphery deploy for that wallet target ([`oxide-periphery`](../oxide-periphery/README.md)). Its manifest entries are not `required`, so the app's deploy gate never waits for them |
 
 ## Manifest entries
 
@@ -101,3 +102,7 @@ The same check runs in every deploy's `prepare` job and blocks it on any missing
 | `account-service/FREEZE` | One-off incident switch ([FREEZE](../docs/services.md#stop-all-signing-with-freeze)) |
 | `/obsidion/<tier>/state/*` | Written by services at runtime |
 | `/obsidion/<tier>/facts/*` | Plain strings written by Terraform for deploy scripts |
+| `oxide-periphery/<target>/runtime/l1-observer/state` | Written by the L1 observer at runtime |
+| `oxide-periphery/<target>/relayer/<relayer_id>/release` | A relayer's release settings, written by Terraform ([`oxide-periphery`](../oxide-periphery/services.md)) |
+| `oxide-periphery/<target>/deploy/*` Strings | The Oxide periphery deploy's plain settings (`AZTEC_NODE_URL`, `L1_DEPLOYERS`, the owner addresses), which the observer and the relayers read without decryption. `node dist/cli.js seed_aws_params <Oxide environment> --vars-only` in `packages/tooling/l1-deployer` writes them for the target that deploys that environment ([`env.json`](../oxide-periphery/env.json)) |
+| `zkmoney/<target>/shared/*` in Secrets Manager | The Oxide periphery services' shared secrets, written by an operator ([`oxide-periphery`](../oxide-periphery/services.md#write-the-shared-secrets)) |

@@ -31,7 +31,8 @@ import {
   type Hex,
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
-import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForBridgeMessage } from "../helper.js"

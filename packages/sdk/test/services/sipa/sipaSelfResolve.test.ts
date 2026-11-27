@@ -4,7 +4,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex, PublicClient } from "viem"
-import { SipaIntent } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import { SipaSelfResolver } from "../../../src/services/sipa/sipaSelfResolve.js"
 import {
   deriveRecoveryPrivateKey,

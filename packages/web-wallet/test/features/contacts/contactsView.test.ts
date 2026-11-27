@@ -19,7 +19,9 @@ const ADDR_A = "0x" + "a".repeat(64)
 const ADDR_B = "0x" + "b".repeat(64)
 const ETH_ADDR = "0x" + "1".repeat(40)
 
-const row = (tag: string, overrides: Partial<ContactRow> = {}): ContactRow => ({
+type L2Row = Extract<ContactRow, { addressKind: "aztec-l2" }>
+
+const row = (tag: string, overrides: Partial<L2Row> = {}): L2Row => ({
   id: tag,
   name: tag,
   tag,

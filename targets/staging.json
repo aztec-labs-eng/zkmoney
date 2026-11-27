@@ -1,14 +1,15 @@
 {
   "target": "staging",
+  "tier": "staging",
   "awsAccountId": "482881544723",
   "awsRegion": "eu-west-2",
   "network": "testnet",
   "ssmPrefix": "/obsidion/staging",
   "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+  "l1ChainId": 11155111,
   "domain": "staging.zk.money",
   "zkmoneyApi": true,
   "shared": {
-    "l1ChainId": 11155111,
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
   },
@@ -30,5 +31,21 @@
         }
       ]
     }
+  },
+  "oxidePeriphery": {
+    "oxideEnvironment": "v6-staging",
+    "awsCliProfile": "zkmoney-staging",
+    "manifestCdnDomain": "cdn.staging.zk.money",
+    "catalogPrefix": "oxide/v6-staging/",
+    "ciAllowedRefs": ["refs/heads/main", "refs/heads/next"],
+    "chain": {
+      "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
+      "registryAddress": "0xa0bfb1b494fb49041e5c6e8c2c1be09cd171c6ba",
+      "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
+    },
+    "allowAccountsAdoption": true,
+    "allowUnprofitableRelayer": true,
+    "sharedSeeds": false,
+    "bridgeSite": "https://v6-stg.staging.oxide.zk.money/v6/v6-staging/"
   }
 }
