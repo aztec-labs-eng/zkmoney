@@ -16,6 +16,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { formatUnits } from "viem"
 import type {
   DepositOffer,
@@ -88,7 +89,12 @@ export function openDeposits(session: Session, tag: string): AccountDeposits {
   return {
     async tokens() {
       const { offered } = await loadDepositTokens(page)
-      return offered.map(({ address, symbol, decimals }) => ({ address, symbol, decimals }))
+      return offered.map(({ address, symbol, decimals }) => ({
+        address,
+        symbol,
+        name: tokenName(symbol),
+        decimals,
+      }))
     },
     async address(token) {
       const tokens = await loadDepositTokens(page)

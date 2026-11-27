@@ -2,6 +2,8 @@
 export interface DepositToken {
   address: string
   symbol: string
+  /** Its full name, such as USD Coin, or its symbol where the wallet has none. */
+  name: string
   decimals: number
 }
 
