@@ -217,8 +217,6 @@ packages/
   desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
   marketing-web/     — The zk.money marketing site for the apex host; static HTML and CSS whose calls to action open the web wallet
   web-faucet/        — Internal team faucet: mints test tokens on Sepolia, sends BOLD on mainnet behind Google sign-in
-  cli/
-    xmtp-bot/        — Node CLI counterparty for development: chats, receives tokens and exchanges payment requests over front-core's inbox pipeline
 
 scripts/
   update_versions.sh    — Update Aztec SDK versions across repo

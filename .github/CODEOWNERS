@@ -13,7 +13,6 @@
 /packages/backend/oidc-jwk-cron/ @porco-rosso-j @Cheetah0x
 /packages/backend/zkmoney-api/ @madztheo @porco-rosso-j
 
-/packages/cli/ @Cheetah0x
 /packages/config-client/ @porco-rosso-j
 
 /packages/contracts/ @porco-rosso-j

@@ -1,5 +1,5 @@
 {
-  "_comment": "Wire-format drift guard for the serverless QR handshake inline CBOR codec. Read by BOTH the front-core golden test and the xmtp-bot mirror test. If a code change alters the encoding, regenerate intentionally (it is a wire-format change that breaks app<->bot interop) — do not silently bless a diff.",
+  "_comment": "Wire-format drift guard for the serverless QR handshake inline CBOR codec. If a code change alters the encoding, regenerate intentionally (it is a wire-format change that breaks interop with existing links) — do not silently bless a diff.",
   "packet": {
     "version": "1.0:testnet",
     "kind": "handshake",

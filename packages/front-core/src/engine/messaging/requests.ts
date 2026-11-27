@@ -10,7 +10,7 @@ import { task, type Task } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 import { migrateRequests } from "../../storageMigrations/requests"
 
-export type RequestDirection = "outgoing" | "incoming"
+type RequestDirection = "outgoing" | "incoming"
 
 /** What the user, or the payer, did with a request. */
 export type RequestAction = "pending" | "declined" | "cancelled"

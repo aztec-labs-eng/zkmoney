@@ -3,11 +3,9 @@ import { decodeInline, encodeInline } from "../../src/index.js"
 import golden from "./fixtures/inline-golden-vector.json"
 
 /**
- * Golden-vector drift guard for the inline handshake wire format. The SAME
- * fixture is read by the xmtp-bot mirror test (packages/cli/xmtp-bot), so a
- * deliberate-or-accidental change to the encoding fails BOTH — which is the
- * point: the app and the bot must agree byte-for-byte. Regenerate the fixture
- * only when intentionally bumping the wire format.
+ * Golden-vector drift guard for the inline handshake wire format: a sharer and
+ * the wallet's scanner must agree byte-for-byte. Regenerate the fixture only
+ * when intentionally bumping the wire format.
  */
 describe("handshakeInlineCodec golden vector", () => {
   it("decodeInline(fixture.encoded) deep-equals fixture.packet", () => {

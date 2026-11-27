@@ -1,11 +1,3 @@
-export {
-  deriveXmtpSigner,
-  deriveEvmAddress,
-  signEip191,
-  XMTP_SIGNING_DOMAIN_SEPARATOR,
-  type XmtpSignerMaterial,
-} from "./xmtpCrypto.js"
-
 export { ConnectBackCodec, ConnectBackContentTypeId } from "./ConnectBackCodec.js"
 
 export {

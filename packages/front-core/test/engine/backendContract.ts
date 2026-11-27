@@ -1,5 +1,5 @@
 // The cases every `DatabaseBackend` passes: memoryBackend and kvBackend here, opfsBackend in
-// web-wallet and the bot's file backend in xmtp-bot. Only `vitest` and engine types are imported, so other packages
+// web-wallet. Only `vitest` and engine types are imported, so other packages
 // run it.
 import { describe, expect, it } from "vitest"
 import type { DatabaseBackend, Op } from "../../src/engine/store/database"
