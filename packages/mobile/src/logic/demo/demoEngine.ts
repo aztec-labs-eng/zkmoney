@@ -241,6 +241,8 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       return { txHash, url: demoLink("paylink", id) }
     },
     createRequestLink: async () => ({ url: demoLink("request", ++made) }),
+    // The demo keeps nothing past the app's life, so a restart drops no queued payment.
+    queueAction: async () => null,
     async addContact({ tag, address }) {
       const found = PEOPLE.find((p) => p.tag === tag)
       if (!found) refuse("contact.unregistered", `nobody in the demo is @${tag}`)

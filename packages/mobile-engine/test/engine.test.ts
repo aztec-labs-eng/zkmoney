@@ -3,7 +3,9 @@ import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import {
   matchWireNameHash,
+  memoryBackend,
   memoryStore,
+  openDatabase,
   type OperationRecord,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
@@ -22,6 +24,7 @@ import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { createPaymentStage } from "../src/app/paymentStage"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { openQueued } from "../src/app/queued"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import { pageUsage } from "../src/platform/usage"
@@ -84,6 +87,7 @@ const bridged = (
     },
   },
   prepare: () => Promise.resolve(),
+  lastPayment: () => Promise.resolve(undefined),
 })
 
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
@@ -102,6 +106,12 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
   bridged: bridged(),
+  queued: {
+    dropped: memoryStore(undefined).readonly,
+    hold: () => Promise.resolve(),
+    forget: () => Promise.resolve(),
+    asked: () => Promise.resolve(),
+  },
   close: () => {},
   ...over,
 })
@@ -668,6 +678,53 @@ describe("engine payments", () => {
       { ...about, step: "sending" },
     ])
     expect(page.stored[1]).toEqual({ o: { records: [], loaded: true, failed: false } })
+  })
+
+  it("shows the payment an earlier page left once its account opens", async () => {
+    const left: PaymentRun = {
+      ...{ kind: "send", flow: "send", amount: "25", tag: "ann", startedAt: 1 },
+      ...{ step: "sending", since: 2, restored: true },
+    }
+    const held = account({ bridged: { ...bridged(), lastPayment: () => Promise.resolve(left) } })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(run(page)).toEqual(left)
+    await page.request("send", PAYMENT)
+    expect(run(page)).toMatchObject({ amount: "5", tag: "bob" })
+  })
+
+  it("says the queued payment a restart dropped until the app asks for a payment", async () => {
+    const db = openDatabase(memoryBackend())
+    const page = (open = running(holding(account({ queued: await openQueued(db) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const hold = { action: "hold", kind: "send", amount: "5", tag: "bob" }
+    expect(await page.request("queueAction", JSON.stringify(hold))).toEqual({
+      ok: true,
+      value: null,
+    })
+    open.stop()
+    open.engine.close()
+    const next = (open = running(holding(account({ queued: await openQueued(db) }))))
+    await next.settled()
+    await next.request("signIn", SIGN_IN)
+    expect(next.states.at(-1)?.account?.dropped).toEqual({ kind: "send", amount: "5", tag: "bob" })
+    await next.request("send", PAYMENT)
+    expect(next.states.at(-1)?.account?.dropped).toBeUndefined()
+  })
+
+  it("keeps no queued payment the person cancelled, and refuses one it cannot read", async () => {
+    const db = openDatabase(memoryBackend())
+    const page = (open = running(holding(account({ queued: await openQueued(db) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("queueAction", '{"action":"hold","kind":"send","amount":"5"}')
+    await page.request("queueAction", '{"action":"forget"}')
+    expect(
+      await page.request("queueAction", '{"action":"hold","kind":"swap","amount":"5"}'),
+    ).toMatchObject({ ok: false, failure: { code: "invariant" } })
+    expect((await openQueued(db)).dropped.get()).toBeUndefined()
   })
 
   it("takes the next payment after a request whose params it could not read", async () => {

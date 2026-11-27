@@ -1,10 +1,12 @@
-import type { EngineActivity } from "@obsidion/mobile-engine/protocol"
+import type { EngineAccount, EngineActivity, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer } from "react"
 import { AccessibilityInfo } from "react-native"
 import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
+  droppedNotice,
   paymentNotice,
+  retryOf,
   SENT_NOTE_MS,
   type EnginePayment,
   type PaymentNotice as Said,
@@ -18,6 +20,8 @@ import { copy } from "./PaymentNotice.copy"
 interface Props {
   /** The account's payment, or the last it ran. */
   payment?: EnginePayment
+  /** A payment the person queued, which a restart dropped before it went. */
+  dropped?: EngineAccount["dropped"]
   activity?: EngineActivity
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
@@ -29,15 +33,38 @@ interface Props {
 
 /**
  * Wallet's notice on the payment it carries once the pay sheet closed: the beat while the page
- * proves and sends, and a few seconds of "Sent" once the node has it.
+ * proves and sends, and a few seconds of "Sent" once the node has it. Below it, one on a queued
+ * payment a restart dropped.
  */
-export function PaymentNotice({ payment, activity, paused, reports, onRetry }: Props) {
+export function PaymentNotice({ payment, dropped, activity, paused, reports, onRetry }: Props) {
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
-  const notice = paymentNotice(payment, activity, paused, now)
+  return (
+    <>
+      <Tile
+        notice={paymentNotice(payment, activity, paused, now)}
+        retry={payment && retryOf(payment)}
+        report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
+        onRetry={onRetry}
+      />
+      <Tile notice={droppedNotice(dropped)} retry={dropped && retryOf(dropped)} onRetry={onRetry} />
+    </>
+  )
+}
+
+interface TileProps {
+  notice: Said | undefined
+  /** Where Try again opens the pay sheet, for the payment the notice is on. */
+  retry: PayTo | undefined
+  /** The failure Report sends, for a payment that failed in the page. */
+  report?: { failure: EngineFailure; reports: Reports }
+  onRetry(to: PayTo): void
+}
+
+function Tile({ notice, retry, report, onRetry }: TileProps) {
   const words = notice && wordsOf(notice)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
-    words && (notice.kind === "sent" || notice.kind === "failed")
+    words && (notice.kind === "sent" || notice.kind === "failed" || notice.kind === "dropped")
       ? sentences(words.title, words.body)
       : undefined
   useEffect(() => {
@@ -50,17 +77,16 @@ export function PaymentNotice({ payment, activity, paused, reports, onRetry }: P
     case "sent":
       return <Notice compact icon="check" tone="brand" title={words.title} body={words.body} />
     case "failed":
+    case "dropped":
       return (
         <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
           <Button
             buttonStyle="secondary"
             title={copy.tryAgain}
-            onPress={() =>
-              onRetry(notice.tag ? { kind: "tag", tag: notice.tag } : { kind: "link" })
-            }
+            onPress={() => retry && onRetry(retry)}
           />
-          {payment?.step === "failed" && (
-            <ReportAction failure={payment.failure} title={words.title} reports={reports} />
+          {report && (
+            <ReportAction failure={report.failure} title={words.title} reports={report.reports} />
           )}
         </Notice>
       )
@@ -86,6 +112,8 @@ function wordsOf(notice: Said): { title: string; body?: string } {
       return { title: link ? copy.unconfirmedLink : fill(copy.unconfirmed, values) }
     case "failed":
       return { title: link ? copy.failedLink : copy.failed, body: copy.failedBody }
+    case "dropped":
+      return { title: fill(link ? copy.droppedLink : copy.dropped, values), body: copy.droppedBody }
   }
 }
 

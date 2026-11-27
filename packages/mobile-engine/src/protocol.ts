@@ -14,7 +14,7 @@ import type {
 import type { ContactRequests } from "./protocol/contacts"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
-import type { PaymentRequests } from "./protocol/payments"
+import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ReportRequests } from "./protocol/reports"
 import type { ScanRequests } from "./protocol/scan"
@@ -66,6 +66,11 @@ export interface EngineAccount extends SignedInAccount {
   openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
+  /**
+   * A payment the person queued behind the last one, which a restart of the page or the app dropped
+   * before it went. Absent once the app asks for a payment.
+   */
+  dropped?: QueuedPayment
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
