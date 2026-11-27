@@ -375,9 +375,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   code: enumOf(
     "tag_taken",
     "tag_mismatch",
-    "signin_cancelled",
-    "signin_timeout",
-    "popup_blocked",
     "wallet_locked",
     "wallet_not_ready",
     "passkey_no_key_material",
@@ -499,7 +496,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
-  email_locked: BOOL,
   enclave_ms: INT,
   // backup_add_tapped: the backup screen the add was tapped on.
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
@@ -1347,6 +1343,16 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   }),
 )
 
+/**
+ * The fronts whose onboarding rows keep their platform: the wallet's signup front, and the mobile
+ * app's wallet page on iOS and Android. Each keeps its build version in Postgres only.
+ */
+export const ONBOARDING_PLATFORMS: ReadonlySet<string> = new Set([
+  PASSKEY_SIGNUP_PLATFORM,
+  "ios",
+  "android",
+])
+
 const OnboardingEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
   platform: z.unknown().optional(),
@@ -1362,10 +1368,13 @@ export function projectOnboardingProps(
 
 /**
  * The only form in which an onboarding event is stored: vocabulary props, no session id and no
- * user agent whatever the envelope claims, the signup platform or none, and its build version.
+ * user agent whatever the envelope claims, an onboarding platform or none, and its build version.
  */
 export function projectOnboardingEvent(body: z.infer<typeof OnboardingEventSchema>): StoredEvent {
-  const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
+  const platform =
+    typeof body.platform === "string" && ONBOARDING_PLATFORMS.has(body.platform)
+      ? body.platform
+      : null
   const version =
     platform !== null &&
     typeof body.app_version === "string" &&

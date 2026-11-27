@@ -293,7 +293,6 @@ describe.skipIf(!dockerAvailable())(
         creator,
         await TokenService.create(wallet, creator, tokenAddress, teeSigner),
         contractService,
-        undefined,
         teeSigner,
       )
 
@@ -546,7 +545,6 @@ describe.skipIf(!dockerAvailable())(
           fresh,
           await TokenService.create(holder, fresh, tokenAddress, teeSigner),
           contractService,
-          undefined,
           teeSigner,
         )
 

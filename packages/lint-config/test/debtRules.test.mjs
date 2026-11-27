@@ -369,6 +369,7 @@ test("a view or a file that defines a hook starts no timer or pace poll", async 
   for (const [file, code] of [
     ["src/View.tsx", "export const View = () => { setTimeout(() => {}, 1); return null }\n"],
     ["src/View.tsx", "export const View = () => { window.setInterval(() => {}, 1); return null }\n"],
+    ["src/View.tsx", "export const View = (p: any) => { withTimeout(p, 1); return null }\n"],
     ["src/useTick.ts", "export const useTick = (pace: any) => pace.every(1, () => {})\n"],
     ["src/ticks.ts", "export function useTick(s: any) {\n  return s.pace.after(1, () => {})\n}\n"],
     ["scripts/fixture.tsx", "export const F = (p: any) => { p.pace.wait(1); return null }\n"],
@@ -397,6 +398,40 @@ test("framework-free code, a test and another object's every are no view timer",
     ["src/View.test.tsx", "setTimeout(() => {}, 1)\n"],
   ])
     assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
+})
+
+test("a flow, a Task or engine code starts no timer or pace poll, but a timer owner may", async () => {
+  const owned = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      timerFree: ["src/flows/**/*.ts"],
+      timerOwners: ["src/flows/runtime/**"],
+    }),
+  })
+  const at = async (file, code) => {
+    const [result] = await owned.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return count(result.messages, TIMER)
+  }
+  for (const code of [
+    "export const later = () => setTimeout(() => {}, 1)\n",
+    "export const tick = (pace: any) => pace.every(1, () => {})\n",
+    "export const bounded = (p: any) => withTimeout(p, 1)\n",
+    "export const bounded = () => deadline(1, () => new Error())\n",
+  ]) {
+    assert.equal(await at("src/flows/send/sendFlow.ts", code), 1, code)
+    assert.equal(await at("src/flows/runtime/runtime.ts", code), 0, code)
+    assert.equal(await at("src/ticks.ts", code), 0, code)
+  }
+  assert.equal(await at("test/flows/sendFlow.test.ts", "setTimeout(() => {}, 1)\n"), 0)
+  for (const code of [
+    "export const bounded = (p: any, signal: any) => within(p, 'send', { ms: 1, signal })\n",
+    "export const step = (bound: any, p: any) => bound.within(p)\n",
+  ])
+    assert.equal(await at("src/flows/send/sendFlow.ts", code), 0, code)
 })
 
 const MESSAGE = "local/message-in-state"

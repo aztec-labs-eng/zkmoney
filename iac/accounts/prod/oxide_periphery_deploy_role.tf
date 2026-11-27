@@ -1,5 +1,6 @@
 # One role per wallet target. The role trusts only that target's GitHub environment.
-# AdministratorAccess like the app deploy role: the pipeline also applies the periphery Terraform root.
+# AdministratorAccess under its own boundary (oxide_periphery_deploy_boundary.tf), not the app's: the pipeline also
+# applies the periphery Terraform root.
 module "oxide_periphery_deploy" {
   source   = "../../modules/lib/github-oidc-role"
   for_each = toset(["prod"])
@@ -15,7 +16,7 @@ module "oxide_periphery_deploy" {
   create_oidc_provider       = false
   existing_oidc_provider_arn = local.oidc_provider_arn
 
-  permissions_boundary_arn = aws_iam_policy.deploy_boundary.arn
+  permissions_boundary_arn = aws_iam_policy.oxide_periphery_deploy_boundary.arn
   managed_policy_arns      = ["arn:aws:iam::aws:policy/AdministratorAccess"]
 
   tags = { githubRepo = var.github_repo }

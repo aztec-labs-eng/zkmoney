@@ -171,6 +171,7 @@ function harness(
     auth,
     passkey: { isCancelled: isPasskeyCancelled },
     platform: testPlatform(),
+    now: () => 0,
     saveRecipient: async (plan) => void saved.push(plan),
     recordBurn: async () => {},
     l1Wallet: openL1Wallet({ wagmi: testWagmi }),
