@@ -73,7 +73,7 @@ export function openContactLookupFlow(deps: ContactLookupDeps) {
       }
       if (held()) return lookUp(signal)
       const stop = deps.book.subscribe(() => {
-        if (signal.aborted || !held()) return
+        if (!held()) return
         stop()
         lookUp(signal)
       })
