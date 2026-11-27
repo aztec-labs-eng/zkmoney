@@ -80,7 +80,9 @@ export interface WithdrawFlowDeps {
   /** Whether a send failed because the user closed its passkey prompt. */
   passkey: Pick<PasskeyPolicy, "isCancelled">
   /** Where a send's events and failures go. */
-  platform: Pick<WalletPlatform, "telemetry" | "errors" | "now">
+  platform: Pick<WalletPlatform, "telemetry" | "errors">
+  /** The page's clock, which times a send. */
+  now: () => number
   /** Saves the recipient as a contact; absent for a visitor. */
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
@@ -211,6 +213,7 @@ export function withdrawFlowDeps(
     auth: session.auth,
     passkey: page.platform.passkey,
     platform: page.platform,
+    now: page.now,
     saveRecipient: contacts
       ? (plan, etherfi) =>
           upsertSavedL1WalletContact(contacts, {
@@ -605,7 +608,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       const { telemetry, errors } = deps.platform
       outcome.start("building")
       telemetry.event("withdraw_confirmed")
-      const elapsed = lapTimer(deps.platform.now)
+      const elapsed = lapTimer(deps.now)
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
         if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
