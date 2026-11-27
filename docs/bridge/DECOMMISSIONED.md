@@ -36,3 +36,9 @@ Each deletion commit's parent holds the last full copy of what it removed:
 | `fe29863f9` | `packages/backend/ens-gateway` (whole package), front-core `TagService`, mobile `TagAttestService`, xmtp-bot registration path |
 | `3e70bff5e` | l1-bridge stealth primitives: `SweepManager`, stealth ECDH/derivation, CREATE2 helpers, `StealthDeposit`/`StealthDepositFactory`/`ObsidionStealthResolver` contracts + tests + deploy scripts |
 | `ac16bcf02` | Full removal of the remaining `packages/l1-bridge` package (PR #605)           |
+
+The retired specifications were deleted later. `a1048af00` holds their last copies:
+
+- `docs/bridge/stealth-bridge.md`: the CREATE2 stealth deposit and custom withdrawal stack.
+- `docs/bridge/ens-resolution.md`: the Sepolia ENSIP-10 and CCIP-Read integration for `ens-gateway`.
+- `docs/bridge/tee-operations.md`: the operator runbook for the bridge-relayer TEE stack.
