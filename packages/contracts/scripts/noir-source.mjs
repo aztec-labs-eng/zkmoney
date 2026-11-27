@@ -17,14 +17,17 @@ const SEARCH_ROOTS = [
   "packages/contracts/contracts",
   "packages/contracts/circuits",
   "vendor/oxide/noir-projects/oxide_token_contract",
-  "vendor/oxide/noir-projects/broadcaster_contract",
 ]
 // ...and the paths its find(1) prunes.
 const EXCLUDE_PARTS = ["/node_modules/", "/libs/", "/lib/", "/.git/"]
 
-// build_contracts.sh compiles these two with a non-default inliner setting so the bytecode
-// matches the contract class ids oxide deployed; different flags, different output.
-const OXIDE_FLAG_PKGS = new Set(["oxide_token_contract", "broadcaster_contract"])
+// build_contracts.sh compiles the contracts Oxide built with Oxide's non-default inliner setting so
+// the bytecode matches the class ids Oxide deployed; different flags, different output.
+const OXIDE_FLAG_PKGS = new Set([
+  "oxide_token_contract",
+  "broadcaster_contract",
+  "name_notification_test_contract",
+])
 export const compileFlags = (name) =>
   OXIDE_FLAG_PKGS.has(name) ? "--inliner-aggressiveness 0" : ""
 

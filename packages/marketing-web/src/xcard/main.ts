@@ -58,11 +58,14 @@ mountDonateCard({
     import("./cardSource").then(({ cardSource }) =>
       cardSource(link, profileUrl, { l1RpcUrl: import.meta.env.VITE_L1_RPC_URL }),
     ),
-  openTab: (url) => {
-    const tab = window.open(url, "_blank")
-    if (tab) tab.opener = null
-    return tab !== null
-  },
+  // X's own browser keeps a new tab inside X, so Donate goes straight to the wallet's page instead.
+  openTab: /\b(Twitter for iPhone|TwitterAndroid)\b/.test(navigator.userAgent)
+    ? undefined
+    : (url) => {
+        const tab = window.open(url, "_blank")
+        if (tab) tab.opener = null
+        return tab !== null
+      },
   copyText: framedElsewhere ? copyText : undefined,
   every: (ms, run) => setInterval(run, ms),
   reducedMotion: () => motion.matches,

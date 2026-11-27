@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { accountPersonalSignHash } from "@oxide/l1-contracts"
+import { accountPersonalSignHash } from "@obsidion/l1-contracts/account.js"
 import { privateKeyToAccount } from "viem/accounts"
 import { recoverAddress, type Hex } from "viem"
 import { signAccountDigest, signAccountDigestWithPasskey } from "../../src/oxide/accountSignature"

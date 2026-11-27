@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
+import type { Step } from "@obsidion/l1-contracts/multi_step/index.js"
 import { bindConversion, conversionAdapters } from "../../../src/oxide/holdings/conversion.js"
 import { CONVERSION_ADAPTERS } from "../../../src/oxide/holdings/conversions/index.js"
 import {

@@ -6,7 +6,7 @@ export {
   paylinkRefundEligibility,
 } from "./refundParamsFromRow"
 export type { PaylinkRefundEligibility, PaylinkRefundIneligibleReason } from "./refundParamsFromRow"
-export { paylinkStatusFor, PAYLINK_STATUS_LABEL } from "./paylinkStatus"
+export { paylinkStatusFor } from "./paylinkStatus"
 export type { PaylinkStatusKind } from "./paylinkStatus"
 export { paylinkRowView } from "./paylinkRowView"
 export {
@@ -21,7 +21,12 @@ export {
   type BackupLinkHold,
   type CreatorLinkAction,
 } from "./creatorLinkAction"
-export type { PaylinkRecovery, PaylinkRowStatusLabel, PaylinkRowView } from "./paylinkRowView"
+export type {
+  PaylinkRecovery,
+  PaylinkRowKind,
+  PaylinkRowState,
+  PaylinkRowView,
+} from "./paylinkRowView"
 export {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,

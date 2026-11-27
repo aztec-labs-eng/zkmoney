@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { SipaIntent } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import {

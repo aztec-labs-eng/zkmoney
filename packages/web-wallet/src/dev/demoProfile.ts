@@ -6,7 +6,7 @@
  * from `DEMO_OXIDE_TUPLE` (whose portal this pointer names) before anything could dial the manifest.
  */
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
-import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
+import { MAINNET_CHAIN_ID } from "@obsidion/l1-contracts/deposit_tokens.js"
 import type { ResolveBootConfigInput } from "../config/env"
 import { DEMO_ACROSS_EXIT, DEMO_OXIDE_TUPLE } from "./demoFixtures"
 

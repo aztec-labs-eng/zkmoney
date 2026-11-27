@@ -1,0 +1,4 @@
+dist/
+# Run outputs: root inputs, plans and records that a run writes. requireIgnoredOutput refuses any other directory.
+out/
+etherplan/deployment/.etherplan/

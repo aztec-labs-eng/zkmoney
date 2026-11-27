@@ -1,0 +1,5 @@
+/out/
+/cache/
+# The build-local resolver verifier (bootstrap.sh generate).
+/src/generated/ResolverVerifier.sol
+__pycache__/

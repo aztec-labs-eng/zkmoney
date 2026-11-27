@@ -3,7 +3,7 @@ import {
   predictSkyEscrowAddressLocally,
   SkyRoute,
   type SkyEscrowArgs,
-} from "@oxide/experiments/sky/sky_savings.js"
+} from "@obsidion/app-client/sky/sky_savings.js"
 import { encodeSkyEscrowDeployOnly } from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { EscrowKind, SkyLeg } from "./escrowLeg"

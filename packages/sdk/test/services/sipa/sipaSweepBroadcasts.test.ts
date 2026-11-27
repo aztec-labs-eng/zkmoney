@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DepositSubsidyAbi, SipaIntent } from "@oxide/l1-contracts"
+import { DepositSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
   decodeL1OperationCalldata,
   L1_OPERATION_BROADCAST_TIERS,
   L1OperationConditionKind,
   type L1OperationCondition,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { decodeFunctionData, keccak256, type Address, type Hex, type PublicClient } from "viem"
 import {
   assertSubsidySweepsSipa,

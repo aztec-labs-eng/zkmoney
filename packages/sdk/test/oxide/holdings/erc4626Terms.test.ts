@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
+import type { Step } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { PublicClient } from "viem"
 import { erc4626Reader, erc4626Terms } from "../../../src/oxide/holdings/terms/erc4626.js"
 import { ERC4626_ADAPTER, MULTI_STEP, USDS, USDS_VAULT, VAULT } from "./holdingFixtures.js"
