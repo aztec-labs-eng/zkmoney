@@ -47,9 +47,9 @@ const mount = () =>
     root.render(
       <MemoryRouter initialEntries={["/receive"]}>
         <Routes>
-          <Route path="/" element={<div>home screen</div>} />
+          <Route path="/" element={<div data-testid="home" />} />
           <Route element={<ActionGate action="receive" />}>
-            <Route path="receive" element={<div>receive screen</div>} />
+            <Route path="receive" element={<div data-testid="receive" />} />
           </Route>
         </Routes>
       </MemoryRouter>,
@@ -58,5 +58,5 @@ const mount = () =>
 
 it("opens Receive while the registrations can't be read", async () => {
   await mount()
-  expect(host.textContent).toContain("receive screen")
+  expect(host.querySelector('[data-testid="receive"]')).not.toBeNull()
 })
