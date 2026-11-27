@@ -102,6 +102,12 @@ const SID_DOMAIN = "zkm.sid.v1"
 const RID_DOMAIN = "zkm.rid.v1"
 
 /**
+ * A simple request's body type, so a cross-origin post never preflights: the mobile app's page posts
+ * to the usage proxy from its own origin, and the proxy answers POST only. zkmoney-api reads it as JSON.
+ */
+const BODY_TYPE = { "content-type": "text/plain" }
+
+/**
  * SHA-256(`domain:base`) rendered as a UUID, so the wire shape matches the `session_id` strings the
  * backend and PostHog store. The derivation is a public contract (support tooling recomputes it
  * from a user-revealed base id, ULT-741), pinned against drift by test vectors.
@@ -171,7 +177,7 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
       void fetch(`${url}${path}`, {
         method: "POST",
         keepalive: true,
-        headers: { "content-type": "application/json" },
+        headers: BODY_TYPE,
         body: JSON.stringify(body),
         ...init,
         // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
@@ -240,7 +246,7 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
       try {
         const res = await fetch(`${url}/error-reports`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: BODY_TYPE,
           body: JSON.stringify({
             title: scrubErrorText(title),
             message: (error ? reportedMessage(error) : scrubErrorText(message)).slice(0, 2_048),
