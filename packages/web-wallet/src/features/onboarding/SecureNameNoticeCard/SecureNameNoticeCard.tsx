@@ -384,6 +384,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         disabled={checking}
         onClick={() => session.claims.request(linkFunding.fragment)}
       >
+        {checking && <BannerLoader />}
         <span className="ww-banner__text">
           <span className="ww-banner__title">
             {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
@@ -395,13 +396,11 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
-        <span className="ww-banner__chevron">
-          {checking ? (
-            <Spinner size={12} color="#fff" />
-          ) : (
+        {!checking && (
+          <span className="ww-banner__chevron">
             <Icon name="chevron-right" size={12} color="#fff" />
-          )}
-        </span>
+          </span>
+        )}
       </button>
     )
   }

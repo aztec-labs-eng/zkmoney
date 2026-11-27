@@ -829,7 +829,6 @@
   overflow-wrap: anywhere;
 }
 .ww-activation__lede {
-  max-width: 440px;
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
