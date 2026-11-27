@@ -111,7 +111,7 @@ abstract contract RegistriesTestBase is Test {
       ForwardingTableFixture.standardFees(sipaFactories),
       registryOwner
     );
-    depositSIPAImplementation = DepositSIPA(depositSIPAFactory.IMPLEMENTATION());
+    depositSIPAImplementation = DepositSIPA(payable(depositSIPAFactory.IMPLEMENTATION()));
     registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
 
     vm.startPrank(registryOwner);
