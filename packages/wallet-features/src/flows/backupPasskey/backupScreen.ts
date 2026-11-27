@@ -792,13 +792,17 @@ export function offersClose(screen: BackupScreen): boolean {
 
 /**
  * How the Passkeys sheet closes over the saved add. On the add's tracker a click outside does
- * nothing (`holds`), and the close button asks first (`asks`) unless the step offers Close.
+ * nothing (`holds`), and the close button asks first (`asks`) unless the step offers Close. Over
+ * a finished add, or a finished recovery, closing runs Done first (`finishes`), so the next open
+ * does not show it again.
  */
 export function selectSheetClose(
   saved: BackupRotationState,
   drive?: RotationDrive,
-): "closes" | "holds" | "asks" {
+): "closes" | "holds" | "asks" | "finishes" {
   const screen = savedScreen(saved, drive)
+  if (screen?.id === "done" || (screen?.id === "recovery" && screen.state === "recovered"))
+    return "finishes"
   if (screen?.id !== "approve" && screen?.id !== "adding" && screen?.id !== "finish")
     return "closes"
   return offersClose(screen) ? "holds" : "asks"

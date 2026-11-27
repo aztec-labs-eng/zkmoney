@@ -966,6 +966,23 @@ describe("leaving a saved add", () => {
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    ["a finished add", signedRecord({ phase: "done" })],
+    [
+      "a finished recovery",
+      signedRecord({ phase: "recovered", recovery: { txHash: `0x${"ab".repeat(32)}` } }),
+    ],
+  ])("runs Done when the close button leaves %s, so the next open does not show it", async (_, record) => {
+    await rotations.put(record)
+    await mount()
+    await flush(2)
+    expect(byTestId("backup-done")).not.toBeNull()
+    await tap(closeButton())
+    await flush(2)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(await rotations.get(OWNER)).toBeNull()
+  })
+
   it("asks before a failed sheet's Cancel, unless dropping the attempt is its only way on", async () => {
     const parked = (attention: "route" | "corrupt") =>
       signedRecord({ phase: "attention", attention, suspended: "signed" })

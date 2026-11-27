@@ -690,7 +690,7 @@ describe("selectSheetClose", () => {
       "finish",
       "asks",
     ],
-    [signedRecord({ phase: "done" }), {}, "done", "closes"],
+    [signedRecord({ phase: "done" }), {}, "done", "finishes"],
     [signedRecord({ phase: "conflict" }), {}, "failed", "closes"],
     [parked("route", { suspended: "signed" }), {}, "failed", "closes"],
     [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", "closes"],
@@ -698,7 +698,7 @@ describe("selectSheetClose", () => {
       signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
       {},
       "recovery",
-      "closes",
+      "finishes",
     ],
   ]
 

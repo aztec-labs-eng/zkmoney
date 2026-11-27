@@ -1,5 +1,5 @@
 import { useAnalytics } from "../../../lib/analytics"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -186,6 +186,8 @@ interface HostProps {
   /** Reads the account's keys again: after a failed read, and once an attempt ends. */
   onReadKeys: () => void
   onClose?: () => void
+  /** Set to the screens' Done, for a close over a finished add to run. */
+  finish?: RefObject<(() => void) | undefined>
   /** What opened the sheet, which its first screen is reported with. */
   from?: SheetFrom
 }
@@ -224,6 +226,7 @@ export function BackupPasskeyScreens({
   onAction,
   onReadKeys,
   onClose,
+  finish,
   from,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
   const analytics = useAnalytics()
@@ -407,6 +410,7 @@ export function BackupPasskeyScreens({
     ...(onAction && { act: onAction }),
     ...(onClose && { close: onClose }),
   }
+  if (finish) finish.current = actions.finish
   const input: BackupScreenInput = {
     keys,
     ...(refreshing && { keysRefreshing: true }),
