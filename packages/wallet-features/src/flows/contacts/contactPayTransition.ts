@@ -1,0 +1,120 @@
+/** The contact pay screen's state: who it pays or asks, whether they can be paid, and its step. */
+import type { Contact } from "@obsidion/front-core/headless"
+import type { PayStage } from "./contactPay"
+
+/**
+ * Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
+ * link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
+ * and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
+ * (no local row — the fulfilled signal must not require one), the packet's requester pin, and
+ * the note. amount 0 = any-amount link (starts on the amount phase).
+ */
+export interface ContactPayRouteState {
+  request?: {
+    id: string
+    tag?: string
+    amount: number
+    source?: "link"
+    requesterPin?: string
+    note?: string
+    /** The pay page's path and hash, so the payer can switch to its Ethereum route. */
+    link?: string
+    /** From a standing `/pay/<tag>` page rather than a minted request. */
+    standing?: boolean
+  }
+  from?: "detail"
+  /** The person the page already loaded, so the flow opens without looking them up again. */
+  contact?: Contact
+  saved?: boolean
+}
+
+/** What the screen opened on: its mode, the person its route names, and the router state. */
+export interface ContactPayRoute extends ContactPayRouteState {
+  mode: "send" | "request"
+  idOrTag: string
+}
+
+export type ContactPayPhase = "amount" | "confirm" | "working" | "sent"
+
+export interface ContactPayState {
+  /** The person paid or asked: undefined while looked up, null when the route names nobody. */
+  entry: Contact | null | undefined
+  /** Whether each tag read has upgraded off a retired rollup. */
+  upgrades: ReadonlyMap<string, boolean>
+  phase: ContactPayPhase
+  stage: PayStage
+  /** A submit failed here: the next is a retry. */
+  failedOnce: boolean
+  /** Found at send time, from a fresh manifest the cached read may not agree with. */
+  refused: boolean
+}
+
+export type ContactPayEvent =
+  | { type: "found"; entry: Contact | null }
+  | { type: "upgrade"; tag: string; upgraded: boolean }
+  | { type: "confirm" }
+  | { type: "amount" }
+  | { type: "working" }
+  | { type: "staged"; stage: PayStage }
+  /** The user cancelled before proving, or closed the passkey prompt. */
+  | { type: "cancelled" }
+  /** The send found the recipient still on a retired rollup: nothing was sent. */
+  | { type: "refused" }
+  | { type: "failed" }
+  /** A request went out. */
+  | { type: "sent" }
+
+/** A request with an amount opens on confirm. */
+export const contactPayStart = (route: ContactPayRoute): ContactPayState => ({
+  entry: route.contact,
+  upgrades: new Map(),
+  phase: route.request && route.request.amount > 0 ? "confirm" : "amount",
+  stage: "resolving",
+  failedOnce: false,
+  refused: false,
+})
+
+export function contactPayTransition(s: ContactPayState, e: ContactPayEvent): ContactPayState {
+  switch (e.type) {
+    case "found":
+      return s.entry === undefined ? { ...s, entry: e.entry } : s
+    case "upgrade":
+      return { ...s, upgrades: new Map(s.upgrades).set(e.tag, e.upgraded) }
+    case "confirm":
+      return { ...s, phase: "confirm" }
+    case "amount":
+      return { ...s, phase: "amount" }
+    case "working":
+      return { ...s, phase: "working", stage: "resolving" }
+    case "staged":
+      return { ...s, stage: e.stage }
+    case "cancelled":
+      return { ...s, phase: "confirm" }
+    case "refused":
+      return { ...s, refused: true, phase: "confirm" }
+    case "failed":
+      return { ...s, failedOnce: true, phase: "confirm" }
+    case "sent":
+      return { ...s, phase: "sent" }
+  }
+}
+
+/** The tag the screen pays or asks: the person's, or for a fulfilling send the request's. */
+export const contactPayTarget = (s: ContactPayState, route: ContactPayRoute) =>
+  s.entry?.tag ?? (route.mode === "send" ? route.request?.tag : undefined)
+
+/** Whether the target has upgraded: undefined while it reads, and true without a tag. */
+export function contactPayUpgraded(
+  s: ContactPayState,
+  route: ContactPayRoute,
+): boolean | undefined {
+  const tag = contactPayTarget(s, route)
+  return tag ? s.upgrades.get(tag) : true
+}
+
+/**
+ * Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved
+ * by paying their request.
+ */
+export const contactPaySavesPayee = (s: ContactPayState, route: ContactPayRoute) =>
+  (route.contact ? !route.saved : !s.entry) || !!s.entry?.autoAdded
