@@ -1,6 +1,7 @@
 import type { SipaDeposit } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
-import { engineDeposit, unfunded } from "../src/app/deposits"
+import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { engineDeposit, shownUnfunded } from "../src/app/deposits"
 
 const DAI = 10n ** 18n
 
@@ -35,11 +36,38 @@ describe("engineDeposit", () => {
   })
 })
 
-describe("unfunded", () => {
-  it("shows an address again until funds reach it", () => {
-    expect(unfunded(undefined, [])).toBeUndefined()
-    expect(unfunded("0xAbC", [record({ phase: "resolved" })])).toBe("0xAbC")
-    expect(unfunded("0xAbC", [record({ phase: "resolved", amount: "5" })])).toBeUndefined()
-    expect(unfunded("0xAbC", [record({ sipaAddress: "0xdef", phase: "claimed" })])).toBe("0xAbC")
+describe("shownUnfunded", () => {
+  const ME = "0xAcc"
+  const now = SIPA_POOL_MAX_AGE_MS + 1_000
+  const shown = (sipaAddress: `0x${string}`, at: number, over: Partial<SipaDeposit> = {}) =>
+    record({
+      sipaAddress,
+      phase: "broadcast",
+      recipientL2Address: "0xacc",
+      startTime: at,
+      broadcast: { kind: "deposit", shownAt: at } as SipaDeposit["broadcast"],
+      ...over,
+    })
+
+  it("shows the last address the account saw again until funds reach it", () => {
+    const records = [shown("0xold", 1_000_000), shown("0xnew", 2_000_000)]
+    expect(shownUnfunded(records, ME, now)).toBe("0xnew")
+    expect(shownUnfunded([...records.slice(0, 1), { ...records[1]!, amount: "5" }], ME, now)).toBe(
+      "0xold",
+    )
+  })
+
+  it("passes over pooled, other accounts' and expired addresses", () => {
+    expect(
+      shownUnfunded(
+        [
+          shown("0xpool", 2_000, { broadcast: { kind: "pool" } as SipaDeposit["broadcast"] }),
+          shown("0xother", 2_000, { recipientL2Address: "0xb0b" }),
+          shown("0xexpired", 500),
+        ],
+        ME,
+        now,
+      ),
+    ).toBeUndefined()
   })
 })

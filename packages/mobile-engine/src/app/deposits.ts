@@ -6,9 +6,11 @@ import {
   depositArrivalMinutes,
   depositArrivalSeconds,
   derived,
+  isUnfundedSipaDeposit,
   loadArrivalGrid,
   loadDepositDisplayFacts,
   loadDepositTokens,
+  loadRecords,
   settlementOf,
   type ReadonlyStore,
   type Session,
@@ -16,6 +18,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
+import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { formatUnits, getAddress } from "viem"
@@ -56,13 +59,28 @@ export function engineDeposit(record: SipaDeposit): EngineDeposit {
   }
 }
 
-/** `address` while no funds reached it, so it can be shown again. */
-export function unfunded(address: string | undefined, records: readonly SipaDeposit[]) {
-  const lower = address?.toLowerCase()
-  const funded = records.some(
-    (r) => r.sipaAddress.toLowerCase() === lower && depositStage(r) !== "waiting",
-  )
-  return funded ? undefined : address
+/**
+ * The address `account` was last shown that no funds reached, while the relayer still watches it.
+ * It is shown again, for any token: each new address owes a proof, and the account may hold only a
+ * few unpublished.
+ */
+export function shownUnfunded(
+  records: readonly SipaDeposit[],
+  account: string,
+  now: number,
+): string | undefined {
+  const lower = account.toLowerCase()
+  return records
+    .filter(
+      (r) =>
+        r.broadcast?.kind === "deposit" &&
+        r.broadcast.shownAt !== undefined &&
+        now - r.broadcast.shownAt < SIPA_POOL_MAX_AGE_MS &&
+        r.recipientL2Address.toLowerCase() === lower &&
+        isUnfundedSipaDeposit(r),
+    )
+    .reduce<SipaDeposit | undefined>((a, r) => (a && a.startTime >= r.startTime ? a : r), undefined)
+    ?.sipaAddress
 }
 
 export interface AccountDeposits {
@@ -71,15 +89,10 @@ export interface AccountDeposits {
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
 
-export function openDeposits(session: Session, tag: string): AccountDeposits {
+export function openDeposits(session: Session, tag: string, account: string): AccountDeposits {
   const { page, sipaAddresses, sipaPipeline } = session
   if (!sipaAddresses || !sipaPipeline)
     throw new WalletError("invariant", "the Session hands out no deposit address")
-  /**
-   * The address handed out last. It is shown again, for any token, until funds reach it: each new
-   * address owes a proof, and the account may hold only a few unpublished.
-   */
-  let shown: string | undefined
   /** A derivation in flight, which a second ask joins rather than deriving its own. */
   let deriving: Promise<string> | undefined
   const derive = () =>
@@ -107,9 +120,11 @@ export function openDeposits(session: Session, tag: string): AccountDeposits {
         loadDepositDisplayFacts(page, picked),
         session.wallet.ready().then((wallet) => loadArrivalGrid(wallet.node)),
       ])
-      const address = unfunded(shown, session.sipaDeposits.view.get().records) ?? (await derive())
-      shown = address
-      const seconds = depositArrivalSeconds({ nowSeconds: page.now() / 1000, ...grid })
+      const now = page.now()
+      const shown = shownUnfunded(await loadRecords(session.sipaDeposits.view), account, now)
+      if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
+      const address = shown ?? (await derive())
+      const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
       return {
         address: getAddress(address),
         fee: usdFigure(facts.fee),
