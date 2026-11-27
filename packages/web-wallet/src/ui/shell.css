@@ -881,10 +881,6 @@
   display: inline-flex;
   align-items: flex-start;
   gap: 4px;
-  padding: 4px 12px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--accent-green) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-green) 35%, transparent);
   color: var(--accent-green);
   font-size: 12px;
   font-weight: 600;
