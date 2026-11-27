@@ -10,6 +10,7 @@ import {
   type ChainSession,
   type PageChainCore,
   type Query,
+  type QueryState,
   type Session,
   type TabStash,
   type WalletPlatform,
@@ -180,9 +181,18 @@ export function watchLink(
     off()
     off = () => {}
   }
+  const answerOf = (s: QueryState<LinkStatus>) => ({
+    value: s.status === "ready" ? s.value : undefined,
+    error: s.error,
+  })
+  /** The read and failure last handled: a notice with neither new is a read starting. */
+  let handled = answerOf(entry.get())
   const landed = () => {
     const s = entry.get()
-    if (s.refreshing || s.status === "pending") return
+    if (s.status === "pending") return
+    const answer = answerOf(s)
+    if (answer.value === handled.value && answer.error === handled.error) return
+    handled = answer
     if (s.status === "failed" || s.error !== undefined) {
       stop()
       onError(s.error)

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { closeTestSession } from "../../../support/page"
 import {
+  createClock,
   linkStatuses,
   loadRecords,
   peekClaimStash,
@@ -232,6 +233,25 @@ describe("Home's claim sheet", () => {
     expect(h.flow.state.get().readSettled).toBe(false)
     openTestSession().claims.end(PAYLINK_FRAGMENT)
     await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.flow.state.get()).toMatchObject({ readSettled: true, noteMissed: true })
+  })
+
+  it("settles an unanswered first read a budget after the sheet opens, as the first to read the page's clocks", async () => {
+    vi.useFakeTimers()
+    closeTestSession()
+    openSession()
+    const { page } = openTestSession()
+    for (const [clock, periodMs] of [
+      ["seconds", 1_000],
+      ["wallClock", 30_000],
+    ] as const)
+      Object.defineProperty(page, clock, { value: createClock(periodMs, () => Date.now()) })
+    await vi.advanceTimersByTimeAsync(30_000)
+    const h = await sheet()
+    expect(h.flow.state.get().readSettled).toBe(false)
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(h.flow.state.get().readSettled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
     expect(h.flow.state.get()).toMatchObject({ readSettled: true, noteMissed: true })
   })
 

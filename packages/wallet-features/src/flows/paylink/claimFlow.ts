@@ -79,7 +79,7 @@ export type ClaimFlowSession = Session & {
   claims: Claims
   page: StashPage &
     LinkPage &
-    Pick<Page, "platform" | "wallClock" | "now"> & {
+    Pick<Page, "platform" | "seconds" | "now"> & {
       chain: Pick<PageChainCore, "resolveTag">
       chainClock: ChainClock
     }
@@ -253,8 +253,8 @@ export function openClaimFlow(
   /** A claim this sheet started is at work. */
   let mine = false
   let stopWatch: (() => void) | undefined
-  /** When the reads last moved: a wall clock tick a budget later settles them as missed. */
-  let readSince = 0
+  /** When the sheet opened or the reads last moved: a budget later, they settle as missed. */
+  let readSince = session.page.now()
   /** The account, once built; none for a visitor. */
   let entered: ObsidionAccount | undefined
   const released = new Set<string>()
@@ -401,7 +401,7 @@ export function openClaimFlow(
         DETECT_BUDGET_MS,
       )
       const stops = [
-        session.page.wallClock.subscribe(stalled),
+        session.page.seconds.subscribe(stalled),
         session.withdrawals.list.subscribe(react),
         session.registrations.view.subscribe(react),
         session.claims.state.subscribe(followAuto),
