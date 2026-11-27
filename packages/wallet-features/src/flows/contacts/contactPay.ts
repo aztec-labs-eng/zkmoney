@@ -17,6 +17,8 @@ import {
   accountKitOf,
   type AccountKit,
   type Page,
+  type QueryEntry,
+  type RegistryTagResolution,
   type Requests,
   type Session,
   type SponsorParts,
@@ -27,7 +29,7 @@ import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
+import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -55,16 +57,18 @@ export class RecipientNotUpgradedError extends Error {
   }
 }
 
+/** A page that reads a tag's Registry resolution through its one Query. */
+export type TagResolutionPage = {
+  page: { chain: { tagResolution(tag: string): QueryEntry<RegistryTagResolution> } }
+}
+
 /**
  * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
  * failed read answers true: the commit-time resolution is the guard.
  */
-export async function recipientUpgraded(
-  session: Pick<ContactSession, "page">,
-  tag: string,
-): Promise<boolean> {
+export async function recipientUpgraded(session: TagResolutionPage, tag: string): Promise<boolean> {
   try {
-    return (await resolveTagViaRegistry(session.page, tag)).status !== "staleRollup"
+    return (await session.page.chain.tagResolution(tag).read()).status !== "staleRollup"
   } catch {
     return true
   }
