@@ -51,6 +51,7 @@ import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { useAppKit } from "@reown/appkit-react-native"
+import { useWalletRequests } from "../../logic/l1Wallet/useWalletRequests"
 
 interface Props {
   engine: EngineClient
@@ -87,6 +88,7 @@ function useTick(on: boolean) {
 export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const connectWallet = useAppKit()
+  useWalletRequests()
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
