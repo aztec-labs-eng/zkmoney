@@ -204,7 +204,7 @@ degrade in these ways:
   one saved in the wallet, and the wallet's boot error names an unreachable one and offers the
   editor.
 
-Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
+Account-service has deliberately no override: it only gates onboarding (name
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
 and new registrations don't.
 
