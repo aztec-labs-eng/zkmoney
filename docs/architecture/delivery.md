@@ -130,8 +130,6 @@ sequenceDiagram
 
 Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
 
-`Release Staging` creates an `rc-<version>` marker tag on `main`. Nothing deploys from it.
-
 ## PR previews
 
 A label on a PR publishes a preview. The build runs the PR's code with no AWS credentials; a separate trusted workflow from `main` publishes the result.
