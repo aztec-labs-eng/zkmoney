@@ -285,7 +285,7 @@ export function openPage(
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
-  const host = browserHost(current, analytics, demo)
+  const host = browserHost(current, analytics)
   const platform = browserPlatform(config.network, pace, {
     ...host,
     provers: browserProvers(noirWasm, host.telemetry),

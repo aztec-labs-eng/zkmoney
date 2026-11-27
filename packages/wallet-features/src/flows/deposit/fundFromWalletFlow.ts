@@ -19,7 +19,9 @@ import {
   type WalletPrompt,
   type WalletPromptToken,
   amountBucket,
+  lapTimer,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
@@ -135,7 +137,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       return dispatch({ type: "failed", at: "ready", note: { error: new WalletPromptOpenError() } })
     }
     dispatch({ type: "depositing", from: inputs.account })
-    const elapsed = telemetry.lapTimer()
+    const elapsed = lapTimer(now)
     // Once the transfer is broadcast the caller owns the UI; this sheet is gone.
     let submitted = false
     let approving: string | undefined
@@ -206,7 +208,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         latest().onNotApproved(approving)
       if (!submitted && (prompt.cancelled(request) || platform.l1Wallet.isRejection(e)))
         return dispatch({ type: "failed", at: "ready" })
-      telemetry.event("action_failed", { action: "deposit:send", code: telemetry.failureCode(e) })
+      telemetry.event("action_failed", { action: "deposit:send", code: failureCode(e) })
       if (submitted) {
         latest().onSendFailed()
         return report(e, "deposit:confirm")

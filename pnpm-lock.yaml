@@ -621,6 +621,9 @@ importers:
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
+      '@noble/hashes':
+        specifier: ^1.7.0
+        version: 1.8.0
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -636,6 +639,9 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
+      '@sentry/browser':
+        specifier: 11.11.0
+        version: 11.11.0
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
@@ -1621,9 +1627,6 @@ importers:
       '@rainbow-me/rainbowkit':
         specifier: ^2.2.11
         version: 2.2.11(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.7.3)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(wagmi@2.19.5(@tanstack/query-core@5.101.4)(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.74)(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)))(bufferutil@4.1.0)(react@19.2.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(zod@4.4.3))
-      '@sentry/browser':
-        specifier: 11.11.0
-        version: 11.11.0
       '@tanstack/react-query':
         specifier: ^5
         version: 5.101.4(react@19.2.0)

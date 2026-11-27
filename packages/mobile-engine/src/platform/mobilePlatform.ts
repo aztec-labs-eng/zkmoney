@@ -55,18 +55,8 @@ const telemetry: PlatformTelemetry = {
   analyticsEnabled: () => false,
   paylinkEvent: () => {},
   landing: () => {},
-  failureCode: (error) => toFailure(error).code,
   firstInTab: () => false,
   firstInPage: () => false,
-  lapTimer: () => {
-    let last = performance.now()
-    return () => {
-      const at = performance.now()
-      const lap = at - last
-      last = at
-      return lap
-    }
-  },
   signingFlow: () => () => {},
   backupSignIn: () => {},
 }

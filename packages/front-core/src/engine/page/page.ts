@@ -385,14 +385,10 @@ export interface PlatformTelemetry {
   paylinkEvent(event: PaylinkLifecycleEvent): void
   /** Reports the first page a visitor with no account sees in a tab, once per tab. */
   landing(page: string): void
-  /** The analytics code a failure reports under. */
-  failureCode(error: unknown): string
   /** True the first time this tab asks for `name`, and false after. */
   firstInTab(name: string): boolean
   /** True the first time this page asks for `key`, and false after. */
   firstInPage(key: string): boolean
-  /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
-  lapTimer(): () => number
   /** Names the flow the passkey signatures report under until the returned release runs. */
   signingFlow(flow: string): () => void
   /**

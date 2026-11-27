@@ -15,13 +15,15 @@ import {
   NO_SERVICE,
   serviceStatus,
   amountBucket,
+  lapTimer,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, lapTimer, useAnalytics } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { PayModalChrome } from "../../parts/PayModalChrome"
@@ -232,7 +234,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     setStage("resolving")
     const cancellation = new Error("Cancelled")
     cancelled.current = false
-    const elapsed = lapTimer()
+    const elapsed = lapTimer(session.page.now)
     try {
       const tag = targetTag
       // Behind WalletGate, which already applied the stricter onboarded-identity read.
