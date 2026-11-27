@@ -1,8 +1,4 @@
-import type {
-  EngineContact,
-  ScanReading,
-  SignedInAccount,
-} from "@obsidion/mobile-engine/protocol"
+import type { EngineContact, ScanReading, SignedInAccount } from "@obsidion/mobile-engine/protocol"
 import { typedTag } from "../contacts/contacts.ts"
 import { copy } from "./demo.copy.ts"
 
@@ -16,9 +12,9 @@ export function demoTag(typed: string): string | undefined {
 }
 
 /**
- * What a scanned or pasted text holds, as the demo reads it: its own links, its own name and
- * address, a contact's address, and names. Any other link, a real wallet's included, is no code
- * the demo takes, so nothing outside the demo opens a payment in it.
+ * What a scanned or pasted text holds, as the demo reads it: its own links, its sample links, its
+ * own name and address, a contact's address, and names. Any other link, a real wallet's included,
+ * is no code the demo takes, so nothing outside the demo opens a payment in it.
  */
 export function readDemoScan(
   text: string,
@@ -27,6 +23,18 @@ export function readDemoScan(
 ): ScanReading {
   const typed = text.trim()
   if (!typed) return { kind: "error", reason: "empty" }
+  const sample = `${copy.linkOrigin}/sample/`
+  if (typed.startsWith(sample)) {
+    const [page, rest = ""] = typed.slice(sample.length).split("/")
+    const [name = "", fragment] = rest.split("#")
+    const tag = demoTag(name)
+    if (page === "paylink") return { kind: "paylink", fragment: "sample" }
+    if (page === "request") return { kind: "request", fragment: "sample" }
+    if (page === "connect") return { kind: "connect", packet: "sample" }
+    if (page !== "pay" || !tag) return { kind: "error", reason: "badPay" }
+    if (tag === account.tag) return { kind: "error", reason: "ownTag" }
+    return { kind: "pay", tag, ...(fragment && { fragment }) }
+  }
   if (typed.startsWith(`${copy.linkOrigin}/`)) return { kind: "error", reason: "ownCode" }
   if (/^0x[0-9a-f]+$/i.test(typed)) {
     const address = typed.toLowerCase()
@@ -37,5 +45,7 @@ export function readDemoScan(
   const tag = demoTag(typed)
   if (!tag) return { kind: "error", reason: "unsupported" }
   if (tag === account.tag) return { kind: "error", reason: "ownTag" }
-  return contacts.some((c) => c.tag === tag) ? { kind: "contact", id: tag } : { kind: "searchTag", tag }
+  return contacts.some((c) => c.tag === tag)
+    ? { kind: "contact", id: tag }
+    : { kind: "searchTag", tag }
 }

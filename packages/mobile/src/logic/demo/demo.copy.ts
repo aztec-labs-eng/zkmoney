@@ -9,6 +9,17 @@ export const copy = {
    * link on it, so a demo link can't be paid or claimed.
    */
   linkOrigin: "https://demo.invalid",
+  /**
+   * Links that read as someone else's, one for each kind of code the reader tells apart, to paste
+   * into the search or the scanner.
+   */
+  samples: {
+    pay: "https://demo.invalid/sample/pay/kai-rivers",
+    payAmount: "https://demo.invalid/sample/pay/ada-lumen#amount=12",
+    paylink: "https://demo.invalid/sample/paylink",
+    request: "https://demo.invalid/sample/request",
+    connect: "https://demo.invalid/sample/connect",
+  },
   /** A sample receive's sender, which no name is held for, as the web wallet names one. */
   unknownSender: "Unknown sender",
   /** The sample contacts the user renamed, by @tag. */
@@ -37,5 +48,7 @@ export const copy = {
     birthday: "Happy birthday!",
     books: "Book club",
     plants: "For the plants",
+    flat: "Flat deposit",
+    cab: "Split the cab",
   },
 }

@@ -31,14 +31,16 @@ export type SignInRoute = { kind: "prompt" } | { kind: "recorded"; answer: Passk
 /**
  * Undefined for a build that cannot sign in, and before the page names its network. iOS asks only
  * under a domain that names the app, which `localhost` cannot, so a sandbox build falls back to a
- * development build's recorded answer. No build signs in on mainnet.
+ * development build's recorded answer. A recorded answer holds the PRF outputs that derive an
+ * account's master key, so none opens mainnet, where the account holds real money.
  */
 export function signInRoute(
   domain: string | undefined,
   network: string | undefined,
   recorded: PasskeyAssertion | undefined,
 ): SignInRoute | undefined {
-  if (network === undefined || network === "mainnet") return undefined
+  if (network === undefined) return undefined
   if (domain && domain !== "localhost") return { kind: "prompt" }
+  if (network === "mainnet") return undefined
   return recorded && { kind: "recorded", answer: recorded }
 }

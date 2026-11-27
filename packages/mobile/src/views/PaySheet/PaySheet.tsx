@@ -55,9 +55,19 @@ import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { copy } from "./PaySheet.copy"
 
-/** Where a payment goes: the account of a tag the search found, or a paylink. */
-/** Whom the sheet pays: someone's tag, with the request a send to them pays, or a paylink. */
-export type PayTo = { kind: "tag"; tag: string; request?: PaidRequest } | { kind: "link" }
+/**
+ * Where a payment goes: the account of a tag the search found or a contact's, with the request a
+ * send to them pays, or a paylink.
+ */
+export type PayTo =
+  | {
+      kind: "tag"
+      tag: string
+      request?: PaidRequest
+      /** What the sheet opens with: the dollars of a send typed into the search. */
+      amount?: string
+    }
+  | { kind: "link" }
 
 /** A contact's request, which the sheet opens with. */
 export interface PaidRequest {
@@ -120,7 +130,7 @@ export function PaySheet({
   const asked = to.kind === "tag" ? to.request : undefined
   // A request's amount is what paying it sends, as on the web; one that names none is typed.
   const fixed = asked && Number(asked.amount) > 0 ? asked.amount : undefined
-  const [amount, setAmount] = useState(fixed ?? "")
+  const [amount, setAmount] = useState(fixed ?? (to.kind === "tag" ? to.amount : undefined) ?? "")
   const [note, setNote] = useState(asked?.note ?? "")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
