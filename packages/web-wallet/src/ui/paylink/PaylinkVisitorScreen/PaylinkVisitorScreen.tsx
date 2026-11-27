@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
-  clearTicketSignup,
-  peekTicketSignup,
   type QueryState,
+  type ReadonlyStore,
   receivesToAccount,
   type SavingsMoveTiming,
   serviceStatus,
-  stashClaimLink,
-  stashTicketSignup,
   type SwapExitReason,
+  UNREAD,
   swapExitReasonFor,
   withdrawalAmounts,
   type WithdrawalRecord,
@@ -36,19 +34,14 @@ import { releaseNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import { SwapExitModal } from "../../withdraw/SwapExitModal"
 import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
-import { tabStash } from "../../../platform/storage/tabStash"
 import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 import { PaylinkOnboardingScreen } from "../PaylinkOnboardingScreen"
-import {
-  ticketSignupCommitted,
-  ticketSignupResumable,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { ticketSignupResumable } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
 } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
-import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { fmt } from "../../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "../ClaimProgressModal"
@@ -58,22 +51,24 @@ import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useCl
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { cashOutLink } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 import {
-  useLinkVoucher,
+  useLinkExitDeps,
   useLinkWithdrawal,
 } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import type { LinkPageState } from "@obsidion/wallet-features/flows/paylink/linkPageTransition"
+import {
+  openVisitorFlow,
+  type VisitorAnalytics,
+} from "@obsidion/wallet-features/flows/paylink/visitorFlow"
+import { VOUCHER_ANSWER_MS, voucherAnswer } from "@obsidion/wallet-features/paylink/linkVoucher"
+import voucherCopy from "@obsidion/wallet-features/paylink/linkVoucher.copy"
+import { visitorChoice } from "@obsidion/wallet-features/paylink/visitorChoice"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../../session/session"
-import { useOpened } from "../../parts/useScreenFlow"
+import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 
 const PENDING: QueryState<SavingsMoveTiming> = { status: "pending", refreshing: false }
-
-/** A typed name's own schedule, base units: what a link with no ticket pays for it. */
-const NAME_SCHEDULE = {
-  fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee.toString(),
-  minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.standard.min.toString(),
-}
 
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
@@ -89,17 +84,17 @@ const NAME_SCHEDULE = {
  */
 export function PaylinkVisitorScreen({
   link,
-  statusSettled = true,
-  noteMissed = false,
+  linkPage,
   onRetryStatus,
 }: {
   link: PaymentLink
-  /** The page's status read is over. The voucher read waits for it: a fresh escrow's note is
-   *  readable only a few blocks late, and the voucher read would miss it the same way. */
-  statusSettled?: boolean
-  /** The status reads stopped without the note: this tab's earlier read shows its amount and
-   *  window, but not the token the cash-out prices its fee in. */
-  noteMissed?: boolean
+  /**
+   * The link page's state. The voucher read waits for its status reads: a fresh escrow's note is
+   * readable only a few blocks late, and the voucher read would miss it the same way. Reads that
+   * stopped without the note leave this tab's earlier read, which shows the link's amount and
+   * window but not the token the cash-out prices its fee in.
+   */
+  linkPage: ReadonlyStore<LinkPageState>
   /** Reads the link's status again. */
   onRetryStatus: () => void
 }) {
@@ -109,6 +104,7 @@ export function PaylinkVisitorScreen({
   const session = useSession()
   const { config } = session.page
   const device = useStore(session.device)
+  const { statusSettled, noteMissed } = useStore(linkPage)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(session)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
@@ -116,13 +112,29 @@ export function PaylinkVisitorScreen({
   // The status reads stopped without the note, so the cash-out waits on a re-read.
   const unreadable =
     statusSettled && link.status === "unclaimed" && (noteMissed || link.claimableFrom == null)
-  const { uses, deps, error, retry } = useLinkVoucher(session, link, { enabled: statusSettled })
+  const flow = useScreenFlow(
+    {
+      session,
+      sentHere: receivesToAccount(routeState),
+      analytics: {
+        markTicket: () => analytics.landing.markTicket(),
+        ticketStarted: () => {
+          analytics.landing.markTicket()
+          analytics.fireOnboardingEvent("onboarding_started", { entry: "ticket" })
+        },
+        chose: (choice, ticket) => analytics.fireEvent("paylink_visitor_chose", { choice, ticket }),
+      } satisfies VisitorAnalytics,
+    },
+    (latest) => openVisitorFlow({ session, linkPage, link }, latest),
+  )
+  const { signup, ticketSignup, cashOut, voucher } = useStore(flow.state)
+  const deps = useLinkExitDeps(session)
+  const voucherRead = useStore(
+    voucher ? session.linkVouchers(link.fragment, voucher.token, VOUCHER_ANSWER_MS) : UNREAD,
+  )
+  const { uses, failed } = voucherAnswer(voucherRead, link.status === "unclaimed")
+  const error = failed ? voucherCopy.failed : undefined
   const withdrawal = useLinkWithdrawal(session, link)
-  const [signup, setSignup] = useState(false)
-  // Decided once, when signup starts: the claim that ends the ticket signup clears its stash, and
-  // the wizard must not remount into an ordinary signup under the user while it finishes.
-  const [ticketSignup, setTicketSignup] = useState(false)
-  const [cashOut, setCashOut] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
   // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock
@@ -144,26 +156,7 @@ export function PaylinkVisitorScreen({
   // A ticket this browser already saw refused as spent is no ticket.
   const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
-  useEffect(() => {
-    stashClaimLink(tabStash, link.fragment)
-  }, [link.fragment])
   useOpened(() => analytics.reportLanding("paylink"))
-
-  // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
-  // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
-  // the marker is that signup's continuation and outlives this page.
-  // The signup hands off to the account's session while this page stays mounted: the leave reads
-  // the session the page holds then.
-  const held = useRef(session)
-  held.current = session
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
-  useEffect(() => {
-    if (!ticketSignup) return
-    return () => {
-      if (!ticketSignupCommitted(held.current, link.fragment)) clearTicketSignup(tabStash)
-    }
-  }, [ticketSignup, link.fragment])
 
   // A shared browser holds other visitors' cash-outs and other notifications: this page's bell
   // shows only this link's.
@@ -188,10 +181,15 @@ export function PaylinkVisitorScreen({
     withdrawal && hasClaimReceipt(withdrawal) ? () => setReceiptOpen(true) : null
   const bell = <NotificationsBell openEntry={openEntry} place="page" scope={scope} />
 
-  const known = uses !== undefined
-  const canCashOut = !!uses && uses > 0
-  // The burn seeds its record before it proves; the sheet that started it stays up until it hands off.
-  const tracking = withdrawal && !cashOut
+  const decimals = tokenDecimalsForNetwork(config.network)
+  const { known, canCashOut, tracking, eligibility } = visitorChoice({
+    offer,
+    uses,
+    amount: linkBaseUnits(link.amount, decimals),
+    withdrawal,
+    cashOut,
+    resumable: ticketSignupResumable(session, link.fragment),
+  })
   // A link with no voucher has one way through, the ordinary signup: the ticket signup's claim
   // batch is paid by the voucher, so a spent one cannot pay for the account.
   const voucherless = known && !canCashOut && !cashOut
@@ -206,18 +204,6 @@ export function PaylinkVisitorScreen({
   // Either signup mode is picked only once the voucher read has answered: the link pays for the
   // account, ticket or name price, only through it.
   const voucherUnread = !known
-  const decimals = tokenDecimalsForNetwork(config.network)
-  // The note's amount as this page read it: it decides whether a new ticket signup may start, and
-  // prices the signup's split at once.
-  const amount = linkBaseUnits(link.amount, decimals)
-  const eligibility = linkTicketEligibility(
-    offer,
-    amount,
-    canCashOut && !ticketSignupResumable(session, link.fragment),
-  )
-  // Whether the network offered to pay this visitor's registration; unset until that is known.
-  const ticketOffered =
-    offer === undefined || eligibility === "unknown" ? undefined : eligibility === "eligible"
   // The status reads stopped without the note: their re-read is the retry.
   const amountFailed = eligibility === "unknown" && statusSettled
   const thresholdNote =
@@ -227,89 +213,12 @@ export function PaylinkVisitorScreen({
   const accountRetry = offerFailed
     ? retryOffer
     : voucherUnread && error
-    ? retry
+    ? flow.retryVoucher
     : amountFailed
     ? onRetryStatus
     : undefined
   const accountChecking =
     !accountRetry && (offer === undefined || voucherUnread || eligibility === "unknown")
-
-  // The signup funnel's first ticket step, once per mount: the page offered to pay for the account,
-  // or opened the signup a link sent here pays for at the name's price.
-  const ticketShown = useRef(false)
-  const reportTicketStart = () => {
-    if (ticketShown.current) return
-    ticketShown.current = true
-    analytics.landing.markTicket()
-    analytics.fireOnboardingEvent("onboarding_started", { entry: "ticket" })
-  }
-
-  /**
-   * `paid`: no ticket applies, and the link pays the name's own price when its note covers it.
-   * False when the signup cannot start yet.
-   */
-  const startSignup = (paid = false): boolean => {
-    if (offer === undefined || voucherUnread) return false
-    const ticket = canCashOut && (paid || !!offer)
-    if (!paid && eligibility !== undefined && eligibility !== "eligible") return false
-    // The link pays the name only with its amount in the marker: a later read never reaches it.
-    if (ticket && paid && amount === undefined) return false
-    analytics.fireEvent("paylink_visitor_chose", {
-      choice: "account",
-      ticket: !paid && ticketOffered,
-    })
-    if (ticket) {
-      stashTicketSignup(tabStash, {
-        fragment: link.fragment,
-        ...(paid || !offer
-          ? { paid: true as const, schedule: NAME_SCHEDULE }
-          : { threshold: offer.threshold, schedule: offer.schedule }),
-        ...(link.memo ? { memo: link.memo } : {}),
-        ...(link.senderTag ? { senderTag: link.senderTag } : {}),
-        amount,
-        // Home claims off this read rather than waiting on its own.
-        ...(link.claimableFrom != null ? { claimableFrom: link.claimableFrom } : {}),
-        ...(link.claimableUntil != null ? { claimableUntil: link.claimableUntil } : {}),
-        ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
-        ...(link.txHash ? { txHash: link.txHash } : {}),
-      })
-    } else clearTicketSignup(tabStash)
-    if (ticket && paid) reportTicketStart()
-    if (ticket) analytics.landing.markTicket()
-    setTicketSignup(ticket)
-    setCashOut(false)
-    setSignup(true)
-    return true
-  }
-
-  // A link whose ticket signup already holds a passkey or a registration goes straight back into
-  // it, as after the reload that follows the passkey's creation; the choice was already made, so
-  // this tab's marker keeps its mode, ticket or paid. So does a link a signup elsewhere sent here
-  // to pick a name: its free tag when the ticket is eligible, else the name's own price.
-  const resumable = ticketSignupResumable(session, link.fragment)
-  const sentHere = receivesToAccount(routeState)
-  const resumed = useRef(false)
-  // eslint-disable-next-line local/effect-hook, react-hooks/exhaustive-deps -- ZKM-1942
-  useEffect(() => {
-    if (resumed.current || signup || tracking) return
-    if (offer === undefined || voucherUnread) return
-    if (resumable && peekTicketSignup(tabStash)?.fragment === link.fragment) {
-      resumed.current = true
-      analytics.landing.markTicket()
-      setTicketSignup(true)
-      setSignup(true)
-    } else if (resumable || (sentHere && eligibility === "eligible")) {
-      resumed.current = true
-      startSignup()
-    } else if (sentHere && eligibility !== "unknown") {
-      resumed.current = startSignup(true)
-    }
-  })
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
-  useEffect(() => {
-    if (!tracking && ticketOffered === true) reportTicketStart()
-  })
 
   const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
   const summary = (
@@ -322,7 +231,7 @@ export function PaylinkVisitorScreen({
   )
 
   let page: ReactNode
-  if (tracking) {
+  if (tracking && withdrawal) {
     page = (
       <InvitationChrome actions={bell} page={session.page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
@@ -396,7 +305,7 @@ export function PaylinkVisitorScreen({
               // here would have to pick the paid signup for a visitor the link may be about to pay
               // for. A read that failed is not a confirmed absence, so the click retries it.
               disabled: signup || accountChecking || thresholdNote !== undefined,
-              onClick: accountRetry ?? (() => startSignup()),
+              onClick: accountRetry ?? (() => flow.startSignup()),
               pending: accountChecking,
               note: accountRetry
                 ? "Couldn't check what this link pays for. Tap to try again."
@@ -413,17 +322,13 @@ export function PaylinkVisitorScreen({
                 !known || !canCashOut || signup || (!unreadable && (!deps || claimWait !== 0)),
               onClick: () => {
                 if (unreadable) return onRetryStatus()
-                analytics.fireEvent("paylink_visitor_chose", {
-                  choice: "ethereum",
-                  ticket: ticketOffered,
-                })
-                setCashOut(true)
+                flow.openCashOut()
               },
               pending: externalPending,
               note: externalCaption,
             }}
             error={error}
-            onRetry={retry}
+            onRetry={flow.retryVoucher}
             // The passkey prompt, not the key this browser last held: that may be this link's own signup.
             onLogIn={() => navigate("/enter?choose=1")}
           />
@@ -432,21 +337,18 @@ export function PaylinkVisitorScreen({
           <PaylinkOnboardingScreen
             embedded
             ticketSignup
-            // Back to the choice; the effect above drops the uncommitted ticket intent.
-            onExit={() => {
-              setTicketSignup(false)
-              setSignup(false)
-            }}
+            // Back to the choice; the flow drops the uncommitted ticket intent.
+            onExit={flow.exitSignup}
           />
         )}
         {cashOut && deps && (
           <ClaimToL1Modal
             link={link}
             ready={true}
-            onClose={() => setCashOut(false)}
+            onClose={flow.closeCashOut}
             // No passkey in this flow: the modal closes as the proof starts, and the page carries
             // the withdrawal from there.
-            onHandOff={() => setCashOut(false)}
+            onHandOff={flow.closeCashOut}
             onConfirm={(choice, onStage) =>
               cashOutLink(
                 { ...deps, screener: choice.screener },
@@ -458,7 +360,7 @@ export function PaylinkVisitorScreen({
                 choice.bridge,
               )
             }
-            onClaimInstead={thresholdNote ? undefined : () => startSignup()}
+            onClaimInstead={thresholdNote ? undefined : () => flow.startSignup()}
           />
         )}
       </InvitationChrome>
