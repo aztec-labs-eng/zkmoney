@@ -25,6 +25,29 @@ describe("watchForFreeze", () => {
     expect(isFrozen).toHaveBeenCalledTimes(3)
   })
 
+  it("reports a freeze only from a poll whose every read lands", async () => {
+    vi.useFakeTimers()
+    let down = true
+    const isFrozen = vi.fn(async ({ portal }: { portal: string }) => {
+      if (portal === "0xa" && down) throw new Error("rpc down")
+      return portal === "0xb"
+    })
+    const onFrozen = vi.fn()
+    watchForFreeze(
+      {} as never,
+      [tuple("0xa"), tuple("0xb")],
+      onFrozen,
+      createPace(),
+      1_000,
+      isFrozen,
+    )
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onFrozen).not.toHaveBeenCalled()
+    down = false
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onFrozen).toHaveBeenCalledTimes(1)
+  })
+
   it("reports nothing after it is stopped", async () => {
     vi.useFakeTimers()
     const onFrozen = vi.fn()
