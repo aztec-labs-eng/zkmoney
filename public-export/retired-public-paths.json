@@ -1189,6 +1189,7 @@
   "packages/web-wallet/test/features/backupPasskey/previousAccountTokens.test.ts",
   "packages/web-wallet/test/features/backupPasskey/readChainReads.test.ts",
   "packages/web-wallet/test/features/broadcasts/broadcastState.test.ts",
+  "packages/web-wallet/test/features/contacts/connectReceiveScreen.test.tsx",
   "packages/web-wallet/test/features/contacts/contactChat.test.ts",
   "packages/web-wallet/test/features/contacts/recentPeople.test.ts",
   "packages/web-wallet/test/features/contacts/requestFlow.test.ts",
