@@ -245,15 +245,27 @@ function PasskeyHero(props: { onCreate: () => void }) {
       title={TITLES.passkey}
       body={PASSKEY_PITCH}
       cta={
-        <button
-          type="button"
-          className="zkm-btn-reset ww-activation__cta"
-          data-testid="activation-create-passkey"
-          onClick={props.onCreate}
-        >
-          {copy.addPasskey}
-          <Icon name="key" size={14} />
-        </button>
+        <div className="ww-activation__cta-row">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-activation__cta"
+            data-testid="activation-create-passkey"
+            onClick={props.onCreate}
+          >
+            {copy.addPasskey}
+            <Icon name="key" size={14} />
+          </button>
+          <a
+            className="ww-activation__docs"
+            data-testid="activation-passkeys-docs"
+            href={`${PASSKEYS_DOCS_URL}#${PHONE_STEPS_COPY.local.docs.anchor}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {PHONE_STEPS_COPY.local.docs.label}
+            <Icon name="share-box" size={12} color="currentColor" />
+          </a>
+        </div>
       }
     />
   )
@@ -314,16 +326,6 @@ function AccountPasskeys(props: {
           </button>
         )}
       </div>
-      <a
-        className="ww-activation__docs"
-        data-testid="activation-passkeys-docs"
-        href={`${PASSKEYS_DOCS_URL}#${PHONE_STEPS_COPY.local.docs.anchor}`}
-        target="_blank"
-        rel="noreferrer"
-      >
-        <span>{PHONE_STEPS_COPY.local.docs.label}</span>
-        <Icon name="share-box" size={12} color="currentColor" />
-      </a>
     </div>
   )
 }
