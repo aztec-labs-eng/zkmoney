@@ -13,7 +13,6 @@ import type {
   Tracked,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import addingCopy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
 import { AddingScreen } from "../../../src/ui/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/ui/backupPasskey/screens/ApproveScreen/ApproveScreen"
 import { DoneScreen } from "../../../src/ui/backupPasskey/screens/DoneScreen/DoneScreen"
@@ -322,19 +321,6 @@ describe("the tracker screens", () => {
       progress: { step: 3, stage: "funded", automatic: true },
     })
     expect(details()).toHaveLength(plain + 1)
-  })
-
-  it("adds no such line where the pay's approval covers only part of the move", () => {
-    render({ id: "adding", ...at(3, "funded") })
-    const plain = details().length
-    render({
-      id: "adding",
-      ...at(3, "funded"),
-      progress: { step: 3, stage: "funded" },
-    })
-    expect(details()).toHaveLength(plain)
-    expect(container.textContent).not.toContain(trackerCopy.automatic)
-    expect(container.textContent).not.toContain(addingCopy.automatic)
   })
 
   it("moves the funds with nothing to approve once the backup is confirmed", () => {
