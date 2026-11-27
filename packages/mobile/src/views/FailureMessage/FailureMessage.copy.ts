@@ -18,3 +18,6 @@ export const copy: FailureCopy = {
   unreachable: "zk.money can't reach the network. Check your connection and try again.",
   fallback: "Something went wrong.",
 }
+
+// Proposed copy, pending review.
+export const tryAgain = "Try again"

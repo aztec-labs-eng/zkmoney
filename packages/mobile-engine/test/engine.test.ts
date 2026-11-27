@@ -99,6 +99,11 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
   },
+  deposits: {
+    tokens: () => Promise.resolve([]),
+    address: () => Promise.reject(new Error("no deposit address")),
+    list: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+  },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
@@ -144,7 +149,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 6, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 7, ...facts, prefs: { hideBalances: false } } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

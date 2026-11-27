@@ -1,4 +1,4 @@
-import type { ActivityItem, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
@@ -33,7 +33,10 @@ import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
+import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
+import { DepositScreen } from "../DepositScreen/DepositScreen"
+import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
@@ -103,6 +106,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [menu, setMenu] = useState(false)
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
+  /** Receive's sheet: who the funds come from, then Add money's token. */
+  const [receiving, setReceiving] = useState<"whom" | "addFunds">()
+  /** The token the deposit address page takes. */
+  const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
@@ -142,6 +149,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setDetail(undefined)
     setMenu(false)
     setScanning(false)
+    setReceiving(undefined)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -170,6 +178,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
 
   const onSignOut = async () => {
     setMayAskEarly(false)
+    setReceiving(undefined)
     setSignIn(IDLE)
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))
@@ -215,7 +224,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     screen.name === "home"
       ? backAction(where, {
           menu,
-          sheet: !!(paying || detail || scanning),
+          sheet: !!(paying || detail || scanning || receiving),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -268,6 +277,26 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     />
   ) : opened ? (
     <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+  ) : account && receiving === "whom" ? (
+    <ReceiveSheet
+      onYourself={() => setReceiving("addFunds")}
+      onSomeoneElse={() => {
+        setReceiving(undefined)
+        openRequest()
+      }}
+      onClose={() => setReceiving(undefined)}
+    />
+  ) : account && receiving === "addFunds" ? (
+    <AddFundsSheet
+      engine={engine}
+      onPick={(token) => {
+        setReceiving(undefined)
+        setDepositToken(token)
+        open("deposit")
+      }}
+      onBack={() => setReceiving("whom")}
+      onClose={() => setReceiving(undefined)}
+    />
   ) : !account && page.sheet ? (
     <WayInSheet
       sheet={page.sheet}
@@ -306,7 +335,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         onDetail={setDetail}
         onAction={(action) => {
           if (action === "send") openSend()
-          else if (action === "receive") openRequest()
+          else if (action === "receive") setReceiving("whom")
           else if (action === "scan") setScanning(true)
           else if (action === "contacts") openContacts()
           else open(action)
@@ -373,7 +402,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   receive={page.receive}
                   send={page.send}
                   payment={paymentRow(payment, account?.activity, Date.now())}
-                  onReceive={() => openRequest()}
+                  onReceive={() => setReceiving("whom")}
                   onSend={() => openSend()}
                   onOpen={setDetail}
                   onViewAll={() => open("activity")}
@@ -399,6 +428,14 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   engine={engine}
                   account={account}
                   initialAmount={requestAmount}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "deposit" && account && depositToken && (
+                <DepositScreen
+                  key={depositToken.address}
+                  engine={engine}
+                  token={depositToken}
                   onBack={() => open("wallet")}
                 />
               )}

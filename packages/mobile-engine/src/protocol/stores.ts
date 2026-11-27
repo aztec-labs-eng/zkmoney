@@ -1,6 +1,7 @@
 // The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
 import type { EngineActivity } from "./activity"
 import type { EngineContacts } from "./contacts"
+import type { EngineDeposit } from "./deposits"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 
 /**
@@ -32,6 +33,8 @@ export interface BridgedStores {
   paymentRun: PaymentRun | undefined
   activity: EngineActivity
   contacts: EngineContacts
+  /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
+  deposits: RecordsView<EngineDeposit>
 }
 
 export type StoreName = keyof BridgedStores

@@ -160,7 +160,10 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
-        page: mobilePage(engine),
+        page: mobilePage(engine, {
+          assets: profile.version.assets ?? [],
+          portals: profile.version.portals,
+        }),
       },
       page,
     )

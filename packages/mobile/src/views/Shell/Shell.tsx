@@ -42,7 +42,11 @@ import { copy } from "./Shell.copy"
 
 /** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
 const bare = (page: Page) =>
-  page === "request" || page === "send" || page === "contacts" || page === "settings"
+  page === "request" ||
+  page === "deposit" ||
+  page === "send" ||
+  page === "contacts" ||
+  page === "settings"
 
 const NONE: readonly never[] = []
 

@@ -23,7 +23,7 @@ export type ActivityItem = {
   amount: string
   /** The row's badge. */
   label?: string
-  /** The L2 transaction, and its page on the network's explorer. */
+  /** The transaction and its explorer page: on L2, or for a deposit the L1 transfer that funded it. */
   tx?: { hash: string; url: string }
   /** What the sender wrote on it. */
   note?: string
