@@ -132,7 +132,6 @@ import {
   upgradeProgress,
   upgradeSteps,
 } from "@obsidion/wallet-features/cutover/upgradeProgress"
-import { WINDOW_ENDS } from "../../withdraw/upgradeWindow"
 import { useBackGuard } from "../../../platform/backGuard"
 import { useHaltReport } from "../haltReport"
 import {
@@ -2058,10 +2057,6 @@ export function MigrationDetectionMount({
       r.paylinkCandidates.some((row) => !r.lockedPaylinks.includes(row)) ||
       r.frozenLinks.some(escrowed),
   )
-  // Until the network proves a checkpoint, 1 Choose waits, as the Figma's D1 does.
-  const networkWait = networkReady
-    ? undefined
-    : { until: fmt(copy.utc, { time: new Date(WINDOW_ENDS).toISOString().slice(11, 16) }) }
   const halted = hardHalt(metadataRecord)
   const reopen =
     state === "stopped" && metadataRecord ? reopenScreen(metadataRecord, halted) : undefined
@@ -2106,7 +2101,7 @@ export function MigrationDetectionMount({
         transactions={transactions}
         balance={balance}
         paylinks={paylinks}
-        waiting={networkWait}
+        waiting={!networkReady}
         onUpgrade={() => {
           if (account)
             reportMigrationPrompted(session.page.platform, account, "upgrade", {
@@ -2149,7 +2144,7 @@ export function MigrationDetectionMount({
         transactions={transactions}
         balance={expected ? (quoted ? balance : probeBalance) : balance}
         paylinks={paylinks}
-        waiting={networkWait}
+        waiting={!networkReady}
         checking={expected}
         onShown={
           account

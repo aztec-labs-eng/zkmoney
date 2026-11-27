@@ -52,7 +52,6 @@ import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetw
 import { notifyIfArmed } from "../../../platform/notify"
 import { TextButton } from "../../cutover/parts"
 import { DestinationSheet, ReviewSheet } from "../../cutover/withdrawSheets"
-import { WINDOW_ENDS } from "../upgradeWindow"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "../withdrawScreens"
 import {
   zkMoneyExit,
@@ -499,11 +498,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       zkMoneyFee={zkFee}
       zkMoneyFeeFailed={feeFailed}
       receive={{ "zk-money": zkReceive, "wallet": walletReceive }}
-      waiting={
-        networkReady
-          ? undefined
-          : { until: `${new Date(WINDOW_ENDS).toISOString().slice(11, 16)} UTC` }
-      }
+      waiting={!networkReady}
       walletFee={gasUsd}
       route={route}
       onRoute={setRoute}
