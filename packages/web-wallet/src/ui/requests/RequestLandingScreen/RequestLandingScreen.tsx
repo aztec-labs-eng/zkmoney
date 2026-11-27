@@ -37,16 +37,16 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { useAnalytics, type Analytics } from "../../lib/analytics"
-import { usdBalance } from "../parts/format"
-import { useBack, useLinkSharing } from "../parts/hooks"
-import { BootSplash, usePxeBoot, verifiedIdentity } from "../shell/PxeBoot"
-import { enteredIdentity } from "../../session/account"
-import { useSession } from "../../session/session"
+import { l1Transport, type WebWalletConfig } from "../../../config/env"
+import { useAnalytics, type Analytics } from "../../../lib/analytics"
+import { usdBalance } from "../../parts/format"
+import { useBack, useLinkSharing } from "../../parts/hooks"
+import { BootSplash, usePxeBoot, verifiedIdentity } from "../../shell/PxeBoot"
+import { enteredIdentity } from "../../../session/account"
+import { useSession } from "../../../session/session"
 import { resolveTagForCommit } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { InvitationChrome } from "../onboarding/InvitationChrome"
+import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type {
   AccountlessResolveResult,
@@ -57,7 +57,7 @@ import {
   RequesterNotUpgradedError,
 } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
 import type { RequesterMismatch } from "@obsidion/wallet-features/requests/accountlessRequestErrors"
-import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
+import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
 import {
   requestAmountDisplay,
   validateRequestPacket,
@@ -65,13 +65,13 @@ import {
 } from "@obsidion/wallet-features/flows/requests/requestLink"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
-import { useShortLinkLookup } from "@obsidion/wallet-features/flows/useShortLinkLookup"
+import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
-import { errorMessage } from "../../errors/catalog"
-import { fmt } from "../../lib/fmt"
+import { errorMessage } from "../../../errors/catalog"
+import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { useOpened } from "../parts/useScreenFlow"
+import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
 const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
@@ -162,29 +162,53 @@ export function RequestLandingScreen(props: {
     return decoded?.kind === LinkKind.Request ? decoded.seed : undefined
   }, [fragment])
   return short ? (
-    <ShortRequestLanding seed={short} node={props.node} />
+    <ShortRequestLanding key={fragment} seed={short} node={props.node} />
   ) : (
     <FullRequestLanding {...props} />
   )
 }
 
 function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode }) {
-  const navigate = useNavigate()
-  const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
   const { contractService } = useSession()
   const contracts = useStore(contractService, serviceStatus) === "ready"
-  const resolve = useMemo(
-    () => async () =>
-      resolveShortRequest(
-        node,
-        contracts ? await contractService.ready() : bundledLinkLocator,
-        seed,
-      ),
-    [node, contracts, contractService, seed],
+  // A ready contract service knows the deployment's link classes too, so the lookup starts over.
+  return (
+    <ShortRequestLookup key={String(contracts)} seed={seed} node={node} contracts={contracts} />
   )
-  useShortLinkLookup(resolve, (fragment) =>
-    navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
+}
+
+function ShortRequestLookup({
+  seed,
+  node,
+  contracts,
+}: {
+  seed: Uint8Array
+  node: AztecNode
+  contracts: boolean
+}) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const session = useSession()
+  useScreenFlow(
+    {
+      open: (fragment: string) =>
+        navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
+    },
+    (latest) =>
+      openShortLinkFlow(
+        {
+          page: session.page,
+          seed,
+          find: async (linkSeed, signal) =>
+            resolveShortRequest(
+              node,
+              contracts ? await session.contractService.ready(signal) : bundledLinkLocator,
+              linkSeed,
+            ),
+        },
+        latest,
+      ),
   )
   return <BootSplash />
 }
