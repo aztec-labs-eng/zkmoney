@@ -144,7 +144,7 @@ import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
 import { walletCodeDeps } from "./receive/walletCodeDeps"
-import { registrationDepositOwed } from "./registration/openRegistration"
+import { registrationOwed } from "./registration/openRegistration"
 import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
@@ -907,14 +907,14 @@ export function sessionFront(
    * Whom Receive's code is for: none before the name is active. The registrations load after the
    * Session's tasks start, and the owed read waits for them.
    */
-  const receiveOwner = () => {
-    const identity = session.identity.get().value
-    const networkId = page.networkId.get()
-    const { loaded, failed } = session.registrations.view.get()
-    if (!identity?.handle || !networkId || !(loaded || failed)) return null
-    if (registrationDepositOwed(session)) return null
-    return { tag: identity.handle, networkId, requester: identity.address }
-  }
+  const receiveOwner = derived(
+    [session.identity, page.networkId, session.registrations.view, registrationOwed(session)],
+    ({ value: identity }, networkId, { loaded, failed }, owed) =>
+      !identity?.handle || !networkId || !(loaded || failed) || owed
+        ? null
+        : { tag: identity.handle, networkId, requester: identity.address },
+    (a, b) => a?.tag === b?.tag && a?.networkId === b?.networkId && a?.requester === b?.requester,
+  )
   /** Receive's code, minted for the account's name once it is active. */
   const receive =
     signedIn && receiveVisits && token
@@ -922,7 +922,7 @@ export function sessionFront(
           visits: receiveVisits,
           needs: { contracts: contractService, token },
           deps() {
-            const owner = receiveOwner()
+            const owner = receiveOwner.get()
             if (!owner) return null
             return walletCodeDeps(
               {
@@ -1123,22 +1123,8 @@ export function sessionFront(
     /** Called once the session's runtime runs these tasks. */
     started() {
       // Another account, network or name, or the name turning active, opens Receive's code again.
-      if (receive && runs("receive")) {
-        const owner = derived(
-          [
-            session.identity,
-            page.networkId,
-            session.registrations.view,
-            sipaDeposits.view,
-            withdrawals.list,
-          ],
-          () => {
-            const o = receiveOwner()
-            return o && `${o.networkId}|${o.tag}|${o.requester}`
-          },
-        )
-        stops.push(owner.subscribe(() => void wake(receive.task)))
-      }
+      if (receive && runs("receive"))
+        stops.push(receiveOwner.subscribe(() => void wake(receive.task)))
       if (runs("sipa"))
         stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's registration and burn
