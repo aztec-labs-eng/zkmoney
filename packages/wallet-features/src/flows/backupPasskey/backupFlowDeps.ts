@@ -17,13 +17,13 @@ import {
   operationIndex,
   payApprovals,
   planPreauthorizedMoves,
+  preauthorizedTransfers,
   pubkeyToR1KeyArg,
   RootPasskeyRequiredError,
   signAccountUserOp,
   signatureOf,
   stampWithdrawal,
   unreadDeposits,
-  withNotes,
   withOperation,
   type BackupRotationRecord,
   type KeyedSession,
@@ -117,7 +117,6 @@ import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
 import {
   backupMoveTokens,
   moveCap,
-  moveCount,
   readMoveBalances,
   spendShapes,
   type MoveReads,
@@ -719,11 +718,13 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])
       const { rotation } = prepared
-      const refunds = links.map((row) => row.amountAtomic)
-      // Main Account's token comes first, and the refunds land in it.
-      const moves = moveCount(
-        balances.map((b, i) => (i === 0 ? { ...b, shape: withNotes(b.shape, refunds) } : b)),
-      )
+      // Counted as signing plans them: over what the pay leaves, with the refunds landed in Main
+      // Account's token.
+      const moves = preauthorizedTransfers({
+        pay: { token: l2Token, amount: funding.amount },
+        holdings: balances,
+        refunds: links.map((row) => ({ token: l2Token, amount: row.amountAtomic })),
+      }).length
       return {
         prepared: {
           owner,
