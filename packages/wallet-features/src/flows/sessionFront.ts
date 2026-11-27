@@ -169,6 +169,7 @@ import {
 import { buildPageDetectionDeps } from "./registration/registrationFront"
 import { runDetectionTick } from "./registration/registrationDetection"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
+import { movePrices, type MovePrices } from "./savings/movePrice"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -1110,6 +1111,8 @@ export function sessionFront(
     contractService,
   })
   stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
+  const moveQuote = work ? moveQuotes(page.query, work.ports) : null
+  const vaultSwapQuote = work ? vaultSwapQuotes(page.query, work.ports) : null
   return {
     tasks: [
       ...[...tasks, ...writers].filter(([group]) => runs(group)).map(([, task]) => task),
@@ -1228,9 +1231,11 @@ export function sessionFront(
       /** The moves' commands; null for a visitor. */
       moveCommands: work?.moves ?? null,
       /** What a move costs and lands; null for a visitor. */
-      moveQuote: work ? moveQuotes(page.query, work.ports) : null,
+      moveQuote,
       /** What a swap between two holdings costs and lands; null for a visitor. */
-      vaultSwapQuote: work ? vaultSwapQuotes(page.query, work.ports) : null,
+      vaultSwapQuote,
+      /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
+      movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses<LinkStatus>(page.query, (fragment, held, signal) =>
         readLinkStatus(session, fragment, held, signal),
@@ -1315,6 +1320,7 @@ declare module "@obsidion/front-core/headless" {
     registrationFront: RegistrationRebuildFront
     moveQuote: ReturnType<typeof moveQuotes> | null
     vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
+    movePrice: MovePrices
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
