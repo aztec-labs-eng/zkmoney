@@ -10,7 +10,7 @@ import {
   isMoveSettled,
   operationIndex,
   unreadDeposits,
-  withNotes,
+  preauthorizedTransfers,
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
   type BackupAddQuote,
@@ -34,13 +34,7 @@ import {
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import {
-  moveCount,
-  readMoveBalances,
-  spendShapes,
-  type MoveBalance,
-  type MoveReads,
-} from "./backupMoveTokens"
+import { readMoveBalances, spendShapes, type MoveBalance, type MoveReads } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
 export interface ChainFacts {
@@ -81,9 +75,19 @@ export function chainFacts(
   const { funding, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
-  // A throw means no plan over this balance and cap; the entry says so.
+  // Counted as signing plans them, over what the funding leaves Main Account with the refunds
+  // landed; the labels only tell Main Account from the shares. A throw means no plan over this
+  // balance and cap; the entry says so.
   const moves = bestEffortSync<number | undefined>(
-    () => moveCount([{ shape: withNotes(shape, refunds), cap }, ...others]),
+    () =>
+      preauthorizedTransfers({
+        pay: { token: "main", amount },
+        holdings: [
+          { token: "main", shape, cap },
+          ...others.map((o) => ({ token: "shares", ...o })),
+        ],
+        refunds: refunds.map((refund) => ({ token: "main", amount: refund })),
+      }).length,
     undefined,
   )
   const fit = (at: bigint) => fundingFits(at, cap, shape, deposits)

@@ -1,11 +1,5 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import {
-  planMove,
-  requireTupleField,
-  unreadDeposits,
-  type ChainFacts,
-  type ChainReads,
-} from "@obsidion/front-core/headless"
+import { requireTupleField, type ChainFacts, type ChainReads } from "@obsidion/front-core/headless"
 import {
   readSpendShape,
   type ObsidionWallet,
@@ -66,7 +60,3 @@ export async function readMoveBalances(
     }),
   )
 }
-
-/** How many sponsored sends moving every one of `balances` takes, at most. Throws where one has no plan. */
-export const moveCount = (balances: readonly Pick<MoveBalance, "shape" | "cap">[]): number =>
-  balances.reduce((n, { shape, cap }) => n + planMove(shape, cap, unreadDeposits(shape)).m, 0)
