@@ -13,12 +13,22 @@ export interface SheetHeadProps {
   mark?: ReactNode
   /** Makes the mark a button; VoiceOver reads its label, since the mark shows no text. */
   markAction?: { label: string; onPress(): void }
+  /** Beside the title, which then sits at the start of its row. */
+  action?: ReactNode
   onBack?(): void
   onClose?(): void
 }
 
 /** A sheet's head: back and close on a row of their own, then a mark, the title and the line under it. */
-export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
+export function SheetHead({
+  title,
+  subtitle,
+  mark,
+  markAction,
+  action,
+  onBack,
+  onClose,
+}: SheetHeadProps) {
   return (
     <View style={styles.head}>
       {(onBack || onClose) && (
@@ -58,9 +68,18 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
         ) : (
           mark && <View style={styles.mark}>{mark}</View>
         )}
-        <Text variant="title" align="center" accessibilityRole="header">
-          {title}
-        </Text>
+        {action ? (
+          <View style={styles.titleRow}>
+            <Text variant="title" accessibilityRole="header" style={styles.grow}>
+              {title}
+            </Text>
+            {action}
+          </View>
+        ) : (
+          <Text variant="title" align="center" accessibilityRole="header">
+            {title}
+          </Text>
+        )}
         {subtitle && (
           <Text tone="secondary" align="center">
             {subtitle}
@@ -76,4 +95,6 @@ const styles = StyleSheet.create({
   corners: { flexDirection: "row", justifyContent: "space-between" },
   words: { alignItems: "center", gap: space[4] },
   mark: { marginBottom: space[12] },
+  titleRow: { alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: space[12] },
+  grow: { flex: 1 },
 })

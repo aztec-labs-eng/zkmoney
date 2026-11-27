@@ -28,6 +28,8 @@ export interface SheetProps {
   children: ReactNode
   /** Without it the sheet stays up until the page takes it down, as while a payment is sent. */
   onClose?(): void
+  /** The sheet has left the screen, so another view can be presented. */
+  onDismissed?(): void
 }
 
 interface Presence {
@@ -48,7 +50,7 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
  * button is, as the keyboard comes up. Show it inside `Sheet.Presence`, which keeps it on screen
  * until iOS has dismissed it.
  */
-export function Sheet({ children, onClose }: SheetProps) {
+export function Sheet({ children, onClose, onDismissed }: SheetProps) {
   const { color } = usePalette()
   const maxHeight = useSheetContentHeight()
   const scroll = useRef<ScrollViewInstance>(null)
@@ -78,6 +80,7 @@ export function Sheet({ children, onClose }: SheetProps) {
         onDismiss={() => {
           if (presented) onClose?.()
           presence?.dismissed()
+          onDismissed?.()
         }}
         fitToContents
       >

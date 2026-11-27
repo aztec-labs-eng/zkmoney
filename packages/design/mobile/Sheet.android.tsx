@@ -1,5 +1,5 @@
 import { Host, ModalBottomSheet, RNHostView } from "@expo/ui/jetpack-compose"
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { ScrollView, StyleSheet } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { useSheetContentHeight } from "./sheetHeight"
@@ -10,8 +10,12 @@ import { space } from "./tokens"
  * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A sheet
  * without `onClose` takes no swipe, back press or tap outside.
  */
-export function Sheet({ children, onClose }: SheetProps) {
+export function Sheet({ children, onClose, onDismissed }: SheetProps) {
   const { color } = usePalette()
+  const dismissed = useRef(onDismissed)
+  dismissed.current = onDismissed
+  // The sheet leaves with its view.
+  useEffect(() => () => dismissed.current?.(), [])
   const closable = !!onClose
   const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
   return (

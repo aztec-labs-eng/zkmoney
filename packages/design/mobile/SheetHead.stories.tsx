@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { action } from "storybook/actions"
+import { Chip } from "./Chip"
 import { Disc } from "./Disc"
 import { SheetHead } from "./SheetHead"
 
@@ -31,5 +32,14 @@ export const MarkOpens: Story = {
     subtitle: "@alice",
     mark: <Disc letter="a" tone="control" />,
     markAction: { label: "Open @alice", onPress: action("open contact") },
+  },
+}
+
+export const WithAction: Story = {
+  args: {
+    title: "Add money",
+    mark: undefined,
+    onBack: action("back"),
+    action: <Chip label="Connect wallet" active={false} onPress={action("connect")} />,
   },
 }
