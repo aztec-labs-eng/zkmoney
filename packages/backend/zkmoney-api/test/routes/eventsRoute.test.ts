@@ -1682,9 +1682,12 @@ describe("POST /events", () => {
       it("keeps the mobile app's platform and its semver build version on the daily wallet ping", async () => {
         for (const [platform, app_version, stored] of [
           ["ios", "0.0.1", ["ios", "0.0.1"]],
+          ["ios", "0.0.1+202611271002", ["ios", "0.0.1+202611271002"]],
+          ["android", "0.0.1+29409840", ["android", "0.0.1+29409840"]],
           ["android", "1.2.3-beta.4", ["android", "1.2.3-beta.4"]],
           ["ios", "v0.0.1", ["ios", null]],
-          ["android", "0.0.1+42", ["android", null]],
+          ["android", "0.0.1+abc", ["android", null]],
+          ["ios", "0.0.1+", ["ios", null]],
           ["mobile", "0.0.1", [null, null]],
         ] as const) {
           query.mockClear()

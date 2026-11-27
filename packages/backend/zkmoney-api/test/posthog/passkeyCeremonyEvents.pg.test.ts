@@ -292,7 +292,7 @@ describe("hand-off diagnostics", () => {
         props: { ceremony: "create", outcome: "succeeded" },
       })
       // The mobile app's daily wallet ping rides the same hour under its own platform.
-      await post({ event: "wallet_opened", platform: "ios", app_version: "0.0.1" })
+      await post({ event: "wallet_opened", platform: "ios", app_version: "0.0.1+202611271002" })
       const { rows } = await pool.query(
         `SELECT event, session_id, platform, user_agent,
            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS at
@@ -331,7 +331,7 @@ describe("hand-off diagnostics", () => {
       const { rows: versions } = await pool.query(
         "SELECT app_version FROM events WHERE event = 'wallet_opened'",
       )
-      expect(versions).toEqual([{ app_version: "0.0.1" }])
+      expect(versions).toEqual([{ app_version: "0.0.1+202611271002" }])
       await forwarder.flush()
       expect(fetchFn).not.toHaveBeenCalled()
 

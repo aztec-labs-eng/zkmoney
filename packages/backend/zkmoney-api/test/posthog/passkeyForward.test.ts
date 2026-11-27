@@ -485,8 +485,8 @@ describe("forwardPasskeyEvents", () => {
   it("sends the mobile app's daily wallet ping under its platform, and leaves its version behind", async () => {
     const wallet = { event: "wallet_opened", payload: {} }
     table = [
-      row({ ...wallet, platform: "ios", app_version: "0.0.1" }),
-      row({ ...wallet, platform: "android", app_version: "dev" }),
+      row({ ...wallet, platform: "ios", app_version: "0.0.1+202611271002" }),
+      row({ ...wallet, platform: "android", app_version: "0.0.1+29409840" }),
       // A row an older API stored raw keeps no platform outside the onboarding set.
       row({ ...wallet, platform: "mobile", app_version: "1" }),
     ]
