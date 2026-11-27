@@ -204,14 +204,3 @@ output "zkmoney_api_url" {
   description = "Stable zkmoney-api DNS, not the CloudFront domain. Null unless the tier runs it."
   value       = var.enable_zkmoney_api ? "https://${local.zkmoney_api_host}" : null
 }
-
-output "cloud_console_reader" {
-  description = "Reader role, parameter, key and console registry fields. Null unless cloud_console_reader is set."
-  value = one([for reader in module.cloud_console_reader : {
-    role_arn       = reader.role_arn
-    parameter_arn  = reader.parameter_arn
-    kms_key_arn    = reader.kms_key_arn
-    kms_key_alias  = reader.kms_key_alias
-    registry_entry = reader.registry_entry
-  }])
-}
