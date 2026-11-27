@@ -30,7 +30,6 @@
     "build:l1-deployer": "pnpm --filter '@obsidion/l1-deployer...' --filter '!@oxide/*' -r --if-present run build",
     "build:packages": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
     "build": "pnpm build:backend",
-    "clean-build": "./scripts/nuke-and-rebuild.sh",
     "sandbox:up": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-down.sh",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
