@@ -59,3 +59,10 @@ tests:
   - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test$'
     retry: true
     channel: *ci_channel
+  # ZKM-2151: the two-rollup-frozen settlement case fails now and then with no related change, after ZKM-2006 closed,
+  # by running past its 120s limit. Retry only that timeout. Remove this entry once the deflake fixes its cause.
+  - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-frozen'
+    error_regex: "Test timed out in 120000ms"
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
