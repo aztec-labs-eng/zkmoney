@@ -949,8 +949,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
   const contractService = openContractService({
     wallet: wallet.wallet,
     options: config.contractServiceOptions,
-    // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
-    registerSponsorFpc: false,
   })
   const chain = openPageChain(
     config,

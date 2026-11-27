@@ -35,11 +35,6 @@ export type SwapEscrowOutput = "DAI" | SwapOnWithdrawOutput
 
 export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
 
-// Re-export the FPCPaymentType type identity from constants for the same
-// reason — its runtime form lives there, but the type identity is reachable
-// from the types subpath.
-export { FPCPaymentType } from "../constants/index.js"
-
 // ── Contract service ─────────────────────────────────────────────────
 
 /** The part of a `fetch` response core and its consumers read. */
