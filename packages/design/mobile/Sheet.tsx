@@ -3,6 +3,7 @@ import {
   frame,
   interactiveDismissDisabled,
   presentationBackground,
+  presentationDetents,
   presentationDragIndicator,
 } from "@expo/ui/swift-ui/modifiers"
 import {
@@ -54,6 +55,11 @@ export function Sheet({ children, onClose, onDismissed }: SheetProps) {
   const { color } = usePalette()
   const maxHeight = useSheetContentHeight()
   const scroll = useRef<ScrollViewInstance>(null)
+  // Yoga's height of the content, not SwiftUI's: a size SwiftUI measures shifts as the sheet is
+  // dragged or resized, and a sheet sized from it jumps between heights or keeps a step's old one.
+  const [contentHeight, setContentHeight] = useState(0)
+  const height = Math.ceil(Math.min(contentHeight, maxHeight))
+  const detent = height > 0 ? { height } : ("medium" as const)
   useEffect(() => {
     const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
     return () => shown.remove()
@@ -66,6 +72,8 @@ export function Sheet({ children, onClose, onDismissed }: SheetProps) {
   // content, and @expo/ui's RNHostView then loses its touch handler.
   const modifiers = [
     frame({ maxWidth: Infinity, alignment: "topLeading" }),
+    // Selection too: @expo/ui keeps the detent first selected until the selection changes.
+    presentationDetents([detent], { selection: detent }),
     presentationDragIndicator(onClose ? "visible" : "hidden"),
     presentationBackground(color.sheet),
     interactiveDismissDisabled(!onClose),
@@ -82,7 +90,6 @@ export function Sheet({ children, onClose, onDismissed }: SheetProps) {
           presence?.dismissed()
           onDismissed?.()
         }}
-        fitToContents
       >
         <Group modifiers={modifiers}>
           <RNHostView matchContents={{ vertical: true }}>
@@ -91,6 +98,7 @@ export function Sheet({ children, onClose, onDismissed }: SheetProps) {
               style={{ maxHeight }}
               bounces={false}
               keyboardShouldPersistTaps="handled"
+              onContentSizeChange={(_, h) => setContentHeight(h)}
               contentContainerStyle={styles.body}
             >
               {children}
