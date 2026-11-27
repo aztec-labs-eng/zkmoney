@@ -33,7 +33,6 @@ import {
   provingBusy,
   rebuildPaylinks,
   isMoveBurn,
-  keyedService,
   moveQuotes,
   vaultSwapQuotes,
   vaultSwapTargets,
@@ -59,7 +58,6 @@ import {
   type NotificationSources,
   type OldVersionWithdrawal,
   type OxideResumeDeps,
-  type PendingRegistrationRecord,
   type Prover,
   type ReadonlyStore,
   type Requests,
@@ -71,13 +69,9 @@ import {
   type SponsoredAllowance,
   type SponsorParts,
   type FasterOffer,
-  type RegistrationRecovery,
   type SavingsLine,
   type UpgradePricing,
   valueOf,
-  fundingTransfers,
-  chainPricing,
-  healRegistrationDeposits,
   loadDepositDisplayFacts,
   tokenMetadata,
   refundedMoves,
@@ -88,9 +82,6 @@ import {
   createSubscriptionChecks,
   sponsoredRail,
   type RailQuery,
-  registrationCandidates,
-  seedRegistrationCandidates,
-  chainFunding,
   broadcastState,
   fasterOffers,
   loadFasterWithdrawal,
@@ -100,7 +91,6 @@ import {
   l1PublicClient,
   NO_SAVINGS,
   savingsLine,
-  registrationAsk,
   type Page,
   type SessionCore,
   type Claims,
@@ -125,8 +115,6 @@ import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
 import {
-  oweRegistrationBroadcast,
-  registrationExecutor,
   registrationRebuildFront,
   type RegistrationBroadcastStores,
   type RegistrationPayloads,
@@ -150,23 +138,10 @@ import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
 import { bell, bellRows, notificationSources } from "../notifications/notifications"
-import { signedWithoutSchedule } from "../registration/registrationAsk"
-import { claimPublishesAddress } from "./paylink/ticketContinuation"
 import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
 import { claimVerdictNow } from "./claimVerdict"
-import { registrationPricing, type RegistrationPricing } from "./registration/registrationPricing"
-import { registrationRecovery } from "./registration/registrationRecovery"
-import { owedRegistrationStore, type OwedRegistration } from "./registration/owedRegistration"
-import {
-  registrationDetection,
-  registrationEntry,
-  registrationHeal,
-  registrationIdentity,
-  registrationRederive,
-  registrationRefunds,
-} from "./registration/registrationTasks"
-import { buildPageDetectionDeps } from "./registration/registrationFront"
-import { runDetectionTick } from "./registration/registrationDetection"
+import type { OwedRegistration } from "./registration/owedRegistration"
+import { registrationWork, type RegistrationParts } from "./registration/registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
@@ -427,10 +402,7 @@ type PageParts =
  * The parts `sessionFront` builds whose `SessionParts` entry the hook that reads them declares, typed
  * by their own types so the builder holds them in a program without that hook.
  */
-interface ReadParts extends RegistrationPricing {
-  confirmTag: (record: Pick<PendingRegistrationRecord, "sipaAddress">) => Promise<void>
-  registrationRecovery: RegistrationRecovery
-  fundingTransfers: ReturnType<typeof fundingTransfers>
+interface ReadParts extends RegistrationParts {
   railPending: RailQuery
   subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
   sponsoredAllowance: SponsoredAllowance | null
@@ -487,7 +459,6 @@ export function sessionFront(
   const { namespace, wallet, contractService } = deps
   const signIn: FrontSignIn | undefined = deps.signIn
   const { account, token, wake, contacts, balanceStore } = core
-  const { askRules, admissionRules } = page.platform.registrationAsks
   const runs = (group: TaskGroup) => !front.run || front.run.has(group)
   const { catchUp, markWalletOpened } = front
   if (!catchUp && runs("catchUp"))
@@ -945,83 +916,39 @@ export function sessionFront(
           now: page.now,
         })
       : null
-  const registrationBroadcasts = {
-    registrationPayloads,
-    sipaDeposits,
-    nameClaims: session.nameClaims,
-    registrations: session.registrations,
-    accountRecord: session.accountRecord,
-    namespace,
-    database: deps.database,
-    device: page.device,
-    identity: session.identity,
-    auth: session.auth,
-    signup: page.signup,
-    page,
-    subscriptionChecks: session.subscriptionChecks,
-    oweFpcRefuel: session.oweFpcRefuel,
-  }
-  const registrationFront = registrationRebuildFront(page, registrationBroadcasts)
-  const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
-    buildPageDetectionDeps(page, registrationBroadcasts),
-  )
-  const detection = registrationDetection(
-    session.registrations,
-    registrationReads,
-    page.now,
-    runDetectionTick,
-  )
-  const entering = registrationIdentity(admissionRules, {
-    registrations: session.registrations,
-    sipaDeposits,
-    identity: session.identity,
-    signedIn: () => {
-      const { storageId, msk } = page.device.get()
-      return storageId === namespace.id && msk !== null
+  const registration = registrationWork(
+    {
+      registrationPayloads,
+      sipaDeposits,
+      withdrawals,
+      nameClaims: session.nameClaims,
+      registrations: session.registrations,
+      accountRecord: session.accountRecord,
+      namespace,
+      database: deps.database,
+      device: page.device,
+      identity: session.identity,
+      auth: session.auth,
+      signup: page.signup,
+      page,
+      subscriptionChecks: session.subscriptionChecks,
+      oweFpcRefuel: session.oweFpcRefuel,
     },
-    save: (identity) => page.platform.session.saveIdentity(page, identity),
-    now: page.now,
-  })
-  const recovery = registrationRecovery(askRules, registrationBroadcasts)
-  const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
-  // A visitor's claim prices its link's split too.
-  const pricing = registrationPricing(
-    page.query,
-    chainPricing(() => page),
-    askRules,
+    {
+      wallet,
+      contractService,
+      hasAccount: Boolean(account),
+      wakeBroadcasts,
+      railWatch: pipeline?.observedAt,
+    },
   )
-  const funding = fundingTransfers(
-    page.query,
-    chainFunding(() => page),
-    sipaDeposits,
-  )
-  /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
-  const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
-    await session.registrations.confirmTag(record.sipaAddress)
-    wakeBroadcasts()
-  }
-  const entry = registrationEntry(admissionRules, {
-    ...pricing,
-    registrations: session.registrations,
-    sipaDeposits,
-    withdrawals,
-    registrationRecovery: recovery,
-    linkFunds: (record) => claimPublishesAddress(page.platform.storage.tabStash, record),
-    confirmTag,
-    now: page.now,
-  })
   const gate = broadcastGate(page.prover, page.now)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
       rotation: rotationExecutor(wallet, session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
-      registration: registrationExecutor(
-        wallet,
-        registrationFront,
-        registrationBroadcasts,
-        contractService,
-      ),
+      registration: registration.executor(wallet),
     }),
     wallet,
     db,
@@ -1060,20 +987,7 @@ export function sessionFront(
     // They need the page's wallet: demo mode has none, so they never run.
     ...tagged("sipa", [broadcasts.task]),
     ...tagged("fees", [fees.refuels]),
-    ...tagged("registration", [
-      detection,
-      entering,
-      refunds,
-      entry,
-      ...(account
-        ? [
-            registrationRederive({ wallet }, registrationBroadcasts, (...args) =>
-              registrationCandidates(...args).then((c) => seedRegistrationCandidates(c)),
-            ),
-            registrationHeal({ wallet }, registrationBroadcasts, healRegistrationDeposits),
-          ]
-        : []),
-    ]),
+    ...tagged("registration", registration.tasks),
     ...tagged("sipa", [
       ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
@@ -1120,9 +1034,7 @@ export function sessionFront(
       sipaCheck: pipeline?.check ?? null,
       sipaScan: pipeline?.scan ?? null,
       sipaClaim: pipeline?.claim ?? null,
-      registrationDetection: detection,
-      registrationIdentity: entering,
-      registrationRefunds: refunds,
+      ...registration.named,
       settleMoves: work?.settle ?? null,
     },
     /** Called once the session's runtime runs these tasks. */
@@ -1150,40 +1062,7 @@ export function sessionFront(
     },
     parts: {
       holdBroadcast,
-      registrationFront,
-      /**
-       * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on
-       * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
-       */
-      oweRegistrationBroadcast: (async (record, owed) => {
-        if (!claimPublishesAddress(page.platform.storage.tabStash, record))
-          return oweRegistrationBroadcast(registrationBroadcasts, wakeBroadcasts, record, owed)
-        if (owed?.payload) registrationPayloads.set(record.sipaAddress.toLowerCase(), owed.payload)
-      }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,
-      registrationPayloads,
-      confirmTag,
-      registrationRecovery: recovery,
-      ...pricing,
-      registrationAsk: registrationAsk({
-        registrations: session.registrations,
-        identity: session.identity,
-        sipaDeposits,
-        wallClock: page.wallClock,
-        registrationSchedule: pricing.registrationSchedule,
-        readsSchedule: signedWithoutSchedule,
-        railWatch: pipeline?.observedAt ?? memoryStore(undefined).readonly,
-      }),
-      /** The open registration while it owes its deposit, at the **Page**'s wall clock. */
-      owedRegistration: owedRegistrationStore({
-        registrations: session.registrations,
-        identity: session.identity,
-        sipaDeposits,
-        withdrawals,
-        registrationRecovery: recovery,
-        page,
-      }),
-      /** Who funded each registration address, read while a view subscribes. */
-      fundingTransfers: funding,
+      ...registration.parts,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
@@ -1289,7 +1168,7 @@ export function sessionFront(
       work?.ports.close()
       work?.moves.close()
       sipaKeys?.close()
-      registrationReads.close()
+      registration.close()
       sipaDiscovery.close()
     },
   }
