@@ -14,10 +14,10 @@ extern "C" {
 /// crs_dir      a folder that outlives the call. A proof that needs more of the CRS than the
 ///              folder holds downloads it over plain HTTP. The first call's folder serves every
 ///              later call.
-/// low_memory   non-zero keeps polynomials in files under TMPDIR instead of in memory: far less
-///              memory, more time. The files need free disk space, and a disk that fills
-///              mid-proof kills the process. The first such call changes this library's
-///              allocator and its MSM memory budget for good, so choose one mode per process.
+/// low_memory   non-zero proves in barretenberg's low memory mode, as `bb prove --slow_low_memory`
+///              does: each polynomial is mapped from its own file under TMPDIR. In 6.0.0 the
+///              mapping is private, so the proof takes about as much memory as in normal mode,
+///              and more time. The mode holds for this call only.
 /// err          receives the reason on failure.
 ///
 /// Returns 0 on success and 1 on failure. Calls from several threads take turns. The library of
