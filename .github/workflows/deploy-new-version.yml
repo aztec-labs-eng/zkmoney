@@ -245,11 +245,12 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
-      # This job writes the store of the self-hosted runners: bootstrap installs the whole workspace.
+      # On main this job writes the store of the self-hosted runners: bootstrap installs the whole
+      # workspace. A deploy from another ref reads main's store.
       - uses: ./.github/actions/setup-pnpm
         with:
           install: "false"
-          save-store: "true"
+          save-store: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: ./.github/actions/setup-aztec
         with:

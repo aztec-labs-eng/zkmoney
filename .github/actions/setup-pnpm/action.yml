@@ -10,8 +10,8 @@ inputs:
     default: ""
   save-store:
     description: >-
-      Save the store when the job ends. Only the store's writers set it: ci-pnpm-store.yml for
-      hosted runners, deploy-new-version.yml for self-hosted ones.
+      Save the store when the job ends. Only the store's writers set it, on main:
+      ci-pnpm-store.yml for hosted runners, deploy-new-version.yml for self-hosted ones.
     default: "false"
 
 runs:
