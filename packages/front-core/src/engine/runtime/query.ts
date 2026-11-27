@@ -127,6 +127,8 @@ export function queries({ pace, visible, now }: QueryDeps) {
       const waiters = new Set<(ok: boolean, result: unknown) => void>()
       let run: AbortController | undefined
       let loadedAt = 0
+      /** The pace mark the last load to land began at. A wake after it is one no load has read. */
+      let loadedSince: number | undefined
       /** A refresh asked for a new value: the cached one is not fresh until a load lands. */
       let refreshed = false
       let subscribed = false
@@ -201,6 +203,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
             failures = 0
             dueAt = undefined
             loadedAt = now()
+            loadedSince = since
             const settle = taken()
             state.set({ status: "ready", value, refreshing: false })
             settle(true, value)
@@ -241,7 +244,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
         // A retry owed outlives the subscription, whether the entry failed or kept its value.
         if (held()) return arm()
         if (spec.poll && !done(state.get()) && visible.get())
-          cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load)
+          cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load, loadedSince)
       }
 
       const onUnsubscribed = () => {
