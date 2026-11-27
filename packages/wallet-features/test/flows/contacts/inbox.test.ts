@@ -17,7 +17,12 @@ import {
   type InboxMessage,
   type WalletIdentity,
 } from "@obsidion/front-core/headless"
-import { startInbox, type InboxClient, type InboxInput } from "../../../src/flows/contacts/inbox"
+import {
+  startInbox,
+  startInboxClient,
+  type InboxClient,
+  type InboxInput,
+} from "../../../src/flows/contacts/inbox"
 
 const NOW = 1_700_000_000_000
 const ACCOUNT_L2 = `0x${"22".repeat(32)}`
@@ -278,6 +283,59 @@ describe("startInbox", () => {
     await vi.advanceTimersByTimeAsync(20 * 60_000)
 
     expect(client.timeline.slice(closed)).toEqual([])
+    expect(client.closed).toBe(true)
+  })
+})
+
+describe("startInboxClient", () => {
+  it("names the client the sender before its inbox starts, and no sender once it closes", async () => {
+    const client = fakeClient()
+    const { input, ready } = inputFor(client)
+    const onSender = (sender: FakeClient | null) =>
+      client.timeline.push(sender ? "sender:client" : "sender:none")
+    const inbox = await startInboxClient(async () => client, new AbortController().signal, {
+      ...input,
+      onSender,
+    })
+    await ready
+    expect(client.timeline.slice(0, 2)).toEqual(["sender:client", "state:catching-up"])
+    inbox.close()
+    expect(client.timeline.at(-2)).toBe("sender:none")
+    expect(client.closed).toBe(true)
+  })
+
+  it("closes a client built after its build was given up, and names no sender", async () => {
+    const client = fakeClient()
+    const { input } = inputFor(client)
+    const abort = new AbortController()
+    const onSender = vi.fn()
+    const started = startInboxClient(
+      async () => {
+        abort.abort()
+        return client
+      },
+      abort.signal,
+      { ...input, onSender },
+    )
+    await expect(started).rejects.toMatchObject({ code: "aborted" })
+    expect(client.closed).toBe(true)
+    expect(onSender).not.toHaveBeenCalled()
+  })
+
+  it("takes the sender back and closes the client when its inbox fails to start", async () => {
+    const client = fakeClient({ isFirstInstallation: true })
+    const { input } = inputFor(client)
+    const abort = new AbortController()
+    const senders: (FakeClient | null)[] = []
+    // An abort during the history import fails the inbox's start.
+    client.sendSyncRequest = async () => abort.abort()
+    client.syncAllDeviceSyncGroups = async () => abort.abort()
+    const started = startInboxClient(async () => client, abort.signal, {
+      ...input,
+      onSender: (sender) => senders.push(sender),
+    })
+    await expect(started).rejects.toThrow()
+    expect(senders).toEqual([client, null])
     expect(client.closed).toBe(true)
   })
 })

@@ -18,7 +18,7 @@ import {
 } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { startInbox } from "@obsidion/wallet-features/flows/contacts/inbox"
+import { startInboxClient } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { WebXmtpClient, messagingCapability } from "@obsidion/front-core/opfs"
 import { setXmtpInboxState, setXmtpSender, setXmtpUiState } from "./xmtpState"
 
@@ -49,24 +49,11 @@ async function createInboxClient(
   const msk = await auth.getSecretKey()
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
-  const client = await WebXmtpClient.create({
-    msk,
-    dbEncryptionKey,
-    env: config.xmtpEnv,
-    inbox: xmtpInbox,
+  return startInboxClient<WebXmtpClient>(
+    () =>
+      WebXmtpClient.create({ msk, dbEncryptionKey, env: config.xmtpEnv, inbox: xmtpInbox, signal }),
     signal,
-  })
-  if (signal.aborted) {
-    client.close()
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("xmtp client construction abandoned")
-  }
-  // Sends are usable the moment the client exists — don't hold them behind the inbox's catch-up
-  // drain, which can run for a long time on a fresh installation.
-  setXmtpSender(client)
-
-  try {
-    const inbox = await startInbox(client, signal, {
+    {
       networkId,
       identity,
       requests,
@@ -78,18 +65,9 @@ async function createInboxClient(
       allowNonContactRequests: () => device.get().allowNonContactRequests,
       onState: setXmtpInboxState,
       now,
-    })
-    return {
-      close: () => {
-        setXmtpSender(null)
-        inbox.close()
-      },
-    }
-  } catch (err) {
-    setXmtpSender(null)
-    client.close()
-    throw err
-  }
+      onSender: setXmtpSender,
+    },
+  )
 }
 
 /** The client is a large WASM, a database and a network sync. */

@@ -5,6 +5,7 @@
  * (KTD-10), the inbox reads "ready" and publishes its own history for them. Transfer receive is
  * chain-native (the `transferScan` task) and independent of XMTP.
  */
+import { WalletError } from "@obsidion/core/errors"
 import {
   RequestReceiver,
   XmtpInboxReceiverDriver,
@@ -144,5 +145,37 @@ export async function startInbox(
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
     },
+  }
+}
+
+/**
+ * Builds the account's client and starts its inbox over it, as front-core's `openXmtpClient` builds
+ * it on the web and in the mobile engine page. A request can go the moment the client exists, before
+ * the inbox has caught up, so `onSender` hears the client before the inbox starts, and `null` once
+ * the inbox closes or fails to start.
+ */
+export async function startInboxClient<C extends InboxClient>(
+  createClient: () => Promise<C>,
+  signal: AbortSignal,
+  { onSender, ...input }: InboxInput & { onSender(client: C | null): void },
+): Promise<{ close(): void }> {
+  const client = await createClient()
+  if (signal.aborted) {
+    client.close()
+    throw new WalletError("aborted", "xmtp client construction abandoned")
+  }
+  onSender(client)
+  try {
+    const inbox = await startInbox(client, signal, input)
+    return {
+      close: () => {
+        onSender(null)
+        inbox.close()
+      },
+    }
+  } catch (err) {
+    onSender(null)
+    client.close()
+    throw err
   }
 }
