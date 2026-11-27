@@ -14,6 +14,7 @@ import {
   createCatchUp,
   createRequests,
   createTagForwardResolver,
+  backupAddEndingReports,
   claimReversalReports,
   derived,
   ensContactNames,
@@ -565,6 +566,7 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
+      backupAddEndingReports(sources, notifications),
     ]),
     ...tagged(
       "contacts",
