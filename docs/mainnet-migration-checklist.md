@@ -88,9 +88,11 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
 - oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
   localhost
-- **Withdrawal-finalization relayer is oxide-hosted** (not wallet-operated). There is no in-tree
-  mainnet relayer; the only wallet-side item is the cutover check below. See
-  `packages/tooling/sandbox-env/oxide-relayer/.env.mainnet.example` (a note, not config).
+- **Relayers run in the wallet's Oxide periphery** (`iac/modules/oxide-periphery/relayer`,
+  released by `.github/workflows/oxide-periphery-relayer.yml`) for dev, devnext and staging;
+  prod runs no relayer yet (`iac/oxide-periphery/services.tf`). The in-tree
+  `packages/tooling/sandbox-env/oxide-relayer` runner is sandbox-only. The mainnet relayer is the
+  cutover check below.
 
 ### 2b. Runtime-fetched / data op — no rebuild
 

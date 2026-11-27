@@ -124,23 +124,11 @@ Design documents and scorecards that came from oxide with the code they describe
 
 ## Historical retired bridge stack
 
-These documents describe the deleted custom CREATE2 stealth, ENS gateway, bridge-relayer, and TEE operations stack. They remain only for historical context and links to recover deleted code. Do not use them to describe or operate the current SIPA deposit and Oxide-hosted withdrawal flows.
+This record covers the deleted custom CREATE2 stealth, ENS gateway, bridge-relayer, and TEE operations stack. It remains only for historical context and links to recover deleted code and the retired specifications. Do not use it to describe or operate the current SIPA deposit and Oxide-hosted withdrawal flows.
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `historical` | [`bridge/DECOMMISSIONED.md`](bridge/DECOMMISSIONED.md) | Decommission record, pre-deletion drain gate, remaining legacy deployments, and links for recovering deleted code. |
-| `historical` | [`bridge/stealth-bridge.md`](bridge/stealth-bridge.md) | Retired CREATE2 stealth deposit and custom withdrawal stack specification. |
-| `historical` | [`bridge/ens-resolution.md`](bridge/ens-resolution.md) | Retired Sepolia ENSIP-10 and CCIP-Read integration for the deleted `ens-gateway`. |
-| `historical` | [`bridge/tee-operations.md`](bridge/tee-operations.md) | Stale operator runbook for the deleted custom bridge-relayer TEE stack; it does not apply to current Oxide operations. |
-
-## Proposals
-
-These designs are not implemented. Do not treat them as current product behavior.
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
-| `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
 
 ## Notion upstream and contribution rule
 

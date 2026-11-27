@@ -194,7 +194,7 @@ packages/
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipes (Dockerfile.service, Dockerfile.oxide-periphery, images.json)
-    account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
+    account-service/  — NameClaim and SignedTerms signer: name claims on Oxide's Registry, the registration fee and minimum deposit
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     l1-observer/      — Oxide periphery L1 observer: a scheduled Lambda that publishes protocol metrics
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
