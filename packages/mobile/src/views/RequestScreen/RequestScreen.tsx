@@ -1,4 +1,4 @@
-import type { ActivityItem, EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState } from "react"
 import { Modal, Pressable, Share, StyleSheet, useWindowDimensions, View } from "react-native"
@@ -27,6 +27,7 @@ import {
   shownAmount,
   type TagCheck,
 } from "../../logic/pay/pay"
+import { paidRequest } from "../../logic/receive/receive"
 import { rowTime } from "../../logic/time/time"
 import { Debug } from "../FailureMessage/FailureMessage"
 import { debugText } from "../../logic/failure/failure"
@@ -43,15 +44,6 @@ interface Props {
   initialAmount?: string
   onBack(): void
 }
-
-/** The Activity item that says the link was paid. */
-const paidItem = (items: readonly ActivityItem[] | undefined, id: string | undefined) =>
-  id === undefined
-    ? undefined
-    : items?.find(
-        (item) =>
-          item.id === id && (item.kind === "transfer" || (item.kind === "request" && item.paid)),
-      )
 
 /** The Receive page: a code and a link that ask anyone to pay the account. */
 export function RequestScreen({ engine, account, initialAmount = "", onBack }: Props) {
@@ -97,7 +89,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const current = link && link.params === params && !failure ? link.url : undefined
   const isCopied = !!current && copied === current
   const asksAmount = checkAmount(amount) === "ok"
-  const paid = paidItem(account.activity?.items, link?.id)
+  const paid = paidRequest(account.activity?.items, link?.id)
   const tag = `${account.tag}${copy.tagDomain}`
 
   const onShare = async () => {
@@ -173,10 +165,13 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
             title={failure ? copy.notReady : copy.scan}
             lead={failure ? copy.notReadyLine : engine.demo ? copy.demo.payFrom : copy.payFrom}
             action={
-              current && (
+              // Kept while a new link mints, so the card holds its height.
+              link &&
+              !failure && (
                 <Pressable
                   accessibilityRole="button"
                   hitSlop={space[8]}
+                  disabled={!current}
                   onPress={() => setLarge(true)}
                   style={({ pressed }) => [styles.inline, pressed && styles.pressed]}
                 >
@@ -278,7 +273,7 @@ function Ready({ amount }: { amount?: string }) {
   return (
     <>
       <Icon name="check" size={16} color={color.textSecondary} />
-      <Text variant="caption" tone="secondary">
+      <Text variant="caption" tone="secondary" style={styles.shrink}>
         <Text variant="captionBold">{copy.ready}</Text>
         {amount ? fill(copy.readyLine.amount, { amount }) : copy.readyLine.any}
       </Text>
@@ -303,13 +298,14 @@ function LargeCode({
     <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={copy.closeFullScreen}
+        accessibilityLabel={copy.close}
         onPress={onClose}
         style={[styles.large, { backgroundColor: color.canvas }]}
       >
         <View style={[styles.largeTile, { backgroundColor: color.white }]}>
           <Qr value={value} size={side - 2 * space[16]} label={copy.code} />
         </View>
+        <Text tone="secondary">{copy.tapToClose}</Text>
       </Pressable>
     </Modal>
   )
@@ -341,6 +337,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   pressed: { opacity: opacity.pressed },
-  large: { flex: 1, alignItems: "center", justifyContent: "center" },
+  shrink: { flexShrink: 1 },
+  large: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[24] },
   largeTile: { padding: space[16], borderRadius: radius[16] },
 })

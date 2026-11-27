@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { addressParts, depositView, searchTokens } from "./receive.ts"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import { addressParts, depositView, paidRequest, searchTokens } from "./receive.ts"
 
 test("shows the address to copy until it is copied, then waits", () => {
   assert.equal(depositView(false, undefined), "copy")
@@ -32,4 +33,22 @@ test("picks out an address's first 7 and last 5 characters", () => {
     tail: "96045",
   })
   assert.deepEqual(addressParts("0x1234"), { head: "0x1234", middle: "", tail: "" })
+})
+
+test("a request link is paid once its item is the paying transfer or a paid request", () => {
+  const base = { ts: 0, direction: "in", pending: false, title: "", amount: "+$25.00" } as const
+  const open: ActivityItem = { ...base, id: "r1", kind: "request", paid: false }
+  const paid: ActivityItem = { ...open, paid: true }
+  const transfer: ActivityItem = {
+    ...base,
+    id: "r1",
+    kind: "transfer",
+    state: "success",
+    counterparty: {},
+  }
+  assert.equal(paidRequest([open], "r1"), undefined)
+  assert.equal(paidRequest([paid], "r1"), paid)
+  assert.equal(paidRequest([transfer], "r1"), transfer)
+  assert.equal(paidRequest([transfer], "r2"), undefined)
+  assert.equal(paidRequest([transfer], undefined), undefined)
 })
