@@ -192,8 +192,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     return () => {
       live = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
-  }, [config, zk, scan])
+  }, [session.page, zk, scan])
   // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
