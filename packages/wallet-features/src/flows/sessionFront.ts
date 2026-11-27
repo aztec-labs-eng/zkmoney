@@ -18,9 +18,11 @@ import {
   claimReversalReports,
   derived,
   ensContactNames,
+  linkVouchers,
   liveStore,
   memoryStore,
   mergedRows,
+  newLinkVouchers,
   notificationStamps,
   recordReorgOutcome,
   oldVersionWithdrawalTask,
@@ -181,7 +183,12 @@ import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
-import type { PaylinkPage, PendingDepositsDevice } from "./paylink/sponsoredPaylink"
+import { linkVoucherUses } from "./paylink/paylinkExit"
+import {
+  voucherAvailable,
+  type PaylinkPage,
+  type PendingDepositsDevice,
+} from "./paylink/sponsoredPaylink"
 import { activityReads, contactActivity, feedBase, feedSources } from "./feedSources"
 import type { CatchUpAuth, CatchUpDeps } from "./identity/movedAccountCatchUp"
 import type { UpgradeLockPage } from "./migration/upgradeLock"
@@ -1224,6 +1231,12 @@ export function sessionFront(
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
       /** What a swap between two holdings costs and lands; null for a visitor. */
       vaultSwapQuote: work ? vaultSwapQuotes(page.query, work.ports) : null,
+      /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
+      linkVouchers: linkVouchers(page.query, (fragment, token) =>
+        linkVoucherUses(session, fragment, token),
+      ),
+      /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
+      voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),
       /** The holdings each holding can swap into. */
       vaultSwapTargets: work?.rails.vaultSwaps ?? NO_VAULT_SWAPS,
       /** The rails whose moves the account can recover itself. */
@@ -1287,6 +1300,8 @@ export function sessionFront(
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     requests: Requests
+    linkVouchers: ReturnType<typeof linkVouchers>
+    voucherAvailable: ReturnType<typeof newLinkVouchers>
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
     onboardingMock: (() => OnboardingMock | null) | undefined
     registrationPayloads: RegistrationPayloads
