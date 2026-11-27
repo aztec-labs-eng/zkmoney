@@ -1095,11 +1095,13 @@
   inset: 0;
   border-radius: 20px;
 }
-/* Add passkey, and the passkeys help page in the card's bottom right corner, under it on a phone. */
+/* Add passkey, and the passkeys help page in the card's bottom right corner, level with the
+   button's bottom. Where the two can't share a line, the link sits above the button, nearer the
+   description. */
 .ww-activation__cta-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 8px 16px;
   width: 100%;
@@ -1120,13 +1122,14 @@
 .ww-activation__docs:hover {
   text-decoration: underline;
 }
-@media (max-width: 640px) {
-  .ww-activation__cta-row {
-    flex-direction: column;
-    align-items: flex-start;
+@container (max-width: 400px) {
+  .ww-activation__hero .zkm-hero-card__footer:has(.ww-activation__cta-row) {
+    padding-top: 8px;
   }
-  .ww-activation__cta-row > .ww-activation__docs {
-    align-self: flex-end;
+  .ww-activation__cta-row {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 20px;
   }
 }
 .ww-activation__cta:focus-visible {
