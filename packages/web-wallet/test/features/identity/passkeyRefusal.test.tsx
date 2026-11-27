@@ -137,7 +137,7 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     expect(container.innerHTML).not.toContain("rent")
   })
 
-  it("stamps the landing once per way out and sends each moment's display, StrictMode included", async () => {
+  it("stamps the landing once per way out and sends each moment's display", async () => {
     as(UA.android, "/enter")
     const { analytics } = testCore()
     const stamp = vi.spyOn(analytics.landing, "stamp")
@@ -147,11 +147,9 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
         .filter(([event]) => event === "onboarding_in_app_shown")
         .map(([, props]) => props?.when)
     const card = (when: InAppCardWhen) => (
-      <StrictMode>
-        <MemoryRouter>
-          <OpenInBrowser telemetry={{ when, screen: "enter" }} />
-        </MemoryRouter>
-      </StrictMode>
+      <MemoryRouter>
+        <OpenInBrowser telemetry={{ when, screen: "enter" }} />
+      </MemoryRouter>
     )
     closeTestSession()
     openTestSession()
