@@ -81,7 +81,6 @@ default.
 | `VITE_V5_ARCHIVE_NODE_URL`                                   | unset                                | Archive node or snapshot service for the retired v5 rollup the migration reads anchor blocks from; replaces the node its profile document names. Unset keeps that node. The `v5Snapshot` feature's node replaces this one                                                          |
 | `VITE_V5_ARCHIVE_NODE_API_KEY` | active node key | Gateway key for historical v5 reads when the archive uses a different credential |
 | `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                                                                                                                            |
-| `VITE_ACCOUNT_SERVICE_URL`                                   | ignored by profile boot              | The selected profile owns this URL; local SIP ports 5060/5061 use the `/svc/account` proxy                                                                                                                                          |
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet                                                                                                      |
 | `VITE_ENCLAVE_URL`                                           | manifest's `enclaveUrl`              | sandbox defaults to the `/svc/enclave` proxy (its mock TEE is CORS-free); set it explicitly for any other tier whose enclave serves no CORS                                                                                         |
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
@@ -220,13 +219,11 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
-| `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                                    |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
-| `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — still required by canonical staging and production deploys, but the wallet arms no waitlist gate: every passkey enters                                         |
 
-Canonical deployments require `WEB_WALLET_ADMISSION_GATE=true`, but wallet entry no longer asks the campaign's waitlist: the flag is accepted and arms nothing. The wallet names no campaign and accepts no hand-off from the campaign: a passkey the campaign made enters through `/enter`.
+The wallet names no campaign and accepts no hand-off from the campaign: a passkey the campaign made enters through `/enter`.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to
@@ -234,8 +231,7 @@ There is no Predicate API key setting — the key lives in SSM and the proxy inj
 loopback server has no analytics proxy), and `VITE_PREDICATE_BASE_URL` stays at its
 `/svc/predicate` default. The deploy job's first step fails the run when any required setting is
 unset for the environment: an empty value does not fall back to the table's default (`loadConfig`
-coalesces only on undefined) but bakes an empty string. The campaign URL is also checked in the
-built assets, and the build step requires the admission flag to be exactly `true`.
+coalesces only on undefined) but bakes an empty string.
 
 Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf` + the auth-web
 related-origins/AASA ask, U9) attach to the project later; production-slot deploys auto-alias to
@@ -255,7 +251,6 @@ retargeting a tier is a settings change plus a redeploy.
 | `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                          |
-| `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                      |
 | `WEB_WALLET_PREDICATE_API_KEY`           | secret | `VITE_PREDICATE_API_KEY`           | a rate-limited Predicate key                                                                                           |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                 |
