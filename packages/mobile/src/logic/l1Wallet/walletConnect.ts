@@ -1,6 +1,7 @@
 import UniversalProvider from "@walletconnect/universal-provider"
 import * as Application from "expo-application"
 import { Linking } from "react-native"
+import { WALLETS } from "./wallets"
 import type { WalletProvider } from "./walletRequest"
 
 /** The mobile app's WalletConnect project. Its dashboard allows each variant's bundle id. */
@@ -18,6 +19,7 @@ const METHODS = [
 /** The wallet a session is with: its account, its name, and the link that opens it. */
 export interface Connected {
   address: string
+  /** The picker's name for it, such as MetaMask for "MetaMask Wallet". */
   name: string
   /** Opens the wallet app, for a request it must approve. */
   open?: string
@@ -32,7 +34,11 @@ function update(p: UniversalProvider) {
   const peer = p.session?.peer.metadata
   connected =
     account && peer
-      ? { address: account.split(":")[2] ?? "", name: peer.name, open: peer.redirect?.native }
+      ? {
+          address: account.split(":")[2] ?? "",
+          name: WALLETS.find((w) => peer.name.startsWith(w.name))?.name ?? peer.name,
+          open: peer.redirect?.native,
+        }
       : undefined
   for (const listener of listeners) listener()
 }

@@ -70,7 +70,7 @@ export function SheetHead({
         )}
         {action ? (
           <View style={styles.titleRow}>
-            <Text variant="title" accessibilityRole="header" style={styles.grow}>
+            <Text variant="title" accessibilityRole="header" style={styles.title}>
               {title}
             </Text>
             {action}
@@ -96,5 +96,6 @@ const styles = StyleSheet.create({
   words: { alignItems: "center", gap: space[4] },
   mark: { marginBottom: space[12] },
   titleRow: { alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: space[12] },
-  grow: { flex: 1 },
+  // The title keeps its width; the action beside it gives way.
+  title: { flexGrow: 1, flexShrink: 0 },
 })

@@ -62,3 +62,6 @@ export function walletGroups(installed: ReadonlySet<string>) {
     popular: WALLETS.filter((w) => !installed.has(w.scheme)),
   }
 }
+
+/** A connected wallet's address as its chip shows it, such as 0x9f4D…c3X9. */
+export const shortWallet = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`

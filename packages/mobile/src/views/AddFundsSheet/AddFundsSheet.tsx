@@ -22,8 +22,8 @@ import {
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import type { Connected } from "../../logic/l1Wallet/walletConnect"
+import { shortWallet } from "../../logic/l1Wallet/wallets"
 import {
-  addressParts,
   CONNECT_WALLET,
   NETWORKS,
   OTHER_NETWORKS,
@@ -83,7 +83,7 @@ export function AddFundsSheet({ engine, onPick, wallet, onConnectWallet, onBack,
           onConnectWallet && (
             <Chip
               label={
-                wallet ? `${wallet.name} · ${shortAddress(wallet.address)}` : copy.connectWallet
+                wallet ? `${wallet.name} · ${shortWallet(wallet.address)}` : copy.connectWallet
               }
               active={false}
               onPress={onConnectWallet}
@@ -181,8 +181,3 @@ const styles = StyleSheet.create({
   start: { alignSelf: "flex-start" },
   busy: { alignItems: "center", paddingVertical: space[24] },
 })
-
-const shortAddress = (address: string) => {
-  const { head, tail } = addressParts(address)
-  return `${head}…${tail}`
-}
