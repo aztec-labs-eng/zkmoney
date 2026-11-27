@@ -15,12 +15,12 @@ import {
   subscribeToChainSeconds,
   type WalletPlatform,
   TxInFlightError,
-  valueOf,
   WalletError,
   paylinkWindowRevert,
   ticketSignupFunding,
 } from "@obsidion/front-core/headless"
 import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { fmt } from "../../fmt"
 import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
@@ -33,7 +33,6 @@ import {
   readBefore,
   seededLink,
   watchLink,
-  type StashLinkDeps,
   type StashPage,
 } from "./linkStatus"
 import {
@@ -80,7 +79,7 @@ export type ClaimFlowSession = Session & {
   claims: Claims
   page: StashPage &
     LinkPage &
-    Pick<Page, "platform"> & {
+    Pick<Page, "platform" | "wallClock" | "now"> & {
       chain: Pick<PageChainCore, "resolveTag">
       chainClock: ChainClock
     }
@@ -124,7 +123,6 @@ export interface ClaimInputs {
 
 /** What the flow calls out to, bound late for the suites that mock these modules. */
 export const CLAIM_IO = {
-  watch: ((...a) => watchLink(...a)) as typeof watchLink,
   chainSeconds: ((...a) => subscribeToChainSeconds(...a)) as typeof subscribeToChainSeconds,
   claim: runClaim,
   claimToL1: ((...a) => claimLinkToL1(...a)) as typeof claimLinkToL1,
@@ -229,8 +227,8 @@ async function runClaim(
 }
 
 /**
- * The claim sheet of one stashed link. A read that does not answer within the reads' budget settles
- * as missed, unless a claim of the link holds the reads.
+ * The claim sheet of one stashed link. A read that does not answer within the reads' budget, on the
+ * **Page**'s wall clock, settles as missed, unless a claim of the link holds the reads.
  */
 export function openClaimFlow(
   session: ClaimFlowSession,
@@ -255,10 +253,12 @@ export function openClaimFlow(
   /** A claim this sheet started is at work. */
   let mine = false
   let stopWatch: (() => void) | undefined
-  let stall: ReturnType<typeof setTimeout> | undefined
+  /** When the reads last moved: a wall clock tick a budget later settles them as missed. */
+  let readSince = 0
+  /** The account, once built; none for a visitor. */
+  let entered: ObsidionAccount | undefined
   const released = new Set<string>()
   const running = () => session.claims.state.get().running.has(fragment)
-  const account = () => (session.account ? valueOf(session.account) : undefined)
   const begin = () => {
     mine = true
     session.claims.start(fragment)
@@ -268,41 +268,28 @@ export function openClaimFlow(
     session.claims.end(fragment)
   }
 
-  const armStall = () => {
-    clearTimeout(stall)
-    if (state.get().readSettled) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-    stall = setTimeout(() => {
-      if (running()) return armStall()
-      set({ readSettled: true, noteMissed: true })
-      react()
-    }, LINK_READ_BUDGET_MS)
+  const stalled = () => {
+    const { readSettled } = state.get()
+    if (readSettled || running() || session.page.now() - readSince < LINK_READ_BUDGET_MS) return
+    set({ readSettled: true, noteMissed: true })
+    react()
   }
 
   /** The chain time the flow follows itself, so a link that expires on a tick is acted on. */
   let ticked: number | undefined
   const chainNow = () => ticked ?? latest().chainNow
 
-  const statusDeps = (): StashLinkDeps | undefined => {
-    const wallet = valueOf(session.wallet)
-    const contractService = valueOf(session.contractService)
-    return wallet && contractService
-      ? { session, wallet, contractService, account: account() }
-      : undefined
-  }
-  let watched: StashLinkDeps | undefined
   const watch = () => {
     stopWatch?.()
     stopWatch = undefined
-    watched = statusDeps()
-    if (!watched || !shown) return
-    armStall()
-    stopWatch = io.watch(
-      watched,
+    if (!shown) return
+    readSince = session.page.now()
+    stopWatch = watchLink(
+      session,
       fragment,
       (fresh) => {
+        readSince = session.page.now()
         set({ link: fresh, seedOnly: false })
-        armStall()
         react()
       },
       (e) =>
@@ -310,7 +297,6 @@ export function openClaimFlow(
           message: fmt(copy.statusFailed, { reason: platform.errors.message(e) }),
         }),
       (noteRead) => {
-        clearTimeout(stall)
         set({ readSettled: true, noteMissed: !noteRead })
         react()
       },
@@ -320,17 +306,12 @@ export function openClaimFlow(
     set({ readSettled: false, noteMissed: false })
     watch()
   }
-  const depsChanged = () => {
-    const next = statusDeps()
-    const keys = ["wallet", "contractService", "account"] as const
-    if (keys.some((key) => next?.[key] !== watched?.[key])) reread()
-  }
 
   /** What the link's registration asks of this sheet as the reads and the records move. */
   const react = () => {
     if (shown) session.claims.fund(latest().funding)
     const burns = session.withdrawals.list.get()
-    const address = account()?.getAddress().toString()
+    const address = entered?.getAddress().toString()
     if (!shown || !burns.hydrated || address === undefined) return
     const continuation = ticketSignupContinuation(session, fragment, address, burns.records)
     if (continuation === null) {
@@ -380,6 +361,14 @@ export function openClaimFlow(
           .ready(signal)
           .then((wallet) => io.opened(platform.telemetry, wallet.networkId, fragment)),
       )
+      if (session.account)
+        void bestEffort(
+          "unknown",
+          session.account.ready(signal).then((account) => {
+            entered = account
+            react()
+          }),
+        )
       // A link can close on a chain tick with no store moving: each tick reacts.
       void bestEffort(
         "unknown",
@@ -412,9 +401,7 @@ export function openClaimFlow(
         DETECT_BUDGET_MS,
       )
       const stops = [
-        session.wallet.subscribe(depsChanged),
-        session.contractService.subscribe(depsChanged),
-        ...(session.account ? [session.account.subscribe(depsChanged)] : []),
+        session.page.wallClock.subscribe(stalled),
         session.withdrawals.list.subscribe(react),
         session.registrations.view.subscribe(react),
         session.claims.state.subscribe(followAuto),
@@ -426,7 +413,6 @@ export function openClaimFlow(
         session.claims.fund(latest().funding)
         shown = false
         stopWatch?.()
-        clearTimeout(stall)
         clearTimeout(detect)
         for (const stop of stops) stop()
       })
@@ -438,7 +424,7 @@ export function openClaimFlow(
     claim(fundRegistration: boolean, saved: Promise<void>, ticket = fundRegistration) {
       const { link } = state.get()
       const burns = session.withdrawals.list.get()
-      const address = account()?.getAddress().toString()
+      const address = entered?.getAddress().toString()
       // An entered account's link may fund its registration: nothing is claimed before the burns load.
       if (!claimable(link) || (address !== undefined && !burns.hydrated)) return false
       // Read again at the tap: the terms can lapse, and the burn go out elsewhere, after the render.
