@@ -80,7 +80,7 @@ import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { AccountReadyStep } from "../steps/SignupBackup/AccountReadyStep/AccountReadyStep"
 import { BackupPickStep } from "../steps/SignupBackup/BackupPickStep/BackupPickStep"
 import { PasskeyReadyStep } from "../steps/SignupBackup/PasskeyReadyStep/PasskeyReadyStep"
-import signupCopy from "../steps/SignupBackup/SignupBackup.copy"
+import signupCopy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
@@ -882,7 +882,7 @@ export function OnboardingScreen({
       : undefined
   // A ticket signup holds its link's binding, so its backup sheets close only through their buttons.
   const backupClose = fromPaylink || s.backupBusy ? undefined : flow.closeToInvite
-  const signupContinueLabel = fromPaylink ? copy.claimPayment : signupCopy.ready.fundAccount
+  const signupContinueLabel = fromPaylink ? copy.claimPayment : signupCopy.ready.addMoney
   const modals = step !== "invite" && (
     <ModalFrame label={copy.sheetLabel} onClose={sheetClose}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address

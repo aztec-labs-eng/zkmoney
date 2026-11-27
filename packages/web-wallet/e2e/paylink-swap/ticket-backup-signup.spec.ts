@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { getAuthKeys } from "@oxide/l1-contracts"
+import { getAuthKeys } from "@obsidion/l1-contracts/account.js"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { expect, test, type Page } from "../support/test"
