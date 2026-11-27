@@ -893,10 +893,10 @@
   color: var(--ink);
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
-/* The art keeps its shape and size at any width, in the bottom right corner. */
+/* The art keeps its shape and size at any width, in the right corner, its top above the banner's. */
 .ww-past-user__art {
   position: absolute;
-  inset: auto 0 0 auto;
+  inset: -110% 0 auto auto;
   width: auto;
   max-width: 100%;
   height: 280px;
@@ -907,13 +907,15 @@
 /* The verified banner has no button, so a larger coin would rise past its top. Its art is opaque,
    so its left edge fades into the banner. */
 .ww-past-user[data-verified] .ww-past-user__art {
+  inset: auto 0 0 auto;
   height: 184px;
   mask-image: linear-gradient(to right, transparent, #000 50%);
 }
-/* On a phone a larger coin would run under the text. */
+/* On a phone the art sits in the bottom corner, as large as it goes clear of the text. */
 @media (max-width: 640px) {
-  .ww-past-user__art {
-    height: 184px;
+  .ww-past-user:not([data-verified]) .ww-past-user__art {
+    inset: auto 0 0 auto;
+    height: 240px;
   }
 }
 .ww-past-user > :not(.ww-past-user__art) {
@@ -929,8 +931,8 @@
   line-height: 1.3;
   opacity: 0.75;
 }
-/* A narrow banner keeps its text clear of the art. */
-@media (max-width: 640px) {
+/* A narrow banner keeps its text clear of the art: below 740px a one-line description reaches the coin. */
+@media (max-width: 740px) {
   .ww-past-user > span {
     max-width: 170px;
   }
@@ -958,7 +960,7 @@
   display: flex;
   border-radius: 20px;
   color: #fff;
-  box-shadow: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
+  box-shadow: 0 8px 20px -14px rgba(160, 0, 255, 0.4);
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
 .ww-activation__hero .zkm-hero-card {
@@ -1061,7 +1063,7 @@
 @media (hover: hover) {
   .ww-activation__hero:hover {
     transform: translateY(-2px);
-    box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
+    box-shadow: 0 12px 24px -16px rgba(160, 0, 255, 0.5);
   }
   .ww-past-user:not([data-verified]) {
     cursor: pointer;

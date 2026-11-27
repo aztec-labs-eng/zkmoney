@@ -79,7 +79,9 @@ function ActivationSteps(props: {
   subtitle?: string
   steps: ActivationStep[]
   detail: Record<ActivationStep["id"], string>
-  /** Under the block, at its width: the past-user banner. */
+  /** Under the tag, inside the block: the verified past-user banner, which speaks for the account. */
+  verified?: ReactNode
+  /** Under the block, at its width: the past-user offer, not tied to the account yet. */
   below?: ReactNode
   /** Under the passkey step once it is done. */
   passkeys?: ReactNode
@@ -108,6 +110,7 @@ function ActivationSteps(props: {
         </div>
         <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
       </header>
+      {props.verified}
       <div className="ww-activation__list">
         {props.steps.map((step, i) =>
           i === at ? (
@@ -137,15 +140,22 @@ function ActivationSteps(props: {
           ),
         )}
       </div>
-      {props.children}
     </section>
   )
-  if (!props.below) return section
+  // The modals sit outside the section: its entry transform and size container would trap a
+  // sheet that drops out of the top layer, such as under RainbowKit's modal.
   return (
-    <div className="ww-activation-stack">
-      {section}
-      {props.below}
-    </div>
+    <>
+      {props.below ? (
+        <div className="ww-activation-stack">
+          {section}
+          {props.below}
+        </div>
+      ) : (
+        section
+      )}
+      {props.children}
+    </>
   )
 }
 
@@ -178,6 +188,8 @@ function StepHero(props: {
 function TagActions(props: {
   tag: string
   free: boolean
+  /** A past user's free pick is spent on the current tag: another one is paid. */
+  spent: boolean
   onChooseOwn: () => void
   /** Absent once a re-roll would forfeit a past user's spent grant. */
   onReroll?: () => Promise<void>
@@ -208,7 +220,9 @@ function TagActions(props: {
         data-testid="activation-choose-own"
         onClick={props.onChooseOwn}
       >
-        {props.free ? copy.chooseOwnFree : fmt(copy.chooseOwnPaid, { price: PAY_PRICE })}
+        {props.free
+          ? copy.chooseOwnFree
+          : fmt(props.spent ? copy.chooseAnotherPaid : copy.chooseOwnPaid, { price: PAY_PRICE })}
       </button>
     </span>
   )
@@ -398,6 +412,7 @@ export function ActivationDraft(props: {
         <TagActions
           tag={tag}
           free={free}
+          spent={pastUserPick}
           onChooseOwn={props.onChooseOwn}
           onReroll={pastUserPick ? undefined : props.onReroll}
         />
@@ -407,7 +422,8 @@ export function ActivationDraft(props: {
       passkeys={
         root && <AccountPasskeys root={root} backup={backup} onAddBackup={props.onAddBackup} />
       }
-      below={<PastUserBanner verified={verified !== undefined} />}
+      verified={verified && <PastUserBanner verified />}
+      below={!verified && <PastUserBanner verified={false} />}
       current={
         <>
           {props.notice?.kind === "error" && (
@@ -517,13 +533,8 @@ export function ActivationHome() {
         deposit: depositPitch(total),
       }}
       passkeys={root && <AccountPasskeys root={root} backup={backup} />}
-      below={
-        pastUser ? (
-          <PastUserBanner verified />
-        ) : paidPending ? (
-          <PastUserBanner verified={false} />
-        ) : null
-      }
+      verified={pastUser && <PastUserBanner verified />}
+      below={paidPending && <PastUserBanner verified={false} />}
       current={
         <SecureNameNoticeCard
           ask={(note) => (
