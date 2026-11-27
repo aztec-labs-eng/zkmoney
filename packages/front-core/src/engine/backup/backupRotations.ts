@@ -731,6 +731,14 @@ export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome 
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
 
+/** Whether the add's pay is sent and may still land: a funding with its hash out that may land. */
+export const rotationLanding = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
+
+/** Whether the add's pay is still being made: a funding that may land, its prompt or proof out. */
+export const rotationPaying = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash === undefined && fundingLanding(f))
+
 /**
  * The add's row on its four-step tracker at `phase`: 2 approves and pays, 3 waits on the network
  * once a sent funding may land, 4 moves the funds. An attention state stays on the step it stopped.
@@ -744,7 +752,7 @@ export function rotationStep(
     case "signed":
       return 2
     case "published":
-      return record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f)) ? 3 : 2
+      return rotationLanding(record) ? 3 : 2
     case "funded":
     case "swept":
     case "installed":

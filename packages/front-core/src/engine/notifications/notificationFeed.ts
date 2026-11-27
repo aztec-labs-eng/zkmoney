@@ -19,8 +19,9 @@ import type { TokenTransaction, Transaction } from "../../types/transactions"
 import type { BridgeInRecord } from "../../core/services/crossChain/types"
 import { backupAddTiming } from "../backup/backupAddQuote"
 import {
-  fundingLanding,
   rotationAsks,
+  rotationLanding,
+  rotationPaying,
   rotationStep,
   type BackupRotationRecord,
 } from "../backup/backupRotations"
@@ -272,7 +273,7 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
     }
     const you =
       record.phase === "created" ||
-      (record.phase === "published" && !record.fundings.some(fundingLanding)) ||
+      (record.phase === "published" && !rotationLanding(record) && !rotationPaying(record)) ||
       (step === 4 && rotationAsks(record) > 0)
     const waiting = you ? "you" : backupAddTiming(record, now)?.delayed ? "delayed" : undefined
     return {

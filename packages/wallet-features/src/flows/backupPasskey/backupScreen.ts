@@ -11,6 +11,8 @@ import {
   cancellable,
   fundingLanding,
   rotationAsks,
+  rotationLanding,
+  rotationPaying,
   rotationStep,
   moveDeclined,
   moveProgress,
@@ -492,10 +494,6 @@ const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase 
 
 /** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
 const sent = (f: BackupFunding) => f.txHash !== undefined
-const landing = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => sent(f) && fundingLanding(f))
-const paying = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => !sent(f) && fundingLanding(f))
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
@@ -904,13 +902,13 @@ function recordScreen(
         ...(record.rotation && { sipa: record.rotation.sipa }),
       }
     case "published":
-      if (landing(record)) return waiting("published")
+      if (rotationLanding(record)) return waiting("published")
       return {
         id: "approve",
         ...at("published"),
-        ...((answer.wait === "funding" || paying(record)) &&
+        ...((answer.wait === "funding" || rotationPaying(record)) &&
           record.plan && { pay: payFacts(record.plan, input) }),
-        ...(paying(record) && { sending: true as const }),
+        ...(rotationPaying(record) && { sending: true as const }),
       }
     case "funded":
     case "swept":
