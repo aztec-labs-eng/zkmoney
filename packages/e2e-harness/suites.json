@@ -7,6 +7,12 @@
     "canary": true
   },
   {
+    "id": "onboarding-backup-signup",
+    "runner": "playwright",
+    "path": "onboarding/backup-signup.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",
@@ -191,6 +197,13 @@
     "path": "test/sandbox/vaultSwap.relayer.test.ts",
     "phase": "expiry",
     "order": 5
+  },
+  {
+    "id": "paylink-swap-ticket-backup",
+    "runner": "playwright",
+    "path": "paylink-swap/ticket-backup-signup.spec.ts",
+    "phase": "expiry",
+    "order": 6
   },
   {
     "id": "migration",

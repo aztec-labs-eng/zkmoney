@@ -102,6 +102,8 @@ export async function onboard(
     route?: "local"
     /** False when the spec keeps the broadcast off L2: funding then waits only for the address. */
     broadcast?: false
+    /** Runs once the passkey is made, before the claim, in place of passing the ready card. */
+    afterPasskey?: (page: Page) => Promise<void>
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -124,6 +126,7 @@ export async function onboard(
       await proceed.click()
     } else await continuePastPhoneSteps(page)
   }
+  await (opts?.afterPasskey ?? passReadyCard)(page)
   // Home's activation card opens the deposit screen, which keeps the claimed tag and broadcasts the
   // registration address.
   await page.getByTestId("activation-deposit").click({ timeout: 180_000 })
@@ -172,6 +175,11 @@ export async function onboard(
   // The dialog closes once the answer is stored; a reload before that loses it.
   await expect(consent).toBeHidden()
   return address
+}
+
+/** The passkey-ready card a new passkey opens on: carry on without a backup, as most people do. */
+export async function passReadyCard(page: Page, timeout = 180_000): Promise<void> {
+  await page.getByTestId("signup-ready-continue").click({ timeout })
 }
 
 /** The name the identity map remembers for the session's passkey, or null. */
