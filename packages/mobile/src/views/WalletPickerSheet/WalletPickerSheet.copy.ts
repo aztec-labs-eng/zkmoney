@@ -7,6 +7,8 @@ export const copy = {
   /** `{wallet}` is the wallet's name. */
   opening: "Approve the connection in {wallet}",
   failed: "The wallet didn't connect. Try again.",
+  /** Proposed. `{wallet}` is the connected wallet's name. */
+  disconnect: "Disconnect {wallet}",
   newToWallets: "New to Ethereum wallets?",
   learnMore: "Learn more",
 }

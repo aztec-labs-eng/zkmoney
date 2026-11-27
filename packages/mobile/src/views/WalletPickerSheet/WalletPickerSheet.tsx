@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Image, Linking, StyleSheet, View } from "react-native"
 import {
+  Button,
   Disc,
   GradientSpinner,
   GroupLabel,
@@ -13,7 +14,8 @@ import {
   space,
 } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
-import { cancelConnect, connect } from "../../logic/l1Wallet/walletConnect"
+import { useConnectedWallet } from "../../logic/l1Wallet/useWalletRequests"
+import { cancelConnect, connect, disconnect } from "../../logic/l1Wallet/walletConnect"
 import { pairingLink, WALLETS, walletGroups, type Wallet } from "../../logic/l1Wallet/wallets"
 import { copy, LEARN_MORE_URL } from "./WalletPickerSheet.copy"
 
@@ -22,11 +24,14 @@ const LOGO = 28
 /** Connect a wallet (B1): the wallets on this phone, then the popular ones, paired over WalletConnect. */
 export function WalletPickerSheet({
   onConnected,
+  onBack,
   onClose,
 }: {
   onConnected(): void
+  onBack(): void
   onClose(): void
 }) {
+  const wallet = useConnectedWallet()
   const [installed, setInstalled] = useState<ReadonlySet<string>>(new Set())
   const [pairing, setPairing] = useState<string>()
   const [failed, setFailed] = useState(false)
@@ -54,10 +59,11 @@ export function WalletPickerSheet({
     installed.has(wallet.scheme)
       ? void pair(wallet.name, (uri) => pairingLink(wallet, uri))
       : void Linking.openURL(wallet.store)
-  const close = () => {
+  const leave = (then: () => void) => () => {
     void cancelConnect()
-    onClose()
+    then()
   }
+  const close = leave(onClose)
   const groups = walletGroups(installed)
   const row = (wallet: Wallet) => (
     <ListRow
@@ -75,7 +81,7 @@ export function WalletPickerSheet({
   )
   return (
     <Sheet onClose={close}>
-      <SheetHead title={copy.title} onClose={close} />
+      <SheetHead title={copy.title} onBack={leave(onBack)} onClose={close} />
       {pairing && (
         <Text tone="secondary" align="center">
           {fill(copy.opening, { wallet: pairing })}
@@ -111,6 +117,13 @@ export function WalletPickerSheet({
         <Text tone="secondary">{copy.newToWallets}</Text>
         <TextButton label={copy.learnMore} onPress={() => void Linking.openURL(LEARN_MORE_URL)} />
       </View>
+      {wallet && (
+        <Button
+          buttonStyle="secondary"
+          title={fill(copy.disconnect, { wallet: wallet.name })}
+          onPress={() => void disconnect()}
+        />
+      )}
     </Sheet>
   )
 }

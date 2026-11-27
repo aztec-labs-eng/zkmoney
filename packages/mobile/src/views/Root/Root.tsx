@@ -358,6 +358,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   ) : account && receiving === "wallet" ? (
     <WalletPickerSheet
       onConnected={() => setReceiving("addFunds")}
+      onBack={() => setReceiving("addFunds")}
       onClose={() => setReceiving(undefined)}
     />
   ) : (
