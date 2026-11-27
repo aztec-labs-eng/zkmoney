@@ -36,7 +36,6 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `config-service` | Private S3 + CloudFront for `profiles/<generation>/*.json` |
 | `web-wallet` | Wallet bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda, staging preview distribution |
 | `web-wallet/preview-host` | The prod-backed preview host for `*.preview.zk.money` (staging) |
-| [`cloud-console-reader`](app-tier/modules/cloud-console-reader/README.md) | Deprecated. IAM role and KMS key so the cloud console can read one tier's error reports |
 
 ## oxide-periphery
 
