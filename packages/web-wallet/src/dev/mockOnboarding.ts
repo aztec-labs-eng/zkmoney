@@ -31,6 +31,7 @@ import type { PastUserVerified } from "../features/registration/pastUser"
  *   drawn tag with the passkey made and no backup yet; its "Add backup" needs
  *   `VITE_BACKUP_PASSKEY_SIGNUP=true`, which the UI capture server sets itself. `draft-verified`:
  *   the same Home after a past user's old wallet checked out, with the welcome-back banner.
+ *   `draft-activating`: the sheet Activate holds while the account is made and the claim runs.
  * - `claim`, `claiming`: the claim. `deposit`/`deposit-free`/`funded` render the campaign deposit
  *   panel (registration-fee.md Campaign) over a synthetic record and claim, never the real store;
  *   `deposit-expired` is that record past its reservation deadline with no deposit — see
@@ -105,6 +106,11 @@ const MOCKS = {
   },
   "draft": { step: "invite", busy: false, state: { rootPasskey: ON_KEY } },
   "draft-verified": { step: "invite", busy: false, state: { rootPasskey: ON_KEY } },
+  "draft-activating": {
+    step: "create",
+    busy: true,
+    state: { rootPasskey: ON_KEY, busyPhase: "claim" },
+  },
   "account-ready": {
     step: "accountReady",
     busy: false,

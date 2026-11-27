@@ -757,6 +757,17 @@
   transform: translateY(-50%);
   z-index: 1;
 }
+.ww-shell .ww-banner--activate .ww-banner__loader {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-right: -8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.3);
+}
 /* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
@@ -879,13 +890,30 @@
   flex: none;
   margin-top: 1px;
 }
+/* The parts sit 12px right of a row pulled 12px out of a clipping box: the separator in front of
+   the address shows between the parts, and is cut off where the address wraps to a line start. */
+.ww-activation__verified-text {
+  overflow: hidden;
+}
+.ww-activation__verified-text > span {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -12px;
+}
+.ww-activation__verified-text > span > span {
+  margin-left: 12px;
+}
 .ww-activation__verified-address {
   white-space: nowrap;
   font-weight: 500;
   opacity: 0.8;
 }
 .ww-activation__verified-address::before {
-  content: "· ";
+  content: "·";
+  display: inline-block;
+  width: 12px;
+  margin-left: -12px;
+  text-align: center;
 }
 .ww-activation__list {
   display: flex;

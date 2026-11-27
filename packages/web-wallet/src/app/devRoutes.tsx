@@ -235,7 +235,11 @@ const ONBOARDING_MOCKS = {
   "backup-provider": { group: BACKUP, about: "A backup in a manager zk.money doesn't admit" },
   "account-ready": { group: BACKUP, about: "Your account is ready, with both passkeys" },
   "draft": { group: BACKUP, about: "Home's drawn tag with the passkey made and Add backup" },
-  "draft-verified": { group: BACKUP, about: "The same Home after a past user's wallet checked out" },
+  "draft-verified": {
+    group: BACKUP,
+    about: "The same Home after a past user's wallet checked out",
+  },
+  "draft-activating": { group: BACKUP, about: "Activate's sheet while the account is made" },
   "claim": { group: CLAIM, about: "The claim" },
   "claiming": { group: CLAIM, about: "The claim running" },
   "deposit": { group: CLAIM, about: "Campaign deposit panel, awaiting the deposit" },

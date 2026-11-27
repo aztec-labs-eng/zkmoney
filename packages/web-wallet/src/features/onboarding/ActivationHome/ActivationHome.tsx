@@ -112,16 +112,15 @@ function ActivationSteps(props: {
         {props.verified && (
           <span className="ww-activation__verified" data-testid="activation-past-user-verified">
             <Icon name="check-circle" size={14} />
-            <span>
-              {copy.pastUser.verifiedTitle}
-              {props.verified.account && (
-                <>
-                  {" "}
+            <span className="ww-activation__verified-text">
+              <span>
+                <span>{copy.pastUser.verifiedTitle}</span>
+                {props.verified.account && (
                   <span className="ww-activation__verified-address">
                     {shortL1Addr(props.verified.account)}
                   </span>
-                </>
-              )}
+                )}
+              </span>
             </span>
           </span>
         )}

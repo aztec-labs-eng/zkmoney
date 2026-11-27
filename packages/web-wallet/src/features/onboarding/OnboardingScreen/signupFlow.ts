@@ -195,15 +195,18 @@ export const SIGNUP_IO = {
 /** A dev build's `?mock=` preview, which fakes every backend step (`dev/mockOnboarding.ts`). */
 export interface OnboardingMock {
   step: "invite" | "terms" | "create" | "claim" | "pending" | "ready" | "backup" | "accountReady"
-  /** The passkeys, the backup picker's state and the refusal card the preview opens on. */
-  state?: Pick<
-    SignupState,
-    | "rootPasskey"
-    | "backupPasskey"
-    | "backupRefused"
-    | "backupRefusal"
-    | "backupBusy"
-    | "modalRefusal"
+  /** The passkeys, the backup picker's state, the refusal card and the work the preview opens on. */
+  state?: Partial<
+    Pick<
+      SignupState,
+      | "busyPhase"
+      | "rootPasskey"
+      | "backupPasskey"
+      | "backupRefused"
+      | "backupRefusal"
+      | "backupBusy"
+      | "modalRefusal"
+    >
   >
   /** The laptop sheet over the passkey step: what the browser said, or this browser's own answer. */
   sheet?: { reach?: PhoneReach; creation?: LaptopCreation; reopened?: SheetReopen }
@@ -383,8 +386,8 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     pickingName: false,
     inviteBusy: startedBeforeBoot,
     modalBusy: mock?.busy ?? false,
-    ...mock?.state,
     busyPhase: "passkey",
+    ...mock?.state,
     busy: 0,
     retrying: false,
     reading: false,
