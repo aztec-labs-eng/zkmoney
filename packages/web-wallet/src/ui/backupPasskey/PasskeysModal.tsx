@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   GlassCircleButton,
   GradientText,
@@ -192,14 +192,26 @@ export function PasskeysModal({
   const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
   if (leaving && closing !== "asks") setLeaving(false)
+  // The backup's Done, which closing over a finished add runs first.
+  const finish = useRef<() => void>(undefined)
+  // The close button's way out, which the backup's own Close takes too.
+  const close =
+    closing === "asks"
+      ? () => setLeaving(true)
+      : closing === "finishes"
+      ? () => {
+          finish.current?.()
+          onClose()
+        }
+      : onClose
 
   return (
     <>
       <Modal
         variant="create"
         label={copy.title}
-        onClose={closing === "asks" ? () => setLeaving(true) : onClose}
-        closeOnBackdrop={closing === "closes"}
+        onClose={close}
+        closeOnBackdrop={closing === "closes" || closing === "finishes"}
         className="ww-feedback"
       >
         {own && (
@@ -259,6 +271,7 @@ export function PasskeysModal({
             {...(onAction && { onAction })}
             onReadKeys={readAgain}
             onClose={onClose}
+            finish={finish}
             {...(from && { from })}
           />
         </div>
