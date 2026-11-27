@@ -3,6 +3,7 @@
  * chain (confirm, local flip, "Request cancelled", then close).
  */
 import {
+  bestEffort,
   memoryStore,
   type Page,
   type PaymentRequest,
@@ -62,17 +63,17 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
 
   return {
     state: state.readonly,
-    /** Loads once per open: the sheet owns the row for its lifetime, and closes when it's gone. */
+    /**
+     * Loads once per open: the sheet owns the row for its lifetime, and closes when it's gone. A
+     * failed read is logged under its code and closes the sheet too.
+     */
     start(signal: AbortSignal) {
       shown = signal
-      void find().then(
-        (row) => {
-          if (signal.aborted) return
-          if (row) dispatch({ type: "loaded", row })
-          else latest().onClose()
-        },
-        () => !signal.aborted && latest().onClose(),
-      )
+      void bestEffort("unknown", find()).then((row) => {
+        if (signal.aborted) return
+        if (row) dispatch({ type: "loaded", row })
+        else latest().onClose()
+      })
     },
 
     confirm() {

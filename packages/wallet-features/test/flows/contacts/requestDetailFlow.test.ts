@@ -48,18 +48,23 @@ async function opened(w: ReturnType<typeof world>) {
 }
 
 describe("the request detail sheet", () => {
-  it.each([
-    { name: "a row the requests lack", all: async () => [] },
-    {
-      name: "a failed read",
-      all: async () => {
-        throw new Error("closed")
-      },
-    },
-  ])("closes on $name", async ({ all }) => {
+  it("closes on a row the requests lack", async () => {
+    const w = await opened(world({ all: async () => [] }))
+    expect(w.flow.state.get().row).toBeUndefined()
+    expect(w.closed()).toBe(1)
+  })
+
+  it("closes on a failed read, and logs the failure under its code", async () => {
+    const failure = new Error("closed")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const all = async (): Promise<readonly PaymentRequest[]> => {
+      throw failure
+    }
     const w = await opened(world({ all }))
     expect(w.flow.state.get().row).toBeUndefined()
     expect(w.closed()).toBe(1)
+    expect(warn).toHaveBeenCalledWith("[unknown]", failure)
+    warn.mockRestore()
   })
 
   it("closes nothing for a row that loads after the sheet went", async () => {
