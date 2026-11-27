@@ -439,11 +439,9 @@ export interface BackupRotationRecord {
     rebound?: boolean
     receiveCode?: boolean
     /**
-     * What the one-key account held per move token: read just before the switch, and read again
-     * while a paylink refund holds the first run, since a refund that lands pays the one-key
-     * account. A token whose read fails keeps its earlier figure. Home counts it until the first
-     * run names what is left to move: the session then runs on the two-key account, whose balance
-     * leaves it out.
+     * What the one-key account held per move token, read just before the switch. Home counts it
+     * until its live read of the one-key account lands, and that until the first run names what is
+     * left to move: the session then runs on the two-key account, whose balance leaves it out.
      */
     oneKeyBalances?: TokenAmount[]
   }
@@ -926,32 +924,48 @@ const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean 
   (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
   (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
 
+/** The add moving into the two-key account at `address`, a move paused for the user's retry included. */
+const movingInto = (records: readonly BackupRotationRecord[], address: string) =>
+  records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === address.toLowerCase() &&
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+
+/**
+ * The one-key account whose balance Home counts for the two-key account at `address`: an add's,
+ * until it plans its first run. Undefined when none is to be read.
+ */
+export function oneKeyToRead(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+): string | undefined {
+  const record = address ? movingInto(records, address) : undefined
+  return record?.move?.runs.length ? undefined : record?.rotation?.builtOver.l2Address
+}
+
 /**
  * What a backup passkey add still has to move into the two-key account at `address` in `token`,
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
  * planned only once the one before is checkpointed, so only the latest counts. Before the first,
- * `reroot.oneKeyBalances` counts.
+ * `oneKey`, the live read of the account {@link oneKeyToRead} names, counts, and
+ * `reroot.oneKeyBalances` until it lands.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
   address: string | undefined,
   token: string | null | undefined,
   anchor: number | undefined,
+  oneKey?: readonly TokenAmount[],
 ): bigint {
   if (!address || !token) return 0n
-  const key = address.toLowerCase()
   const unit = token.toLowerCase()
-  const record = records.find(
-    (r) =>
-      r.plan?.address.toLowerCase() === key &&
-      // A move paused for the user's retry still owes its balance.
-      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
-  )
+  const record = movingInto(records, address)
   const run = record?.move?.runs.at(-1)
   const owed = run
     ? run.chunks.filter((c) => !chunkHeld(c, anchor))
-    : record?.reroot?.oneKeyBalances ?? []
+    : oneKey ?? record?.reroot?.oneKeyBalances ?? []
   return owed
     .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)

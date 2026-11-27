@@ -815,7 +815,9 @@ export async function rerootRotation(
 }
 
 /** The one-key account's balance in each move token; a token whose read fails is left out. */
-async function readOneKeyBalances(move: MoveDeps): Promise<TokenAmount[]> {
+export async function readOneKeyBalances(
+  move: Pick<MoveDeps, "tokens" | "shape">,
+): Promise<TokenAmount[]> {
   const tokens = (await bestEffort("unknown", move.tokens())) ?? []
   const read = await Promise.all(
     tokens.map((token) =>
@@ -838,24 +840,6 @@ const withBalances = (c: BackupRotationRecord, read: readonly TokenAmount[]) => 
     ],
   },
 })
-
-/**
- * The one-key balances read again while a paylink refund holds the first run, since a refund that
- * lands pays the one-key account and Home counts it only here. A token whose read fails keeps its
- * earlier figure.
- */
-async function rereadOneKeyBalances(
-  deps: RotationFlowDeps,
-  record: BackupRotationRecord,
-): Promise<BackupRotationRecord> {
-  const read = await readOneKeyBalances(deps.move)
-  const next = withBalances(record, read)
-  if (JSON.stringify(next.reroot.oneKeyBalances) === JSON.stringify(record.reroot?.oneKeyBalances))
-    return record
-  return save(deps, record, (c) =>
-    c.phase === record.phase && !c.move?.runs.length ? withBalances(c, read) : null,
-  )
-}
 
 const sendDone = (c: MoveSend<string>) =>
   c.state === "mined" || (c.state === "included" && c.effect !== "reverted")
@@ -1303,8 +1287,6 @@ async function takeBackLinks(
     write(current, { refunds: { links, ...(declined && { declined }) } }),
   )
   if (links.every((l) => l.state === "mined" || l.state === "skipped")) return { settled: current }
-  // A refund still to land holds the first run, whose own read would otherwise name the balance.
-  current = await rereadOneKeyBalances(deps, current)
   if (links.some(sendOpen)) return { stop: { record: current, wait: "chunk" } }
   if (left) return { stop: await sendNextRefund(deps, current, options) }
   return { stop: { record: current, wait: "chunk" } }
