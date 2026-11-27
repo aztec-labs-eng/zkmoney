@@ -201,6 +201,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         networkId: wallet.networkId,
         screener: ctx.page.screener,
         decimals,
+        book,
       }),
       quoteWithdrawal: (to) =>
         quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),

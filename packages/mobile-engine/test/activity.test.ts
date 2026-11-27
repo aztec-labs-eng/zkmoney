@@ -211,6 +211,19 @@ describe("activityItems", () => {
     expect(unread.amount).toBe(DETECTING_AMOUNT)
   })
 
+  it("names the wallet that funded a deposit, but none for an address nobody funded", () => {
+    const wallet = `0x${"4d".repeat(20)}`
+    const [funded, unfunded] = activityItems(
+      [
+        deposit({ phase: "funded", walletAddress: wallet }),
+        deposit({ phase: "resolved", walletAddress: wallet }),
+      ],
+      url,
+    )
+    expect(funded).toMatchObject({ kind: "deposit", from: wallet })
+    expect(unfunded).not.toHaveProperty("from")
+  })
+
   it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {
     const fundingTxHash = "0xf00d"
     const [mainnet, local] = activityItems(
@@ -299,5 +312,53 @@ describe("activityItems", () => {
       counterparty: { tag: "alice", address: BOB },
       tx: { hash: "0xpaid" },
     })
+  })
+})
+
+describe("a withdrawal", () => {
+  const WALLET = `0x${"3c".repeat(20)}`
+  const withdrawal = (recipientAlias?: string) =>
+    ({
+      id: "w-1",
+      ts: 3_000,
+      direction: "out",
+      pending: false,
+      kind: "withdrawal",
+      record: {
+        localId: "w-1",
+        recipient: WALLET,
+        amount: "20",
+        phase: "done",
+        l2TxHash: "0xburn",
+        startTime: 1_000,
+        minedAt: 2_000,
+        endTime: 3_000,
+        ...(recipientAlias && { recipientAlias }),
+      },
+    } as unknown as FeedItem)
+  const saved = (name: string): ContactRow => ({
+    id: `l1:manual:${WALLET}`,
+    name,
+    address: WALLET.toUpperCase().replace("0X", "0x"),
+    addressKind: "ethereum-l1",
+  })
+
+  it("takes the wallet's saved name, over the name the withdrawal was sent with", () => {
+    const [named] = activityItems([withdrawal("Old name")], url, {
+      rows: [],
+      contacts: [saved("etherfi")],
+    })
+    expect(named).toMatchObject({
+      kind: "withdrawal",
+      title: "etherfi",
+      address: WALLET,
+      ts: 2_000,
+    })
+    const sentWith = "Old name"
+    const [unnamed] = activityItems([withdrawal(sentWith)], url, {
+      rows: [],
+      contacts: [saved("External Wallet")],
+    })
+    expect(unnamed).toMatchObject({ title: sentWith })
   })
 })

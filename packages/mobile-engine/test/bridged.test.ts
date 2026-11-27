@@ -33,6 +33,7 @@ it("bridges the Session's user Operations without their flows' payloads", () => 
     networkId: "1",
     screener: passThroughScreener,
     decimals: 18,
+    book: { upsertL1WalletContact: async () => ({} as never) },
   })
   expect(stores.operations.get()).toEqual({
     records: [{ operationId: "a", flow: "send", state: "sent", startedAt: 1, txHash: "0x1" }],
@@ -69,6 +70,7 @@ describe("the payment an earlier page left", () => {
       networkId: "1",
       screener: passThroughScreener,
       decimals: 18,
+      book: { upsertL1WalletContact: async () => ({} as never) },
     })
     /** A $25 send to @bob begun at `at`, then moved by `events`. */
     const send = async (at: number, ...events: OperationEvent[]) => {

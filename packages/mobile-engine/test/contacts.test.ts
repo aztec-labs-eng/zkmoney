@@ -89,6 +89,7 @@ describe("the contact list", () => {
         { tag: "bob", name: "bob", address: BOB, autoAdded: true },
         { tag: "cleo", name: "cleo", address: CLEO },
       ],
+      wallets: [{ address: `0x${"11".repeat(20)}`, name: "MetaMask" }],
       recent: ["cleo", "bob", "ada"],
       complete: true,
     })
@@ -169,5 +170,49 @@ describe("changing a contact", () => {
     await expect(opened.removeContact({ tag: "bob" })).rejects.toMatchObject({
       code: "contact.unavailable",
     })
+  })
+})
+
+describe("an Ethereum wallet", () => {
+  const RAINBOW = `0x${"22".repeat(20)}`
+  const ETHERFI = `0x${"33".repeat(20)}`
+
+  it("lists the last used first, by address alone until it has a name", async () => {
+    const { contacts, opened } = book()
+    for (const [address, lastUsedAt] of [
+      [RAINBOW, 1],
+      [ETHERFI, 2],
+    ] as const)
+      await contacts.upsertL1WalletContact({
+        address,
+        provider: "manual",
+        provenance: "saved-recipient",
+        name: "External Wallet",
+        lastUsedAt,
+      })
+    expect(opened.list.get().wallets).toEqual([{ address: ETHERFI }, { address: RAINBOW }])
+  })
+
+  it("renames a wallet, and names it by its address again when the name is blank", async () => {
+    const { contacts, opened } = book()
+    await contacts.upsertL1WalletContact({
+      address: ETHERFI,
+      provider: "manual",
+      provenance: "saved-recipient",
+      name: "External Wallet",
+    })
+    await opened.renameWallet({
+      address: ETHERFI.toUpperCase().replace("0X", "0x"),
+      name: " etherfi ",
+    })
+    expect(opened.list.get().wallets).toEqual([{ address: ETHERFI, name: "etherfi" }])
+    await opened.renameWallet({ address: ETHERFI, name: " " })
+    expect(opened.list.get().wallets).toEqual([{ address: ETHERFI }])
+  })
+
+  it("saves a wallet known only from its activity when it is first renamed", async () => {
+    const { opened } = book()
+    await opened.renameWallet({ address: RAINBOW, name: "rainbow" })
+    expect(opened.list.get().wallets).toEqual([{ address: RAINBOW, name: "rainbow" }])
   })
 })

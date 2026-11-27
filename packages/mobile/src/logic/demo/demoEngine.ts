@@ -2,6 +2,7 @@ import type {
   ActivityItem,
   BusyWork,
   EngineContact,
+  EngineWallet,
   EngineFailure,
   EngineMethod,
   EngineReply,
@@ -139,6 +140,12 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
         contacts: { ...current.contacts, all, recent: recentTags(current.activity.items, all) },
       }
     })
+  const setWallets = (change: (wallets: readonly EngineWallet[]) => EngineWallet[]) =>
+    setAccount((current) => ({
+      ...current,
+      contacts: { ...current.contacts, wallets: change(current.contacts.wallets) },
+    }))
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const file = (tag: string, address: string) =>
     setContacts((all) =>
       all.some((c) => c.tag === tag)
@@ -277,6 +284,11 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
         state: "success",
         address,
       }))
+      // The last used first, as the page lists them.
+      setWallets((wallets) => [
+        wallets.find((w) => same(w.address, address)) ?? { address },
+        ...wallets.filter((w) => !same(w.address, address)),
+      ])
       return { txHash }
     },
     createRequestLink: async () => ({ url: demoLink("request", ++made) }),
@@ -291,6 +303,17 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     },
     async renameContact({ tag, name }) {
       setContacts((all) => all.map((c) => (c.tag === tag ? { ...c, name: name.trim() || tag } : c)))
+      return null
+    },
+    async renameWallet({ address, name }) {
+      const label = name.trim()
+      const named = (at: string) => ({ address: at, ...(label && { name: label }) })
+      setWallets((wallets) =>
+        // As the page's, a wallet known only from its activity is saved by its first rename.
+        wallets.some((w) => same(w.address, address))
+          ? wallets.map((w) => (same(w.address, address) ? named(w.address) : w))
+          : [named(address), ...wallets],
+      )
       return null
     },
     async removeContact({ tag }) {

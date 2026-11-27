@@ -4,6 +4,8 @@ import {
   derived,
   loadRecords,
   normalizeTag,
+  upsertSavedL1WalletContact,
+  type Contacts,
   type OperationRecord,
 } from "@obsidion/front-core/headless"
 import {
@@ -62,6 +64,8 @@ export interface BridgedDeps extends Pick<BridgedSession, "prepare"> {
   screener: AddressScreener
   /** Main's decimals, which a withdrawal's amount is typed in. */
   decimals: number
+  /** Where a withdrawal's recipient is saved, so the app offers it again. */
+  book: Pick<Contacts, "upsertL1WalletContact">
 }
 
 /** An Operation's fields that the app reads. */
@@ -197,6 +201,8 @@ export function bridgedSession(
           )
           // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
+          // Best effort, as the web's: the withdrawal stands whether or not the save lands.
+          void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
           return { txHash: record.l2TxHash }
         },
       },

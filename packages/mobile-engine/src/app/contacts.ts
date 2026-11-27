@@ -1,8 +1,10 @@
 // The account's contact book, as the app lists and changes it: the people a tag names on this
-// rollup. The web wallet's Ethereum-wallet contacts and pending connections have no page here.
+// rollup, and the Ethereum wallets the account used. Pending connections have no page here.
 import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  isPaymentContactEntry,
+  isUserLabel,
   recentContacts,
   selectContactDirectory,
   type Contacts,
@@ -11,6 +13,7 @@ import {
   type RegistryTagResolution,
   type StoredContact,
   type Transaction,
+  updateSavedL1WalletContact,
 } from "@obsidion/front-core/headless"
 import type { EngineContacts, EngineRequests } from "../protocol"
 
@@ -18,7 +21,7 @@ import type { EngineContacts, EngineRequests } from "../protocol"
 const RECENT = 4
 
 type Requests = {
-  [M in "addContact" | "renameContact" | "removeContact"]: (
+  [M in "addContact" | "renameContact" | "removeContact" | "renameWallet"]: (
     params: EngineRequests[M]["params"],
   ) => Promise<EngineRequests[M]["result"]>
 }
@@ -37,6 +40,11 @@ export interface ContactsDeps {
 
 const isL2 = (entry: StoredContact) => (entry.addressKind ?? "aztec-l2") === "aztec-l2"
 
+const lastUsed = (entry: StoredContact) => entry.l1Wallet?.lastUsedAt ?? 0
+/** A wallet the app lists: an Ethereum row the user has not removed. */
+const isWallet = (entry: StoredContact) =>
+  entry.addressKind === "ethereum-l1" && isPaymentContactEntry(entry)
+
 export function openContacts({ book, transactions, resolveFresh }: ContactsDeps): AccountContacts {
   const list = derived(
     [book.view, transactions] as const,
@@ -51,6 +59,10 @@ export function openContacts({ book, transactions, resolveFresh }: ContactsDeps)
           address,
           ...(autoAdded && { autoAdded: true as const }),
         })),
+        wallets: saved.records
+          .filter(isWallet)
+          .sort((a, b) => lastUsed(b) - lastUsed(a))
+          .map(({ address, name }) => ({ address, ...(isUserLabel(name) && { name }) })),
         recent: recentContacts(people, sources, RECENT).flatMap(({ tag }) => (tag ? [tag] : [])),
         complete: hydrated && transfers.loaded,
       }
@@ -81,6 +93,20 @@ export function openContacts({ book, transactions, resolveFresh }: ContactsDeps)
     },
     async removeContact({ tag }) {
       await book.removeEntry(await entryOf(tag))
+      return null
+    },
+    async renameWallet({ address, name }) {
+      const entry = (await book.all()).find(
+        (e) => isWallet(e) && e.address.toLowerCase() === address.toLowerCase(),
+      )
+      // A wallet known only from its activity gets its row on its first rename.
+      const saved = entry?.address ?? address
+      await updateSavedL1WalletContact(book, {
+        originalAddress: saved,
+        address: saved,
+        provider: entry?.l1Wallet?.provider ?? "manual",
+        name,
+      })
       return null
     },
   }
