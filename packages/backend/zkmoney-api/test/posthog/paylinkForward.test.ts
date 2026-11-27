@@ -249,12 +249,16 @@ describe("forwardPaylinkEvents", () => {
       row({ id: "1", app_version: "f".repeat(40) }), // shape-indistinguishable from an address
       row({ id: "2", app_version: "12345678901234567890" }), // digit blob
       row({ id: "3", app_version: "1" }), // an allowlisted declared version
+      row({ id: "4", app_version: "0.0.1+29409840" }), // the app's release, its build number dropped
+      row({ id: "5", app_version: "0.0.1+12345678901234567" }), // a build number past 16 digits
     ]
     await forwardPaylinkEvents(pool, posthog, PEPPER)
 
-    const [a, b, c] = posts[0].events
+    const [a, b, c, d, e] = posts[0].events
     expect(a.properties).not.toHaveProperty("app_version")
     expect(b.properties).not.toHaveProperty("app_version")
     expect(c.properties?.app_version).toBe("1")
+    expect(d.properties?.app_version).toBe("0.0.1")
+    expect(e.properties).not.toHaveProperty("app_version")
   })
 })
