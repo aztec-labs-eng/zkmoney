@@ -9,5 +9,9 @@ export const copy = {
   failed: "The payment didn't go through.",
   failedLink: "The paylink didn't go through.",
   failedBody: "Your money stays where it is.",
+  /** A payment the person queued, which a restart of the page or the app dropped before it went. */
+  dropped: "Your {amount} payment to {tag} wasn't sent.",
+  droppedLink: "Your {amount} paylink wasn't created.",
+  droppedBody: "zk.money restarted before it went. Your money stays where it is.",
   tryAgain: "Try again",
 }

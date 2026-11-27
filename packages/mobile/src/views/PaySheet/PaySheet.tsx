@@ -39,6 +39,7 @@ import {
   type TagCheck,
 } from "../../logic/pay/pay"
 import {
+  holdsNext,
   linkConfirmation,
   onWallet,
   paymentSince,
@@ -107,6 +108,8 @@ export function PaySheet({
   /** When the person confirmed, while the page holds the payment until the last one lands. */
   const [waitingSince, setWaitingSince] = useState<number>()
   const queue = useRef<QueuedPayment>(undefined)
+  /** The page keeps the queued payment, so a restart that drops it can say so. */
+  const kept = useRef(false)
   /** The last payment failed while this one waited, so it goes only if the person says so. */
   const [held, setHeld] = useState(false)
   /** When the sheet asked the page for the payment, while the page pays. */
@@ -167,6 +170,8 @@ export function PaySheet({
   }, [carried, toWallet])
 
   const send = async (confirmed: PayRequest) => {
+    // The page takes the queued payment out once it hears the request.
+    kept.current = false
     const mine = ++attempt.current
     setWaitingSince(undefined)
     setReplied(false)
@@ -202,6 +207,16 @@ export function PaySheet({
     setWaitingSince(Date.now())
     queue.current = queuePayment(() => void send(request))
     queue.current.hear(payment, inFront)
+    if (!holdsNext(payment) || request.method === "createRequestLink") return
+    kept.current = true
+    const { amount } = request.params
+    const tag = "tag" in request.params ? request.params.tag : undefined
+    void engine.request("queueAction", {
+      action: "hold",
+      kind: request.method,
+      amount,
+      ...(tag && { tag }),
+    })
   }
   useEffect(() => {
     if (queue.current?.hear(payment, inFront)) setHeld(true)
@@ -213,7 +228,10 @@ export function PaySheet({
   }
   // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
-    if (queue.current?.cancel() ?? true) onClose()
+    if (!(queue.current?.cancel() ?? true)) return
+    if (kept.current) void engine.request("queueAction", { action: "forget" })
+    kept.current = false
+    onClose()
   }
 
   if (link) {
