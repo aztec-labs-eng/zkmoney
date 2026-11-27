@@ -227,7 +227,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../docs/conventions/package-graph.md).
 2. **Image.** Add an entry to [`packages/backend/images.json`](../../packages/backend/images.json): `dir`, `entry`, `kind` (`service` or `scheduled`), `maxBytes`, and `migrations` plus `migrationsDir` if it has a database.
 3. **Terraform.** In `iac/modules/app-tier/`:
-   - Add `<name>.tf` using `../lib/ecs-service` (HTTP) or `../lib/eventbridge-cron-task` (scheduled). Pick an unused listener rule priority.
+   - Add `<name>.tf` using `../lib/ecs-service`. Pick an unused listener rule priority.
    - For a public HTTP service, add a `../lib/cloudfront-origin` distribution with `web_acl_arn = module.waf_cloudfront.web_acl_arn`, list every header the service reads in `forward_headers`, and add a Route 53 record gated by `publish_dns`.
    - Add the service to `local.secret_services` in `main.tf` and to the `backend_services` output in `outputs.tf`. CI builds and rolls exactly that list.
    - Add an enable flag in `variables.tf`, set it in `iac/zkmoney-app/environment.tf`, and add alarms in `observability.tf`.

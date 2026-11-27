@@ -193,10 +193,8 @@ async function main() {
   logger.log("Running initial JWK sync...")
   const ok = await runOnce(sync)
 
-  // ONE_SHOT contract (iac/modules/eventbridge-cron-task): EventBridge
-  // Scheduler fires a fresh task every hour, so the process must exit after
-  // a single sync — otherwise each fire leaves a resident task behind and
-  // they pile up. Long-lived node-cron mode remains for docker-compose dev.
+  // ONE_SHOT=true exits after one sync, for a scheduler that starts a fresh task per run.
+  // Without it the process stays up and syncs hourly, for docker-compose dev.
   if (process.env.ONE_SHOT === "true") {
     logger.log(`ONE_SHOT=true — exiting after single sync (${ok ? "success" : "failure"})`)
     process.exit(ok ? 0 : 1)

@@ -69,11 +69,6 @@ output "web_wallet_waf_log_group_name" {
   value       = one(module.waf_web_wallet[*].log_group_name)
 }
 
-output "waf_cloudfront_acl_arn" {
-  description = "Deprecated alias for backend_waf_web_acl_arn."
-  value       = one(module.waf_cloudfront[*].web_acl_arn)
-}
-
 output "secret_path_prefixes" {
   description = "Map of service to SSM path prefix containing all of that service's parameters."
   value       = { for k, m in module.secrets : k => m.path_prefix }
