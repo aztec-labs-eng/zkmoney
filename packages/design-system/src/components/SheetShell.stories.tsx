@@ -230,7 +230,7 @@ export const ApproveKey: Story = {
 export const MoveFunds: Story = {
   args: {
     hero: "key",
-    title: "Move your money to your new account",
+    title: "Move money to your new account",
     lead: "Your money moves once your backup is confirmed, in about 25 min.",
     primary: { label: "Approve and pay $0.84", onClick: noop },
     secondary: { label: "Cancel", onClick: noop },
