@@ -1,9 +1,11 @@
 import { useState, type Ref } from "react"
 import {
   backupFundingQuote,
+  savingsTotal,
   untippedFunding,
   type BackupFundingQuote,
   type BalanceView,
+  type SavingsLine,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { FactBox, SheetShell, type SheetAction } from "@obsidion/web-ds"
@@ -20,7 +22,7 @@ import {
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportPaySubmitted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { selectMoving, type MovingPart } from "../../moving"
+import { selectMoving, type MovingPart } from "@obsidion/wallet-features/backupPasskey/moving"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupPayFacts,
@@ -31,6 +33,8 @@ import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScree
 
 /** Main Account's balance once the session knows it. */
 const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)
+const lineCount = (savings: SavingsLine) => savings.lines.length
+const savingsValue = (savings: SavingsLine) => savingsTotal(savings)
 
 /** The charges the fee, in cents, is made of, as the funding's Activity sheet names them. */
 function feeRows({ fees }: BackupFundingQuote, fee: bigint) {
@@ -103,7 +107,8 @@ function PricedMoveFunds({
   const session = useSession()
   const balance = useStore(session.balances.view, mainBalance)
   const hidden = useStore(session.device, (s) => s.hideBalances)
-  const savings = useStore(session.savingsLine)
+  const savingsLines = useStore(session.savingsLine, lineCount)
+  const savings = useStore(session.savingsLine, savingsValue)
   const base = untippedFunding(pay.plan)
   const live = useSpeedChoice(session, {
     active: !busy,
@@ -128,7 +133,12 @@ function PricedMoveFunds({
   const amount = usdFromCents(cost.total)
   const usd = (atomic: bigint | undefined) =>
     atomic === undefined ? undefined : hidden ? HIDDEN_BALANCE : usdAtomicFloor(atomic)
-  const moving = selectMoving(balance, savings, funding, pay.refunds)
+  const moving = selectMoving(
+    balance,
+    { lines: savingsLines, total: savings },
+    funding,
+    pay.refunds,
+  )
   // The whole wait, from paying to the backup installed, at the speed the tip buys.
   const etaSeconds = pay.eta && (proverTip > 0n ? pay.eta.tipped : pay.eta.standard)
   const speed = offer ? (
