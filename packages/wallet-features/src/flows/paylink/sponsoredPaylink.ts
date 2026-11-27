@@ -193,7 +193,14 @@ export interface SponsoredPaylinkDeps {
 /** The deps with the session's wallet, contracts and payer, each ready. */
 export type ReadyPaylinkDeps = Required<SponsoredPaylinkDeps> & Chain
 
-export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<ReadyPaylinkDeps> {
+/** What readying a paylink call waits for: the payer, its token and co-signer, and the chain. */
+type PayerDeps = Pick<SponsoredPaylinkDeps, "account" | "tokenService" | "teeSigner"> & {
+  session: ChainSession & Pick<PaylinkSession, "account" | "token" | "teeSigner">
+}
+
+export async function readyPaylinkDeps<D extends PayerDeps>(
+  deps: D,
+): Promise<D & Chain & Required<Omit<PayerDeps, "session">>> {
   const { session } = deps
   const account = deps.account ?? (session.account && (await session.account.ready()))
   const tokenService = deps.tokenService ?? (session.token && (await session.token.ready()))
@@ -692,7 +699,7 @@ async function linkVoucher(
  * voucher is still a link.
  */
 export async function voucherAvailable(
-  input: SponsoredPaylinkDeps,
+  input: PayerDeps & { session: { page: Pick<Page, "sponsors"> } },
   readAllowance = readClaimFpcAllowance,
 ): Promise<boolean> {
   try {

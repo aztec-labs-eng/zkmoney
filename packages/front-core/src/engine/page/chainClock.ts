@@ -16,8 +16,25 @@ import type { ReadonlyStore } from "../store/store"
  */
 export const CHAIN_POLL_MS = 5000
 
-/** The wallet node's chain seconds, polled while subscribed; undefined until a read lands. */
-export type ChainClock = ReadonlyStore<number | undefined>
+/** The chain's time at the tip, as a subscriber reads it. */
+export interface ChainTime {
+  /** The tip block's timestamp, Unix seconds. */
+  seconds: number
+  /**
+   * How far a block's timestamp leads the device clock when it lands, in seconds. Measured on a block
+   * seen landing, never on the first one a subscription reads, which may have landed a slot ago.
+   */
+  lead: number | undefined
+}
+
+/** The wallet node's chain time, polled while subscribed; undefined until a read lands. */
+export type ChainClock = ReadonlyStore<ChainTime | undefined>
+
+/** The tip's timestamp, Unix seconds. */
+export const chainSeconds = (time: ChainTime | undefined) => time?.seconds
+
+/** How far a landing block's timestamp leads the device clock, once measured. */
+export const chainLead = (time: ChainTime | undefined) => time?.lead
 
 interface Tip {
   block: number
@@ -26,13 +43,18 @@ interface Tip {
 
 /**
  * The page's clock over its wallet's node, so N mounted surfaces cost one poll rather than N. A
- * read waits for the wallet, so a view subscribes once the wallet is built.
+ * read waits for the wallet, so a view subscribes once the wallet is built. `now` is the device
+ * clock the lead is measured against, ms epoch.
  */
 export function chainClock(
   query: QueryFactory,
   wallet: Pick<Service<{ node: AztecNode }>, "ready">,
+  now: () => number,
 ): ChainClock {
-  return subscribedSeconds(nodeTip(query, async (signal) => (await wallet.ready(signal)).node))
+  return subscribedTime(
+    nodeTip(query, async (signal) => (await wallet.ready(signal)).node),
+    now,
+  )
 }
 
 function nodeTip(
@@ -65,21 +87,28 @@ function nodeTip(
 }
 
 /**
- * The tip's seconds once a read lands for the current subscribers. An idle clock may hold any age,
+ * The tip's time once a read lands for the current subscribers. An idle clock may hold any age,
  * and callers withhold time-gated actions on `undefined` rather than acting on it.
  */
-function subscribedSeconds(tip: QueryEntry<Tip>): ReadonlyStore<number | undefined> {
-  return liveStore<number | undefined>(undefined, {
+function subscribedTime(tip: QueryEntry<Tip>, now: () => number): ChainClock {
+  return liveStore<ChainTime | undefined>(undefined, {
     whileSubscribed(set) {
       /** The value held when this subscription's first read began: a failed read keeps it. */
       let held: Tip | undefined
       let landed = false
+      /** What this subscription last showed, so a read of the same time shows the same object. */
+      let time: ChainTime | undefined
       const show = () => {
         const s = tip.get()
         if (s.status === "ready" && s.refreshing && !landed) held = s.value
         if (s.status === "ready" && !s.refreshing && s.value !== held) landed = true
         // A failed read again withholds the kept tip, as a failed first read does.
-        set(landed && s.status === "ready" && s.error === undefined ? s.value.seconds : undefined)
+        if (!landed || s.status !== "ready" || s.error !== undefined) return set(undefined)
+        const { seconds } = s.value
+        // A new time after one this subscription already showed is a block seen landing.
+        if (seconds !== time?.seconds)
+          time = { seconds, lead: time ? seconds - now() / 1000 : undefined }
+        set(time)
       }
       const off = tip.subscribe(show)
       show()
