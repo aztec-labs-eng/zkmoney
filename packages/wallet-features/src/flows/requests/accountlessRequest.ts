@@ -313,6 +313,7 @@ async function mismatchReason(
     )
   const history = await bestEffort(
     "contact.requestMismatch",
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1941
     withTimeout(read(), MISMATCH_REASON_TIMEOUT_MS),
   )
   if (!history) return "unknown"
