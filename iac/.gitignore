@@ -15,6 +15,8 @@ plan.json
 plan.txt
 plan_output.txt
 crash.log
+# The resolver's origin authorizer, zipped by its archive_file at plan time.
+.origin-authorizer.zip
 override.tf
 override.tf.json
 *_override.tf

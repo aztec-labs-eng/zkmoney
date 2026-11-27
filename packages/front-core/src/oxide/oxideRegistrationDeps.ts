@@ -1,31 +1,30 @@
-import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import { predictLegacySIPA, type LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 /**
  * Wiring helpers that assemble the real collaborators the registration session and
  * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
- * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
+ * L1 reads backed by a viem PublicClient + @obsidion/l1-contracts.
  */
 
 import { type Address, type Hex, type PublicClient, zeroAddress } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { type SipaDeployArgs, predictSIPA } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
-  type SipaDeployArgs,
   NamePortalAbi,
   OxideAccountAbi,
   OxideAccountFactoryAbi,
-  getAccountNonce,
-  getAuthKeys,
-  getUserRecord,
-  hasUserRecord,
-  predictAccountAddress,
-  predictSIPA,
+} from "@obsidion/l1-contracts/artifacts.js"
+import { getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
+import { getAuthKeys, predictAccountAddress } from "@obsidion/l1-contracts/account.js"
+import { getUserRecord, hasUserRecord } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import {
   readAccountMetadataRegistry,
   readNameOf,
-  readR1InstallGas,
   readRegistrationController,
   readUserAddress,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/name_registry.js"
+import { readR1InstallGas } from "@obsidion/l1-contracts/registration_controller.js"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
@@ -236,7 +235,10 @@ export function createRegistrationSipaDeriver(deps: {
   publicClient: PublicClient
   env: OxideRegistrationEnv
   tuple: OxideEnvTuple
+  /** The SIPA factory's address predictions; a test passes fakes. */
+  predict?: { legacy: typeof predictLegacySIPA; sipa: typeof predictSIPA }
 }): RegistrationSipaDeriver {
+  const predict = deps.predict ?? { legacy: predictLegacySIPA, sipa: predictSIPA }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
   const forwardingTable = requireNonZeroL1Address(
     deps.tuple.forwardingTable,
@@ -309,8 +311,8 @@ export function createRegistrationSipaDeriver(deps: {
         : { ...common, recoveryCommitment, forwardingTable }
     const sipaAddress =
       "recoveryAddress" in sipaArgs
-        ? await predictLegacySIPA(deps.publicClient, sipaFactory, sipaArgs)
-        : await predictSIPA(
+        ? await predict.legacy(deps.publicClient, sipaFactory, sipaArgs)
+        : await predict.sipa(
             deps.publicClient,
             sipaFactory,
             implementation,

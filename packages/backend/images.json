@@ -14,5 +14,26 @@
     "migrations": "src/db/migrate.ts",
     "maxBytes": 104857600,
     "migrationsDir": "packages/backend/zkmoney-api/src/db/migrations"
+  },
+  "l1-observer": {
+    "dir": "packages/backend/l1-observer",
+    "entry": "dist/handler.js",
+    "dockerfile": "packages/backend/Dockerfile.oxide-periphery",
+    "target": "l1-observer",
+    "maxBytes": 471859200
+  },
+  "oxide-relayer": {
+    "dir": "packages/backend/oxide-relayer",
+    "entry": "dist/bin/oxide-relayer.js",
+    "dockerfile": "packages/backend/Dockerfile.oxide-periphery",
+    "target": "oxide-relayer",
+    "maxBytes": 838860800
+  },
+  "resolver-service": {
+    "dir": "packages/backend/resolver-service",
+    "entry": "dist/main.js",
+    "dockerfile": "packages/backend/Dockerfile.oxide-periphery",
+    "target": "resolver-service",
+    "maxBytes": 838860800
   }
 }

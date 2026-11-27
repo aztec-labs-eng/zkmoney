@@ -212,6 +212,7 @@ const scripts = Object.fromEntries(manifest.publicRootScripts.map((name) => {
   return [name, name === "build-contracts" ? `VERSION=${aztecVersion} ${value}` : value]
 }))
 scripts["build:relayer"] = "node scripts/build-oxide-relayer.mjs"
+scripts["build:resolver"] = "pnpm --filter @obsidion/resolver-service... --filter '!@oxide/*' -r --if-present run build"
 scripts["build:oxide-circuits"] = "scripts/build-oxide-circuits.sh"
 const rootPackage = {
   name: "zkmoney-public",
@@ -247,9 +248,23 @@ const publicPatches = Object.entries(privatePackage.pnpm.patchedDependencies ?? 
   console.log(`Not exporting the ${key} patch: the public install does not reach it`)
   return false
 })
-if (publicPatches.length) {
+// The same for an override scoped to a parent package, such as a pin for a test harness's dependencies: it ships
+// only when the public lockfile holds the parent.
+const lockedNames = new Set(
+  [...lockedPackages].filter((id) => id?.lastIndexOf("@") > 0).map((id) => id.slice(0, id.lastIndexOf("@"))),
+)
+const overrides = Object.entries(privatePackage.pnpm.overrides ?? {})
+const publicOverrides = overrides.filter(([key]) => {
+  if (!key.includes(">")) return true
+  const parent = key.split(">")[0].replace(/(.)@.*$/, "$1")
+  if (lockedNames.has(parent)) return true
+  console.log(`Not exporting the ${key} override: the public install does not reach ${parent}`)
+  return false
+})
+if (publicPatches.length || publicOverrides.length < overrides.length) {
   for (const [, path] of publicPatches) copyFile(repo, path)
-  rootPackage.pnpm.patchedDependencies = Object.fromEntries(publicPatches)
+  if (publicPatches.length) rootPackage.pnpm.patchedDependencies = Object.fromEntries(publicPatches)
+  rootPackage.pnpm.overrides = Object.fromEntries(publicOverrides)
   lockRootPackage()
 }
 

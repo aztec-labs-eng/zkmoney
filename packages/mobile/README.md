@@ -68,13 +68,13 @@ The app makes a transaction's proof natively when its build holds the native pro
 
 3. Build the app again. The page's state then reports `prover: "native"`.
 
-The phone's memory picks the proving mode. A debug build takes a launch argument instead, to try a mode on a simulator. The app must start anew, because it picks the mode once:
+The app proves in normal mode. A debug build takes low memory mode from a launch argument, to try it on a simulator. The app must start anew, because it reads the argument once:
 
 ```sh
 xcrun simctl launch --terminate-running-process booted money.zk.mobile.staging -ZKMProverLowMemory YES
 ```
 
-A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in the mode the phone's memory picks.
+A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in normal mode.
 
 The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deploymentTarget`) and the module's podspec name ([why](../../docs/mobile/README.md#proving)).
 
@@ -130,7 +130,7 @@ After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstrap
 
 ## Build the production version
 
-The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the production build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once it lists the fingerprints of the keys Google Play signs the production app with ([why](../../docs/mobile/android.md#signing-in)).
+The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It signs in only through the phone's passkey sheet, never with a recorded answer ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, `auth.zk.money` names the production build, with the keys Google Play signs it with, since #4284 merged on 2026-11-27 ([why](../../docs/mobile/android.md#signing-in)).
 
 1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment. The node's key is the app's own production gateway key, which the repository secret `MOBILE_PRODUCTION_NODE_API_KEY` holds, separate from the web wallet's:
 
@@ -140,9 +140,10 @@ The production build, `APP_VARIANT=production`, is the one App Store Connect tak
    VITE_CONFIG_EXPECTED_PROFILE_ID=prod-v6
    VITE_PASSKEY_ENVIRONMENT=production
    VITE_NODE_API_KEY=…
+   VITE_L1_RPC_URL=…
    ```
 
-   Git ignores the file. The key ships in the page. The web wallet's production build also takes its L1 RPC from the `WEB_WALLET_L1_RPC_URL` secret. Without `VITE_L1_RPC_URL`, the page reads the profile's.
+   Git ignores the file. The key ships in the page. The L1 RPC must answer for event logs back to the Oxide deployment's first block, as the web wallet's production RPC does. The EAS build reads it from the `MOBILE_PRODUCTION_L1_RPC_URL` secret and refuses to build the production page without it. Without `VITE_L1_RPC_URL`, the page reads the profile's, a public node that answers for the last 9,000 blocks or so, about 30 hours, and refuses older event logs. Every read of older logs then fails, such as the deposit replay's and the registered rail's, and on staging the same kind of node fails the sign-in itself (above).
 
 2. Build the page in that mode and copy it into the production build:
 
@@ -239,7 +240,7 @@ for port in 8080 8083 8545 8081; do adb reverse tcp:$port tcp:$port; done
 
 To inspect the page, open `chrome://inspect` in Chrome on the computer the phone is connected to. Only a debug build allows it. The page's errors are in logcat, under the tag `WalletEngine`, and so is a line for each native proof, in a release build too ([what it says](../../docs/mobile/android.md#proving)).
 
-A debug build takes the proving mode from its launch intent. The app must start anew, because it picks the mode once:
+A debug build takes low memory mode from its launch intent. The app must start anew, so that the activity gets the new intent:
 
 ```sh
 adb shell am start -S -n money.zk.mobile.staging/.MainActivity --ez ZKMProverLowMemory true

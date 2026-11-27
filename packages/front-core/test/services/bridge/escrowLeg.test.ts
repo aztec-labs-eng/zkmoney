@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
   predictAcrossBridgeEscrowAddressLocally,
   predictSwapEscrow,
 } from "@obsidion/sdk"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
-import { AcrossBridgeEscrowFactoryAbi } from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
+import { AcrossBridgeEscrowFactoryAbi } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import {
   escrowHeldToken,
   escrowLeg,

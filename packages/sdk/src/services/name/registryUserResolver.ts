@@ -13,15 +13,14 @@
 
 import { BaseError, ContractFunctionZeroDataError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
+import { AccountMetadataRegistryAbi, NameRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { getBootstrapOwner } from "@obsidion/l1-contracts/account.js"
 import {
-  AccountMetadataRegistryAbi,
-  getBootstrapOwner,
   getUserRecord,
   hasUserRecord,
-  NameRegistryAbi,
-  readUserAddress,
   type K1PointArg,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { readUserAddress } from "@obsidion/l1-contracts/name_registry.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"

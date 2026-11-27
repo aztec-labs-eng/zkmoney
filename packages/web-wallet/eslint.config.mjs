@@ -28,12 +28,11 @@ export default migrated({
     // ZKM-1942
     "src/ui/paylink/ClaimProgressModal.tsx",
     "src/ui/paylink/LinkRecoverModal.tsx",
-    "src/ui/paylink/LinkViewScreen.tsx",
+    "src/ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
     "src/ui/paylink/PaylinkInfoModal.tsx",
     "src/ui/paylink/PaylinkVisitorScreen.tsx",
     // ZKM-1943
     "src/ui/contacts/ConnectPendingNotice.tsx",
-    "src/ui/contacts/ConnectReceiveScreen.tsx",
     "src/ui/contacts/PayAmountForm.tsx",
     "src/ui/contacts/PayConfirmForm.tsx",
     "src/ui/contacts/PayWorking.tsx",

@@ -10,7 +10,7 @@ import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 
-import { TestCertManagerAbi, TestCertManagerBytecode } from "@oxide/l1-contracts"
+import { TestCertManagerAbi, TestCertManagerBytecode } from "@oxide/l1-contracts/artifacts.js"
 
 import type { Hex } from "viem"
 

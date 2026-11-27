@@ -1,7 +1,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { DepositSubsidyAbi, OperationExecutorAbi } from "@oxide/l1-contracts"
-import { LegacyOperationExecutorAbi } from "@oxide/l1-contracts/legacy_operation_executor.js"
-import { readUsdPerEth, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { DepositSubsidyAbi, OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { LegacyOperationExecutorAbi } from "@obsidion/l1-contracts/legacy_operation_executor.js"
+import { readUsdPerEth, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
@@ -9,8 +9,8 @@ import {
   readOperationExecutorVersion,
   relayerGasCost,
   simulateL1Operation,
-} from "@oxide/oxide-client/l1_operation_quote.js"
-import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
+import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { decodeFunctionResult, numberToHex, type Address, type Hex, type PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
 import {

@@ -33,7 +33,7 @@ function seed(target: ResolvedTarget): void {
   const selected = entries.filter(
     (entry) =>
       (entry.tiers.includes("dev") || entry.tiers.includes("playground")) &&
-      !/^(oidc-jwk-cron|zkmoney-api)\/|^web-wallet\/ZKMONEY_METRICS_KEY$/.test(entry.path),
+      !/^(oidc-jwk-cron|zkmoney-api|oxide-periphery)\/|^web-wallet\/ZKMONEY_METRICS_KEY$/.test(entry.path),
   )
   const defaults = parameters(target, "/obsidion/plyg/defaults/")
   const current = parameters(target, `${target.ssmPrefix}/`)

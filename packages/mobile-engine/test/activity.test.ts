@@ -1,13 +1,13 @@
-import {
-  DEPOSIT_PHASE_COPY,
-  type ContactRow,
-  type FeedItem,
-  type PaylinkRecord,
-  type PaymentRequest,
-  type SipaDeposit,
-  type TokenTransaction,
+import type {
+  ContactRow,
+  FeedItem,
+  PaylinkRecord,
+  PaymentRequest,
+  SipaDeposit,
+  TokenTransaction,
 } from "@obsidion/front-core/headless"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { describe, expect, it } from "vitest"
@@ -19,7 +19,7 @@ const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
-/** The title front-core's row view gives a link this account made. */
+/** The name wallet-features gives the row of a link this account sent. */
 const SENT_LINK = "Sent via paylink"
 
 const transfer = (direction: "in" | "out", tx: Partial<TokenTransaction>, over = {}): FeedItem => ({
@@ -69,8 +69,8 @@ const link = (canShare: boolean): FeedItem => ({
   funding: "settled",
   amount: { atomic: 3n * DAI, decimals: 18 },
   view: {
-    title: SENT_LINK,
-    statusLabel: canShare ? "Unclaimed" : "Claimed",
+    kind: "sent",
+    state: canShare ? "awaitingClaim" : "claimed",
     canShare,
     recovery: null,
     recovering: null,

@@ -1091,22 +1091,25 @@ export function openSignupFlow<P extends CreateTypes>(
   }
 
   /**
-   * Saves the identity, then enters. A `live` signup reports its completion once. A failed save
-   * keeps the screen, and only its retry enters.
+   * Saves the identity, then enters. A `live` signup reports its completion once, resumed unless
+   * this screen's own ceremony created the account. A failed save keeps the screen, and only its
+   * retry enters.
    */
   const enter = async (tag: string, live: boolean): Promise<void> => {
-    const { oxideAccount, address: keysAddress } = s()
+    const { oxideAccount, address: keysAddress, created } = s()
     const pinned = oxideAccount
       ? latestRegistration(loadedRegistrations(session.registrations), oxideAccount)
       : null
     const rec = live ? pinned : record()
     const address = (live ? keysAddress : undefined) ?? record()?.l2Address
     if (!address) return
+    const createdHere = created === address
     if (live && !completed) {
       completed = true
       io.fireOnboarding("onboarding_completed", {
         total_duration_ms: Math.round(session.page.now() - startedAt),
         named: !!tag,
+        resumed: !createdHere,
       })
     }
     const confirmed = rec?.phase === "confirmed"
@@ -1127,7 +1130,7 @@ export function openSignupFlow<P extends CreateTypes>(
     }
     dispatch({ type: "entry", failed: false })
     // An account created here is new on this version: nothing older to upgrade.
-    if (s().created === address) markNewAccountHere(deps.session.page, address)
+    if (createdHere) markNewAccountHere(deps.session.page, address)
     if (confirmed) signup.clearGrant(tag)
     // A deposit cannot recreate missing passkey metadata: the account is recovered on /enter.
     if (

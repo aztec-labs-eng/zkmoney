@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
-import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
-} from "@oxide/oxide-client/l1_operation_quote.js"
-import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
-import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { decodeFunctionData, hexToBytes, parseGwei } from "viem"
 import type { Address, Hex, PublicClient, StateOverride } from "viem"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"

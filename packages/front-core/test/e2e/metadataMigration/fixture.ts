@@ -2,26 +2,29 @@ import { createHash } from "node:crypto"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import { CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
 import {
-  CANONICAL_ENTRY_POINT_V08,
   claimName,
-  deployAccount,
-  deployDepositSubsidy,
-  deployOperationExecutor,
-  encodeAddAuthKey,
-  EntryPointAbi,
-  TestERC20Abi,
-  TestERC20Bytecode,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-  setUserRecord,
   signDomainAuth,
   updateRegistrationController,
+} from "@obsidion/l1-contracts/name_registry.js"
+import { deployAccount, encodeAddAuthKey } from "@obsidion/l1-contracts/account.js"
+import {
+  deployDepositSubsidy,
+  deployOperationExecutor,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import {
+  EntryPointAbi,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   MigrationSubsidyAbi,
-  OxidePortalAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
+import { TestERC20Abi, TestERC20Bytecode, OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import {
+  setUserRecord,
   type UserRecordArg,
-} from "@oxide/l1-contracts"
-import { deployMigrationExecutor } from "@oxide/l1-contracts/deploy/deploy_migration_executor.js"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
 import type { MetadataDestination } from "@obsidion/sdk"
 import { createWalletClient, http, keccak256, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"

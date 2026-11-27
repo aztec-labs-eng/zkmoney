@@ -1,0 +1,22 @@
+import { createRequire } from "node:module"
+import { defineConfig } from "vitest/config"
+
+// Each suite starts its own anvil and Aztec node, so the files run one at a time. The setup file is Oxide's L1 fee
+// setting. Upstream's e2e fixtures read the global `expect`. The workspace never builds bcrypto's native binding (the
+// root's `neverBuiltDependencies`), so upstream's p2p stack, which loads bcrypto, takes its JavaScript backend.
+export default defineConfig({
+  resolve: { conditions: ["source"] },
+  ssr: { resolve: { conditions: ["source"] } },
+  test: {
+    include: ["src/**/*.test.ts"],
+    environment: "node",
+    env: { NODE_BACKEND: "js" },
+    globals: true,
+    fileParallelism: false,
+    testTimeout: 300_000,
+    hookTimeout: 300_000,
+    setupFiles: [
+      createRequire(import.meta.url).resolve("@oxide/end-to-end/dest/src/test_utils/l1_fee_env.js"),
+    ],
+  },
+})
