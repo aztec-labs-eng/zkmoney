@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
+import { Announced } from "./Announced"
 import { Icon } from "./Icon"
 import { Qr } from "./Qr"
 import { Text } from "./Text"
@@ -11,7 +12,7 @@ export interface QrCardProps {
   value?: string
   /** A spinner in the tile's place, while the code is about to change. */
   busy?: boolean
-  /** The code no longer works: it dims, and the title says so in red. */
+  /** The code no longer works: it dims, and the title says so in red and to VoiceOver. */
   failed?: boolean
   /** What VoiceOver calls the code. */
   label: string
@@ -40,9 +41,15 @@ export function QrCard({ value, busy, failed, label, title, lead, action, footer
         <View style={styles.text}>
           <View style={styles.title}>
             {failed && <Icon name="alert" size={16} color={color.bad} />}
-            <Text variant="heading" tone={failed ? "bad" : "primary"} align="center">
-              {title}
-            </Text>
+            {failed ? (
+              <Announced variant="heading" tone="bad" align="center">
+                {title}
+              </Announced>
+            ) : (
+              <Text variant="heading" align="center">
+                {title}
+              </Text>
+            )}
           </View>
           <Text tone="secondary" align="center">
             {lead}
