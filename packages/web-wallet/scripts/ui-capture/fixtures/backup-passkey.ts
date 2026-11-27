@@ -392,6 +392,17 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER, entry: TIP_SHORT }),
   },
+  // A2 over an open paylink the add takes back.
+  "intro-links": {
+    screen: "intro",
+    keys: [SIGN_UP],
+    input: start({
+      start: "intro",
+      release: RELEASE,
+      offer: CAPTURE_OFFER,
+      entry: entry({ facts: { ...FACTS, links: 1 } }),
+    }),
+  },
   // A2 while the add's cost and time are still read.
   "intro-reading": {
     screen: "intro",
