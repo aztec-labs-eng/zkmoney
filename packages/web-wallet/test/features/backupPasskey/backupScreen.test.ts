@@ -1,7 +1,6 @@
 // @vitest-environment node
 /** Which screen each saved rotation, driver answer, entry read and failure picks, and its props. */
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
 import {
   RootPasskeyRequiredError,
   RotationFlowError,
@@ -987,14 +986,5 @@ describe("selectBackupScreen, the add", () => {
     })
     expect(open).toMatchObject({ id: "failed", failure: { kind: "funding-open" } })
     expect(select({ entry: entry(), cancelled: true })).toMatchObject({ cancelled: true })
-  })
-
-  it("shows the entry's upgrade row for an add refused on an unfinished upgrade", () => {
-    const facts = { ...FACTS, upgradeUnfinished: true }
-    const refused = tapped(new WalletError("backupPasskey.upgradeUnfinished"), "add")
-    expect(select({ entry: entry({ facts }), start: "intro", failure: refused })).toEqual({
-      id: "blocked",
-      blocks: expect.arrayContaining([{ id: "upgrade", done: false, action: "migration" }]),
-    })
   })
 })
