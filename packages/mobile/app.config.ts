@@ -31,6 +31,8 @@ const now = new Date()
 const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
+  // A wallet sends the user back here after they approve. Each variant has its own.
+  scheme: bundleIdentifier,
   owner: "zkmoney",
   extra: { eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" } },
   version: "0.0.1",
@@ -49,6 +51,19 @@ const config: ExpoConfig = {
       CFBundleURLTypes: [],
       // The words under iOS's question the first time the app asks for Face ID.
       NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+      // The wallets Connect wallet can tell are installed.
+      LSApplicationQueriesSchemes: [
+        "metamask",
+        "rainbow",
+        "trust",
+        "uniswap",
+        "cbwallet",
+        "zerion",
+        "rabby",
+        "okex",
+        "ledgerlive",
+        "safe",
+      ],
     },
     privacyManifests: {
       NSPrivacyTracking: false,

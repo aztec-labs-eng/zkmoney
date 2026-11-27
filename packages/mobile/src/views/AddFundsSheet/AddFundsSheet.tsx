@@ -1,5 +1,5 @@
 import type { DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ScrollView, StyleSheet, View } from "react-native"
 import {
   ChainIcon,
@@ -50,6 +50,8 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
   const [choosing, setChoosing] = useState(false)
   const [query, setQuery] = useState("")
   const [searching, setSearching] = useState(false)
+  // iOS presents the wallet picker only once this sheet has gone.
+  const connecting = useRef(false)
   useEffect(() => {
     let current = true
     void engine.request("depositTokens", null).then((reply) => {
@@ -69,11 +71,25 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
     setChoosing(false)
   }
   return (
-    <Sheet onClose={onClose}>
-      <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
-      {CONNECT_WALLET && onConnectWallet && (
-        <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
-      )}
+    <Sheet onClose={onClose} onDismissed={() => connecting.current && onConnectWallet?.()}>
+      <SheetHead
+        title={copy.title}
+        onBack={onBack}
+        onClose={onClose}
+        action={
+          CONNECT_WALLET &&
+          onConnectWallet && (
+            <Chip
+              label={copy.connectWallet}
+              active={false}
+              onPress={() => {
+                connecting.current = true
+                onClose()
+              }}
+            />
+          )
+        }
+      />
       <View style={styles.group}>
         <GroupLabel>{copy.network}</GroupLabel>
         <ListRow leading={<ChainIcon chain={network} size={40} />} accessibilityLabel={name}>

@@ -50,6 +50,7 @@ import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
+import { useAppKit } from "@reown/appkit-react-native"
 
 interface Props {
   engine: EngineClient
@@ -85,6 +86,7 @@ function useTick(on: boolean) {
  */
 export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const connectWallet = useAppKit()
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
@@ -346,6 +348,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         setDepositToken(token)
         open("deposit")
       }}
+      onConnectWallet={() => void connectWallet.open()}
       onBack={() => setReceiving("whom")}
       onClose={() => setReceiving(undefined)}
     />
