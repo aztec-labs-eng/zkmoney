@@ -55,7 +55,7 @@ class WalletEngineModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onStores")
+    Events("onState", "onStores", "onL1Request")
 
     /** Starts the page if it is not running. Resolves with the page's last state, as JSON, or null. */
     AsyncFunction("start") Coroutine { ->
@@ -64,8 +64,14 @@ class WalletEngineModule : Module() {
         appContext.currentActivity?.let(host::attach)
         host.onState = { json -> sendEvent("onState", bundleOf("state" to json)) }
         host.onStores = { json -> sendEvent("onStores", bundleOf("values" to json)) }
+        host.onL1 = { id, json -> sendEvent("onL1Request", bundleOf("id" to id, "body" to json)) }
         host.state
       }
+    }
+
+    /** The wallet's reply to the page's request `id`, as JSON. */
+    AsyncFunction("answerL1") Coroutine { id: Int, reply: String ->
+      withContext(Dispatchers.Main) { started().answerL1(id, reply) }
     }
 
     AsyncFunction("request") Coroutine { method: String, params: String ->

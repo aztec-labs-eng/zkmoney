@@ -3,6 +3,8 @@ import { requireNativeModule, type NativeModule } from "expo"
 type Events = {
   /** The wallet page's state, as JSON; null when iOS ended the page's process. */
   onState(event: { state: string | null }): void
+  /** A request the page sends to the wallet the app connected: `{ method, params }` as JSON. */
+  onL1Request(event: { id: number; body: string }): void
 }
 
 /** The hidden web view that runs the wallet page. Text crosses it as JSON. */
@@ -22,6 +24,8 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * creates none.
    */
   requestCreating(method: string, params: string): Promise<string>
+  /** The wallet's reply to the page's request `id`: `{ result }` or `{ error }` as JSON. */
+  answerL1(id: number, reply: string): Promise<void>
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**

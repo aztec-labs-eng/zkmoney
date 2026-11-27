@@ -115,6 +115,11 @@ internal class EngineHost(activity: Activity) {
   var onState: (String?) -> Unit = {}
   /** Hears each batch of Store values the app subscribed to, as JSON text. */
   var onStores: (String) -> Unit = {}
+  /** Hears each request the page sends to the wallet the app connected, by its id, as JSON text. */
+  var onL1: (Int, String) -> Unit = { _, _ -> }
+  /** The page's wallet requests that wait for the app's answer, by id. */
+  private val l1Replies = mutableMapOf<Int, (Any?, String?) -> Unit>()
+  private var lastL1 = 0
   /** The last state the page posted, for an app that starts listening after it. */
   var state: String? = null
     private set
@@ -279,6 +284,11 @@ internal class EngineHost(activity: Activity) {
       kind == "read" && text != null -> respond(answer) {
         creator.read(text, activity, activity.applicationContext)
       }
+      kind == "l1" && text != null -> {
+        lastL1 += 1
+        l1Replies[lastL1] = answer
+        onL1(lastL1, text)
+      }
       kind == "storeKey" -> runCatching { storeKey.read() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be read") }
@@ -298,6 +308,11 @@ internal class EngineHost(activity: Activity) {
       }
       else -> answer(null, "unknown message")
     }
+  }
+
+  /** Answers the page's wallet request `id` with the wallet's reply, as JSON text. */
+  fun answerL1(id: Int, reply: String) {
+    l1Replies.remove(id)?.invoke(reply, null)
   }
 
   /** Replies with what `work` gives, or with why it failed. */
@@ -358,6 +373,8 @@ internal class EngineHost(activity: Activity) {
     signer.credential = null
     lifecycle.pageReplaced()
     for (reply in replies.values) reply.completeExceptionally(notLoaded())
+    // A page that went away waits for no wallet.
+    l1Replies.clear()
   }
 
   /**

@@ -9,7 +9,7 @@ public final class WalletEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onStores")
+    Events("onState", "onStores", "onL1Request")
 
     /// Starts the page if it is not running. Resolves with the page's last state, as JSON, or nil.
     AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
@@ -18,6 +18,9 @@ public final class WalletEngineModule: Module {
       if let window { host.attach(to: window) }
       host.onState = { [weak self] json in self?.sendEvent("onState", ["state": json]) }
       host.onStores = { [weak self] json in self?.sendEvent("onStores", ["values": json]) }
+      host.onL1 = { [weak self] id, json in
+        self?.sendEvent("onL1Request", ["id": id, "body": json])
+      }
       return host.state
     }
 
@@ -77,6 +80,11 @@ public final class WalletEngineModule: Module {
       // follows opens with it.
       if Self.accepted(reply), let created { host.signer.credential = created }
       return reply
+    }
+
+    /// The wallet's reply to the page's request `id`, as JSON.
+    AsyncFunction("answerL1") { @MainActor (id: Int, reply: String) throws in
+      try Self.started().answerL1(id, reply)
     }
 
     /// The bundled page's passkey domain, nil when it names none.

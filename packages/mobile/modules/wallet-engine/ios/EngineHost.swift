@@ -15,6 +15,11 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   var onState: (String?) -> Void = { _ in }
   /// Hears each batch of Store values the app subscribed to, as JSON text.
   var onStores: (String) -> Void = { _ in }
+  /// Hears each request the page sends to the wallet the app connected, by its id, as JSON text.
+  var onL1: (Int, String) -> Void = { _, _ in }
+  /// The page's wallet requests that wait for the app's answer, by id.
+  private var l1Replies: [Int: @MainActor @Sendable (Any?, String?) -> Void] = [:]
+  private var lastL1 = 0
   /// The last state the page posted, for an app that starts listening after it.
   private(set) var state: String?
   /// The page has put its entry on `window` since it last loaded: it posts its first state right
@@ -180,6 +185,10 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
     case ("read", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
+    case ("l1", let json?):
+      lastL1 += 1
+      l1Replies[lastL1] = replyHandler
+      onL1(lastL1, json)
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
     case ("forgetStoreKey", _):
@@ -211,6 +220,18 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     default:
       replyHandler(nil, "unknown message")
     }
+  }
+
+  /// Answers the page's wallet request `id` with the wallet's reply, as JSON text.
+  func answerL1(_ id: Int, _ reply: String) {
+    l1Replies.removeValue(forKey: id)?(reply, nil)
+  }
+
+  /// A page that went away waits for no wallet.
+  private func dropL1() {
+    let replies = l1Replies
+    l1Replies = [:]
+    for reply in replies.values { reply(nil, "the wallet page was replaced") }
   }
 
   /// Replies with what `work` gives, or with why it failed.
@@ -246,12 +267,14 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
     loaded = false
     signer.credential = nil
+    dropL1()
     lifecycle.pageReplaced()
   }
 
   /// iOS kills a web view's process under memory pressure; the page boots again on its saved data.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     loaded = false
+    dropL1()
     lifecycle.pageReplaced()
     state = nil
     onState(nil)
