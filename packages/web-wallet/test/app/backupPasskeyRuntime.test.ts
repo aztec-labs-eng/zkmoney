@@ -5,6 +5,7 @@ import {
   deriveBootstrapKey,
   fixed,
   fundingLocalId,
+  memoryStore,
   persistedRotation,
   RootPasskeyRequiredError,
   type Session,
@@ -37,6 +38,7 @@ import {
 } from "../support/backupAdd"
 import catalogCopy from "../../src/errors/catalog.copy"
 import type { BackupFlowReads } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
@@ -272,7 +274,7 @@ describe("buildBackupAddDeps", () => {
       session,
       owner: OWNER,
       choice: "phone",
-      upgrade: "none",
+      upgrade: memoryStore<UpgradeStatus>({ state: "none", registration: false }),
     })
     expect(picked.owner).toBe(OWNER)
     expect(picked.store).toBe(rotations)
@@ -292,7 +294,7 @@ describe("buildBackupAddDeps", () => {
     const unpicked = await buildBackupAddDeps({
       session: sessionWith(rotations, wallet),
       owner: OWNER,
-      upgrade: "none",
+      upgrade: memoryStore<UpgradeStatus>({ state: "none", registration: false }),
     })
     await unpicked.create(save)
     expect(seen[1]).toEqual({
@@ -301,6 +303,25 @@ describe("buildBackupAddDeps", () => {
       userName: "0xabab…abab",
       observe: expect.any(Function),
     })
+  })
+
+  it("reads where the upgrade stands when the add starts, not when its deps were built", async () => {
+    Object.assign(h.auth, {
+      sessionKeys: async () => ({
+        secretKey: { toBuffer: () => Buffer.alloc(32, 7) },
+        authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] },
+      }),
+    })
+    const wallet = { createObsidionAccount: async () => ({}) } as unknown as ObsidionWallet
+    const upgrade = memoryStore<UpgradeStatus>({ state: "none", registration: false })
+    const deps = await buildBackupAddDeps({
+      session: sessionWith(testRotations(), wallet),
+      owner: OWNER,
+      upgrade,
+    })
+    expect(deps.upgradeUnfinished()).toBe(false)
+    upgrade.set({ state: "running", registration: false })
+    expect(deps.upgradeUnfinished()).toBe(true)
   })
 })
 
