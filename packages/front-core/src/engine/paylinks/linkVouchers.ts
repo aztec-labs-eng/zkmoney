@@ -1,5 +1,5 @@
-import { withTimeout } from "../../utils/withTimeout"
 import type { Query, QueryEntry, QueryFactory } from "../runtime/query"
+import { within } from "../runtime/runtime"
 
 /**
  * The sponsored transactions a link's escrow still holds, read through `read` with the note's token
@@ -11,8 +11,8 @@ export function linkVouchers(
   read: (fragment: string, tokenAddress: string | undefined) => Promise<number>,
 ): Query<[fragment: string, tokenAddress: string | undefined, deadlineMs: number], number> {
   return query("linkVoucherUses", {
-    load: (fragment, tokenAddress, deadlineMs) =>
-      withTimeout(read(fragment, tokenAddress), deadlineMs),
+    load: (fragment, tokenAddress, deadlineMs, signal) =>
+      within(read(fragment, tokenAddress), "link voucher read", { ms: deadlineMs, signal }),
     stale: 0,
   })
 }
