@@ -158,10 +158,16 @@ export function openReceiveFlow(
         unwatch = next ? watch(next) : () => {}
       }
       const settled = debounced(typed, SETTLE_MS, { from: undefined })
+      /** A form typed back to the settled one gets no new settled key, so it is minted at once. */
+      const submitSettled = () => {
+        const { key } = settled.get()
+        if (key === typed.get()) submit(key)
+      }
       const stops = [
         visits.visit.subscribe(follow),
         screen.subscribe(follow),
-        settled.subscribe(() => submit(settled.get().key)),
+        settled.subscribe(submitSettled),
+        typed.subscribe(submitSettled),
         () => unwatch(),
       ]
       signal.addEventListener("abort", () => stops.forEach((stop) => stop()))

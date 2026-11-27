@@ -85,6 +85,27 @@ it("marks a form the code didn't take, until a later form is minted", async () =
   expect(shown()).toMatchObject({ failed: false, amount: "6", code: { amount: 6 } })
 })
 
+it("mints a form the code didn't take again at once when it is typed back to", async () => {
+  const work = receiveWork([at(6)])
+  const { flow, shown } = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  const mint = work.deps.mint
+  work.deps.mint = () => {
+    work.deps.mint = mint
+    return Promise.reject(new Error("node down"))
+  }
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({ failed: true, code: { amount: 0 } })
+  flow.setAmount("50")
+  await vi.advanceTimersByTimeAsync(100)
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown()).toMatchObject({ failed: false, code: { amount: 5 } })
+  await vi.advanceTimersByTimeAsync(800)
+  expect(work.minted).toHaveLength(2)
+})
+
 it("shows a deposit's receipt with the next code at once, and watches only a code on show", async () => {
   const work = receiveWork([at(3), at(4)])
   const screen = receiveScreen(work)
