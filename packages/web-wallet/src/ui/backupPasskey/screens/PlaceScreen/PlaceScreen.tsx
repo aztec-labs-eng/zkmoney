@@ -1,36 +1,16 @@
 import { useId } from "react"
-import {
-  BACKUP_ADD_SHEET_COPY,
-  windowsHelloBackupWarning,
-  type BackupAddOption,
-} from "@obsidion/passkey-web"
-import { ChoiceCard, HelpHint, SheetLink, SheetShell } from "@obsidion/web-ds"
+import { BACKUP_ADD_SHEET_COPY, windowsHelloBackupWarning } from "@obsidion/passkey-web"
+import { ChoiceCard, SheetLink, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { PASSKEYS_DOCS_URL } from "../../../../lib/links"
 import { useSession } from "../../../../session/session"
-import { StepsNote } from "../../../identity/PhoneSteps"
+import { KeyWarningLine, StepsNote } from "../../../identity/PhoneSteps"
 import { reportPlaceChosen } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/PlaceScreen/PlaceScreen.copy"
 import styles from "./PlaceScreen.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY
-
-/** Beside an option's title, if it can reach a key: what a key keeps. */
-function keyHint({ keyWarning }: BackupAddOption) {
-  if (!keyWarning) return undefined
-  return (
-    <HelpHint
-      label={keyWarning.label}
-      title={keyWarning.label}
-      icon="question-circle"
-      testId="backup-add-key-warning"
-    >
-      <span>{keyWarning.note}</span>
-      {keyWarning.models && <span>{keyWarning.models}</span>}
-    </HelpHint>
-  )
-}
 
 /** A3: where the backup lives, another device first, and the button that creates it there. */
 export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
@@ -80,7 +60,6 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
             label={o.label}
             description={o.description ?? managerLine}
             {...(o.badge && { badge: picker[o.badge] })}
-            hint={keyHint(o)}
             disabled={busy}
           />
         ))}
@@ -91,11 +70,21 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
           href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`}
         />
       )}
-      {advice.length > 0 && (
-        <div className="ww-phone-steps__advice" data-testid="backup-add-advice">
-          {advice.map((text) => (
-            <StepsNote key={text}>{text}</StepsNote>
-          ))}
+      {(advice.length > 0 || option?.keyWarning) && (
+        <div className="ww-phone-steps__advice">
+          {/* The key warning sits outside, so opening its tip is not read as new advice. */}
+          <div
+            className="ww-phone-steps__advice"
+            aria-live="polite"
+            data-testid="backup-add-advice"
+          >
+            {advice.map((text) => (
+              <StepsNote key={text}>{text}</StepsNote>
+            ))}
+          </div>
+          {option?.keyWarning && (
+            <KeyWarningLine warning={option.keyWarning} testId="backup-add-key-warning" />
+          )}
         </div>
       )}
     </SheetShell>
