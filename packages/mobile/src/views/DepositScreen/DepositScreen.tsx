@@ -38,7 +38,11 @@ function Step({ state, title, line }: { state: StepState; title: string; line?: 
       {state === "now" ? (
         <GradientSpinner size={24} />
       ) : (
-        <Disc icon={state === "done" ? "check" : undefined} tone={state === "done" ? "brand" : "control"} size={24} />
+        <Disc
+          icon={state === "done" ? "check" : undefined}
+          tone={state === "done" ? "brand" : "control"}
+          size={24}
+        />
       )}
       <View style={styles.stepText}>
         <Text variant="label" tone={state === "next" ? "muted" : "primary"}>

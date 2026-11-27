@@ -16,13 +16,30 @@ export const copy = {
   youGet: "You’ll get",
   youGot: "You got",
   view: {
-    copy: { title: "Send {symbol} on Ethereum", lead: "Use any wallet or exchange. We’ll let you know when it arrives." },
-    waiting: { title: "Waiting for your {symbol}", lead: "You can leave this page. We’ll let you know when it arrives." },
-    arriving: { title: "Your {symbol} is on its way", lead: "It’ll be in your wallet in about {minutes} min." },
+    copy: {
+      title: "Send {symbol} on Ethereum",
+      lead: "Use any wallet or exchange. We’ll let you know when it arrives.",
+    },
+    waiting: {
+      title: "Waiting for your {symbol}",
+      lead: "You can leave this page. We’ll let you know when it arrives.",
+    },
+    arriving: {
+      title: "Your {symbol} is on its way",
+      lead: "It’ll be in your wallet in about {minutes} min.",
+    },
     added: { title: "{credited} added", lead: "It’s in your wallet and ready to use." },
-    stuck: { title: "Your {symbol} didn’t arrive", lead: "Something stopped it on its way to your wallet." },
+    stuck: {
+      title: "Your {symbol} didn’t arrive",
+      lead: "Something stopped it on its way to your wallet.",
+    },
   },
   /** Before the sweep names the figure. */
   addedNoFigure: "Funds added",
-  steps: { received: "Received on Ethereum", moving: "Moving it to zk.money", moved: "Moved to zk.money", inWallet: "In your wallet" },
+  steps: {
+    received: "Received on Ethereum",
+    moving: "Moving it to zk.money",
+    moved: "Moved to zk.money",
+    inWallet: "In your wallet",
+  },
 }
