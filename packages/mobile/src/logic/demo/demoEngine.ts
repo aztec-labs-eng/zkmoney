@@ -301,6 +301,8 @@ export function createDemoEngineClient(
       max: "$5,000",
       minutes: 7,
     }),
+    // Its deposits never arrive, so none is stuck.
+    recoverDeposit: async () => refused(),
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
   }

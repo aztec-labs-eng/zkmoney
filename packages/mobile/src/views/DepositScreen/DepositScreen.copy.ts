@@ -1,4 +1,9 @@
-/** `{symbol}` is a token's symbol, `{minutes}` whole minutes, `{sent}` and `{credited}` figures. */
+import exit from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+
+/**
+ * `{symbol}` is a token's symbol, `{minutes}` whole minutes, `{sent}`, `{credited}` and `{amount}`
+ * figures, `{target}` where a recovery sent the funds.
+ */
 export const copy = {
   title: "Add money",
   back: "Back",
@@ -35,6 +40,16 @@ export const copy = {
       title: "Your {symbol} didn’t arrive",
       lead: "Something stopped it on its way to your wallet.",
     },
+    recovering: { title: exit.title.recover, lead: exit.stage.confirming },
+    recovered: { title: exit.title.recovered, lead: exit.done.recovered },
+  },
+  /** The stuck deposit's way back out, in the web wallet's words. */
+  exit: {
+    connect: exit.connect,
+    /** `{address}` is the connected wallet's. */
+    recoverTo: exit.recoverTo,
+    approve: exit.stage.recover.signing,
+    yourWallet: exit.done.yourWallet,
   },
   /** Before the sweep names the figure. */
   addedNoFigure: "Funds added",

@@ -255,6 +255,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setPerson(undefined)
     setShown(ROWS_PER_PAGE)
   }, [])
+  /** Where the wallet picker goes once a wallet connects: back to Add money, or to the page under it. */
+  const [afterWallet, setAfterWallet] = useState<"addFunds">()
+  const connectWallet = (back?: "addFunds") => {
+    setAfterWallet(back)
+    setReceiving("wallet")
+  }
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
@@ -355,14 +361,14 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
             open("deposit")
           }}
           wallet={wallet}
-          onConnectWallet={() => setReceiving("wallet")}
+          onConnectWallet={() => connectWallet("addFunds")}
           onBack={() => setReceiving("whom")}
           onClose={() => setReceiving(undefined)}
         />
       ) : (
         <WalletPickerSheet
-          onConnected={() => setReceiving("addFunds")}
-          onBack={() => setReceiving("addFunds")}
+          onConnected={() => setReceiving(afterWallet)}
+          onBack={() => setReceiving(afterWallet)}
           onClose={() => setReceiving(undefined)}
         />
       )}
@@ -505,6 +511,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
+                  wallet={wallet?.address}
+                  onConnectWallet={() => connectWallet()}
                   onBack={() => open("wallet")}
                 />
               )}
