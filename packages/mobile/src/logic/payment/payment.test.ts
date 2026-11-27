@@ -24,6 +24,7 @@ import {
   paymentRow,
   paymentSince,
   queuePayment,
+  retryOf,
   SENT_NOTE_MS,
   shownLink,
   sheetBeat,
@@ -351,6 +352,18 @@ test("Wallet's notice says a queued payment a restart dropped, a send's or a pay
   assert.deepEqual(droppedNotice({ kind: "createPaylink", amount: "12.5" }), {
     amount: "$12.50",
     kind: "dropped",
+  })
+})
+
+test("Try again opens the pay sheet to the same payee with the same amount", () => {
+  assert.deepEqual(retryOf({ amount: "25", tag: "leo" }), {
+    kind: "tag",
+    tag: "leo",
+    amount: "25",
+  })
+  assert.deepEqual(retryOf({ amount: "12.5" }), {
+    kind: "link",
+    amount: "12.5",
   })
 })
 

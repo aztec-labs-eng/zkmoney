@@ -6,6 +6,7 @@ import { fill, sentences } from "../../logic/fill/fill"
 import {
   droppedNotice,
   paymentNotice,
+  retryOf,
   SENT_NOTE_MS,
   type EnginePayment,
   type PaymentNotice as Said,
@@ -35,13 +36,24 @@ export function PaymentNotice({ payment, dropped, activity, paused, onRetry }: P
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
   return (
     <>
-      <Tile notice={paymentNotice(payment, activity, paused, now)} onRetry={onRetry} />
-      <Tile notice={droppedNotice(dropped)} onRetry={onRetry} />
+      <Tile
+        notice={paymentNotice(payment, activity, paused, now)}
+        retry={payment && retryOf(payment)}
+        onRetry={onRetry}
+      />
+      <Tile notice={droppedNotice(dropped)} retry={dropped && retryOf(dropped)} onRetry={onRetry} />
     </>
   )
 }
 
-function Tile({ notice, onRetry }: { notice: Said | undefined; onRetry(to: PayTo): void }) {
+interface TileProps {
+  notice: Said | undefined
+  /** Where Try again opens the pay sheet, for the payment the notice is on. */
+  retry: PayTo | undefined
+  onRetry(to: PayTo): void
+}
+
+function Tile({ notice, retry, onRetry }: TileProps) {
   const words = notice && wordsOf(notice)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
@@ -64,9 +76,7 @@ function Tile({ notice, onRetry }: { notice: Said | undefined; onRetry(to: PayTo
           <Button
             buttonStyle="secondary"
             title={copy.tryAgain}
-            onPress={() =>
-              onRetry(notice.tag ? { kind: "tag", tag: notice.tag } : { kind: "link" })
-            }
+            onPress={() => retry && onRetry(retry)}
           />
         </Notice>
       )

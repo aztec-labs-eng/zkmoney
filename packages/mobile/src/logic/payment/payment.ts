@@ -364,6 +364,10 @@ export function paymentNotice(
   }
 }
 
+/** Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount. */
+export const retryOf = ({ amount, tag }: { amount: string; tag?: string }) =>
+  tag ? ({ kind: "tag", tag, amount } as const) : ({ kind: "link", amount } as const)
+
 /**
  * Wallet's notice on a payment the person queued behind the last one, which a restart of the page
  * or the app dropped before it went, as the web wallet drops one on a reload.
