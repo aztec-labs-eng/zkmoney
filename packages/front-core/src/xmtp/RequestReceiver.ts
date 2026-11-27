@@ -39,14 +39,8 @@ export function fulfillmentSatisfiesRequest(
   // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
   // scaled by the sender's wire-asserted decimals, so it must never decide fulfillment on its own —
   // a payer asserting decimals:0 would let dust satisfy the request.
-  if (request.amountAtomic != null && tx.amountAtomic != null) {
-    try {
-      return BigInt(tx.amountAtomic) >= BigInt(request.amountAtomic)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // Malformed raw amount: fall through to the display compare.
-    }
-  }
+  if (request.amountAtomic != null && tx.amountAtomic != null)
+    return BigInt(tx.amountAtomic) >= BigInt(request.amountAtomic)
   const requested =
     request.amountAtomic != null && request.tokenDecimals != null
       ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
