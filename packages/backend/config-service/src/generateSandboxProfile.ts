@@ -318,7 +318,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
         ...(words && holdings.length > 0 ? { holdingCopy: words } : {}),
         contracts,
-        vkeys: envelope.vkeys,
       },
     },
   }

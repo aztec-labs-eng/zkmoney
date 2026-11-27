@@ -215,15 +215,14 @@ jobs:
                     'PR code on the **PRODUCTION backend and mainnet contracts**: anything you register, claim or send is real.',
                     'Hosted on staging under its own passkey namespace (`preview.zk.money`): prod passkeys do not work here;',
                     'onboard a preview account once (a real, paid name) and reuse it on every prod-backed preview. These previews are public.',
-                    'Google sign-in only on the long-lived preview PR. Analytics go to staging.',
+                    'Analytics go to staging.',
                     `Containment: delete \`previews/${process.env.HANDLE}/\` from \`obsidion-staging-web-wallet-prod-previews\`,`,
                     'then remove the `preview-prod`/`preview-keep` labels. Label removal alone leaves it serving. Never `FREEZE=true`.',
                   ]
                 : [
                     'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
                     'API changes in this PR are not reflected. PXE and browser proving are enabled;',
-                    'wallet data is stored per origin. Google sign-in',
-                    'requires this preview\'s /auth/google/callback URL to be registered on the OAuth client.',
+                    'wallet data is stored per origin.',
                   ]),
             ].join('\n');
             const number = Number(process.env.PR_NUMBER);

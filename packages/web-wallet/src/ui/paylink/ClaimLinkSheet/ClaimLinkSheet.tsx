@@ -1,4 +1,3 @@
-import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@obsidion/front-core"
@@ -26,7 +25,6 @@ import {
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
-import { planLinkClaimSwap } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
   ticketSignupCommitted,
@@ -49,9 +47,9 @@ import {
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet
- * for the beats that need the user present (Google sign-in, the zkJWT prove, the passkey), and the
+ * for the beat that needs the user present (the passkey), and the
  * sheet closes as the passkey ends: the bell carries the claim from there. A failure before the
- * hand-off reopens the prompt behind an error sheet, the prompt being the retry. Either flavor can
+ * hand-off reopens the prompt behind an error sheet, the prompt being the retry. The link can
  * instead burn to Ethereum, which runs as a withdrawal with its own live row.
  *
  * A link that paid for this account's signup is claimed by Home's own task; its review opens when
@@ -280,30 +278,10 @@ export function ClaimLinkSheet({
         onClose={() => flow.openL1(false)}
         onHandOff={onDone}
         onConfirm={flow.claimToL1}
-        planSwap={(recipient, receiveAsset, quote, amount, proverTip) =>
-          claimDeps
-            ? planLinkClaimSwap(
-                claimDeps.session,
-                fragment,
-                amount,
-                recipient,
-                receiveAsset,
-                quote,
-                proverTip,
-              )
-            : Promise.reject(new WalletError("invariant", copy.loading))
-        }
         offersSpeed
       />
     )
-  if (s.claiming && !reviewKept)
-    return (
-      <ClaimProvingModal
-        beat={s.beat}
-        onCancel={s.beat === "signing-in" ? flow.cancelSignIn : undefined}
-        onLeave={flow.handOff}
-      />
-    )
+  if (s.claiming && !reviewKept) return <ClaimProvingModal onLeave={flow.handOff} />
   if (continuation && !reviewing) return null
   if (continuation)
     return (

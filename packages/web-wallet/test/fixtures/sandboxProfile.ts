@@ -1,5 +1,3 @@
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
-
 export const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 export const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 
@@ -35,7 +33,6 @@ export function sandboxProfile(): any {
           obsidionAccountAlpha: { classId: F32(102) },
           paylinkDirect: { classId: F32(106) },
         },
-        vkeys: { zkJwtVkeyHash: ZKJWT_VKEY_HASH },
       },
     },
   }

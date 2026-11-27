@@ -56,7 +56,7 @@ import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
-import { cashOutLink, planCashOutSwap } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import { cashOutLink } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 import {
   useLinkVoucher,
   useLinkWithdrawal,
@@ -455,13 +455,8 @@ export function PaylinkVisitorScreen({
                 onStage,
                 choice.receiveAsset,
                 choice.quote,
-                choice.zkProof,
-                choice.swap,
                 choice.bridge,
               )
-            }
-            planSwap={(recipient, receiveAsset, quote, amount) =>
-              planCashOutSwap(deps.session, link.fragment, amount, recipient, receiveAsset, quote)
             }
             onClaimInstead={thresholdNote ? undefined : () => startSignup()}
           />
@@ -543,11 +538,6 @@ function VisitorSummary({
         )}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
       </div>
-      {link.flavor === "email" && link.email && !withdrawal && (
-        <span className="ww-paylink-summary__pill">
-          EMAIL <b>{link.email}</b>
-        </span>
-      )}
       {(withdrawal || closed || noVoucher) && (
         <p className="ww-paylink-summary__caption">
           {withdrawal
