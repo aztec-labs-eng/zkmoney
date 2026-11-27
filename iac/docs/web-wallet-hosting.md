@@ -26,7 +26,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 | Rule | Why | If it breaks |
 | --- | --- | --- |
-| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving; the X sign-in popup relies on COOP exactly | Proving fails; X sign-in breaks |
+| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving | Proving fails |
 | SPA fallback only for paths without an extension | Missing `/assets/*` or `*.wasm` must 404 | `index.html` is served as wasm and the PXE hangs at boot |
 | `/link`, `/request` and `/pay/<tag>` serve `link.html`, `request.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
 | `.wasm` served as `application/wasm` | Set as S3 metadata by the publish script | PXE hangs at boot |
