@@ -64,6 +64,7 @@ export function depositExit(record: SipaDeposit, now: number): DepositExit | und
 export function depositStage(record: SipaDeposit, exit?: DepositExit): DepositStage {
   if (record.phase === "claimed") return "added"
   if (record.phase === "recovered") return "recovered"
+  if (record.recoveryTxHash) return "recovering"
   if (exit || STUCK.includes(record.phase)) return "stuck"
   return ARRIVING.includes(record.phase) || depositAmounts(record).grossAtomic > 0n
     ? "arriving"

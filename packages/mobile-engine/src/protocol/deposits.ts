@@ -20,7 +20,14 @@ export interface DepositOffer {
 }
 
 /** Where a deposit to one of the account's addresses stands. */
-export type DepositStage = "waiting" | "arriving" | "added" | "stuck" | "recovered"
+export type DepositStage =
+  | "waiting"
+  | "arriving"
+  | "added"
+  | "stuck"
+  /** Its recovery is sent, and Ethereum has yet to confirm it. */
+  | "recovering"
+  | "recovered"
 
 /** A deposit the person can send back out to their own Ethereum wallet, and why. */
 export interface DepositExit {

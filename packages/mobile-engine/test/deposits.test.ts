@@ -57,8 +57,10 @@ describe("engineDeposit", () => {
     })
   })
 
-  it("is recovered once the recovery confirms", () => {
-    expect(engineDeposit(record({ phase: "recovered", amount: "1" }), NOW).stage).toBe("recovered")
+  it("is recovering once its recovery is sent, and recovered once Ethereum confirms it", () => {
+    const sent = { amount: "1", recoveryTxHash: "0x2" } as const
+    expect(engineDeposit(record({ phase: "recoverable", ...sent }), NOW).stage).toBe("recovering")
+    expect(engineDeposit(record({ phase: "recovered", ...sent }), NOW).stage).toBe("recovered")
   })
 })
 
