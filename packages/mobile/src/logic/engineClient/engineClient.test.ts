@@ -107,6 +107,22 @@ test("only a confirmed payment or sign-up goes the way that lets iOS sign or cre
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
 })
 
+test("Report asks the page's sendReport, and a page that cannot answer leaves it unsent", async () => {
+  const { native } = fakeNative(null, '{"ok":true,"value":true}')
+  const asked: [string, unknown][] = []
+  const client = createEngineClient({
+    ...native,
+    request: (method, params) => (asked.push([method, JSON.parse(params)]), native.request(method, params)),
+  })
+  await client.reports.send({ code: "tx.failed", report: "r-1" }, "The payment didn't go through.")
+  assert.deepEqual(asked, [["sendReport", { failure: "r-1", title: "The payment didn't go through." }]])
+  assert.equal(client.reports.status("r-1"), "sent")
+
+  const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
+  await silent.reports.send({ code: "tx.failed", report: "r-1" }, "The payment didn't go through.")
+  assert.equal(silent.reports.status("r-1"), "unsent")
+})
+
 test("a passkey sign-in gives the page's reply, and nothing for a dismissed sheet", async () => {
   const signedIn = createEngineClient(
     fakeNative(null, '{"ok":true,"value":{"address":"0x1"}}').native,

@@ -16,6 +16,7 @@ import { chatOf, givenName, headWords, personOf, type Person } from "../../logic
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./ContactScreen.copy"
 
@@ -160,7 +161,7 @@ export function ContactScreen({
       )}
       {draft === undefined ? (
         <>
-          {problem && <ProblemLine problem={problem} />}
+          {problem && <ProblemLine problem={problem} reports={engine.reports} />}
           <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
         </>
       ) : (
@@ -178,7 +179,9 @@ export function ContactScreen({
           <Text variant="caption" tone="secondary">
             {fill(copy.renameForm.blankTag, { tag })}
           </Text>
-          {problem && typeof problem !== "string" && <FailureMessage failure={problem} />}
+          {problem && typeof problem !== "string" && (
+            <FailureMessage failure={problem} reports={engine.reports} />
+          )}
           <View style={styles.buttons}>
             <View style={styles.button}>
               <Button
@@ -205,11 +208,11 @@ export function ContactScreen({
   )
 }
 
-function ProblemLine({ problem }: { problem: Problem }) {
+function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports }) {
   return typeof problem === "string" ? (
     <Announced tone="bad">{problem}</Announced>
   ) : (
-    <FailureMessage failure={problem} />
+    <FailureMessage failure={problem} reports={reports} />
   )
 }
 

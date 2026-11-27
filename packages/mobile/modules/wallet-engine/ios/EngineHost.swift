@@ -182,6 +182,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
+    case ("app", _):
+      answer(replyHandler) { try AppVersion.bundled.json() }
     case ("forgetStoreKey", _):
       do {
         try StoreKey.forget()

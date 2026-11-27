@@ -316,7 +316,7 @@ export function PaySheet({
         onChangeText={setNote}
         autoCorrect
       />
-      {failure && <FailureMessage failure={failure} />}
+      {failure && <FailureMessage failure={failure} reports={engine.reports} />}
       <View style={styles.submit}>
         <Button
           title={

@@ -2,6 +2,7 @@ import type { ActivityItem, PasskeyAssertion } from "@obsidion/mobile-engine/pro
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
+import { asksConsent } from "../../logic/consent/consent"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -26,6 +27,7 @@ import { walletFirst } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
+import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
@@ -104,6 +106,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
+  /** The person answered the analytics ask, which waits no more for the page to post the answer. */
+  const [consentAnswered, setConsentAnswered] = useState(false)
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   const hidden = !!state?.prefs?.hideBalances
@@ -172,6 +176,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   }
 
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
+  const onShare = (share: boolean) =>
+    void engine.request("savePrefs", { analyticsConsent: share })
+  const onConsent = (share: boolean) => {
+    setConsentAnswered(true)
+    onShare(share)
+  }
   const closePay = useCallback(() => setPaying(undefined), [])
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
@@ -259,25 +269,26 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     />
   ) : opened ? (
     <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+  ) : !account && page.sheet ? (
+    <WayInSheet
+      sheet={page.sheet}
+      reports={engine.reports}
+      route={route?.kind}
+      dataStayed={signOut.dataStayed}
+      onLogIn={() => void onSignIn(remembered?.credentialId)}
+      onAnotherPasskey={() => void onSignIn()}
+      onForget={() => engine.forgetRemembered()}
+      onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
+      onCancelTag={() => {
+        // The sheet stays up and turns into the way in's once the page drops the sign-in.
+        setSignIn(IDLE)
+        void engine.request("signInAction", { action: "cancel" })
+      }}
+      onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
+    />
   ) : (
-    !account &&
-    page.sheet && (
-      <WayInSheet
-        sheet={page.sheet}
-        route={route?.kind}
-        dataStayed={signOut.dataStayed}
-        onLogIn={() => void onSignIn(remembered?.credentialId)}
-        onAnotherPasskey={() => void onSignIn()}
-        onForget={() => engine.forgetRemembered()}
-        onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
-        onCancelTag={() => {
-          // The sheet stays up and turns into the way in's once the page drops the sign-in.
-          setSignIn(IDLE)
-          void engine.request("signInAction", { action: "cancel" })
-        }}
-        onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
-      />
-    )
+    !consentAnswered &&
+    asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
   )
   return (
     <>
@@ -345,7 +356,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   onHide={onHide}
                   notice={
                     page.notice ? (
-                      <WayInNotice notice={page.notice} />
+                      <WayInNotice notice={page.notice} reports={engine.reports} />
                     ) : (
                       <>
                         {engine.demo && <DemoNotice />}
@@ -353,6 +364,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                           payment={payment}
                           activity={account?.activity}
                           paused={paused}
+                          reports={engine.reports}
                           onRetry={pay}
                         />
                       </>
@@ -397,6 +409,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   onLook={appearance.set}
                   hidden={hidden}
                   onHide={onHide}
+                  sharing={state?.prefs?.analyticsConsent === true}
+                  onShare={onShare}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
