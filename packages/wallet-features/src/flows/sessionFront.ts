@@ -141,7 +141,7 @@ import { bell, bellRows, notificationSources } from "../notifications/notificati
 import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
 import { claimVerdictNow } from "./claimVerdict"
 import type { OwedRegistration } from "./registration/owedRegistration"
-import { registrationWork, type RegistrationParts } from "./registration/registrationWork"
+import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"

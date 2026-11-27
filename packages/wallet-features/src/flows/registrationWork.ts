@@ -29,7 +29,7 @@ import {
   type TransferScanDeps,
 } from "@obsidion/front-core/headless"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
-import { signedWithoutSchedule } from "../../registration/registrationAsk"
+import { signedWithoutSchedule } from "../registration/registrationAsk"
 import {
   oweRegistrationBroadcast,
   registrationExecutor,
@@ -37,13 +37,13 @@ import {
   type RegistrationBroadcastStores,
   type RegistrationPayloads,
   type RegistrationRebuildFront,
-} from "../broadcasts/registrationExecutor"
-import { claimPublishesAddress } from "../paylink/ticketContinuation"
-import { owedRegistrationStore, type OwedRegistration } from "./owedRegistration"
-import { runDetectionTick } from "./registrationDetection"
-import { buildPageDetectionDeps } from "./registrationFront"
-import { registrationPricing, type RegistrationPricing } from "./registrationPricing"
-import { registrationRecovery, type RecoveryPage } from "./registrationRecovery"
+} from "./broadcasts/registrationExecutor"
+import { claimPublishesAddress } from "./paylink/ticketContinuation"
+import { owedRegistrationStore, type OwedRegistration } from "./registration/owedRegistration"
+import { runDetectionTick } from "./registration/registrationDetection"
+import { buildPageDetectionDeps } from "./registration/registrationFront"
+import { registrationPricing, type RegistrationPricing } from "./registration/registrationPricing"
+import { registrationRecovery, type RecoveryPage } from "./registration/registrationRecovery"
 import {
   registrationDetection,
   registrationEntry,
@@ -51,7 +51,7 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "./registrationTasks"
+} from "./registration/registrationTasks"
 
 /** What a session's registration reads: its broadcasts' stores, the device's keys and the withdrawals. */
 export type RegistrationSession = RegistrationBroadcastStores &
