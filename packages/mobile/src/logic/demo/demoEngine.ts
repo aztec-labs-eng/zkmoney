@@ -11,6 +11,7 @@ import type {
 import type {
   EngineClient,
   EngineStore,
+  UnlockMethod,
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
@@ -118,8 +119,12 @@ const saved = ({ tag, name, address }: EngineContact): EngineContact => ({ tag, 
  * The wallet as the screens read it, for the demo: a sample account served from memory. It takes
  * no native module, so it can't reach the signer or the phone's storage, and it makes no network
  * call. A payment runs its steps on timers and moves the balance and the activity once it lands.
+ * `unlockMethod` is how the phone checks its owner, which Settings names on its switch.
  */
-export function createDemoEngineClient(clock: DemoClock = realClock): EngineClient {
+export function createDemoEngineClient(
+  clock: DemoClock = realClock,
+  unlockMethod: () => UnlockMethod | undefined = () => undefined,
+): EngineClient {
   const start = clock.now()
   let state: WalletState = demoState(start)
   /** The requests in the chats, which the page would read from its store. */
@@ -241,6 +246,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
   const handlers: Handlers = {
     blockNumber: async () => BLOCK,
     signIn: async () => refused(),
+    reopen: async () => refused(),
     signInAction: async () => refused(),
     signOut: async () => refused(),
     createPasskey: async () => refused(),
@@ -369,7 +375,10 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     },
     readScan: async ({ text }) => readDemoScan(text, account(), account().contacts.all),
     async savePrefs(changes) {
-      set({ ...state, prefs: { hideBalances: false, ...state.prefs, ...changes } })
+      set({
+        ...state,
+        prefs: { hideBalances: false, biometricUnlock: true, ...state.prefs, ...changes },
+      })
       return null
     },
     depositTokens: async () => DEMO_TOKENS,
@@ -413,6 +422,10 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
+    // The demo's sample wallet opens without one, and Settings shows the phone's own switch.
+    keepsAccount: () => false,
+    unlockMethod,
+    openKeptAccount: async () => ({ outcome: "none" }),
     demo: true,
   }
 }

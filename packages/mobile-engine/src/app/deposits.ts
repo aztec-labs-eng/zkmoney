@@ -1,5 +1,6 @@
 // The account's own deposit addresses, as the app's Add funds screens read them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import {
   depositAmounts,
@@ -59,15 +60,33 @@ export function engineDeposit(record: SipaDeposit): EngineDeposit {
   }
 }
 
+const same = (a: string | undefined, b: string | undefined) =>
+  !!a && !!b && a.toLowerCase() === b.toLowerCase()
+
 /**
- * The address `account` was last shown that no funds reached, while the relayer still watches it.
- * It is shown again, for any token: each new address owes a proof, and the account may hold only a
- * few unpublished.
+ * Whether `record`'s address sweeps `token` through `tuple`'s deployment, so the terms read off the
+ * pinned table are its terms. A legacy address sweeps the one token it was derived for.
+ */
+export function onPinnedRoute(record: SipaDeposit, tuple: OxideEnvTuple, token: string): boolean {
+  const { origin } = record
+  if (!origin || origin.rollupVersion !== tuple.rollupVersion) return false
+  if (!same(origin.sipaFactory, tuple.sipaFactory)) return false
+  return origin.protocol === "account"
+    ? same(origin.forwardingTable, tuple.forwardingTable)
+    : same(record.tokenAddress, token)
+}
+
+/**
+ * The address `account` was last shown that no funds reached, while the relayer still watches it
+ * and it sweeps `token` on the pinned deployment. It is shown again: each new address owes a proof,
+ * and the account may hold only a few unpublished.
  */
 export function shownUnfunded(
   records: readonly SipaDeposit[],
   account: string,
   now: number,
+  tuple: OxideEnvTuple,
+  token: string,
 ): string | undefined {
   const lower = account.toLowerCase()
   return records
@@ -77,7 +96,8 @@ export function shownUnfunded(
         r.broadcast.shownAt !== undefined &&
         now - r.broadcast.shownAt < SIPA_POOL_MAX_AGE_MS &&
         r.recipientL2Address.toLowerCase() === lower &&
-        isUnfundedSipaDeposit(r),
+        isUnfundedSipaDeposit(r) &&
+        onPinnedRoute(r, tuple, token),
     )
     .reduce<SipaDeposit | undefined>((a, r) => (a && a.startTime >= r.startTime ? a : r), undefined)
     ?.sipaAddress
@@ -116,12 +136,14 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       if (!picked) throw new WalletError("invariant", `no deposit takes ${token}`)
       const row = settlementOf(tokens, picked)
       // Reads first: a failed read leaves no derived address unseen.
-      const [facts, grid] = await Promise.all([
+      const [facts, grid, tuple] = await Promise.all([
         loadDepositDisplayFacts(page, picked),
         session.wallet.ready().then((wallet) => loadArrivalGrid(wallet.node)),
+        page.chain.oxideTuple.read(),
       ])
       const now = page.now()
-      const shown = shownUnfunded(await loadRecords(session.sipaDeposits.view), account, now)
+      const records = await loadRecords(session.sipaDeposits.view)
+      const shown = shownUnfunded(records, account, now, tuple, picked.address)
       if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
       const address = shown ?? (await derive())
       const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })

@@ -46,7 +46,7 @@ function App() {
         testPasskey={testPasskey}
         askEarly={!left}
         demo={{
-          open: () => setDemo(startDemo(appearance.get(), show)),
+          open: () => setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod)),
           leave: () => {
             show(appearance.get())
             setDemo(undefined)

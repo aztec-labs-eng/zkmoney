@@ -334,6 +334,6 @@ export function demoState(now: number): WalletState {
       contacts: { all, recent: recentTags(items, all), complete: true },
       chats: demoChats(items, demoAsks(now), now),
     },
-    prefs: { hideBalances: false },
+    prefs: { hideBalances: false, biometricUnlock: true },
   }
 }

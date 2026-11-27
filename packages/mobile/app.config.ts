@@ -45,7 +45,11 @@ const config: ExpoConfig = {
     appleTeamId: "YL5MS3Z639",
     associatedDomains: [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: false },
-    infoPlist: { CFBundleURLTypes: [] },
+    infoPlist: {
+      CFBundleURLTypes: [],
+      // The words under iOS's question the first time the app asks for Face ID.
+      NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+    },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],

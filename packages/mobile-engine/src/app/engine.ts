@@ -18,6 +18,7 @@ import {
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
+import type { AccountKeeper } from "../platform/host"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import type {
@@ -32,10 +33,12 @@ import type {
   EngineRequests,
   EngineSignIn,
   EngineState,
+  KeptAccount,
   PasskeyAssertion,
   ProtocolVersion,
   QueuedPayment,
   ScanReading,
+  SignedInAccount,
   SignInStep,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
@@ -76,13 +79,15 @@ export interface OpenedAccount extends Payments {
   running: ReadonlyStore<readonly OperationRecord[]>
   /** The Session's Stores and payments that the app reaches by name. */
   bridged: BridgedSession
+  /** What opens it again without its passkey, which the app keeps on the phone. */
+  kept: KeptAccount
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
 
-/** The account a passkey's answer opens, before it joins the PXE. */
+/** The account a passkey's answer, or the key the app kept, opens, before it joins the PXE. */
 export interface FoundAccount {
   /** The PXE holds another account's data, which this account must not join. */
   stale: boolean
@@ -99,6 +104,8 @@ export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** The account `kept` opens. It refuses a key that derives another account (`account.unlockFailed`). */
+  reopen(kept: KeptAccount): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -126,6 +133,8 @@ export interface EngineDeps {
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
   /** The phone's settings, kept apart from the data a sign-out deletes. */
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
+  /** Where the app keeps the account's key, for a launch without its passkey. A plain browser has none. */
+  keeper?: AccountKeeper
   /** Where the account's payment stands. The account's signer and the app's prover move it too. */
   payment: PaymentStage
 }
@@ -160,6 +169,22 @@ function parse(params: string): unknown {
   } catch (cause) {
     throw new WalletError("invariant", "the request's params are not JSON", { cause })
   }
+}
+
+const text = (value: unknown) => typeof value === "string" && value.length > 0
+
+/** `params` as an account the app kept. One this page cannot read opens nothing. */
+function keptAccount(params: unknown): KeptAccount {
+  const kept = params as Partial<KeptAccount> | null
+  const read =
+    kept?.version === 1 &&
+    /^0x[0-9a-f]{64}$/i.test(String(kept.msk)) &&
+    [kept.address, kept.pubkeyHex, kept.tag, kept.credentialId].every(text) &&
+    Array.isArray(kept.passkeys) &&
+    kept.passkeys.every(text)
+  if (!read)
+    throw new WalletError("account.unlockFailed", "the app kept no account this page reads")
+  return kept as KeptAccount
 }
 
 // The scan rewrites an equal balance each pass, which the app need not hear again.
@@ -344,63 +369,98 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopEndings = () => {}
   let stopBalance = () => {}
   let stopDropped = () => {}
+  /**
+   * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
+   * turned that off. A phone with neither set up keeps none, and the account stays open either way.
+   */
+  const keepFor = async (held: OpenedAccount | undefined) => {
+    const { keeper } = deps
+    if (!keeper) return
+    if (!prefs.get().biometricUnlock) await bestEffort("unknown", keeper.forget())
+    else if (held) await bestEffort("unknown", keeper.keep(held.kept))
+  }
+  /**
+   * Opens the account `find` gives: a passkey's, `finding` it on L1 first, or the one the app
+   * `kept`, which goes straight to `opening`. A page opens one account.
+   */
+  const enter = async (
+    find: (booted: BootedWallet) => Promise<FoundAccount>,
+    kept = false,
+  ): Promise<SignedInAccount> => {
+    if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+    entered = true
+    const first: SignInStep = kept ? "opening" : "finding"
+    /** The app draws each step, timed from when it began. */
+    const step = (next: SignInStep) => {
+      if (signingIn.get()?.step !== next)
+        signingIn.set({ step: next, since: deps.now(), ...(kept && { kept: true as const }) })
+    }
+    try {
+      // The app may ask while the wallet boots, and its answer waits here.
+      step(valueOf(wallet) ? first : "waiting")
+      const booted = await wallet.ready()
+      step(first)
+      let found = await find(booted)
+      const { name } = found
+      // Only the tag's hash is on chain, so a passkey that carries none of it waits for the
+      // person, before anything deletes another account's data.
+      const tag =
+        found.tag ??
+        (await new Promise<string>((named, cancelled) => {
+          naming = { name, named, cancelled }
+          step("needsTag")
+        }))
+      if (found.stale) {
+        step("clearing")
+        try {
+          await wipe()
+        } finally {
+          // Also after a failed wipe, whose wallet has stopped.
+          wallet.retry()
+        }
+        found = await find(await wallet.ready())
+        if (found.stale)
+          throw new WalletError("invariant", "the emptied PXE still holds another account")
+      }
+      step("opening")
+      const held = await found.open(tag)
+      // The app's payment Stores show the payment an earlier page left, as this page's own.
+      const left = await bestEffort("unknown", held.bridged.lastPayment(pageStart))
+      if (left) deps.payment.hear({ kind: "restored", run: left })
+      openedAt.set(deps.now())
+      balance.set(held.balance.get())
+      stopBalance = held.balance.subscribe(() => balance.set(held.balance.get()))
+      dropped.set(held.queued.dropped.get())
+      stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
+      opened.set(held)
+      stopEndings = followEndings(held)
+      await keepFor(held)
+      return { address: held.address, ...(held.tag && { tag: held.tag }) }
+    } catch (e) {
+      entered = false
+      throw e
+    } finally {
+      naming = undefined
+      signingIn.set(undefined)
+    }
+  }
   const handlers: Handlers = {
     storeSubscribe: async (params) => bridge.subscribe(params),
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
     blockNumber: async () => (await wallet.ready()).blockNumber(),
-    async signIn(assertion) {
-      if (entered) throw new WalletError("invariant", "an account has signed in on this page")
-      entered = true
-      /** The app draws each step, timed from when it began. */
-      const step = (next: SignInStep) => {
-        if (signingIn.get()?.step !== next) signingIn.set({ step: next, since: deps.now() })
-      }
+    signIn: (assertion) => enter((booted) => booted.find(assertion)),
+    async reopen(params) {
       try {
-        // The app may ask for the passkey while the wallet boots, and its answer waits here.
-        step(valueOf(wallet) ? "finding" : "waiting")
-        const booted = await wallet.ready()
-        step("finding")
-        let found = await booted.find(assertion)
-        const { name } = found
-        // Only the tag's hash is on chain, so a passkey that carries none of it waits for the
-        // person, before anything deletes another account's data.
-        const tag =
-          found.tag ??
-          (await new Promise<string>((named, cancelled) => {
-            naming = { name, named, cancelled }
-            step("needsTag")
-          }))
-        if (found.stale) {
-          step("clearing")
-          try {
-            await wipe()
-          } finally {
-            // Also after a failed wipe, whose wallet has stopped.
-            wallet.retry()
-          }
-          found = await (await wallet.ready()).find(assertion)
-          if (found.stale)
-            throw new WalletError("invariant", "the emptied PXE still holds another account")
-        }
-        step("opening")
-        const held = await found.open(tag)
-        // The app's payment Stores show the payment an earlier page left, as this page's own.
-        const left = await bestEffort("unknown", held.bridged.lastPayment(pageStart))
-        if (left) deps.payment.hear({ kind: "restored", run: left })
-        openedAt.set(deps.now())
-        balance.set(held.balance.get())
-        stopBalance = held.balance.subscribe(() => balance.set(held.balance.get()))
-        dropped.set(held.queued.dropped.get())
-        stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
-        opened.set(held)
-        stopEndings = followEndings(held)
-        return { address: held.address, ...(held.tag && { tag: held.tag }) }
+        // A key the switch turned off opens nothing, even when the phone failed to delete it.
+        if (!prefs.get().biometricUnlock)
+          throw new WalletError("account.unlockFailed", "unlock with Face ID is off")
+        const kept = keptAccount(params)
+        return await enter((booted) => booted.reopen(kept), true)
       } catch (e) {
-        entered = false
+        // A key that opens no account here opens none at a later launch either.
+        if (e instanceof WalletError && e.code === "account.unlockFailed")
+          await bestEffort("unknown", deps.keeper?.forget() ?? Promise.resolve())
         throw e
-      } finally {
-        naming = undefined
-        signingIn.set(undefined)
       }
     },
     async signInAction(params) {
@@ -424,7 +484,14 @@ export function createEngine(deps: EngineDeps): Engine {
     async signOut() {
       opened.get()?.close()
       try {
+        // The kept key goes first: it would open the account again at the next launch. The data
+        // goes even if the key stayed, and the reply says so.
+        const kept = await deps.keeper?.forget().then(
+          () => undefined,
+          (e: unknown) => ({ e }),
+        )
         await wipe()
+        if (kept) throw kept.e
       } finally {
         // Also after a failed wipe: its wallet has stopped, and the reply says the data stayed.
         deps.reload()
@@ -458,9 +525,11 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     async savePrefs(changes) {
-      const next = { ...prefs.get(), ...changes }
+      const before = prefs.get()
+      const next = { ...before, ...changes }
       prefs.set(next)
       bestEffortSync(() => deps.prefs.write(next), undefined)
+      if (next.biometricUnlock !== before.biometricUnlock) await keepFor(opened.get())
       return null
     },
     readScan: async ({ text }) => signedIn().readScan(text),
