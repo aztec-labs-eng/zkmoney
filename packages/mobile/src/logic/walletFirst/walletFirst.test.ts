@@ -99,6 +99,30 @@ test("a closed passkey sheet brings up Welcome back, and keeps a boot's trouble 
   assert.deepEqual(show(OFFLINE, CLOSED).notice, { kind: "offline" })
 })
 
+test("a boot fault the person can report shows on the sheet over its notice, below a sign-in's own failure", () => {
+  const fault: EngineFailure = { code: "config.invalid", report: "r-1" }
+  const faulted: WalletState = { ...page, wallet: "failed", failure: fault }
+  assert.deepEqual(show(faulted, IDLE, { remembered: null }), {
+    mark: { kind: "tile" },
+    notice: { kind: "retrying", failure: fault },
+    sheet: { kind: "firstRun", closed: false, failure: fault },
+    ...SHUT,
+  })
+  assert.deepEqual(show(faulted, CLOSED).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: true,
+    failure: fault,
+  })
+  assert.deepEqual(show(faulted, failed(UNREACHABLE)).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: false,
+    failure: UNREACHABLE,
+  })
+  assert.deepEqual(show(BROKEN, IDLE).sheet, { kind: "welcomeBack", tag: TAG, closed: false })
+})
+
 test("a passkey that opens no wallet offers to try again, and the remembered account when there is one", () => {
   assert.deepEqual(show(READY, failed(NO_WALLET)).sheet, {
     kind: "noWallet",
