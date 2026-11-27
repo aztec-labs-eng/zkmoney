@@ -219,6 +219,7 @@ async function withinBudget<T>(
   const onAbort = () => stop.abort()
   try {
     const ended = new Promise<BudgetOutcome<T>>((resolve) => {
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
       timer = setTimeout(() => resolve({ kind: "timeout" }), ms)
       stop.signal.addEventListener("abort", () => resolve({ kind: "cancelled" }), { once: true })
       for (const signal of cancels) signal.addEventListener("abort", onAbort, { once: true })

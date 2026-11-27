@@ -21,22 +21,25 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { useAnalytics } from "../../lib/analytics"
-import { shortL1Addr, usdFigure } from "../parts/format"
-import { BalanceSkeleton } from "../parts/Skeletons"
-import type { EntryOpener, NotificationScope } from "../shell/NotificationsPanel/NotificationsPanel"
-import { NotificationsBell } from "../shell/NotificationsBell/NotificationsBell"
-import { withdrawalStatus } from "../withdraw/WithdrawalDetailModal"
+import { useAnalytics } from "../../../lib/analytics"
+import { shortL1Addr, usdFigure } from "../../parts/format"
+import { BalanceSkeleton } from "../../parts/Skeletons"
+import type {
+  EntryOpener,
+  NotificationScope,
+} from "../../shell/NotificationsPanel/NotificationsPanel"
+import { NotificationsBell } from "../../shell/NotificationsBell/NotificationsBell"
+import { withdrawalStatus } from "../../withdraw/WithdrawalDetailModal"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
-import { TabLine } from "../operations/TabLine"
+import { TabLine } from "../../operations/TabLine"
 import { releaseNote } from "@obsidion/wallet-features/withdraw/waitingNote"
-import { SwapExitModal } from "../withdraw/SwapExitModal"
-import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
-import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { tabStash } from "../../platform/storage/tabStash"
+import { SwapExitModal } from "../../withdraw/SwapExitModal"
+import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
+import { InvitationChrome } from "../../onboarding/InvitationChrome"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
 import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
-import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
+import { PaylinkOnboardingScreen } from "../PaylinkOnboardingScreen"
 import {
   ticketSignupCommitted,
   ticketSignupResumable,
@@ -47,9 +50,9 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import { fmt } from "../../lib/fmt"
-import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
-import { ClaimToL1Modal } from "./ClaimToL1Modal"
+import { fmt } from "../../../lib/fmt"
+import { ClaimProgressModal, hasClaimReceipt } from "../ClaimProgressModal"
+import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
@@ -61,8 +64,8 @@ import {
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { useSession } from "../../session/session"
-import { useOpened } from "../parts/useScreenFlow"
+import { useSession } from "../../../session/session"
+import { useOpened } from "../../parts/useScreenFlow"
 
 const PENDING: QueryState<SavingsMoveTiming> = { status: "pending", refreshing: false }
 

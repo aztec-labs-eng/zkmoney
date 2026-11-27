@@ -75,6 +75,7 @@ export async function probeNameAvailability(
   let timer: ReturnType<typeof setTimeout> | undefined
   // The client's read retries would stretch the per-request timeout to several seconds.
   const deadline = new Promise<never>((_, reject) => {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-2312
     timer = setTimeout(
       () => reject(new WalletError("timeout", "Name availability timed out")),
       TIMEOUT_MS,

@@ -54,6 +54,7 @@ import type { Loaded } from "../store/recordSource"
 import { derived, memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createOwedClaims } from "../transfers/owedClaims"
 import { createReceiveCodes } from "../transfers/receiveCodes"
+import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
 import { createWithdrawFunnel } from "../withdrawals/withdrawFunnel"
@@ -234,6 +235,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const receiveVisits = signIn ? createReceiveVisits() : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -277,6 +279,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     backupFunnel,
     moves,
     receiveCodes,
+    receiveVisits,
     xmtpCursors,
     xmtpInbox,
     owedClaims: createOwedClaims({ db }),
@@ -422,6 +425,8 @@ export function openSession(deps: SessionDeps): Session {
     moves: core.moves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
+    /** Receive's showing now: its code and whether it was paid; a visitor has none. */
+    receiveVisits: core.receiveVisits,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */
@@ -492,8 +497,14 @@ export async function signerKitOf(
 }
 
 /** An account session's wallet, contracts, account and token, once each is ready. */
-export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
+export async function accountKitOf(
+  session: ChainSession & Pick<Session, "account" | "token">,
+  signal?: AbortSignal,
+) {
   if (!session.token) throw new WalletError("wallet.notReady", "no account session")
-  return { ...(await signerKitOf(session)), tokenService: await session.token.ready() }
+  return {
+    ...(await signerKitOf(session, signal)),
+    tokenService: await session.token.ready(signal),
+  }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
