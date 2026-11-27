@@ -1,20 +1,8 @@
-import { readFileSync } from 'node:fs';
-
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { parseSeed } from '../bridge/parse_bridge_seed.js';
-import { parseJson, record, requireValue } from '../lib/commands.js';
+import { requireValue } from '../lib/commands.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
-import { parseUnitId } from '../lib/unit_id.js';
-import {
-  type Requires,
-  type Store,
-  dependency,
-  parseRevisionRef,
-  readCurrent,
-  requireCurrentRevision,
-  s3Store,
-} from '../lib/unit_record.js';
-import { writeJson } from './common.js';
+import { type Requires, type Store, dependency, requireCurrentRevision } from '../lib/unit_record.js';
 
 // A row key names one token of an app, such as dai or susds. The default bridge ID brg-<key>-<tag> must stay a unit
 // ID of at most 32 characters, so a key has at most 12 characters.
@@ -67,40 +55,10 @@ export function resolveRowBridges(store: Store, bridgeRefs: Record<string, Catal
   };
 }
 
-// The bridge reference of each row, from a JSON file that maps row keys to references.
-export function bridgeRefsFile(file: string, environment: string): Record<string, CatalogRef> {
-  const value = record(parseJson(readFileSync(file), file), 'bridge references');
-  return Object.fromEntries(
-    Object.entries(value).map(([key, ref]) => [key, parseRevisionRef(ref, environment, 'bridge').ref]),
-  );
-}
-
 // The row key of each bridge role in `requires`.
 export function rowKeys(requires: Requires): string[] {
   return Object.keys(requires)
     .filter(role => role.startsWith('bridge:'))
     .map(role => role.slice('bridge:'.length))
     .sort();
-}
-
-// current_bridge_refs BUCKET ENVIRONMENT OUTPUT_JSON KEY=BRIDGE_ID...: writes the current revision of each row's
-// bridge, keyed by row. A run deploys the bridges one at a time, so it reads the references back from the catalog.
-export function currentBridgeRefs(args: string[]): void {
-  const [bucket, environment, out, ...pairs] = args;
-  requireValue(
-    bucket && environment && out && pairs.length > 0,
-    'usage: current_bridge_refs BUCKET ENVIRONMENT OUTPUT_JSON KEY=BRIDGE_ID...',
-  );
-  const store = s3Store(bucket, environment);
-  const refs: Record<string, CatalogRef> = {};
-  for (const pair of pairs) {
-    const [key, id, ...rest] = pair.split('=');
-    requireValue(key && id && rest.length === 0 && rowKeyPattern.test(key), `invalid row bridge: ${pair}`);
-    requireValue(!(key in refs), `row ${key} is named twice`);
-    const current = readCurrent(store, bridgeUnit, parseUnitId('bridge', id));
-    requireValue(current, `bridge ${id} has no revision`);
-    refs[key] = current.ref;
-  }
-  writeJson(out, refs);
-  console.log(JSON.stringify(refs, null, 2));
 }

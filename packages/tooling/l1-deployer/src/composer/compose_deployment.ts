@@ -64,7 +64,7 @@ import {
   nameCoreTableRows,
   nameCoreUnit,
 } from '../names/name_core.js';
-import { feeTokenRow } from '../names/table_rows.js';
+import { feeTokenRow, planRowWrites } from '../names/table_rows.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { deletedEntryValues } from './entry_diff.js';
 import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
@@ -295,34 +295,22 @@ export type ComposeRefs = {
   features?: Record<string, unknown>;
 };
 
-// A bridge is composed from one bridge and a fleet, with an optional channel; an app deployment from the bridges of
-// its rows, a fleet, a channel, the forwarding table and the name units.
+// zk.money composes app deployments: the bridges of its forwarding-table rows, a channel and the name units. Oxide
+// composes the deployments of its bridges alone.
 export function parseRequest(deploymentId: string, type: string, refs: ComposeRefs, environment: string): ComposeRequest {
   parseUnitId('entry', deploymentId, 'deployment ID');
   requireValue(type === 'oxide-app', `zk.money composes oxide-app deployments, not ${type}`);
   const deploymentType = type as DeploymentType;
-  const app = deploymentType === 'oxide-app';
-  if (app) {
-    requireValue(
-      refs.bridge === undefined && refs.bridges && refs.channel && refs.accounts && refs.nameCore &&
-        refs.forwardingTable && refs.operator,
-      'oxide-app takes the row bridges, a fleet, a channel, accounts, a name-core, a forwarding table and an operator',
-    );
-  } else {
-    requireValue(
-      refs.bridge !== undefined && !refs.bridges && !refs.accounts && !refs.nameCore && !refs.forwardingTable &&
-        !refs.operator,
-      'oxide-bridge takes one bridge, a fleet and an optional channel',
-    );
-  }
-  const bridges: (RequestBridge & { id: string })[] = app
-    ? Object.entries(refs.bridges!)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, ref]) => {
-          requireValue(rowKeyPattern.test(key), `invalid row key: ${key}`);
-          return { key, ...parseRevisionRef(ref, environment, 'bridge') };
-        })
-    : [{ key: null, ...parseRevisionRef(refs.bridge, environment, 'bridge') }];
+  requireValue(
+    refs.bridges && refs.channel && refs.accounts && refs.nameCore && refs.forwardingTable && refs.operator,
+    'oxide-app takes the row bridges, a channel, accounts, a name-core, a forwarding table and an operator',
+  );
+  const bridges: (RequestBridge & { id: string })[] = Object.entries(refs.bridges!)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, ref]) => {
+      requireValue(rowKeyPattern.test(key), `invalid forwarding-table row key: ${key}`);
+      return { key, ...parseRevisionRef(ref, environment, 'bridge') };
+    });
   requireValue(bridges.length > 0, 'a deployment has at least one bridge');
   const unit = (value: unknown, kind: 'channel' | 'accounts' | 'nameCore' | 'forwardingTable' | 'operator') =>
     value === undefined ? undefined : parseRevisionRef(value, environment, kind);
@@ -1088,7 +1076,7 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
 // and the gateway still serves a proof the Resolver accepts. A smoke whose deposit step was skipped leaves the
 // entry with a warning until a later smoke passes it.
 async function liveFull(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
-  const { accounts, nameCore, operator } = records;
+  const { accounts, nameCore, operator, forwardingTable } = records;
   const registry = accounts!.contracts.nameRegistry;
   requireEqual(call(rpc, registry, 'resolver()(address)'), nameCore!.contracts.resolver, 'NameRegistry resolver');
   requireEqual(
@@ -1110,6 +1098,18 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
       live.publicKey.y.toString() === operator!.entry.publicKey.y,
     'the live operator entry differs from the operator receipt',
   );
+  // The table still routes each row that name-core wrote to its Portal, with the fees of name-core's factories.
+  const missing = await planRowWrites(
+    createPublicClient({ transport: http(rpc) }),
+    forwardingTable!.table as Address,
+    nameCoreTableRows(nameCore!),
+  );
+  requireValue(missing.length === 0, `forwarding-table rows ${missing.map(write => write.key).join(', ')} moved on chain`);
+  await liveSmoke(records, rpc, smoke, warnings);
+}
+
+async function liveSmoke(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
+  const { nameCore } = records;
   if (!smoke) return;
   warnings.push(...smokeWarnings(smoke));
   // A skipped names smoke has no CCIP request to send again.

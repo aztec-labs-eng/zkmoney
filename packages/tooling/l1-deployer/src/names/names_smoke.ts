@@ -28,7 +28,7 @@ import { namehash, packetToBytes } from 'viem/ens';
 import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { noSipaBroadcasterReason } from '../composer/compose_deployment.js';
 import { readForwardingTable } from '../forwarding_table/forwarding_table.js';
-import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
+import { bytes32, l1Artifacts, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseRevisionRef, s3Store, sameIdentity, sameRef } from '../lib/unit_record.js';
 import { readOperator } from '../resolver/operator.js';

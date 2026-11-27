@@ -1,23 +1,13 @@
-import {
-  type Address,
-  BaseError,
-  ContractFunctionRevertedError,
-  type Hex,
-  type PublicClient,
-  type WalletClient,
-  parseAbi,
-} from 'viem';
+import { type Address, BaseError, ContractFunctionRevertedError, type PublicClient, parseAbi } from 'viem';
 
 import { address, record, requireValue, stringField } from '../lib/commands.js';
-import { waitForReceipt } from '../lib/l1_receipt.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { zeroAddress } from './common.js';
 import { rowKeyPattern } from './row_bridges.js';
 import { type SipaFactories, type SipaType, sipaTypes } from './sipa_factories.js';
 
 // The rows that name-core writes on its forwarding table. Each SIPA factory pins its table, and the table keys the
-// fees of a row by SIPA factory, so name-core lists its own factories on the table at their pinned addresses before
-// it deploys them.
+// fees of a row by SIPA factory, so name-core lists its own factories on the table at their pinned addresses.
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
@@ -148,11 +138,8 @@ export function rowFees(row: { factories: ListedFactories }, factory: string): F
 }
 
 const tableAbi = parseAbi([
-  'struct FactoryFees { address sipaFactory; uint128 beneficiaryFee; uint128 sweepTip; }',
   'function $rows(address token) view returns (address portal)',
   'function rowFor(address token, address sipaFactory) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
-  'function addRow(address token, address portal, FactoryFees[] factories)',
-  'function addFactories(address token, FactoryFees[] factories)',
 ]);
 
 // The token, Portal and factory fees that a row must hold on the table.
@@ -225,33 +212,4 @@ export async function planRowWrites(client: PublicClient, table: Address, rows: 
     if (added.length > 0) writes.push({ key, row, listed, added });
   }
   return writes;
-}
-
-// Adds each row or factory that the target has and the table does not. Returns the transaction of each written row.
-export async function writeRows(
-  client: PublicClient,
-  wallet: WalletClient,
-  table: Address,
-  rows: Record<string, RowTarget>,
-): Promise<Record<string, string>> {
-  const account = wallet.account!;
-  const txHashes: Record<string, string> = {};
-  for (const { key, row, listed, added } of await planRowWrites(client, table, rows)) {
-    const token = row.token as Address;
-    // A new token gets its row; a listed token gets only the factories it lacks.
-    const call = { address: table, abi: tableAbi, account, chain: wallet.chain } as const;
-    let hash: Hex;
-    if (listed) {
-      const { request } = await client.simulateContract({ ...call, functionName: 'addFactories', args: [token, added] });
-      hash = await wallet.writeContract(request);
-    } else {
-      const { request } = await client.simulateContract({ ...call, functionName: 'addRow', args: [token, row.portal as Address, added] });
-      hash = await wallet.writeContract(request);
-    }
-    const receipt = await waitForReceipt(client, hash);
-    requireValue(receipt.status === 'success', `${listed ? 'addFactories' : 'addRow'} for row ${key} failed: ${hash}`);
-    txHashes[key] = hash;
-    console.error(`Row ${key}: ${token} -> ${row.portal} (${hash})`);
-  }
-  return txHashes;
 }

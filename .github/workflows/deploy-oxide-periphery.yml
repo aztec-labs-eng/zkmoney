@@ -28,11 +28,11 @@ on:
         required: false
         type: string
       bridge_ids:
-        description: Optional row bridge overrides as key=bridge-id, separated by commas; each row defaults to brg-<key>-<unit_tag>
+        description: Optional row bridge overrides as key=bridge-id, separated by commas; each row of the name-core seed defaults to brg-<key>-<unit_tag>
         required: false
         type: string
       forwarding_table_id:
-        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>
+        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed names the beneficiary row.
         required: false
         type: string
       deployment_id:
@@ -48,7 +48,7 @@ on:
         required: false
         type: string
       name_core_id:
-        description: Optional name-core ID override; defaults to nc-<unit_tag>
+        description: Optional name-core ID override; defaults to nc-<unit_tag>. Its seed lists the rows and their fees.
         required: false
         type: string
       operator_id:
@@ -144,8 +144,8 @@ jobs:
           oxide_seeds="vendor/oxide/environments/deployments/seeds/$TARGET_ENVIRONMENT"
           factory_seed="$oxide_seeds/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
           table_seed="$app_seeds/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
-          [[ -f $factory_seed && -f $table_seed ]]
-          [[ -f "$app_seeds/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
+          core_seed="$app_seeds/name-cores/$(seed_of "$NAME_CORE_ID").json"
+          [[ -f $factory_seed && -f $table_seed && -f $core_seed ]]
           unit_ids=("$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
           declare -A overrides=()
           IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
@@ -158,7 +158,8 @@ jobs:
             overrides[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
           done
           bridge_pairs=()
-          for key in $(jq -er '.rows | keys[]' "$table_seed"); do
+          # The rows are the bridges that the name-core seed lists sweep fees for.
+          for key in $(jq -er '[.deployment.sweepFees[] | keys[]] | unique[]' "$core_seed"); do
             id=${overrides[$key]:-brg-$key-$UNIT_TAG}
             unset "overrides[$key]"
             [[ -f "$oxide_seeds/bridges/$(seed_of "$id").json" ]]

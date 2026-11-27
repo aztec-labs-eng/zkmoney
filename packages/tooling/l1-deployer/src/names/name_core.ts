@@ -1,12 +1,30 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, createWalletClient, http, parseAbi } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
 import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
-import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
+import { type FeaturePins } from '../feature/feature_pins.js';
+import { pinVariable } from '../feature/feature_seed.js';
+import {
+  type ForwardingTableReceipt,
+  type forwardingTableInputs,
+  readForwardingTable,
+} from '../forwarding_table/forwarding_table.js';
+import {
+  address,
+  bytes32,
+  contractPins,
+  environmentsDirectory,
+  hex64,
+  parseJson,
+  record,
+  repoRoot,
+  requireValue,
+  stringField,
+} from '../lib/commands.js';
 import { environmentChain, environmentName, requireSameL2 } from '../lib/environment.js';
 import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
@@ -21,40 +39,20 @@ import {
   publishRevision,
   readCurrent,
   readRecord,
-  requireAnchor,
-  requireCurrentRevision,
+  readRequired,
   requireDependency,
   s3Store,
   sameIdentity,
   sameRef,
   unchangedRevision,
 } from '../lib/unit_record.js';
-import {
-  type ForwardingTableReceipt,
-  forwardingTableUnit,
-  readForwardingTable,
-} from '../forwarding_table/forwarding_table.js';
-import { accountsUnit, readAccounts, type AccountsReceipt } from './accounts.js';
-import {
-  contractAddress,
-  ethpvars,
-  liveCall,
-  liveCodeHash,
-  nameOwner,
-  readJson,
-  releaseAddresses,
-  replacedContracts,
-  writeJson,
-  zeroAddress,
-} from './common.js';
-import { bridgeRefsFile, bridgeRole, resolveRowBridges, rowKeys } from './row_bridges.js';
+import { type UnitResult, unitResource } from '../lib/unit_result.js';
+import { type AccountsReceipt, type accountsInputs, accountsUnit, readAccounts } from './accounts.js';
+import { liveCall, liveCodeHash, replacedContracts, zeroAddress } from './common.js';
+import { bridgeRole, resolveRowBridges, rowKeys } from './row_bridges.js';
 import {
   type SipaFactories,
-  type SipaFactoryPins,
   type SipaType,
-  computeSipaFactoryPins,
-  pinnedFactories,
-  predictNamePortal,
   sipaFactoryContracts,
   sipaImplementationContracts,
   sipaTypes,
@@ -70,7 +68,6 @@ import {
   requireBeneficiaryFees,
   rowTypeFees,
   sweepFeeRows,
-  writeRows,
 } from './table_rows.js';
 
 type Json = Record<string, unknown>;
@@ -149,7 +146,7 @@ function addressList(value: unknown, name: string): string[] {
 // hold them.
 const recordedOptionalFields = ['sweepGasCeilings', 'sweepFees'];
 
-export function parseNameCoreSeedDocument(value: unknown, { recorded = false } = {}): NameCoreSeed {
+export function parseNameCoreSeedDocument(value: unknown, { recorded = false, local = false } = {}): NameCoreSeed {
   const document = record(value, 'name-core seed');
   requireValue(
     Object.keys(document).length === 1 && 'deployment' in document,
@@ -335,7 +332,10 @@ export function nameCoreBridges(store: Store, nameCore: NameCoreReceipt): Record
     rowKeys(nameCore.requires).map(key => {
       const upstream = nameCore.requires[bridgeRole(key)]!;
       const bridge = readBridge(store, upstream.ref);
-      requireValue(sameIdentity(bridge, upstream), `requires.${bridgeRole(key)} recorded another identity than ${bridge.id} has`);
+      requireValue(
+        sameIdentity(bridge, upstream),
+        `requires.${bridgeRole(key)} recorded another identity than ${bridge.id} has`,
+      );
       return [key, bridge];
     }),
   );
@@ -345,47 +345,7 @@ function cast(rpc: string, at: string, signature: string, args: string[] = []): 
   return liveCall(rpc, at, signature, args);
 }
 
-function validateNameRows(seed: NameCoreSeed, rows: Record<string, TableRow>): string {
-  for (const [key, row] of Object.entries(rows))
-    for (const name of Object.keys(row.intents))
-      requireValue(
-        name in seed.sweepGasCeilings,
-        `row ${key} lists ${name}, but the seed has no ${name} sweep gas ceiling`,
-      );
-  const feeKey = feeTokenRow({ rows }, seed.feeTokenAddress);
-  const feeRow = rows[feeKey]!;
-  requireValue(feeRow.intents.registration, `row ${feeKey} has the fee token, so it must list registration`);
-  requireValue(
-    BigInt(seed.registrationMin) <= BigInt(feeRow.txAmountCap),
-    `registration minimum exceeds the transaction amount cap of ${feeKey}`,
-  );
-  requireValue(
-    BigInt(seed.registrationMin) < BigInt(feeRow.document.deployment.globalLimit),
-    `registration minimum exceeds the global limit of ${feeKey}`,
-  );
-  requireValue(
-    BigInt(seed.registrationFee) >= BigInt(feeRow.intents.registration.sweepTip),
-    `registration fee is below the registration sweep tip of row ${feeKey}`,
-  );
-  return feeKey;
-}
-
-type RowBridge = { bridge: string; portal: string; portalCodeHash: string; token: string; document: BridgeSeedDocument };
-
-type Resolved = {
-  accounts: AccountsReceipt;
-  accountsRef: CatalogRef;
-  table: ForwardingTableReceipt;
-  tableRef: CatalogRef;
-  channel: ChannelReceipt;
-  channelRef: CatalogRef;
-  rows: Record<string, RowBridge>;
-  rollupVersion: string;
-  feeKey: string;
-  requires: Requires;
-};
-
-// The seed's rows are the bridges of the run. Registrations settle in the fee token, so its row lists registration
+// The seed's rows are the rows of the app. Registrations settle in the fee token, so its row lists registration
 // fees, and the registration fee pays their sweep tip. Only the table's beneficiary row charges a beneficiary fee, and
 // it is the fee token's row, because the table's beneficiary also takes the registration fees.
 export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>, beneficiaryRow: string): void {
@@ -425,249 +385,6 @@ export function targetTableRows(
   );
 }
 
-// The accounts, the forwarding table, the bridge of each row and the channel a name-core run serves, with the bridge
-// seed of each row. One bridge must hold the fee token and take a registration's minimum. The table must be on the
-// bridges' L2 and route the beneficiary and registration fees to the FPC funder of the fee token's bridge. The channel
-// must be on the bridges' L2, because the deposit subsidies pay only its executor's relays.
-export function resolveNameCore(
-  store: Store,
-  environment: string,
-  accountsRef: CatalogRef,
-  tableRef: CatalogRef,
-  bridgeRefs: Record<string, CatalogRef>,
-  channelRef: CatalogRef,
-  seed: NameCoreSeed,
-): Resolved {
-  const accounts = readAccounts(store, accountsRef);
-  const table = readForwardingTable(store, tableRef);
-  requireCurrentRevision(store, forwardingTableUnit, table.id, tableRef, `forwarding table ${table.id} reference is not its current revision`);
-  const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
-  const resolved = resolveRowBridges(store, bridgeRefs);
-  requireValue(
-    accounts.l1ChainId === resolved.l1ChainId &&
-      String(accounts.l1GenesisHash).toLowerCase() === resolved.l1GenesisHash.toLowerCase(),
-    'the bridges are on another L1 chain than the accounts',
-  );
-  const rows: Record<string, RowBridge> = {};
-  for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
-    requireSameL2(channel, bridge, 'channel is on another L2 than the bridges');
-    const factory = parseSeed(store.fetch(bridge.seed)).bridgeFactory;
-    const document = readSeedDocument(environment, bridge.id, factory);
-    requireValue(
-      deploymentSeedSha256(document) === bridge.seed.sha256,
-      `checked-in seed of ${bridge.id} differs from its bridge receipt`,
-    );
-    rows[key] = {
-      bridge: bridge.id,
-      portal: bridge.portal.toLowerCase(),
-      portalCodeHash: bridge.portalDeployment.codeHash,
-      token,
-      document,
-      intents: table.rows[key]!.intents,
-      txAmountCap: bridge.txAmountCap,
-    };
-  }
-  requireValue(table.rollupVersion === resolved.rollupVersion, 'the forwarding table is on another L2 than the bridges');
-  const beneficiaryBridge = resolved.bridges[table.beneficiaryRow];
-  requireValue(
-    beneficiaryBridge && sameIdentity(table.requires[bridgeRole(table.beneficiaryRow)], beneficiaryBridge.bridge),
-    `the forwarding table ${table.id} takes its beneficiary from another bridge than row ${table.beneficiaryRow} of the run`,
-  );
-  requireSeedRows(seed, rows, table.beneficiaryRow);
-  const feeKey = feeTokenRow(rows, seed.feeTokenAddress);
-  // A registration deposits its minimum less the registration fee into the fee token's Portal.
-  const feeBridge = resolved.bridges[feeKey]!.bridge;
-  requireValue(
-    BigInt(seed.registrationMin) <= BigInt(feeBridge.txAmountCap),
-    `registration minimum exceeds the transaction amount cap of ${feeBridge.id}`,
-  );
-  requireValue(
-    BigInt(seed.registrationMin) < BigInt(parseSeed(store.fetch(feeBridge.seed)).globalLimit),
-    `registration minimum exceeds the global limit of ${feeBridge.id}`,
-  );
-  return {
-    accounts,
-    accountsRef,
-    table,
-    tableRef,
-    channel,
-    channelRef,
-    rows,
-    rollupVersion: resolved.rollupVersion,
-    feeKey,
-    requires: {
-      accounts: dependency('identity', accountsRef, accounts),
-      forwardingTable: dependency('identity', tableRef, table),
-      ...resolved.requires,
-      channel: dependency('identity', channelRef, channel),
-    },
-  };
-}
-
-function hclString(value: string): string {
-  return JSON.stringify(value);
-}
-
-// The ceiling calls of one row's deposit subsidy, one for each SIPA factory. The subsidy accepts the SIPAs of a
-// factory only when it lists it, so a ceiling of 0 lists the factory with no subsidy.
-function sweepGasCeilingResources(key: string, ceilings: SweepGasCeilings): string[] {
-  return sipaTypes
-    .filter(type => ceilings[type] !== undefined)
-    .flatMap(type => {
-      const gas = hclString(ceilings[type]!);
-      const call = `setSweepGasCeiling_${key}_${type}`;
-      const factory = `contracts.${sipaFactoryContracts[type]}`;
-      return [
-        '',
-        `variable "previousSweepGasCeiling_${key}_${type}" {`,
-        '  default = [false, "0"]',
-        '}',
-        '',
-        `resource "call" "${call}" {`,
-        `  target = contracts.depositSubsidy_${key}`,
-        '  method = "setSweepGasCeiling"',
-        `  args = [${factory}.address, ${gas}]`,
-        '  owner_only = true',
-        `  after = [contracts.depositSubsidy_${key}, ${factory}]`,
-        '}',
-        '',
-        `resource "check" "${call}Result" {`,
-        `  target = calls.${call}`,
-        '  getter = "$sweepGasCeilings"',
-        `  args = [${factory}.address]`,
-        `  before = var.previousSweepGasCeiling_${key}_${type}`,
-        `  equals = [true, ${gas}]`,
-        '}',
-      ];
-    });
-}
-
-// The deposit subsidy of one row, its Portal and price feed, and the subsidy's config and sweep gas ceilings. The
-// deployer writes them, because Etherplan has no loops.
-export function rowResources(key: string, row: {
-  portal: string;
-  portalCodeHash: string;
-  token: string;
-  priceFeed: string;
-  priceFeedCodeHash: string;
-  config: string[];
-  sweepGasCeilings: SweepGasCeilings;
-}): string {
-  const config = `[${row.config.map(hclString).join(', ')}]`;
-  return `${[
-    `# Row ${key}. prepare_name_core writes this file.`,
-    '',
-    `resource "external" "portal_${key}" {`,
-    `  address = ${hclString(row.portal)}`,
-    `  code_hash = ${hclString(row.portalCodeHash)}`,
-    '  abi = [',
-    '    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },',
-    '    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },',
-    '  ]',
-    '}',
-    '',
-    `resource "check" "portal_${key}State" {`,
-    `  target = externals.portal_${key}`,
-    `  UNDERLYING = ${hclString(row.token)}`,
-    '  ROLLUP_VERSION = var.rollupVersion',
-    '}',
-    '',
-    `resource "external" "priceFeed_${key}" {`,
-    `  address = ${hclString(row.priceFeed)}`,
-    `  code_hash = ${hclString(row.priceFeedCodeHash)}`,
-    '}',
-    '',
-    `resource "contract" "depositSubsidy_${key}" {`,
-    '  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSubsidy.sol/DepositSubsidy.json"',
-    '  source = "src/periphery/DepositSubsidy.sol"',
-    '  name = "DepositSubsidy"',
-    '  salt = derive',
-    '  args = [',
-    '    var.owner,',
-    `    externals.portal_${key}.address,`,
-    '    externals.operationExecutor.address,',
-    `    externals.priceFeed_${key}.address,`,
-    '    [],',
-    '  ]',
-    `  after = [externals.portal_${key}, externals.operationExecutor, externals.priceFeed_${key}]`,
-    '}',
-    '',
-    `resource "check" "depositSubsidy_${key}State" {`,
-    `  target = contracts.depositSubsidy_${key}`,
-    '  owner = var.owner',
-    `  PORTAL = externals.portal_${key}.address`,
-    `  TOKEN = ${hclString(row.token)}`,
-    '  EXECUTOR = externals.operationExecutor.address',
-    `  PRICE_FEED = externals.priceFeed_${key}.address`,
-    '}',
-    '',
-    `variable "previousDepositConfig_${key}" {`,
-    '  type = list(string)',
-    '  default = ["0", "0", "0"]',
-    '}',
-    '',
-    `resource "call" "setDepositConfig_${key}" {`,
-    `  target = contracts.depositSubsidy_${key}`,
-    '  method = "setDepositConfig"',
-    `  args = ${config}`,
-    '  owner_only = true',
-    `  after = [contracts.depositSubsidy_${key}]`,
-    '}',
-    '',
-    `resource "check" "setDepositConfig_${key}Result" {`,
-    `  target = calls.setDepositConfig_${key}`,
-    '  getter = "$depositConfig"',
-    `  before = var.previousDepositConfig_${key}`,
-    `  equals = ${config}`,
-    '}',
-    ...sweepGasCeilingResources(key, row.sweepGasCeilings),
-  ].join('\n')}\n`;
-}
-
-// The channel's OperationExecutor, which every row's deposit subsidy takes as a constructor input. The deployer writes
-// it to the rows file, so a run with no subsidy needs no executor.
-export function executorResource(executor: { address: string; codeHash: string }): string {
-  return `${[
-    "# The channel's OperationExecutor. Each deposit subsidy pays only the sweeps that it relays.",
-    '',
-    'resource "external" "operationExecutor" {',
-    `  address = ${hclString(executor.address)}`,
-    `  code_hash = ${hclString(executor.codeHash)}`,
-    '}',
-  ].join('\n')}\n`;
-}
-
-export const rowsFile = path.join(root, 'etherplan/name-core/rows.ethp');
-export const registrationFile = path.join(root, 'etherplan/name-core/registration.ethp');
-
-function depositConfig(document: BridgeSeedDocument): string[] {
-  const d = document.policies.deposits;
-  return [d.targetRelayerProfit, d.maxSubsidyPerOperation, d.minCreditedAmount];
-}
-
-// The rows file of a run: the channel's executor and one block for each row whose bridge enables subsidies.
-function rowsEthp(
-  rows: Record<string, RowBridge>,
-  executor: { address: string; codeHash: string },
-  sweepGasCeilings: SweepGasCeilings,
-): string {
-  const keys = Object.keys(rows).sort().filter(key => rows[key]!.document.deployment.withdrawalSubsidyEnabled);
-  if (keys.length === 0) return '';
-  const blocks = keys.map(key => {
-    const { portal, portalCodeHash, token, document } = rows[key]!;
-    return rowResources(key, {
-      portal,
-      portalCodeHash,
-      token,
-      priceFeed: document.deployment.withdrawalPriceFeedAddress,
-      priceFeedCodeHash: document.deployment.withdrawalPriceFeedCodeHash,
-      config: depositConfig(document),
-      sweepGasCeilings,
-    });
-  });
-  return [executorResource(executor), ...blocks].join('\n');
-}
-
 export type RegistrationFactoriesPlan = {
   // The registration factories that the controller allows after the run. The owner allows each of them.
   whitelist: string[];
@@ -696,79 +413,43 @@ export function planRegistrationFactories(args: {
   return { whitelist, dropped };
 }
 
-function whitelistCall(factory: string, allow: boolean): { id: string; lines: string[] } {
-  const id = `${allow ? 'allow' : 'drop'}RegistrationFactory_${factory.slice(2)}`;
-  return {
-    id,
-    lines: [
-      '',
-      `resource "call" "${id}" {`,
-      '  target = contracts.registrationController',
-      '  method = "setRegistrationFactory"',
-      `  args = [${hclString(factory)}, ${allow}]`,
-      '  owner_only = true',
-      '  after = [contracts.registrationController]',
-      '}',
-      '',
-      `resource "check" "${id}Result" {`,
-      `  target = calls.${id}`,
-      '  getter = "isRegistrationFactory"',
-      `  args = [${hclString(factory)}]`,
-      `  before = ${!allow}`,
-      `  equals = ${allow}`,
-      '}',
-    ],
-  };
-}
-
-// The owner calls that set the controller's whitelist, then the NameRegistry repoint, which waits for them: a pending
-// SIPA of an earlier factory never meets a controller whose whitelist rejects it. A call whose result already holds
-// does nothing.
-export function registrationResources(plan: RegistrationFactoriesPlan): string {
-  const calls = [
-    ...plan.whitelist.map(factory => whitelistCall(factory, true)),
-    ...plan.dropped.map(factory => whitelistCall(factory, false)),
+// The registrationFactories variable of the name-core module: a chain of whitelist calls that starts with the module's
+// own registration factory, key `current`, then allows each earlier factory and drops each dropped one. The module
+// gives the current factory's address itself, so a plan whose factory is not pinned yet still has the chain.
+export function registrationFactoryChain(
+  plan: RegistrationFactoriesPlan,
+  registrationFactory: string | undefined,
+): { registrationFactories: Json; lastRegistrationFactory: string } {
+  const current = registrationFactory?.toLowerCase();
+  const entries = [
+    ...plan.whitelist.filter(factory => factory !== current).map(factory => ({ factory, allowed: true })),
+    ...plan.dropped.map(factory => ({ factory, allowed: false })),
   ];
-  return `${[
-    "# The registration controller's whitelist, then the NameRegistry repoint. prepare_name_core writes this file.",
-    ...calls.flatMap(call => call.lines),
-    '',
-    'resource "call" "setRegistrationController" {',
-    '  target = contracts.nameRegistry',
-    '  method = "updateRegistrationController"',
-    '  args = [contracts.registrationController.address]',
-    '  owner_only = true',
-    `  after = [${['contracts.registrationController', ...calls.map(call => `calls.${call.id}`)].join(', ')}]`,
-    '}',
-    '',
-    'resource "check" "setRegistrationControllerResult" {',
-    '  target = calls.setRegistrationController',
-    '  getter = "registrationController"',
-    '  before = var.previousRegistrationController',
-    '  equals = contracts.registrationController.address',
-    '}',
-  ].join('\n')}\n`;
+  const chain: Json = { current: { factory: null, allowed: true, previous: null } };
+  let previous = 'current';
+  for (const entry of entries) {
+    const key = `f${entry.factory.slice(2, 13)}`;
+    requireValue(!(key in chain), `registration factories ${entry.factory} and another share the key ${key}`);
+    chain[key] = { ...entry, previous };
+    previous = key;
+  }
+  return { registrationFactories: chain, lastRegistrationFactory: previous };
 }
 
 // What a first revision of a name-core ID takes over: the registry values it repoints from, and the whitelist of the
 // name-core it replaces, so that the new controller still allows the factories of the pending registrations.
 export type Handover = { calls: Json; registrationFactories?: string[] };
 
-// A new name-core ID on existing accounts takes over the NameRegistry from the name-core it points at now. That
-// name-core must be on the same accounts and its receipt must record those contracts, or adopted accounts must name
-// them as the earlier pipeline's; any other value changed outside the deployer.
-export function readHandover(store: Store, accounts: AccountsReceipt, rpc: string): Handover {
-  const registry = accounts.contracts.nameRegistry;
-  return handoverFrom(
-    store,
-    accounts,
-    cast(rpc, registry, 'registrationController()(address)').toLowerCase(),
-    cast(rpc, registry, 'resolver()(address)').toLowerCase(),
-  );
-}
-
-// The handover from the controller and resolver the NameRegistry points at now.
-export function handoverFrom(store: Store, accounts: AccountsReceipt, controller: string, resolver: string): Handover {
+// The handover from the controller and resolver the NameRegistry points at now. A new name-core ID on existing
+// accounts takes over the NameRegistry from the name-core it points at now. That name-core must be on the same
+// accounts and its receipt must record those contracts, or adopted accounts must name them as the earlier pipeline's;
+// any other value changed outside the deployer.
+export function handoverFrom(
+  store: Store,
+  accounts: Pick<AccountsReceipt, 'id' | 'kind' | 'anchorSha256' | 'adopted'>,
+  controller: string,
+  resolver: string,
+): Handover {
   const zero = `0x${'0'.repeat(40)}`;
   if (controller === zero && resolver === zero) return { calls: {} };
   const calls = { setRegistrationController: controller, setResolver: resolver };
@@ -803,152 +484,208 @@ export function handoverFrom(store: Store, accounts: AccountsReceipt, controller
   return { calls, registrationFactories: owner.registrationFactories };
 }
 
-// prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF BRIDGE_REFS_JSON CHANNEL_REF BUCKET ENVIRONMENT NAME_CORE_ID
-// OUTPUT_DIR
-// BRIDGE_REFS_JSON maps each row key to the bridge reference of that row.
-export async function prepareNameCore(args: string[]): Promise<void> {
-  const [accountsFile, tableFile, bridgesFile, channelFile, bucket, environment, id, directory, ...extra] = args;
-  requireValue(
-    accountsFile && tableFile && bridgesFile && channelFile && bucket && environment && id && directory &&
-      extra.length === 0,
-    'usage: prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF BRIDGE_REFS_JSON CHANNEL_REF BUCKET ENVIRONMENT ' +
-      'NAME_CORE_ID OUTPUT_DIR',
+function depositConfig(document: BridgeSeedDocument): string[] {
+  const d = document.policies.deposits;
+  return [d.targetRelayerProfit, d.maxSubsidyPerOperation, d.minCreditedAmount];
+}
+
+// The SIPA factories of name-core's root pins.
+function pinnedSipaFactories(pins: FeaturePins): SipaFactories {
+  return Object.fromEntries(
+    sipaTypes.map(type => {
+      const pin = pins[sipaFactoryContracts[type]];
+      requireValue(pin, `the name-core pins have no ${type} SIPA factory`);
+      return [type, pin.address.toLowerCase()];
+    }),
+  ) as SipaFactories;
+}
+
+// The pin variables of the name-core module. A missing pin is the zero hash, which only the fork measurement sees.
+function sipaPinVariables(pins: FeaturePins): Record<string, string> {
+  const zeroHash = `0x${'00'.repeat(32)}`;
+  return Object.fromEntries(
+    sipaTypes.flatMap(type => {
+      const name = sipaFactoryContracts[type];
+      const pin = pins[name];
+      const child = pin?.created.find(item => item.getter === 'IMPLEMENTATION');
+      return [
+        [pinVariable(name), pin?.codeHash ?? zeroHash],
+        [pinVariable(name, 'IMPLEMENTATION'), child?.codeHash ?? zeroHash],
+      ];
+    }),
   );
+}
+
+// The forwardingRows variable: the row writes that list name-core's factories on the table, chained in key order.
+// Each listed row keeps its Portal and each listed factory its fees, so a change to either stops the run.
+async function forwardingRowWrites(
+  tableKey: string,
+  table: string,
+  tableRows: Record<string, TableRow>,
+  rpc: string,
+): Promise<{ rows: Json; last: string | null }> {
+  const writes = await planRowWrites(createPublicClient({ transport: http(rpc) }), table as Address, tableRows);
+  const rows: Json = {};
+  let previous: string | null = null;
+  for (const { key, row, listed, added } of writes) {
+    const written = new Map(added.map(item => [item.sipaFactory.toLowerCase(), item]));
+    const rowKey = sha256(Buffer.from(`${tableKey}/${key}`)).slice(0, 12);
+    rows[rowKey] = {
+      table: tableKey,
+      bridge: key,
+      previous,
+      token: row.token,
+      create: !listed,
+      factories: added.map(item => [item.sipaFactory, item.beneficiaryFee.toString(), item.sweepTip.toString()]),
+      beforePortal: listed ? row.portal : zeroAddress,
+      checks: Object.fromEntries(
+        sipaTypes.map(type => {
+          const [factory, fees] = Object.entries(tableRows[key]!.factories).find(([, item]) => item.sipaType === type) ?? [];
+          return [
+            type,
+            {
+              written: factory !== undefined && written.has(factory),
+              factory: factory ?? zeroAddress,
+              beneficiaryFee: fees?.beneficiaryFee ?? '0',
+              sweepTip: fees?.sweepTip ?? '0',
+              before: listed
+                ? { error: 'ForwardingTable__FactoryNotListed', args: [row.token, factory ?? zeroAddress] }
+                : { error: 'ForwardingTable__TokenNotListed', args: [row.token] },
+            },
+          ];
+        }),
+      ),
+    };
+    previous = rowKey;
+  }
+  return { rows, last: previous };
+}
+
+// The name-core bindings of the root: the runtime pins of its SIPA factories and the address of its forwarding table.
+// A first preparation of the root has none: it measures the pins on a fork.
+export type NameCoreBindings = { pins: FeaturePins; forwardingTable: string };
+
+// Root names inputs use producer keys. No fresh accounts, table, channel or bridge receipt is required. The rows of
+// the seed's sweep fees are bridges of the root.
+export async function nameCoreInputs(
+  environment: string,
+  id: string,
+  tableKey: string,
+  accounts: Awaited<ReturnType<typeof accountsInputs>>,
+  table: ReturnType<typeof forwardingTableInputs>,
+  bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
+  store: Store,
+  bindings: NameCoreBindings | undefined,
+) {
   parseUnitId('nameCore', id);
-  const store = s3Store(bucket, environment);
-  const seed = readNameCoreSeed(environment, id);
-  const resolved = resolveNameCore(
-    store,
-    environment,
-    parseRevisionRef(parseJson(readFileSync(accountsFile), accountsFile), environment, 'accounts').ref,
-    parseRevisionRef(parseJson(readFileSync(tableFile), tableFile), environment, 'forwardingTable').ref,
-    bridgeRefsFile(bridgesFile, environment),
-    parseRevisionRef(parseJson(readFileSync(channelFile), channelFile), environment, 'channel').ref,
-    seed.seed,
+  const { seed, sha256: seedSha256 } = readNameCoreSeed(environment, id);
+  const account = accounts.variables.accounts.main;
+  const owner = account.owner;
+  requireValue(
+    owner.toLowerCase() === table.variables.owner.toLowerCase(),
+    'NAME_OWNER is not the forwarding-table owner',
   );
-  const { accounts, table } = resolved;
-  const owner = nameOwner(environment);
-  requireValue(owner.toLowerCase() === accounts.owner.toLowerCase(), 'NAME_OWNER is not the accounts owner');
-  // The owner key writes the rows of name-core's factories on the table.
-  requireValue(owner.toLowerCase() === table.owner.toLowerCase(), 'NAME_OWNER is not the forwarding-table owner');
+  const rows = Object.fromEntries(
+    sweepFeeRows(seed.sweepFees).map(key => {
+      const bridge = bridges[key];
+      requireValue(bridge, `name-core row ${key} has no selected bridge`);
+      return [
+        key,
+        {
+          bridge: bridge.id,
+          token: bridge.variables.underlyingAddress.toLowerCase(),
+          portal: bridge.variables.portal.toLowerCase(),
+          document: bridge.document,
+        },
+      ];
+    }),
+  );
+  requireValue(
+    new Set(Object.values(rows).map(row => row.token)).size === Object.keys(rows).length,
+    'two rows of the name-core have the same token',
+  );
+  requireSeedRows(seed, rows, table.seed.beneficiaryRow);
+  const feeTokenBridge = feeTokenRow(rows, seed.feeTokenAddress);
+  // A registration deposits its minimum less the registration fee into the fee token's Portal.
+  const feeDeployment = rows[feeTokenBridge]!.document.deployment;
+  requireValue(
+    BigInt(seed.registrationMin) <= BigInt(feeDeployment.txAmountCap),
+    `registration minimum exceeds the transaction amount cap of ${feeTokenBridge}`,
+  );
+  requireValue(
+    BigInt(seed.registrationMin) < BigInt(feeDeployment.globalLimit),
+    `registration minimum exceeds the global limit of ${feeTokenBridge}`,
+  );
   const current = readCurrent(store, nameCoreUnit, id);
-  requireAnchor(nameCoreUnit, current, { owner } as NameCoreBody, resolved.requires);
-  const observed = preflight(accounts, seed.seed, environment);
+  if (current)
+    requireValue(
+      sameIdentity(current.record.requires.accounts, accounts.identity),
+      `accounts identity is fixed for name-core ${id}`,
+    );
   const chain = environmentChain(environment);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  // Registration fees go to the table's beneficiary, in the fee token; a funder of another token would strand them.
-  requireEqual(
-    cast(rpc, cast(rpc, table.table, '$beneficiary()(address)'), 'inputToken()(address)'),
-    seed.seed.feeTokenAddress,
-    'forwarding-table beneficiary input',
+  requireValue(
+    liveCodeHash(seed.feeTokenAddress, rpc).toLowerCase() === seed.feeTokenCodeHash.toLowerCase(),
+    'fee token code hash differs from its seed',
   );
-  const mixer = etherplanMixer(environment, 'nameCore', id);
-  const namePortal = predictNamePortal(
-    mixer,
-    accounts.contracts.nameRegistry,
-    chain.registryAddress,
-    accounts.contracts.accountFactory,
-  );
-  const pins = await computeSipaFactoryPins(Number(accounts.l1ChainId), mixer, {
-    nameRegistry: accounts.contracts.nameRegistry,
-    accountFactory: accounts.contracts.accountFactory,
-    namePortal,
-    forwardingTable: table.table,
-  });
-  const tableRows = targetTableRows(resolved.rows, seed.seed.sweepFees, pinnedFactories(pins));
-  // The table is append-only, so a changed fee or Portal of a listed row stops the run before anything deploys.
-  await planRowWrites(createPublicClient({ transport: http(rpc) }), table.table as Address, tableRows);
-  // A revision starts from its ID's last record; a new ID starts from the name-core it takes over from.
-  const earlier: Handover = current === undefined ? readHandover(store, accounts, rpc) : current.record;
-  const registration = planRegistrationFactories({
-    previous: earlier.registrationFactories,
-    registrationFactory: pins.registration.factory,
-    droppedFactories: seed.seed.droppedRegistrationFactories,
-  });
-  writeFileSync(
-    path.join(directory, 'name-core.ethpvars'),
-    ethpvars({
-      chainId: accounts.l1ChainId,
-      owner,
-      nameRegistryAddress: accounts.contracts.nameRegistry,
-      nameRegistryCodeHash: liveCodeHash(accounts.contracts.nameRegistry, rpc),
-      accountFactoryAddress: accounts.contracts.accountFactory,
-      accountFactoryCodeHash: liveCodeHash(accounts.contracts.accountFactory, rpc),
-      forwardingTableAddress: table.table,
-      forwardingTableCodeHash: liveCodeHash(table.table, rpc),
-      feeTokenAddress: seed.seed.feeTokenAddress,
-      feeTokenCodeHash: seed.seed.feeTokenCodeHash,
-      aztecRegistryAddress: chain.registryAddress,
-      aztecRegistryCodeHash: chain.registryCodeHash,
-      depositSIPAFactoryCodeHash: pins.deposit.factoryCodeHash,
-      depositSIPACodeHash: pins.deposit.implementationCodeHash,
-      registrationSIPAFactoryCodeHash: pins.registration.factoryCodeHash,
-      registrationSIPACodeHash: pins.registration.implementationCodeHash,
-      addPasskeySIPAFactoryCodeHash: pins.add_passkey.factoryCodeHash,
-      addPasskeySIPACodeHash: pins.add_passkey.implementationCodeHash,
-      registrationMin: seed.seed.registrationMin,
-      registrationFee: seed.seed.registrationFee,
-      rollupVersion: resolved.rollupVersion,
-    }),
-    { mode: 0o600 },
-  );
-  writeFileSync(rowsFile, rowsEthp(resolved.rows, resolved.channel.executor, seed.seed.sweepGasCeilings));
-  writeFileSync(registrationFile, registrationResources(registration));
-  // The values the repoint calls left at the last publish; a repoint must start from them.
-  writeJson(path.join(directory, 'name-core-calls.json'), earlier.calls);
-  writeJson(path.join(directory, 'name-core-selection.json'), {
-    accounts: resolved.accountsRef,
-    forwardingTable: resolved.tableRef,
-    bridges: Object.fromEntries(rowKeys(resolved.requires).map(key => [key, resolved.requires[bridgeRole(key)]!.ref])),
-    channel: resolved.channelRef,
-    requires: resolved.requires,
-    owner,
-    seed: seed.seed,
-    seedSha256: seed.sha256,
-    rowsSha256: sha256(readFileSync(rowsFile)),
-    registrationSha256: sha256(readFileSync(registrationFile)),
-    resolverPin: resolverPins(),
-    sipaFactoryPins: pins,
-    namePortal,
-    registrationFactories: registration,
-    tableRows,
-    sourceCommit: cleanCommit(),
-    previous: current?.ref ?? null,
-    observed,
-  });
-  console.log(
-    JSON.stringify(
+  const observed = { chainId: chain.chainId, genesisHash: chain.genesisHash };
+  let earlier: Handover = current ? current.record : { calls: {} };
+  if (!current && (accounts.adoption || accounts.selection.previous)) {
+    const registry =
+      account.existing?.nameRegistry ?? readAccounts(store, accounts.selection.previous).contracts.nameRegistry;
+    earlier = handoverFrom(
+      store,
       {
-        workspace: `${environment}__${id}`,
-        accounts: resolved.accountsRef,
-        forwardingTable: table.table,
-        channel: resolved.channelRef,
-        sipaFactories: pinnedFactories(pins),
-        registrationFactories: registration.whitelist,
+        ...accounts.identity,
+        ...(accounts.adoption && {
+          adopted: {
+            source: accounts.adoption.source,
+            seedSha256: accounts.selection.adoption!.seedSha256,
+            legacyNameCore: accounts.adoption.legacyNameCore,
+          },
+        }),
       },
       cast(rpc, registry, 'registrationController()(address)').toLowerCase(),
       cast(rpc, registry, 'resolver()(address)').toLowerCase(),
     );
   }
+  const calls = earlier.calls;
+  const factories = bindings && pinnedSipaFactories(bindings.pins);
+  const registration = factories
+    ? planRegistrationFactories({
+        previous: earlier.registrationFactories,
+        registrationFactory: factories.registration,
+        droppedFactories: seed.droppedRegistrationFactories,
+      })
+    : { whitelist: [], dropped: [] };
+  const tableRows = factories ? targetTableRows(rows, seed.sweepFees, factories) : undefined;
+  const writes =
+    tableRows && bindings
+      ? await forwardingRowWrites(tableKey, bindings.forwardingTable, tableRows, rpc)
+      : { rows: {}, last: null };
   const mixer = etherplanMixer(environment, 'nameCore', id);
-  const initialBeneficiary = current?.record.initialBeneficiary ?? owner;
   const variables = {
     mixer,
-    owner,
     accounts: 'main',
     forwardingTable: tableKey,
+    lastForwardingRow: writes.last,
     feeTokenBridge,
     feeTokenAddress: seed.feeTokenAddress,
     feeTokenCodeHash: seed.feeTokenCodeHash,
-    sipaFactoryGeneration: current?.record.sipaFactoryGeneration ?? 0,
+    ...sipaPinVariables(bindings?.pins ?? {}),
     registrationMin: seed.registrationMin,
     registrationFee: seed.registrationFee,
-    initialBeneficiary,
+    ...registrationFactoryChain(registration, factories?.registration),
     previousRegistrationController: calls.setRegistrationController ?? zeroAddress,
     previousResolver: calls.setResolver ?? zeroAddress,
-    previousDepositSIPA: calls.blessDepositSIPA ?? zeroAddress,
-    previousRegistrationSIPA: calls.blessRegistrationSIPA ?? zeroAddress,
-    previousAddPasskeySIPA: calls.blessAddPasskeySIPA ?? zeroAddress,
+  };
+  // The ceiling that a recorded revision set for a factory, which a later run finds before its call.
+  const previousCeiling = (key: string, type: SipaType): [boolean, string] => {
+    const recorded = calls[`setSweepGasCeiling_${key}_${type}`];
+    const factory = current?.record.contracts[sipaFactoryContracts[type]];
+    return Array.isArray(recorded) && factory !== undefined && factory === factories?.[type]
+      ? [true, String(recorded[1])]
+      : [false, '0'];
   };
   const nameRows = Object.fromEntries(
     Object.entries(rows)
@@ -959,7 +696,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
           nameCore: 'main',
           channel: 'main',
           bridge: key,
-          constructorPortal: row.portal.toLowerCase(),
+          constructorPortal: row.portal,
           mixer,
           owner,
           token: row.token,
@@ -968,14 +705,12 @@ export async function prepareNameCore(args: string[]): Promise<void> {
           depositConfig: depositConfig(row.document),
           previousDepositConfig: calls[`setDepositConfig_${key}`] ?? ['0', '0', '0'],
           sweepGasCeilings: Object.fromEntries(
-            Object.entries(seed.sweepGasCeilings).map(([name, gas]) => [
-              name.replaceAll('_', ''),
-              {
-                intent: intentNumbers[name as IntentName],
-                gas,
-                previous: calls[`setSweepGasCeiling_${key}_${name}`] ?? '0',
-              },
-            ]),
+            sipaTypes
+              .filter(type => seed.sweepGasCeilings[type] !== undefined)
+              .map(type => [
+                type.replaceAll('_', ''),
+                { type, gas: seed.sweepGasCeilings[type]!, previous: previousCeiling(key, type) },
+              ]),
           ),
         },
       ]),
@@ -983,76 +718,24 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   return {
     variables,
     nameRows,
+    forwardingRows: writes.rows,
     evidence: {
       id,
       seed,
       seedSha256,
       previous: current?.ref ?? null,
       owner,
-      initialBeneficiary,
-      sipaFactoryGeneration: variables.sipaFactoryGeneration,
       observed,
       resolverPin: resolverPins(),
       calls,
       accounts: accounts.identity,
       forwardingTable: table.id,
-      feeTokenFunder: bridges[feeTokenBridge]!.fpcFunder,
+      rows: Object.keys(rows),
+      sipaFactories: factories ?? null,
+      registrationFactories: registration,
+      tableRows: tableRows ?? null,
     },
   };
-}
-
-function parseRegistrationPlan(value: unknown): RegistrationFactoriesPlan {
-  const plan = record(value, 'registration factories');
-  return {
-    whitelist: addressList(plan.whitelist, 'registration factories'),
-    dropped: addressList(plan.dropped, 'dropped registration factories'),
-  };
-}
-
-// The factory of each SIPA type that the apply deployed, which must be where the pins put it.
-function deployedFactories(release: ReturnType<typeof releaseAddresses>, pins: SipaFactoryPins): SipaFactories {
-  return Object.fromEntries(
-    sipaTypes.map(type => {
-      const factory = contractAddress(release, sipaFactoryContracts[type]).toLowerCase();
-      requireValue(factory === pins[type].factory.toLowerCase(), `the ${type} SIPA factory is not where the pins put it`);
-      return [type, factory];
-    }),
-  ) as SipaFactories;
-}
-
-// set_name_core_rows OUTPUT_DIR BUCKET ENVIRONMENT NAME_CORE_ID: before apply, adds each row or pinned SIPA factory
-// of name-core that the forwarding table lacks. The owner key of the table signs.
-export async function setNameCoreRows(args: string[]): Promise<void> {
-  const [directory, bucket, environment, id, ...extra] = args;
-  requireValue(
-    directory && bucket && environment && id && extra.length === 0,
-    'usage: set_name_core_rows OUTPUT_DIR BUCKET ENVIRONMENT NAME_CORE_ID',
-  );
-  const selection = readJson(path.join(directory, 'name-core-selection.json'), 'name-core selection');
-  const store = s3Store(bucket, environment);
-  const current = readCurrent(store, nameCoreUnit, id);
-  const expected = selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'nameCore').ref;
-  requireValue(sameRef(current?.ref, expected), 'name-core current receipt changed since preparation');
-  const table = readForwardingTable(store, parseRevisionRef(selection.forwardingTable, environment, 'forwardingTable').ref);
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const rows = parseTableRows(selection.tableRows, 'selected forwarding-table rows');
-  const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
-  requireValue(account.address.toLowerCase() === table.owner.toLowerCase(), 'OWNER_PRIVATE_KEY is not the forwarding-table owner');
-  const client = createPublicClient({ transport: http(rpc) });
-  const chainId = await client.getChainId();
-  const wallet = createWalletClient({
-    account,
-    chain: {
-      id: chainId,
-      name: `chain-${chainId}`,
-      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-      rpcUrls: { default: { http: [rpc] } },
-    },
-    transport: http(rpc),
-  });
-  const txHashes = await writeRows(client, wallet, table.table as Address, rows);
-  writeJson(path.join(directory, 'name-core-rows.json'), { txHashes });
-  console.log(JSON.stringify({ table: table.table, txHashes }, null, 2));
 }
 
 const depositSubsidyAbi = parseAbi([
@@ -1060,9 +743,61 @@ const depositSubsidyAbi = parseAbi([
   'function $sweepGasCeilings(address sipaFactory) view returns (bool listed, uint248 gas)',
 ]);
 
+type Resolved = {
+  accounts: AccountsReceipt;
+  table: ForwardingTableReceipt;
+  channel: ChannelReceipt;
+  rows: Record<string, { bridge: string; portal: string; token: string; document: BridgeSeedDocument }>;
+  requires: Requires;
+};
+
+// The accounts, the forwarding table, the bridge of each row and the channel that a name-core revision binds, with the
+// bridge seed of each row. The table and the channel must be on the bridges' L2, because the factories route through
+// the table and the deposit subsidies pay only the channel executor's relays.
+function resolveNameCore(
+  store: Store,
+  environment: string,
+  refs: { accounts: CatalogRef; forwardingTable: CatalogRef; bridges: Record<string, CatalogRef>; channel: CatalogRef },
+): Resolved {
+  const accounts = readAccounts(store, refs.accounts);
+  const table = readForwardingTable(store, refs.forwardingTable);
+  const channel = readRecord(store, channelUnit, refs.channel) as ChannelReceipt;
+  const resolved = resolveRowBridges(store, refs.bridges);
+  requireValue(
+    accounts.l1ChainId === resolved.l1ChainId &&
+      String(accounts.l1GenesisHash).toLowerCase() === resolved.l1GenesisHash.toLowerCase(),
+    'the bridges are on another L1 chain than the accounts',
+  );
+  requireValue(table.rollupVersion === resolved.rollupVersion, 'the forwarding table is on another L2 than the bridges');
+  const rows: Resolved['rows'] = {};
+  for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
+    requireSameL2(channel, bridge, 'channel is on another L2 than the bridges');
+    const factory = parseSeed(store.fetch(bridge.seed)).bridgeFactory;
+    const document = readSeedDocument(environment, bridge.id, factory);
+    requireValue(
+      deploymentSeedSha256(document) === bridge.seed.sha256,
+      `checked-in seed of ${bridge.id} differs from its bridge receipt`,
+    );
+    rows[key] = { bridge: bridge.id, portal: bridge.portal.toLowerCase(), token, document };
+  }
+  return {
+    accounts,
+    table,
+    channel,
+    rows,
+    requires: {
+      accounts: dependency('identity', refs.accounts, accounts),
+      forwardingTable: dependency('identity', refs.forwardingTable, table),
+      ...resolved.requires,
+      channel: dependency('identity', refs.channel, channel),
+    },
+  };
+}
+
 // Publishes the name-core of the completed root. `evidence` is the name-core evidence of prepare_root_inputs. The
-// accounts, forwarding-table and channel references are the revisions that this run published. `unit` is the result
-// of the name-core module, and `row` gives the result of the name-row module of a row that has a deposit subsidy.
+// accounts, forwarding-table, bridge and channel references are the revisions that this run published. `unit` is the
+// result of the name-core module, and `row` gives the result of the name-row module of a row that has a deposit
+// subsidy.
 export async function publishNameCore(input: {
   bucket: string;
   environment: string;
@@ -1070,6 +805,7 @@ export async function publishNameCore(input: {
   evidence: Json;
   accounts: CatalogRef;
   forwardingTable: CatalogRef;
+  bridges: Record<string, CatalogRef>;
   channel: CatalogRef;
   unit: UnitResult;
   row: (key: string) => UnitResult;
@@ -1082,152 +818,78 @@ export async function publishNameCore(input: {
     seed.sha256 === evidence.seedSha256 && JSON.stringify(resolverPins()) === JSON.stringify(evidence.resolverPin),
     'name-core seed or resolver pins changed since preparation',
   );
-  for (const [file, field] of [
-    [rowsFile, 'rowsSha256'],
-    [registrationFile, 'registrationSha256'],
-  ] as const)
-    requireValue(
-      existsSync(file) && sha256(readFileSync(file)) === selection[field],
-      `${path.basename(file)} changed since preparation`,
-    );
-  const resolved = resolveNameCore(
-    store,
-    environment,
-    parseRevisionRef(selection.accounts, environment, 'accounts').ref,
-    parseRevisionRef(selection.forwardingTable, environment, 'forwardingTable').ref,
-    Object.fromEntries(
-      Object.entries(record(selection.bridges, 'selected bridges')).map(([key, ref]) => [
-        key,
-        parseRevisionRef(ref, environment, 'bridge').ref,
-      ]),
-    ),
-    parseRevisionRef(selection.channel, environment, 'channel').ref,
-    seed.seed,
+  const rowRefs = Object.fromEntries(
+    sweepFeeRows(seed.seed.sweepFees).map(key => {
+      const ref = input.bridges[key];
+      requireValue(ref, `name-core row ${key} has no published bridge`);
+      return [key, ref];
+    }),
   );
+  const resolved = resolveNameCore(store, environment, {
+    accounts: input.accounts,
+    forwardingTable: input.forwardingTable,
+    bridges: rowRefs,
+    channel: input.channel,
+  });
   const { accounts, table } = resolved;
   const current = readCurrent(store, nameCoreUnit, id);
   const expected = evidence.previous === null ? null : parseRevisionRef(evidence.previous, environment, 'nameCore').ref;
   requireValue(sameRef(current?.ref, expected), 'name-core current receipt changed since preparation');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const contractAddress = (name: string) => unitResource(input.unit, 'contract', name).address;
+  const contractAddress = (name: string) => unitResource(input.unit, 'contract', name).address.toLowerCase();
   const registry = accounts.contracts.nameRegistry;
-  const controller = contractAddress(release, 'registrationController');
-  const pins = record(selection.sipaFactoryPins, 'SIPA factory pins') as unknown as SipaFactoryPins;
-  const deployed = deployedFactories(release, pins);
-  const implementation = (type: SipaType) => pins[type].implementation.toLowerCase();
+  const controller = contractAddress('registrationController');
+  const deployed = Object.fromEntries(
+    sipaTypes.map(type => [type, contractAddress(sipaFactoryContracts[type])]),
+  ) as SipaFactories;
+  const pinned = record(evidence.sipaFactories, 'pinned SIPA factories');
+  for (const type of sipaTypes)
+    requireValue(deployed[type] === pinned[type], `the ${type} SIPA factory is not where the pins put it`);
+  const implementations = Object.fromEntries(
+    sipaTypes.map(type => [
+      type,
+      stringField(cast(rpc, deployed[type], 'IMPLEMENTATION()(address)'), `${type} SIPA implementation`, address).toLowerCase(),
+    ]),
+  ) as SipaFactories;
   const contracts: Required<NameCoreContracts> = {
     depositSIPAFactory: deployed.deposit,
     registrationSIPAFactory: deployed.registration,
     addPasskeySIPAFactory: deployed.add_passkey,
-    depositSIPA: implementation('deposit'),
-    registrationSIPA: implementation('registration'),
-    addPasskeySIPA: implementation('add_passkey'),
-    namePortal: contractAddress(release, 'namePortal'),
+    depositSIPA: implementations.deposit,
+    registrationSIPA: implementations.registration,
+    addPasskeySIPA: implementations.add_passkey,
+    namePortal: contractAddress('namePortal'),
     registrationController: controller,
     // A compile-time constant of RegistrationSIPA, not a deployment output.
-    entryPoint: stringField(cast(rpc, implementation('registration'), 'ENTRY_POINT()(address)'), 'EntryPoint', address),
-    resolver: contractAddress(release, 'resolver'),
-    resolverVerifier: contractAddress(release, 'resolverVerifier'),
-    resolverTranscript: contractAddress(release, 'resolverTranscript'),
+    entryPoint: stringField(cast(rpc, implementations.registration, 'ENTRY_POINT()(address)'), 'EntryPoint', address),
+    resolver: contractAddress('resolver'),
+    resolverVerifier: contractAddress('resolverVerifier'),
+    resolverTranscript: contractAddress('resolverTranscript'),
   };
-  const linked = (actual: string, expectedValue: string, what: string) =>
-    requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
-  for (const type of sipaTypes) {
-    linked(cast(rpc, deployed[type], 'IMPLEMENTATION()(address)'), implementation(type), `${type} SIPA pin`);
-    linked(cast(rpc, implementation(type), 'FORWARDING_TABLE()(address)'), table.table, `${type} SIPA forwarding table`);
-  }
-  linked(contracts.namePortal, String(selection.namePortal), 'predicted NamePortal');
-  linked(cast(rpc, registry, 'registrationController()(address)'), controller, 'NameRegistry controller');
-  linked(cast(rpc, registry, 'resolver()(address)'), contracts.resolver, 'NameRegistry resolver');
-  linked(
-    cast(rpc, contracts.namePortal, 'ACCOUNT_FACTORY()(address)'),
-    accounts.contracts.accountFactory,
-    'NamePortal account factory',
-  );
-  linked(cast(rpc, contracts.registrationSIPA, 'NAME_REGISTRY()(address)'), registry, 'RegistrationSIPA registry');
-  linked(
-    cast(rpc, contracts.registrationSIPA, 'ACCOUNT_FACTORY()(address)'),
-    accounts.contracts.accountFactory,
-    'RegistrationSIPA account factory',
-  );
-  linked(
-    cast(rpc, contracts.registrationSIPA, 'NAME_PORTAL()(address)'),
-    contracts.namePortal,
-    'RegistrationSIPA NamePortal',
-  );
-  linked(cast(rpc, contracts.addPasskeySIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'AddPasskeySIPA EntryPoint');
-  linked(
-    cast(rpc, contracts.addPasskeySIPA, 'ACCOUNT_FACTORY()(address)'),
-    accounts.contracts.accountFactory,
-    'AddPasskeySIPA account factory',
-  );
-  linked(cast(rpc, contracts.addPasskeySIPA, 'NAME_REGISTRY()(address)'), registry, 'AddPasskeySIPA registry');
-  linked(
-    cast(rpc, contracts.addPasskeySIPA, 'NAME_PORTAL()(address)'),
-    contracts.namePortal,
-    'AddPasskeySIPA NamePortal',
-  );
-  linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
-  linked(cast(rpc, controller, 'NAME_REGISTRY()(address)'), registry, 'controller registry');
-  linked(cast(rpc, registry, 'owner()(address)'), String(selection.owner), 'NameRegistry owner');
-  linked(cast(rpc, contracts.resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
-  linked(cast(rpc, contracts.resolver, 'DEPOSIT_SIPA_FACTORY()(address)'), contracts.depositSIPAFactory, 'Resolver factory');
-  linked(cast(rpc, contracts.resolver, 'VERIFIER()(address)'), contracts.resolverVerifier, 'Resolver verifier');
-  // The controller allows each factory of the whitelist, the current registration factory among them, and no dropped one.
-  const registration = parseRegistrationPlan(selection.registrationFactories);
-  for (const factory of registration.whitelist)
-    linked(cast(rpc, controller, 'isRegistrationFactory(address)(bool)', [factory]), 'true', `whitelisted ${factory}`);
-  for (const factory of registration.dropped)
-    linked(cast(rpc, controller, 'isRegistrationFactory(address)(bool)', [factory]), 'false', `dropped ${factory}`);
-  const client = createPublicClient({ transport: http(rpc) });
-  // The table routes each row to its bridge's Portal, with the fees of name-core's factories.
+  const registration = record(evidence.registrationFactories, 'registration factories');
+  const whitelist = addressList(registration.whitelist, 'registration factories');
+  const dropped = addressList(registration.dropped, 'dropped registration factories');
   const tableRows = targetTableRows(resolved.rows, seed.seed.sweepFees, deployed);
   requireValue(
-    JSON.stringify(tableRows) === JSON.stringify(parseTableRows(selection.tableRows, 'selected forwarding-table rows')),
+    JSON.stringify(tableRows) === JSON.stringify(parseTableRows(evidence.tableRows, 'prepared forwarding-table rows')),
     'the forwarding-table rows changed since preparation',
   );
-  const missing = await planRowWrites(client, table.table as Address, tableRows);
-  requireValue(missing.length === 0, `the forwarding table lacks rows ${missing.map(write => write.key).join(', ')} of the run`);
+  const linked = (actual: string, expectedValue: string, what: string) =>
+    requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
+  // The deposit subsidy of each row that has one, with the settings that its bridge seed and the name-core seed give.
+  const subsidized = Object.entries(resolved.rows).filter(([, row]) => row.document.deployment.withdrawalSubsidyEnabled);
   const depositSubsidies: Record<string, string> = {};
   const subsidyCalls: Json = {};
-  for (const [key, row] of Object.entries(resolved.rows)) {
-    if (!row.document.deployment.withdrawalSubsidyEnabled) continue;
-    const subsidy = contractAddress(release, `depositSubsidy_${key}`).toLowerCase();
-    linked(cast(rpc, subsidy, 'PORTAL()(address)'), row.portal, `row ${key} deposit subsidy Portal`);
-    linked(
-      cast(rpc, subsidy, 'EXECUTOR()(address)'),
-      resolved.channel.executor.address,
-      `row ${key} deposit subsidy executor`,
-    );
-    const config = await client.readContract({
-      address: subsidy as Address,
-      abi: depositSubsidyAbi,
-      functionName: '$depositConfig',
-    });
-    requireValue(
-      JSON.stringify(config.map(value => value.toString())) === JSON.stringify(depositConfig(row.document)),
-      `row ${key} deposit config differs from its bridge seed`,
-    );
-    depositSubsidies[key] = subsidy;
-    subsidyCalls[`setDepositConfig_${key}`] = config.map(value => value.toString());
-    for (const [type, gas] of Object.entries(seed.seed.sweepGasCeilings)) {
-      const [listed, ceiling] = await client.readContract({
-        address: subsidy as Address,
-        abi: depositSubsidyAbi,
-        functionName: '$sweepGasCeilings',
-        args: [contracts[sipaFactoryContracts[type as SipaType]] as Address],
-      });
-      requireValue(
-        listed && ceiling.toString() === gas,
-        `row ${key} ${type} sweep gas ceiling differs from the name-core seed`,
-      );
+  for (const [key, row] of subsidized) {
+    depositSubsidies[key] = unitResource(input.row(key), 'contract', 'depositSubsidy').address.toLowerCase();
+    subsidyCalls[`setDepositConfig_${key}`] = depositConfig(row.document);
+    for (const [type, gas] of Object.entries(seed.seed.sweepGasCeilings))
       subsidyCalls[`setSweepGasCeiling_${key}_${type}`] = [true, gas];
-    }
   }
   const calls: Json = {
     ...subsidyCalls,
-    setRegistrationController: controller.toLowerCase(),
-    setResolver: contracts.resolver.toLowerCase(),
+    setRegistrationController: controller,
+    setResolver: contracts.resolver,
   };
   const previous = current?.record;
   // A new SIPA factory retires the one it replaces, with its implementation. They stay on chain, so their SIPAs still
@@ -1245,50 +907,123 @@ export async function publishNameCore(input: {
           {
             revision: current!.ref,
             ...Object.fromEntries(
-              sipaContracts.filter(name => previous.contracts[name] !== undefined).map(name => [name, previous.contracts[name]]),
+              sipaContracts
+                .filter(name => previous.contracts[name] !== undefined)
+                .map(name => [name, previous.contracts[name]]),
             ),
           },
         ]
       : []),
   ];
-  const plans = Object.fromEntries(
-    ['name-core'].map(stage => {
-      const ref = parseCatalogRef(
-        readJson(path.join(directory, 'plans', `${stage}-plan-ref.json`), `${stage} plan reference`),
-        environment,
-        `${unitDirectory('nameCore', id)}/plans/${stage}/`,
-      );
-      fetchCatalogBytes(bucket, ref);
-      return [stage, ref];
-    }),
-  );
-  const rowsOutput = path.join(directory, 'name-core-rows.json');
   const receipt = {
     stage: 'deployed',
     requires: resolved.requires,
-    sourceCommit,
-    owner: stringField(selection.owner, 'owner', address),
+    sourceCommit: input.sourceCommit,
+    owner: stringField(evidence.owner, 'owner', address),
     depositSubsidies,
     tableRows,
-    rowTxHashes: existsSync(rowsOutput) ? record(readJson(rowsOutput, 'row transactions').txHashes, 'row transactions') : {},
     seed: seed.seed,
     seedSha256: seed.sha256,
     resolverPin: resolverPins(),
-    sipaFactoryPins: pins,
-    registrationFactories: registration.whitelist,
+    registrationFactories: whitelist,
     contracts,
     calls,
     retired,
     replaced: replacedContracts(
       previous?.contracts,
-      Object.fromEntries(Object.entries(contracts).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
+      Object.fromEntries(
+        Object.entries(contracts).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+      ),
     ),
-    plans,
-    observed: record(selection.observed, 'preflight observations'),
+    observed: record(evidence.observed, 'preflight observations'),
   };
-  const { ref, record: published } = publishRevision(store, nameCoreUnit, id, receipt, { expected });
-  writeJson(path.join(directory, 'name-core-output.json'), published);
-  console.log(JSON.stringify(ref, null, 2));
+  // A name-core that would publish nothing keeps its current revision. The links and the subsidy settings of a new
+  // revision are read on the chain first.
+  const unchanged = unchangedRevision(store, nameCoreUnit, id, receipt, { expected });
+  if (unchanged) return unchanged;
+  for (const type of sipaTypes)
+    linked(
+      cast(rpc, implementations[type], 'FORWARDING_TABLE()(address)'),
+      table.table,
+      `${type} SIPA forwarding table`,
+    );
+  linked(cast(rpc, registry, 'registrationController()(address)'), controller, 'NameRegistry controller');
+  linked(cast(rpc, registry, 'resolver()(address)'), contracts.resolver, 'NameRegistry resolver');
+  linked(
+    cast(rpc, contracts.namePortal, 'ACCOUNT_FACTORY()(address)'),
+    accounts.contracts.accountFactory,
+    'NamePortal account factory',
+  );
+  for (const name of ['registrationSIPA', 'addPasskeySIPA'] as const) {
+    linked(cast(rpc, contracts[name], 'NAME_REGISTRY()(address)'), registry, `${name} registry`);
+    linked(
+      cast(rpc, contracts[name], 'ACCOUNT_FACTORY()(address)'),
+      accounts.contracts.accountFactory,
+      `${name} account factory`,
+    );
+    linked(cast(rpc, contracts[name], 'NAME_PORTAL()(address)'), contracts.namePortal, `${name} NamePortal`);
+  }
+  linked(
+    cast(rpc, contracts.addPasskeySIPA, 'ENTRY_POINT()(address)'),
+    contracts.entryPoint,
+    'AddPasskeySIPA EntryPoint',
+  );
+  linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
+  linked(cast(rpc, controller, 'NAME_REGISTRY()(address)'), registry, 'controller registry');
+  linked(cast(rpc, contracts.resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
+  linked(
+    cast(rpc, contracts.resolver, 'DEPOSIT_SIPA_FACTORY()(address)'),
+    contracts.depositSIPAFactory,
+    'Resolver factory',
+  );
+  linked(cast(rpc, contracts.resolver, 'VERIFIER()(address)'), contracts.resolverVerifier, 'Resolver verifier');
+  // The controller allows each factory of the whitelist, the current registration factory among them, and no dropped
+  // one.
+  requireValue(whitelist.includes(deployed.registration), 'the whitelist omits the current registration factory');
+  for (const factory of whitelist)
+    linked(cast(rpc, controller, 'isRegistrationFactory(address)(bool)', [factory]), 'true', `whitelisted ${factory}`);
+  for (const factory of dropped)
+    linked(cast(rpc, controller, 'isRegistrationFactory(address)(bool)', [factory]), 'false', `dropped ${factory}`);
+  const client = createPublicClient({ transport: http(rpc) });
+  // The table routes each row to its bridge's Portal, with the fees of name-core's factories.
+  const missing = await planRowWrites(client, table.table as Address, tableRows);
+  requireValue(
+    missing.length === 0,
+    `the forwarding table lacks rows ${missing.map(write => write.key).join(', ')} of the run`,
+  );
+  for (const [key, row] of subsidized) {
+    const subsidy = depositSubsidies[key]!;
+    linked(cast(rpc, subsidy, 'PORTAL()(address)'), row.portal, `row ${key} deposit subsidy Portal`);
+    linked(
+      cast(rpc, subsidy, 'EXECUTOR()(address)'),
+      resolved.channel.executor.address,
+      `row ${key} deposit subsidy executor`,
+    );
+    const config = await client.readContract({
+      address: subsidy as Address,
+      abi: depositSubsidyAbi,
+      functionName: '$depositConfig',
+    });
+    requireValue(
+      JSON.stringify(config.map(value => value.toString())) === JSON.stringify(depositConfig(row.document)),
+      `row ${key} deposit config differs from its bridge seed`,
+    );
+    for (const [type, gas] of Object.entries(seed.seed.sweepGasCeilings)) {
+      const [listed, ceiling] = await client.readContract({
+        address: subsidy as Address,
+        abi: depositSubsidyAbi,
+        functionName: '$sweepGasCeilings',
+        args: [deployed[type as SipaType] as Address],
+      });
+      requireValue(listed && ceiling.toString() === gas, `row ${key} ${type} sweep gas ceiling differs from the name-core seed`);
+    }
+  }
+  return publishRevision(store, nameCoreUnit, id, receipt, { expected }).ref;
+}
+
+// The accounts a name-core revision is bound to, which must still have the identity it recorded.
+export function nameCoreAccounts(store: Store, nameCore: NameCoreReceipt): AccountsReceipt {
+  return readRequired(store, accountsUnit, nameCore.requires, 'accounts');
 }
 
 // The name-core seed a revision recorded.

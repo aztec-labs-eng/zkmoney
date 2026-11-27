@@ -52,7 +52,6 @@ import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
 import { readJson, resolverOperator, writeJson } from '../names/common.js';
 import {
   type NameCoreReceipt,
-  nameCoreBridges,
   nameCoreTableRows,
   readNameCore,
   resolverPins,
@@ -205,30 +204,12 @@ export function prepareOperator(args: string[]): void {
     'the forwarding table moved; run the operator stage',
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
-  // The gateway refuses lookups from the earlier Resolver, which the ENS record still names until ens_cutover.
-  const previousResolver = current && readNameCore(store, current.record.requires.nameCore!.ref).contracts.resolver;
-  if (previousResolver && previousResolver !== nameCore.contracts.resolver)
-    console.log(
-      `::warning::The gateway moves from Resolver ${previousResolver} to ${nameCore.contracts.resolver}. ENS ` +
-        'resolution fails until you publish the deployment manifest and run ens_cutover.',
-    );
-  const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
-  const tableRows = nameCoreTableRows(nameCore);
-  const rows = Object.values(tableRows);
-  const capacity = resolverGatewayCapacity(environment);
-  writeJson(path.join(directory, 'runtime.tfvars.json'), {
-    aws_region: region,
-    alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
-    deposit_token_addresses: rows.map(row => row.token),
-    // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
-    db_schema: 'resolver',
-    // A provisioned concurrency that the profile leaves out keeps the runtime root's default.
-    gateway_reserved_concurrency: capacity.reservedConcurrency,
-    gateway_provisioned_concurrency: capacity.provisionedConcurrency,
-  });
-  writeJson(path.join(directory, 'contracts.json'), {
-    nameRegistryAddress: accounts.contracts.nameRegistry,
-    resolverAddress: nameCore.contracts.resolver,
+  // The gateway release of iac/oxide-periphery, less the image digest that apply_resolver_runtime adds. The root owns
+  // the gateway's capacity, its domains and its alarms.
+  writeJson(path.join(directory, 'gateway.json'), {
+    name_registry_address: accounts.contracts.nameRegistry,
+    resolver_address: nameCore.contracts.resolver,
+    deposit_token_addresses: Object.values(nameCoreTableRows(nameCore)).map(row => row.token),
   });
   writeJson(path.join(directory, 'operator-selection.json'), {
     ...refs,

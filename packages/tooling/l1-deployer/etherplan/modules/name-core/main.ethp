@@ -1,20 +1,11 @@
-# name-core deployment: the replaceable name contracts and the SIPA factories. A contract whose code or constructor
-# inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The deployer supplies
-# each call's prior value from the current receipt. Each SIPA type has its own factory, which creates its
-# implementation in its constructor: a new implementation is a new factory and new SIPA addresses. Each factory pins
-# the forwarding table, which deploys before name-core, so a new table is also a new factory. An earlier factory stays
-# on chain, so its SIPAs still sweep. The controller does not take a factory, so a new registration factory keeps the
-# controller: the owner allows each factory of the whitelist before the NameRegistry points at the controller. This
-# project deploys the deposit subsidy of each row, bound to the channel's executor. Before apply, set_name_core_rows
-# writes the row of each token on the table, with the fees of these factories at their pinned addresses. Etherplan has
-# no loops, so prepare_name_core writes the executor and the resources of each row to rows.ethp, and the whitelist
-# calls and the controller repoint to registration.ethp.
-
-chain_id = var.chainId
-mixer = var.mixer
-
-# Accounts. Another build, or an earlier pipeline, may have deployed them, so their metadata tails may differ from this
-# build's; the code hashes from the accounts receipt pin their exact code.
+# Name-core module: the replaceable name contracts and the SIPA factories. A contract whose code or constructor
+# inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The root supplies
+# each call's prior value. Each SIPA type has its own factory, which creates its implementation in its constructor: a
+# new implementation is a new factory and new SIPA addresses. Each factory pins the forwarding table, so a new table
+# is also a new factory. An earlier factory stays on chain, so its SIPAs still sweep. The controller does not take a
+# factory, so a new registration factory keeps the controller: the owner allows each factory of the whitelist before
+# the NameRegistry points at the controller. The accounts module owns the NameRegistry and the account factory. The
+# name-row module owns the deposit subsidy of each row.
 
 mixer = var.mixer
 
@@ -28,71 +19,6 @@ resource "external" "feeToken" {
 resource "external" "aztecRegistry" {
   address = var.aztecRegistryAddress
   code_hash = var.aztecRegistryCodeHash
-}
-
-# The forwarding table that every SIPA factory pins. Its owner writes the rows of these factories before apply.
-
-resource "contract" "forwardingTable" {
-  artifact = "../../dist/l1_stealth_deposit/artifacts/ForwardingTable.sol/ForwardingTable.json"
-  source = "src/periphery/ForwardingTable.sol"
-  name = "ForwardingTable"
-  address = var.forwardingTableAddress
-  code_hash = var.forwardingTableCodeHash
-  ignore_metadata = true
-}
-
-resource "check" "forwardingTableState" {
-  target = contracts.forwardingTable
-  owner = var.owner
-  ROLLUP_VERSION = var.rollupVersion
-}
-
-# SIPA factories. Each constructor creates the implementation, so the deployer pins both runtimes before signing.
-
-resource "contract" "depositSIPAFactory" {
-  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSIPAFactory.sol/DepositSIPAFactory.json"
-  source = "src/periphery/DepositSIPAFactory.sol"
-  name = "DepositSIPAFactory"
-  salt = derive
-  args = [contracts.forwardingTable.address]
-  after = [contracts.forwardingTable]
-  creation_proof_mode = "pinned_runtime"
-  code_hash = var.depositSIPAFactoryCodeHash
-  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.depositSIPACodeHash }]
-}
-
-resource "contract" "registrationSIPAFactory" {
-  artifact = "../../dist/l1_name_registration/artifacts/RegistrationSIPAFactory.sol/RegistrationSIPAFactory.json"
-  source = "src/periphery/RegistrationSIPAFactory.sol"
-  name = "RegistrationSIPAFactory"
-  salt = derive
-  args = [
-    contracts.accountFactory.address,
-    contracts.nameRegistry.address,
-    contracts.namePortal.address,
-    contracts.forwardingTable.address,
-  ]
-  after = [contracts.accountFactory, contracts.nameRegistry, contracts.namePortal, contracts.forwardingTable]
-  creation_proof_mode = "pinned_runtime"
-  code_hash = var.registrationSIPAFactoryCodeHash
-  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.registrationSIPACodeHash }]
-}
-
-resource "contract" "addPasskeySIPAFactory" {
-  artifact = "../../dist/l1_name_registration/artifacts/AddPasskeySIPAFactory.sol/AddPasskeySIPAFactory.json"
-  source = "src/periphery/AddPasskeySIPAFactory.sol"
-  name = "AddPasskeySIPAFactory"
-  salt = derive
-  args = [
-    contracts.accountFactory.address,
-    contracts.nameRegistry.address,
-    contracts.namePortal.address,
-    contracts.forwardingTable.address,
-  ]
-  after = [contracts.accountFactory, contracts.nameRegistry, contracts.namePortal, contracts.forwardingTable]
-  creation_proof_mode = "pinned_runtime"
-  code_hash = var.addPasskeySIPAFactoryCodeHash
-  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.addPasskeySIPACodeHash }]
 }
 
 # Registration
@@ -112,26 +38,108 @@ resource "check" "namePortalState" {
   ACCOUNT_FACTORY = var.accountFactory
 }
 
+# SIPA factories. Each constructor creates the implementation, so the root pins both runtimes before signing.
+
+resource "contract" "depositSIPAFactory" {
+  artifact = "../../../../../l1-contracts/solidity/out/DepositSIPAFactory.sol/DepositSIPAFactory.json"
+  source = "src/periphery/DepositSIPAFactory.sol"
+  name = "DepositSIPAFactory"
+  salt = derive
+  args = [var.forwardingTable]
+  creation_proof_mode = "pinned_runtime"
+  code_hash = var.depositSIPAFactoryCodeHash
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.depositSIPAFactoryImplementationCodeHash }]
+}
+
+resource "check" "depositSIPAFactoryState" {
+  target = contracts.depositSIPAFactory
+  FORWARDING_TABLE = var.forwardingTable
+}
+
+resource "contract" "registrationSIPAFactory" {
+  artifact = "../../../../../l1-contracts/solidity/out/RegistrationSIPAFactory.sol/RegistrationSIPAFactory.json"
+  source = "src/periphery/RegistrationSIPAFactory.sol"
+  name = "RegistrationSIPAFactory"
+  salt = derive
+  args = [var.accountFactory, var.nameRegistry, contracts.namePortal.address, var.forwardingTable]
+  creation_proof_mode = "pinned_runtime"
+  code_hash = var.registrationSIPAFactoryCodeHash
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.registrationSIPAFactoryImplementationCodeHash }]
+}
+
+resource "check" "registrationSIPAFactoryState" {
+  target = contracts.registrationSIPAFactory
+  FORWARDING_TABLE = var.forwardingTable
+}
+
+resource "contract" "addPasskeySIPAFactory" {
+  artifact = "../../../../../l1-contracts/solidity/out/AddPasskeySIPAFactory.sol/AddPasskeySIPAFactory.json"
+  source = "src/periphery/AddPasskeySIPAFactory.sol"
+  name = "AddPasskeySIPAFactory"
+  salt = derive
+  args = [var.accountFactory, var.nameRegistry, contracts.namePortal.address, var.forwardingTable]
+  creation_proof_mode = "pinned_runtime"
+  code_hash = var.addPasskeySIPAFactoryCodeHash
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.addPasskeySIPAFactoryImplementationCodeHash }]
+}
+
+resource "check" "addPasskeySIPAFactoryState" {
+  target = contracts.addPasskeySIPAFactory
+  FORWARDING_TABLE = var.forwardingTable
+}
+
 resource "contract" "registrationController" {
   artifact = "../../../../../l1-contracts/solidity/out/RegistrationController.sol/RegistrationController.json"
   source = "src/periphery/RegistrationController.sol"
   name = "RegistrationController"
   salt = derive
-  args = [
-    contracts.nameRegistry.address,
-    externals.feeToken.address,
-    var.registrationMin,
-    var.registrationFee,
-  ]
-  after = [contracts.nameRegistry, externals.feeToken]
+  args = [var.nameRegistry, externals.feeToken.address, var.registrationMin, var.registrationFee]
 }
 
 resource "check" "registrationControllerState" {
   target = contracts.registrationController
-  NAME_REGISTRY = contracts.nameRegistry.address
+  NAME_REGISTRY = var.nameRegistry
   FEE_TOKEN = externals.feeToken.address
   REGISTRATION_MIN = var.registrationMin
   REGISTRATION_FEE = var.registrationFee
+}
+
+# The whitelist: the current registration factory, then each earlier factory that the controller keeps or drops.
+
+module "registrationFactory" {
+  source = "./registration-factory"
+  for_each = var.registrationFactories
+  controller = contracts.registrationController.address
+  factory = each.value.factory == null ? contracts.registrationSIPAFactory.address : each.value.factory
+  allowed = each.value.allowed
+  previous = each.value.previous == null ? contracts.registrationController.address : module.registrationFactory[each.value.previous].done
+}
+
+locals {
+  whitelisted = module.registrationFactory[var.lastRegistrationFactory].done
+}
+
+resource "call" "setRegistrationController" {
+  signer_role = "nameOwner"
+  target = var.nameRegistry
+  method = "updateRegistrationController"
+  args = [contracts.registrationController.address]
+  owner_only = true
+  # The call makes the controller active. It waits for the controller and for the state that the controller reads:
+  # its whitelist, the rows of the table and the metadata pointer of the registry.
+  after = [
+    contracts.registrationController,
+    local.whitelisted,
+    var.tableReady,
+    var.nameRegistryWithMetadata,
+  ]
+}
+
+resource "check" "setRegistrationControllerResult" {
+  target = calls.setRegistrationController
+  getter = "registrationController"
+  before = var.previousRegistrationController
+  equals = contracts.registrationController.address
 }
 
 # Resolver
@@ -166,17 +174,12 @@ resource "contract" "resolver" {
   source = "src/periphery/Resolver.sol"
   name = "Resolver"
   salt = derive
-  args = [
-    contracts.nameRegistry.address,
-    contracts.depositSIPAFactory.address,
-    contracts.resolverVerifier.address,
-  ]
-  after = [contracts.nameRegistry, contracts.depositSIPAFactory, contracts.resolverVerifier]
+  args = [var.nameRegistry, contracts.depositSIPAFactory.address, contracts.resolverVerifier.address]
 }
 
 resource "check" "resolverState" {
   target = contracts.resolver
-  NAME_REGISTRY = contracts.nameRegistry.address
+  NAME_REGISTRY = var.nameRegistry
   DEPOSIT_SIPA_FACTORY = contracts.depositSIPAFactory.address
   VERIFIER = contracts.resolverVerifier.address
 }
@@ -188,15 +191,14 @@ resource "call" "setResolver" {
   args = [contracts.resolver.address]
   owner_only = true
   # The call makes the resolver active. It waits for the resolver and for the state that the resolver reads: the
-  # verifier with its libraries, the approval of the DepositSIPA and of the table, and the metadata pointer of the
-  # registry.
+  # verifier with its libraries, the deposit factory, the rows of the table and the metadata pointer of the registry.
   after = [
     contracts.resolver,
     contracts.resolverVerifier,
     contracts.resolverRelations,
     contracts.resolverTranscript,
-    calls.blessDepositSIPA,
-    calls.blessTable,
+    contracts.depositSIPAFactory,
+    var.tableReady,
     var.nameRegistryWithMetadata,
   ]
 }
@@ -210,36 +212,74 @@ resource "check" "setResolverResult" {
 
 # Outputs
 
-output "sipaFactory" {
-  value = contracts.sipaFactory.address
+output "depositSIPAFactory" {
+  value = contracts.depositSIPAFactory.address
+}
+
+output "registrationSIPAFactory" {
+  value = contracts.registrationSIPAFactory.address
+}
+
+output "addPasskeySIPAFactory" {
+  value = contracts.addPasskeySIPAFactory.address
 }
 
 # Each constructor or method below stores the address and does not call it.
 
 execution_assumptions = [
   {
-    consumer = contracts.registrationSIPA
+    consumer = contracts.depositSIPAFactory
     location = "args[0]"
-    reference = var.nameRegistry
-    reason = "RegistrationSIPA.sol: the constructor stores NAME_REGISTRY."
+    reference = var.forwardingTable
+    reason = "DepositSIPAFactory.sol: the constructor stores FORWARDING_TABLE on the factory and its implementation."
   },
   {
-    consumer = contracts.addPasskeySIPA
+    consumer = contracts.registrationSIPAFactory
     location = "args[0]"
     reference = var.accountFactory
-    reason = "AddPasskeySIPA.sol: the constructor stores ACCOUNT_FACTORY."
+    reason = "RegistrationSIPAFactory.sol: the implementation's constructor stores ACCOUNT_FACTORY."
   },
   {
-    consumer = contracts.addPasskeySIPA
+    consumer = contracts.registrationSIPAFactory
     location = "args[1]"
     reference = var.nameRegistry
-    reason = "AddPasskeySIPA.sol: the constructor stores NAME_REGISTRY."
+    reason = "RegistrationSIPAFactory.sol: the implementation's constructor stores NAME_REGISTRY."
   },
   {
-    consumer = contracts.addPasskeySIPA
+    consumer = contracts.registrationSIPAFactory
     location = "args[2]"
     reference = contracts.namePortal.address
-    reason = "AddPasskeySIPA.sol: the constructor stores NAME_PORTAL."
+    reason = "RegistrationSIPAFactory.sol: the implementation's constructor stores NAME_PORTAL."
+  },
+  {
+    consumer = contracts.registrationSIPAFactory
+    location = "args[3]"
+    reference = var.forwardingTable
+    reason = "RegistrationSIPAFactory.sol: the constructor stores FORWARDING_TABLE on the factory and its implementation."
+  },
+  {
+    consumer = contracts.addPasskeySIPAFactory
+    location = "args[0]"
+    reference = var.accountFactory
+    reason = "AddPasskeySIPAFactory.sol: the implementation's constructor stores ACCOUNT_FACTORY."
+  },
+  {
+    consumer = contracts.addPasskeySIPAFactory
+    location = "args[1]"
+    reference = var.nameRegistry
+    reason = "AddPasskeySIPAFactory.sol: the implementation's constructor stores NAME_REGISTRY."
+  },
+  {
+    consumer = contracts.addPasskeySIPAFactory
+    location = "args[2]"
+    reference = contracts.namePortal.address
+    reason = "AddPasskeySIPAFactory.sol: the implementation's constructor stores NAME_PORTAL."
+  },
+  {
+    consumer = contracts.addPasskeySIPAFactory
+    location = "args[3]"
+    reference = var.forwardingTable
+    reason = "AddPasskeySIPAFactory.sol: the constructor stores FORWARDING_TABLE on the factory and its implementation."
   },
   {
     consumer = contracts.namePortal
@@ -258,24 +298,6 @@ execution_assumptions = [
     location = "args[0]"
     reference = var.nameRegistry
     reason = "RegistrationController.sol: the constructor stores NAME_REGISTRY."
-  },
-  {
-    consumer = contracts.registrationController
-    location = "args[1]"
-    reference = contracts.sipaFactory.address
-    reason = "RegistrationController.sol: the constructor stores SIPA_FACTORY."
-  },
-  {
-    consumer = contracts.registrationController
-    location = "args[2]"
-    reference = var.accountFactory
-    reason = "RegistrationController.sol: the constructor stores ACCOUNT_FACTORY."
-  },
-  {
-    consumer = contracts.registrationController
-    location = "args[3]"
-    reference = contracts.namePortal.address
-    reason = "RegistrationController.sol: the constructor stores NAME_PORTAL."
   },
   {
     consumer = contracts.resolverVerifier
@@ -298,25 +320,13 @@ execution_assumptions = [
   {
     consumer = contracts.resolver
     location = "args[1]"
-    reference = contracts.sipaFactory.address
-    reason = "Resolver.sol: the constructor stores SIPA_FACTORY."
+    reference = contracts.depositSIPAFactory.address
+    reason = "Resolver.sol: the constructor stores DEPOSIT_SIPA_FACTORY."
   },
   {
     consumer = contracts.resolver
     location = "args[2]"
     reference = contracts.resolverVerifier.address
     reason = "Resolver.sol: the constructor stores VERIFIER."
-  },
-  {
-    consumer = calls.blessTable
-    location = "args[0]"
-    reference = var.forwardingTable
-    reason = "SIPAFactory.sol: blessTable stores the approval and does not call the table."
-  },
-  {
-    consumer = calls.addFeeTokenBeneficiary
-    location = "args[0]"
-    reference = var.feeTokenFunder
-    reason = "RegistrationController.sol: addBeneficiary stores the address."
   },
 ]

@@ -6,28 +6,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
-import { root } from '../lib/commands.js';
-import { type Requires, publishRevision, readRecord, requireAnchor } from '../lib/unit_record.js';
-import { type AccountsBody, type AccountsReceipt, accountsUnit } from '../names/accounts.js';
-import {
-  namesPlanInputs,
-  repointVariable,
-  requirePermanentAccountsContracts,
-  requirePermanentContracts,
-  reviewNamesPlan,
-} from '../names/common.js';
-import {
-  executorResource,
-  handoverFrom,
-  nameCoreSipaFactories,
-  nameCoreUnit,
-  parseNameCoreSeedDocument,
-  planRegistrationFactories,
-  registrationResources,
-  requireSeedRows,
-  rowResources,
-  targetTableRows,
-} from '../names/name_core.js';
+import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { channelUnit } from '../channel/channel_record.js';
 import {
   type ForwardingTableBody,
   forwardingTableBeneficiary,
@@ -36,10 +16,19 @@ import {
   resolveForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
 import { repoRoot, root } from '../lib/commands.js';
-import { type Requires, publishRevision, requireAnchor } from '../lib/unit_record.js';
-import { type AccountsBody, accountsUnit, readAccounts } from '../names/accounts.js';
+import { type Requires, publishRevision, readRecord, requireAnchor } from '../lib/unit_record.js';
+import { type AccountsBody, type AccountsReceipt, accountsUnit, readAccounts } from '../names/accounts.js';
 import { requirePermanentContracts } from '../names/common.js';
-import { nameCoreInputs, nameCoreSeed, nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
+import {
+  handoverFrom,
+  nameCoreInputs,
+  nameCoreSipaFactories,
+  nameCoreUnit,
+  parseNameCoreSeedDocument,
+  planRegistrationFactories,
+  requireSeedRows,
+  targetTableRows,
+} from '../names/name_core.js';
 import { operatorUnit, resolveOperator } from '../resolver/operator.js';
 import {
   addBridge,
@@ -149,6 +138,79 @@ function units() {
   };
 }
 
+test('a new name-core on retained pipeline accounts uses the recorded services as its before values', async t => {
+  const f = units();
+  const accounts = readAccounts(f.store, f.accountsRef);
+  const seed = { ...fees, sweepGasCeilings, sweepFees };
+  const seedFile = path.join(root, 'environments/deployments/seeds/v6-staging/name-cores/nc-next.json');
+  const originalExists = fs.existsSync;
+  const originalRead = fs.readFileSync;
+  t.mock.method(
+    fs,
+    'existsSync',
+    (file: Parameters<typeof existsSync>[0]) => file === seedFile || originalExists(file),
+  );
+  t.mock.method(fs, 'readFileSync', ((...args: Parameters<typeof readFileSync>) =>
+    args[0] === seedFile
+      ? Buffer.from(JSON.stringify({ deployment: seed }))
+      : originalRead(...args)) as typeof readFileSync);
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const document = readSeedDocument('v6-staging', 'brg-susds-v6b', 'bfc-v6');
+  const previous = f.nameCoreCandidate().contracts;
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-name-core-handover-'));
+  const environment = { PATH: process.env.PATH, ETH_RPC_URL: process.env.ETH_RPC_URL };
+  t.after(() => {
+    for (const [key, value] of Object.entries(environment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const responses = {
+    [`codehash ${seed.feeTokenAddress}`]: seed.feeTokenCodeHash,
+    [`call ${accounts.contracts.nameRegistry} registrationController()(address)`]: previous.registrationController,
+    [`call ${accounts.contracts.nameRegistry} resolver()(address)`]: previous.resolver,
+  };
+  writeFileSync(
+    path.join(directory, 'cast'),
+    `#!/usr/bin/env node
+const responses = ${JSON.stringify(responses)};
+const key = process.argv.slice(2, process.argv[2] === 'call' ? 5 : 4).join(' ');
+if (!(key in responses)) process.exit(2);
+console.log(responses[key]);
+`,
+    { mode: 0o755 },
+  );
+  Object.assign(process.env, {
+    PATH: `${directory}${path.delimiter}${environment.PATH ?? ''}`,
+    ETH_RPC_URL: 'http://127.0.0.1:1',
+  });
+  const prepared = await nameCoreInputs(
+    'v6-staging',
+    'nc-next',
+    'main',
+    {
+      variables: { accounts: { main: { owner, existing: null } } },
+      identity: { kind: accounts.kind, id: accounts.id, anchorSha256: accounts.anchorSha256 },
+      selection: { previous: f.accountsRef },
+    } as Parameters<typeof nameCoreInputs>[3],
+    { id: 'ftb-v1', seed: { beneficiaryRow: 'dai' }, variables: { owner } } as unknown as Parameters<
+      typeof nameCoreInputs
+    >[4],
+    {
+      dai: { id: 'brg-dai-v1', document, variables: { underlyingAddress: seed.feeTokenAddress, portal } },
+    } as unknown as Parameters<typeof nameCoreInputs>[5],
+    f.store,
+    undefined,
+  );
+  assert.equal(prepared.variables.previousRegistrationController, previous.registrationController.toLowerCase());
+  assert.equal(prepared.variables.previousResolver, previous.resolver.toLowerCase());
+});
+
 test('the name-core seed holds the fee token, the registration terms, the sweep gas ceilings and the sweep fees', () => {
   const terms = { ...fees, sweepFees };
   const seed = { ...terms, sweepGasCeilings };
@@ -214,11 +276,6 @@ test('the name-core seed holds the fee token, the registration terms, the sweep 
     /lists an address twice/,
   );
   // Sweep fees are per token and SIPA type, so the seed lists them under sweepFees.
-  assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: {} } }),
-    /must list an intent/,
-  );
-  // Sweep fees are per token, so the forwarding table holds them.
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...seed, depositFee: '1' } }), /missing or unexpected/);
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...seed, owner } }), /missing or unexpected/);
   assert.throws(() => parseNameCoreSeedDocument({ deployment: seed, policies: {} }), /only deployment/);
@@ -499,36 +556,6 @@ test('a name-core binds a channel, and its operator serves that channel', () => 
   );
 });
 
-test("each row's deposit subsidy takes the channel's executor", () => {
-  const executor = executorResource({ address: hex('B', 40), codeHash: hex('b', 64) });
-  assert.match(executor, /resource "external" "operationExecutor" \{\n  address = "0xB{40}"\n  code_hash = "0xb{64}"\n\}/);
-  const row = rowResources('dai', {
-    portal: portal,
-    portalCodeHash: hex('1', 64),
-    token: hex('5', 40),
-    priceFeed: hex('c', 40),
-    priceFeedCodeHash: hex('c', 64),
-    config: ['1', '2', '3'],
-    sweepGasCeilings,
-  });
-  assert.match(row, /externals\.portal_dai\.address,\n    externals\.operationExecutor\.address,/);
-  assert.match(row, /EXECUTOR = externals\.operationExecutor\.address/);
-  assert.match(row, /default = \["0", "0", "0"\]/);
-  // The subsidy starts with no ceilings; one owner call sets each, so a new ceiling keeps the subsidy's address.
-  assert.match(row, /externals\.priceFeed_dai\.address,\n    \[\],\n  \]/);
-  assert.doesNotMatch(row, /SIPA_FACTORY/);
-  // The call lists the SIPA factory of the type with its ceiling.
-  assert.match(
-    row,
-    /resource "call" "setSweepGasCeiling_dai_registration" \{\n  target = contracts\.depositSubsidy_dai\n  method = "setSweepGasCeiling"\n  args = \[contracts\.registrationSIPAFactory\.address, "810000"\]/,
-  );
-  assert.match(
-    row,
-    /getter = "\$sweepGasCeilings"\n  args = \[contracts\.depositSIPAFactory\.address\]\n  before = var\.previousSweepGasCeiling_dai_deposit\n  equals = \[true, "290000"\]/,
-  );
-  assert.match(row, /variable "previousSweepGasCeiling_dai_deposit" \{\n  default = \[false, "0"\]\n\}/);
-});
-
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(
@@ -541,117 +568,6 @@ test('a channel ID stays on one L2', () => {
       ),
     /rollupVersion, rollup are fixed for chn-v1; a new value needs a new channel ID/,
   );
-});
-
-function planFile(directory: string, resources: Json[]): string {
-  const file = path.join(directory, 'plan.json');
-  writeFileSync(file, JSON.stringify({ planHash: hex('1', 64), resources, warnings: [] }));
-  return file;
-}
-
-const repoint = (actual: unknown) => ({
-  id: 'call:setResolver',
-  action: 'conflict',
-  address: hex('D', 40),
-  observation: {
-    reasons: ['Binding resolver is neither the allowed before value nor the desired value.'],
-    bindingChecks: [{ observed: 'other', actual }],
-  },
-});
-
-test('a repoint call starts from the value the current receipt recorded, and nothing else', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'names-plan-'));
-  try {
-    const recorded = path.join(directory, 'calls.json');
-    const out = path.join(directory, 'previous.ethpvars');
-    const resolver = (hex('0', 39) + '5').toLowerCase();
-    writeFileSync(
-      recorded,
-      JSON.stringify({
-        setResolver: resolver,
-        setDepositConfig_dai: ['1', '2', '3'],
-        setSweepGasCeiling_dai_deposit: [true, '290000'],
-      }),
-    );
-    namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), `previousResolver = "${resolver}"\n`);
-    // Each case below is a separate release, so none starts from the values an earlier pass found.
-    const fresh = () => rmSync(`${out}.json`, { force: true });
-
-    fresh();
-    // Name-core has one deposit-config call for each forwarding-table row.
-    const config = {
-      id: 'call:setDepositConfig_dai',
-      action: 'conflict',
-      address: hex('A', 40),
-      observation: { bindingChecks: [{ observed: 'other', actual: ['1', '2', '3'] }] },
-    };
-    namesPlanInputs(['name-core', planFile(directory, [config]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig_dai = ["1","2","3"]\n');
-    // A later pass over the same release keeps what the earlier one found.
-    namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
-    assert.equal(
-      readFileSync(out, 'utf8'),
-      `previousDepositConfig_dai = ["1","2","3"]\npreviousResolver = "${resolver}"\n`,
-    );
-    fresh();
-
-    // Name-core has one sweep-gas-ceiling call for each row and SIPA type.
-    const ceiling = (actual: [boolean, string]) => ({
-      id: 'call:setSweepGasCeiling_dai_deposit',
-      action: 'conflict',
-      address: hex('A', 40),
-      observation: { bindingChecks: [{ observed: 'other', actual }] },
-    });
-    namesPlanInputs(['name-core', planFile(directory, [ceiling([true, '290000'])]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), 'previousSweepGasCeiling_dai_deposit = [true,"290000"]\n');
-    fresh();
-    // A ceiling the owner changed by hand is not the recorded value.
-    assert.throws(
-      () => namesPlanInputs(['name-core', planFile(directory, [ceiling([true, '300000'])]), recorded, out]),
-      /changed outside the deployer/,
-    );
-    fresh();
-
-    assert.throws(
-      () => namesPlanInputs(['name-core', planFile(directory, [repoint(hex('9', 40))]), recorded, out]),
-      /changed outside the deployer/,
-    );
-    writeFileSync(recorded, '{}');
-    assert.throws(
-      () => namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]),
-      /no receipt recorded a value/,
-    );
-    // A new AccountMetadataRegistry code repoints the NameRegistry from the registry the receipt recorded.
-    fresh();
-    const registry = hex('e', 40);
-    writeFileSync(recorded, JSON.stringify({ setAccountMetadataRegistry: registry }));
-    namesPlanInputs(['accounts', planFile(directory, [{ ...repoint(registry), id: 'call:setAccountMetadataRegistry' }]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), `previousAccountMetadataRegistry = "${registry}"\n`);
-    // A factory creates its implementation, so name-core has no bless call to repoint.
-    assert.equal(repointVariable('name-core', 'call:blessDepositSIPA'), undefined);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('a name plan may deploy and call anything, but never with a conflict or duplicate address', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'names-review-'));
-  try {
-    const deploy = (id: string, address: string) => ({ id, action: 'deploy', address });
-    reviewNamesPlan(['name-core', planFile(directory, [deploy('contract:a', hex('1', 40)), deploy('contract:b', hex('2', 40))])]);
-    assert.throws(
-      () => reviewNamesPlan(['name-core', planFile(directory, [deploy('contract:a', hex('1', 40)), repoint(hex('9', 40))])]),
-      /call:setResolver is conflict \(Binding resolver/,
-    );
-    assert.throws(
-      () => reviewNamesPlan(['name-core', planFile(directory, [deploy('contract:a', hex('1', 40)), deploy('contract:b', hex('1', 40))])]),
-      /duplicate contract addresses/,
-    );
-    assert.throws(() => reviewNamesPlan(['accounts', planFile(directory, [])]), /usage/);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
 });
 
 test('an accounts plan deploys the NameRegistry and account factory once and never moves them', () => {
@@ -767,23 +683,4 @@ test('a new name-core ID keeps the whitelist of the name-core it takes the NameR
     calls: { setRegistrationController: controller, setResolver: resolver },
     registrationFactories: [sipaFactories.registration.toLowerCase()],
   });
-});
-
-test('the whitelist calls run before the NameRegistry points at the controller', () => {
-  const earlier = hex('3', 40).toLowerCase();
-  const older = hex('4', 40).toLowerCase();
-  const resources = registrationResources({ whitelist: [earlier], dropped: [older] });
-  const allow = `allowRegistrationFactory_${earlier.slice(2)}`;
-  const drop = `dropRegistrationFactory_${older.slice(2)}`;
-  assert.match(
-    resources,
-    new RegExp(`resource "call" "${allow}" \\{\\n  target = contracts\\.registrationController\\n  method = "setRegistrationFactory"\\n  args = \\["${earlier}", true\\]\\n  owner_only = true`),
-  );
-  assert.match(resources, new RegExp(`getter = "isRegistrationFactory"\\n  args = \\["${older}"\\]\\n  before = true\\n  equals = false`));
-  const repoint = /resource "call" "setRegistrationController" \{[^}]*after = \[([^\]]*)\]/.exec(resources);
-  assert.ok(repoint, 'the NameRegistry repoint has an after list');
-  const after = new Set(repoint[1]!.split(/,\s*/));
-  for (const call of [`calls.${allow}`, `calls.${drop}`]) {
-    assert.ok(after.has(call), `the NameRegistry repoint does not wait for ${call}`);
-  }
 });

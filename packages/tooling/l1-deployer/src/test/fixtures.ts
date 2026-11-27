@@ -6,9 +6,8 @@ import path from 'node:path';
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { featureUnit } from '../feature/feature_record.js';
-import { root } from '../lib/commands.js';
-import type { CatalogRef } from '../lib/s3_catalog_store.js';
-import type { TableRow } from '../names/table_rows.js';
+import { environmentChain } from '../lib/environment.js';
+import { type CatalogRef, catalogPrefix } from '../lib/s3_catalog_store.js';
 import {
   type Candidate,
   type Requires,
@@ -19,6 +18,7 @@ import {
   dependency,
   unitDirectory,
 } from '../lib/unit_record.js';
+import { type TableRow } from '../names/table_rows.js';
 
 // Shared test fixtures: a catalog in memory or behind a fake `aws`, and unit records to fill it with.
 

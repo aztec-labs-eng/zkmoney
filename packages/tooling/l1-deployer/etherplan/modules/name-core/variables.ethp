@@ -2,10 +2,6 @@ variable "mixer" {
   type = string
 }
 
-variable "owner" {
-  type = address
-}
-
 # The accounts contracts: outputs of the accounts module. nameRegistryWithMetadata is the NameRegistry after it
 # points at the AccountMetadataRegistry.
 variable "nameRegistry" {
@@ -20,18 +16,14 @@ variable "accountFactory" {
   type = address
 }
 
-# The forwarding table that this module approves: an output of its module.
+# The forwarding table that every SIPA factory pins: an output of its module.
 variable "forwardingTable" {
   type = address
 }
 
-variable "forwardingTableAddress" {
+# The forwarding table after the row calls list the fees of this module's factories.
+variable "tableReady" {
   type = address
-  description = "The forwarding table that every SIPA factory pins. It deploys before name-core."
-}
-
-variable "forwardingTableCodeHash" {
-  type = bytes32
 }
 
 variable "feeTokenAddress" {
@@ -50,11 +42,13 @@ variable "aztecRegistryCodeHash" {
   type = bytes32
 }
 
+# The runtime pins of each SIPA factory and of the implementation that its constructor creates. The root measures
+# them on a fork, with zero hashes for that measurement.
 variable "depositSIPAFactoryCodeHash" {
   type = bytes32
 }
 
-variable "depositSIPACodeHash" {
+variable "depositSIPAFactoryImplementationCodeHash" {
   type = bytes32
 }
 
@@ -62,7 +56,7 @@ variable "registrationSIPAFactoryCodeHash" {
   type = bytes32
 }
 
-variable "registrationSIPACodeHash" {
+variable "registrationSIPAFactoryImplementationCodeHash" {
   type = bytes32
 }
 
@@ -70,7 +64,7 @@ variable "addPasskeySIPAFactoryCodeHash" {
   type = bytes32
 }
 
-variable "addPasskeySIPACodeHash" {
+variable "addPasskeySIPAFactoryImplementationCodeHash" {
   type = bytes32
 }
 
@@ -82,6 +76,16 @@ variable "registrationFee" {
   type = string
 }
 
+# The registration factories that the controller allows or drops, chained by their previous key. The key "current"
+# is this module's factory, so the chain always has it.
+variable "registrationFactories" {
+  type = any
+}
+
+variable "lastRegistrationFactory" {
+  type = string
+}
+
 variable "previousRegistrationController" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
@@ -90,9 +94,4 @@ variable "previousRegistrationController" {
 variable "previousResolver" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
-}
-
-variable "rollupVersion" {
-  type = string
-  description = "The rollup version of the bridges; every row's Portal is on it."
 }
