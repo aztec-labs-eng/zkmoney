@@ -77,8 +77,7 @@ folder ui/backupPasskey/BalanceMovingScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/LinkWaitsScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/RotationApprovalLine.tsx no-folder  # ZKM-1668
 folder ui/contacts/ConnectPendingNotice.tsx no-folder  # ZKM-1668
-folder ui/contacts/ConnectReceiveScreen.tsx no-css  # ZKM-1668
-folder ui/contacts/ConnectReceiveScreen.tsx no-folder  # ZKM-1668
+folder ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx no-css  # ZKM-1668
 folder ui/contacts/PayAmountForm.tsx no-folder  # ZKM-1668
 folder ui/contacts/PayConfirmForm.tsx no-css  # ZKM-1668
 folder ui/contacts/PayConfirmForm.tsx no-folder  # ZKM-1668
@@ -194,8 +193,7 @@ folder ui/scan/ScannerModal.tsx no-folder  # ZKM-1668
 folder ui/withdraw/ExitWalletRow.tsx no-folder  # ZKM-1668
 folder ui/withdraw/ManualExitSheet.tsx no-folder  # ZKM-1668
 folder ui/withdraw/OldVersionRefundExitModal.tsx no-folder  # ZKM-1668
-folder ui/withdraw/OldVersionWithdrawScreen.tsx no-css  # ZKM-1668
-folder ui/withdraw/OldVersionWithdrawScreen.tsx no-folder  # ZKM-1668
+folder ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen.tsx no-css  # ZKM-1668
 folder ui/withdraw/SwapExitModal.tsx no-folder  # ZKM-1668
 folder ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.tsx no-css  # ZKM-1668
 folder ui/withdraw/WithdrawalAssetPicker.tsx no-folder  # ZKM-1668
@@ -366,7 +364,7 @@ rank ui/paylink/NewLinkScreen/NewLinkScreen.tsx -> ui/contacts/SendScreen/SendSc
 rank ui/paylink/PaylinkOnboardingScreen.tsx -> ui/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
 rank ui/paylink/PaylinkVisitorScreen.tsx -> ui/onboarding/InvitationChrome.tsx  # ZKM-1881
 rank ui/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
-rank ui/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
-rank ui/withdraw/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
+rank ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/withdraw/oldVersionSelfRefund.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/withdraw/zkMoneyExit.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
