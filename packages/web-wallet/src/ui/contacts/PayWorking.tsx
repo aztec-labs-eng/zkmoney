@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { GradientSpinner } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/contacts/PayWorking.copy"
+import working from "@obsidion/wallet-features/operations/workingWarning.copy"
 
 /**
  * What the user waits on until the passkey ceremony ends and the flow hands off to the bell; a flow
@@ -52,9 +53,9 @@ export function PayWorking({
       )}
       {warn && (
         <span className="ww-pay__warn">
-          {copy.warning[0]}
+          {working.keepOpen}
           <br />
-          {copy.warning[1]}
+          {working.closing}
         </span>
       )}
     </div>
