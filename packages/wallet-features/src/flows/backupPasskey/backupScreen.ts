@@ -129,11 +129,15 @@ export interface BackupScreenInput {
   funding?: BackupFundingRow
   /** When the funding is released; read only while a screen shows the add's time. */
   release?: BackupAddRelease
+  /** The release read for a new add failed, so the add's time can't show. */
+  releaseFailed?: true
   /**
-   * The faster option, read while the start screens show: the intro's figures are for the speed the
-   * pay step opens on.
+   * The faster option, read once Add is tapped: the intro's figures are for the speed the pay step
+   * opens on.
    */
   offer?: FasterWithdrawal
+  /** The offer has yet to answer, so the intro's figures may still change. */
+  offerLoading?: true
   /** A new add may start from this build. */
   addable: boolean
   laptop: boolean
@@ -304,7 +308,7 @@ export type BackupScreen =
       device?: BackupDevice
       busy: boolean
       cancelled: boolean
-      /** The user tapped add while its reads were still out; the add opens once they land. */
+      /** The user tapped add while its reads were still out; the intro opens once they land. */
       starting?: true
     }
   /**
@@ -315,8 +319,8 @@ export type BackupScreen =
       id: "intro"
       links: number
       cost?: IntroCost
-      /** In seconds, once the release is read. */
-      eta?: number
+      /** In seconds. */
+      eta: number
       picker: boolean
       device?: BackupDevice
       busy: boolean
@@ -520,14 +524,14 @@ const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
 ])
 
 /**
- * Whether the add's time is read: from the key list's add, ahead of the start screen that shows it,
- * and on the pay step or the wait after paying.
+ * Whether the add's time is read: once Add is tapped, ahead of the start screen that shows it, and
+ * on the pay step or the wait after paying.
  */
 export const timeShows = (
-  input: Pick<BackupScreenInput, "addable" | "keys" | "saved">,
+  input: Pick<BackupScreenInput, "addable" | "keys" | "saved" | "start">,
 ): boolean => {
   const record = pendingRecord(input.keys, input.saved)
-  if (!record) return entryShows(input)
+  if (!record) return entryShows(input) && input.start !== undefined
   return record.phase === "attention" ? record.attention === "route" : TIMED.has(record.phase)
 }
 
@@ -547,6 +551,12 @@ export const pendingRecord = (
   keys !== undefined && saved !== null && typeof saved === "object" && !dismissed(saved)
     ? saved
     : null
+
+/** What A1's Add found once its reads landed, which its tap is reported with. */
+export const selectAddState = (input: BackupScreenInput): BackupAddState =>
+  input.keys === undefined || input.keys === "unreadable"
+    ? { kind: "none" }
+    : addState(input, input.keys)
 
 /** The screen for what the wallet holds, the driver answered and the user did, with its props. */
 export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
@@ -574,18 +584,19 @@ function startScreen(
   const add = addState(input, keys)
   const device = input.entry?.device
   const place = placeOf(input)
-  if (input.start === undefined || add.kind === "none" || add.kind === "checking")
-    return {
-      id: "keys",
-      keys: rowsOf(keys),
-      count: typeof keys === "object" ? keys.count : 0,
-      add,
-      ...(place && { place }),
-      ...(device && { device }),
-      busy: input.busy,
-      cancelled: input.cancelled,
-      ...(input.start !== undefined && add.kind === "checking" && { starting: true }),
-    }
+  const keyList = (starting: boolean): BackupScreen => ({
+    id: "keys",
+    keys: rowsOf(keys),
+    count: typeof keys === "object" ? keys.count : 0,
+    add,
+    ...(place && { place }),
+    ...(device && { device }),
+    busy: input.busy,
+    cancelled: input.cancelled,
+    ...(starting && { starting: true }),
+  })
+  if (input.start === undefined || add.kind === "none") return keyList(false)
+  if (add.kind === "checking") return keyList(true)
   if (add.kind === "unreadable") return { id: "unreadable", read: "entry" }
   if (add.kind === "blocked") {
     if (add.screen === "blocked") return blockedScreen(add.blocks)
@@ -602,12 +613,15 @@ function startScreen(
     fixed: facts.quote.fixed,
   }
   const etas = addEtas(input)
-  const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
+  if (input.releaseFailed) return { id: "unreadable", read: "entry" }
+  // The intro opens on its figures as the pay step will show them, never on placeholders.
+  if (!etas || input.offerLoading) return keyList(true)
+  const eta = tip > 0n ? etas.tipped : etas.standard
   return {
     id: "intro",
     links: add.links,
     ...(cost && { cost }),
-    ...(eta !== undefined && { eta }),
+    eta,
     picker: place !== undefined,
     ...(device && { device }),
     busy: input.busy,

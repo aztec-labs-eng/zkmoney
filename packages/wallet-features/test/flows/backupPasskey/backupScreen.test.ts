@@ -26,6 +26,7 @@ import {
   selectAddBadge,
   selectBackupScreen,
   selectSheetClose,
+  timeShows,
   type BackupAddOptions,
   type BackupDevice,
   type BackupScreen,
@@ -910,18 +911,26 @@ describe("selectBackupScreen, the add", () => {
   })
 
   it("walks the start screens, a phone going from A2 straight to the add", () => {
-    expect(select({ entry: entry(), start: "intro" })).toEqual({
+    expect(select({ entry: entry(), start: "intro", release: RELEASE })).toEqual({
       id: "intro",
       links: 1,
+      eta: 120 + 600 + TAIL,
       picker: false,
       device: DEVICE,
       busy: false,
     })
-    expect(select({ entry: entry(), start: "place" })).toMatchObject({ id: "intro" })
-    expect(select({ laptop: true, entry: entry({ place: PLACE }), start: "intro" })).toMatchObject({
+    expect(select({ entry: entry(), start: "place", release: RELEASE })).toMatchObject({
       id: "intro",
-      picker: true,
     })
+    expect(
+      select({ laptop: true, entry: entry({ place: PLACE }), start: "intro", release: RELEASE }),
+    ).toMatchObject({ id: "intro", picker: true })
+  })
+
+  it("reads the add's time only once Add is tapped", () => {
+    const input = { addable: true, keys: { keys: [], count: 1 }, saved: null }
+    expect(timeShows(input)).toBe(false)
+    expect(timeShows({ ...input, start: "intro" })).toBe(true)
   })
 
   it("quotes the add's cost and time on A2 at the speed the pay step opens on, and not on A1", () => {
@@ -930,9 +939,15 @@ describe("selectBackupScreen, the add", () => {
     const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
       select({ entry: entry({ facts: { ...FACTS, quote, ...facts } }), start: "intro", ...over })
     const cost = { funding, fixed: quote.fixed }
-    expect(intro()).toMatchObject({ id: "intro", cost })
-    expect(intro()).not.toHaveProperty("eta")
-    expect(intro({ release: RELEASE })).toMatchObject({ eta: 120 + 600 + TAIL })
+    // A2 opens on its figures: Add stays busy while the time or the offer is out.
+    expect(intro()).toMatchObject({ id: "keys", starting: true })
+    expect(intro({ release: RELEASE, offerLoading: true })).toMatchObject({
+      id: "keys",
+      starting: true,
+    })
+    expect(intro({ release: RELEASE })).toMatchObject({ id: "intro", cost, eta: 120 + 600 + TAIL })
+    // A time read that failed takes the add's own read failure.
+    expect(intro({ releaseFailed: true })).toEqual({ id: "unreadable", read: "entry" })
     // Faster where the offer's tip is worth it, its tip in the cost.
     const tip = DAI / 10n
     const offer: FasterWithdrawal = {
@@ -950,6 +965,7 @@ describe("selectBackupScreen, the add", () => {
     expect(keys).toMatchObject({ id: "keys" })
     expect(keys).not.toHaveProperty("eta")
     expect(keys).not.toHaveProperty("cost")
+    expect(keys).not.toHaveProperty("starting")
     const standard = { eta: 120 + 600 + TAIL, cost }
     expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
       standard,

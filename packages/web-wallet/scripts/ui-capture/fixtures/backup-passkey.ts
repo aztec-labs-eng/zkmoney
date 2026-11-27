@@ -168,7 +168,6 @@ const SHORT_WITHDRAWING = entry({
 const fitsUntipped = (amount: bigint) => amount <= FUNDING
 const TIP_SHORT = entry({ facts: { ...FACTS, fits: fitsUntipped } })
 const NO_ROUTE = entry({ facts: { ...FACTS, routeLive: false } })
-const { quote: _quote, ...UNQUOTED } = FACTS
 /** A one-key account that may start an add. */
 const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput> => ({
   saved: null,
@@ -389,6 +388,8 @@ export const BACKUP_FIXTURES = {
     input: { saved: null },
   },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
+  // A1 once Add is tapped, while the add's cost and time are read.
+  "keys-adding": { screen: "keys", keys: [SIGN_UP], input: start({ start: "intro" }) },
   // A2, A3
   "intro": {
     screen: "intro",
@@ -410,12 +411,6 @@ export const BACKUP_FIXTURES = {
       offer: CAPTURE_OFFER,
       entry: entry({ facts: { ...FACTS, links: 1 } }),
     }),
-  },
-  // A2 while the add's cost and time are still read.
-  "intro-reading": {
-    screen: "intro",
-    keys: [SIGN_UP],
-    input: start({ start: "intro", release: undefined, entry: entry({ facts: UNQUOTED }) }),
   },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
   // A3 with the security key picked, where a password manager's extension answers passkeys.
