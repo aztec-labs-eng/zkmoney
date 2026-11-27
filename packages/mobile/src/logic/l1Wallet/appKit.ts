@@ -3,8 +3,8 @@ import { EthersAdapter } from "@reown/appkit-ethers-react-native"
 import { createAppKit, type AppKitNetwork, type Storage } from "@reown/appkit-react-native"
 import * as Application from "expo-application"
 
-/** The Reown project the app connects wallets through. Connect wallet stays off without one. */
-export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
+/** The mobile app's Reown project. Its dashboard allows each variant's bundle id. */
+const PROJECT_ID = "5c279a09a046c07de82ed3b5f1379704"
 
 const ethereum: AppKitNetwork = {
   id: 1,
@@ -44,7 +44,7 @@ const storage: Storage = {
 
 /** The one AppKit: the wallet picker, the WalletConnect session and the deep links to the wallet. */
 export const appKit = createAppKit({
-  projectId: WALLETCONNECT_PROJECT_ID,
+  projectId: PROJECT_ID,
   metadata: {
     name: "zk.money",
     description: "Private payments on Ethereum",
