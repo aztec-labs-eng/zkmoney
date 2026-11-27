@@ -24,14 +24,14 @@ import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
 import {
-  type BroadcastL1Operation,
-  L1OperationCondition,
-  computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { buildMigrationExecutorCall } from '@obsidion/l1-contracts/migration_executor.js';
-import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
-import { SipaIntent } from '@obsidion/l1-contracts/sipa_factory.js';
-import type { Result } from '@obsidion/migration-lib/protocol.js';
+  CANONICAL_ENTRY_POINT_V08,
+  EntryPointAbi,
+  TestERC20Abi,
+  deployOperationExecutor,
+  getUserRecord,
+  readMetadataStateHash,
+} from '@oxide/l1-contracts';
+import type { Result } from '@oxide/migration-lib/protocol.js';
 import {
   type RequiredScenario,
   ScenarioChecklist,
@@ -633,7 +633,6 @@ describe.each(SOURCES)('migration from $id', source => {
         token: destination.underlying,
         destination: destination.portal,
         recipient: user,
-        implementations: destination.implementations,
         executor: EthAddress.fromString(operationExecutor),
         passkey: true,
       }),
@@ -750,7 +749,10 @@ describe.each(SOURCES)('migration from $id', source => {
     user: AztecAddress,
   ): Promise<{ deposit: DestinationDeposit; sweepFee: bigint }> {
     const deposit = await destinations.prepareDeposit(destination, user, { operationExecutor });
-    return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.Deposit, destination) };
+    return {
+      deposit,
+      sweepFee: await destinations.sweepFee(destinations.deployment.depositSIPAFactory, destination),
+    };
   }
 
   /**

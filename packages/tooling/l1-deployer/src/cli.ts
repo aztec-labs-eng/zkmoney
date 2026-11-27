@@ -26,6 +26,23 @@ import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js
 import { publishVerifiedRelayer } from './relayer/publish_relayer.js';
 import { publishRelayerImage } from './relayer/publish_relayer_image.js';
 import { checkRelayer, checkRelayerSecrets, startRelayer } from './relayer/relayer_runtime.js';
+import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_registration_contracts.js';
+import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
+import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
+import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
+import { prepareAccounts, publishAccounts } from './names/accounts.js';
+import { importLegacyKeys } from './names/import_legacy_keys.js';
+import {
+  namesPlanInputs,
+  namesResumedPlanInputs,
+  publishNamesPlan,
+  reviewNamesPlan,
+  verifyNamesRepeatPlan,
+} from './names/common.js';
+import { prepareNameCore, publishNameCore, setNameCoreRows } from './names/name_core.js';
+import { currentBridgeRefs } from './names/row_bridges.js';
+import { prepareForwardingTable, publishForwardingTable } from './forwarding_table/forwarding_table.js';
+import { namesSmoke } from './names/names_smoke.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
 import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
 import {
@@ -76,6 +93,19 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   names_smoke: namesSmoke,
   read_resolver_operator_account: readResolverOperatorAccount,
   publish_names_plan: publishNamesPlan,
+  prepare_accounts: prepareAccounts,
+  publish_accounts: publishAccounts,
+  import_legacy_keys: importLegacyKeys,
+  prepare_name_core: prepareNameCore,
+  set_name_core_rows: setNameCoreRows,
+  publish_name_core: publishNameCore,
+  current_bridge_refs: currentBridgeRefs,
+  current_feature_refs: currentFeatureRefs,
+  feature_pins: featurePinsCommand,
+  prepare_feature_inputs: prepareFeatureInputs,
+  publish_feature: publishFeature,
+  prepare_forwarding_table: prepareForwardingTable,
+  publish_forwarding_table: publishForwardingTable,
   prepare_operator: prepareOperator,
   prepare_foundation: prepareFoundation,
   read_operator_image: readOperatorImage,

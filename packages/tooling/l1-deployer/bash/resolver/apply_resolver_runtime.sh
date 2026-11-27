@@ -12,9 +12,15 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # shellcheck source=bash/lib/resolver_common.sh
 source "$root/bash/lib/resolver_common.sh"
 resolver_load_namespace
-gateway_file=$(realpath "$1")
-image_file=$(realpath "$2")
-output_file=$3
+var_file=$(realpath "$1")
+backend_file=$(realpath "$2")
+contracts_file=$(realpath "$3")
+image_file=$(realpath "$4")
+output_file=$5
+project="$root/infra/resolver/runtime"
+
+registry=$(jq -er '.nameRegistryAddress' "$contracts_file")
+resolver=$(jq -er '.resolverAddress' "$contracts_file")
 digest=$(jq -er '.digest' "$image_file")
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid image digest' >&2; exit 1; }
 
@@ -25,8 +31,17 @@ plan="$scratch/runtime.tfplan"
 jq --arg id "$OPERATOR_ID" --arg digest "$digest" \
   '{resolver: {operator_id: $id, gateway: ({image_digest: $digest} + .)}}' "$gateway_file" > "$scratch/release.tfvars.json"
 
-periphery_init
-periphery_plan "$scratch/release.tfvars.json" "$plan" "${resolver_scopes[@]}"
+terraform -chdir="$project" fmt -check
+terraform -chdir="$project" init -reconfigure -input=false \
+  -backend-config="$backend_file" -backend-config="key=$resolver_runtime_state_key"
+terraform -chdir="$project" validate
+terraform -chdir="$project" plan -input=false -var-file="$var_file" \
+  -var="environment=$TARGET_ENVIRONMENT" -var="operator_id=$OPERATOR_ID" \
+  -var="foundation_state_bucket=$RESOLVER_STATE_BUCKET" \
+  -var="name_registry_address=$registry" \
+  -var="resolver_address=$resolver" \
+  -var="image_digest=$digest" \
+  -out="$plan"
 if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
   mkdir -p "$NAMES_PLAN_DIR"
   cp "$plan" "$NAMES_PLAN_DIR/runtime.tfplan"

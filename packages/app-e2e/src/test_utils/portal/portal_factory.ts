@@ -4,8 +4,36 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
 
-import { PortalFactory as BridgePortalFactory } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
-import { ProverSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
+import {
+  OxidePortalContract,
+  PlainWithdrawalSubsidyAbi,
+  type PortalFactoryContract,
+  ProverSubsidyAbi,
+  type SIPAFactories,
+  StablecoinWithdrawalSubsidyAbi,
+  type TeeRegistryContract,
+  TestERC20Abi,
+  TestERC20Bytecode,
+  defaultSweepGasCeilings,
+  deployDepositSubsidy,
+  deployFrozenDepositsRefundVerifier,
+  deployFrozenNotesRefundVerifier,
+  deployNitroValidator,
+  deployOperationExecutor,
+  deployPlainWithdrawalExecutor,
+  deployPortalFactory,
+  deployProverSubsidy,
+  deployStablecoinWithdrawalExecutor,
+  deployStablecoinWithdrawalSubsidy,
+  deployTeeRegistry,
+  deployUnprocessedDepositRefundVerifier,
+} from '@oxide/l1-contracts';
+import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import type { StablecoinWithdrawalExecutor } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
+import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
+import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { PlainWithdrawalSubsidyAbi, StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { deployDepositSubsidy } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
@@ -149,7 +177,7 @@ export class PortalFactory {
   async deployPortal({
     subsidyPricing,
     subsidyBudget = 0n,
-    sipaFactory,
+    sipaFactories,
     priceFeed,
     operationExecutor = EthAddress.ZERO,
     plainWithdrawalExecutorFee = { fee: 0n, beneficiary: EthAddress.ZERO },
@@ -166,11 +194,11 @@ export class PortalFactory {
     /** Underlying tokens minted to each withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
     /**
-     * SIPAFactory the portal's DepositSubsidy accepts sweeps from. Defaults to the rollup setup's factory.
-     * A suite that blesses its implementations on a second factory must name that factory here, or the
-     * subsidy pays out for no sweep.
+     * The SIPA factories that the portal's DepositSubsidy lists, so it sweeps their SIPAs. Defaults to the rollup
+     * setup's deposit and registration factories. A suite that deploys SIPAs through other factories must name them
+     * here, or list them later with `setSweepGasCeiling`.
      */
-    sipaFactory?: EthAddress;
+    sipaFactories?: Partial<SIPAFactories>;
     /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
     /**
@@ -195,7 +223,7 @@ export class PortalFactory {
       portal.address,
       operationExecutor,
       subsidyPriceFeed,
-      sipaFactory ?? this.rollupSetup.sipaFactory,
+      defaultSweepGasCeilings(sipaFactories ?? this.rollupSetup.sipaFactories),
     );
     const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
       await deployPlainWithdrawalExecutor(

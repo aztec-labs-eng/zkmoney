@@ -6,6 +6,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 
 import {
   type R1PublicKeyArg,
+  type UserRecordArg,
   accountPersonalSignHash,
   deployAccount,
   predictAccountAddressLocally,
@@ -58,7 +59,7 @@ export class DomainNonces {
 export interface IdentityContracts {
   nameRegistry: Address;
   accountMetadataRegistry: Address;
-  sipaFactory: Address;
+  registrationSIPAFactory: Address;
   accountFactory: Address;
 }
 
@@ -89,10 +90,6 @@ export async function prepareRegistrationSipa(
     contracts: IdentityContracts;
     domainOwner: PrivateKeyAccount;
     nonce: bigint;
-    /** The blessed RegistrationSIPA implementation. */
-    implementation: Address;
-    /** The table that the implementation is blessed for, and that lists `token`. */
-    forwardingTable: Address;
     resolverOperator: Address;
     depositSubsidy: Address;
     operationExecutor: Address;
@@ -137,16 +134,11 @@ export async function prepareRegistrationSipa(
   const intentHash = keccak256(intentData);
 
   // The address the payer funds, which the consent below names.
-  const sipa = await predictSIPA(
-    publicClient,
-    contracts.sipaFactory,
-    args.implementation,
+  const sipa = await predictSIPA(publicClient, contracts.registrationSIPAFactory, {
     intentHash,
-    args.recoveryCommitment.toString() as Hex,
-    rollupVersion,
-    false,
-    args.forwardingTable,
-  );
+    recoveryCommitment: args.recoveryCommitment.toString() as Hex,
+    resweepable: false,
+  });
 
   // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
   // signature authorizes one address. The owner account validates it through ERC-1271, so the bootstrap key signs
@@ -196,16 +188,8 @@ export async function prepareRegistrationSipa(
 
   const operation = buildSipaDeployAndSweepOperation({
     sipa,
-    sipaFactory: contracts.sipaFactory,
-    intent: SipaIntent.Registration,
-    deployArgs: {
-      implementation: args.implementation,
-      intentHash,
-      recoveryCommitment: args.recoveryCommitment.toString() as Hex,
-      rollupVersion,
-      resweepable: false,
-      forwardingTable: args.forwardingTable,
-    },
+    sipaFactory: contracts.registrationSIPAFactory,
+    deployArgs: { intentHash, recoveryCommitment: args.recoveryCommitment.toString() as Hex, resweepable: false },
     sweepArgs: { token: args.token, relayer: args.operationExecutor, intentData, proofs },
     depositSubsidy: args.depositSubsidy,
     payoutToken: args.token,

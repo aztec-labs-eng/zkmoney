@@ -2,15 +2,26 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { type Hex, getContractAddress, keccak256, stringToBytes } from 'viem';
 
 import { address, bytes32, l1Artifacts, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 
 // Etherplan's bundled atomic CREATE2 factory; Anvil predeploys the same runtime at the same address.
-const create2Factory = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
+export const create2Factory = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
+
+// The address of a contract that Etherplan deploys with `salt = derive` in a project with this mixer.
+export function derivedAddress(mixer: string, code: Hex): string {
+  return getContractAddress({
+    opcode: 'CREATE2',
+    from: create2Factory,
+    salt: keccak256(stringToBytes(mixer)),
+    bytecode: code,
+  }).toLowerCase();
+}
 const create2FactoryCodeHash = '0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989';
 // Anvil's first well-known development account; it signs only on the throwaway local chain.
-const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const artifact = 'OxideAccountFactory.sol/OxideAccountFactory.json';
+export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+const artifact = 'dist/l1_name_registration/artifacts/OxideAccountFactory.sol/OxideAccountFactory.json';
 
 export type AccountFactoryPins = {
   chainId: number;
@@ -43,45 +54,17 @@ function freePort(): Promise<number> {
   });
 }
 
-function cast(args: string[]): string {
+export function cast(args: string[]): string {
   return run('cast', args).stdout.trim();
 }
 
-function lastWord(text: string): string {
+export function lastWord(text: string): string {
   return text.split(/\s+/).at(-1)!;
 }
 
-// The address that `cast create2` prints: Foundry 1.8 prints the salt after it, earlier releases printed it last.
-function firstAddress(text: string): string {
-  return /0x[a-fA-F0-9]{40}(?![a-fA-F0-9])/.exec(text)?.[0] ?? text;
-}
-
-// The pins that this process calculated, by chain ID, mixer and initcode. The preparation phases of a root need the
-// same pins, and each calculation starts a local chain.
-const calculated = new Map<string, Promise<AccountFactoryPins>>();
-
-// The factory's constructor creates its OxideAccount implementation, whose immutables hold its own address and
-// chain ID. Deploying the built initcode through the same CREATE2 factory and salt on a local chain with the target
-// chain ID yields the exact parent and child runtimes that Etherplan pins before signing.
-export async function computeAccountFactoryPins(chainId: number, mixer: string): Promise<AccountFactoryPins> {
+// Runs `use` against a throwaway Anvil chain with `chainId`, whose CREATE2 factory is Etherplan's.
+export async function withLocalChain<T>(chainId: number, use: (rpc: string) => T | Promise<T>): Promise<T> {
   requireValue(Number.isSafeInteger(chainId) && chainId > 0, 'invalid chain ID');
-  requireValue(/^[!-~]+$/.test(mixer), 'invalid Etherplan mixer');
-  const compiled = record(
-    parseJson(readFileSync(path.join(l1Artifacts, artifact)), 'account factory artifact'),
-    'account factory artifact',
-  );
-  const initcode = stringField(
-    record(compiled.bytecode, 'account factory bytecode').object,
-    'account factory initcode',
-    /^0x([0-9a-fA-F]{2})+$/,
-  );
-  const key = `${chainId} ${mixer} ${initcode}`;
-  let pins = calculated.get(key);
-  if (!pins) calculated.set(key, (pins = deployLocally(chainId, mixer, initcode)));
-  return pins;
-}
-
-async function deployLocally(chainId: number, mixer: string, initcode: string): Promise<AccountFactoryPins> {
   const port = await freePort();
   const rpc = `http://127.0.0.1:${port}`;
   const anvil = spawn('anvil', ['--chain-id', String(chainId), '--port', String(port), '--silent'], {
@@ -98,12 +81,30 @@ async function deployLocally(chainId: number, mixer: string, initcode: string): 
       cast(['codehash', create2Factory, '--rpc-url', rpc]) === create2FactoryCodeHash,
       'local CREATE2 factory differs from the Etherplan factory',
     );
+    return await use(rpc);
+  } finally {
+    anvil.kill();
+  }
+}
+
+// The factory's constructor creates its OxideAccount implementation, whose immutables hold its own address and
+// chain ID. Deploying the built initcode through the same CREATE2 factory and salt on a local chain with the target
+// chain ID yields the exact parent and child runtimes that Etherplan pins before signing.
+export async function computeAccountFactoryPins(chainId: number, mixer: string): Promise<AccountFactoryPins> {
+  requireValue(Number.isSafeInteger(chainId) && chainId > 0, 'invalid chain ID');
+  requireValue(/^[!-~]+$/.test(mixer), 'invalid Etherplan mixer');
+  const compiled = record(
+    parseJson(readFileSync(path.join(root, artifact)), 'account factory artifact'),
+    'account factory artifact',
+  );
+  const initcode = stringField(
+    record(compiled.bytecode, 'account factory bytecode').object,
+    'account factory initcode',
+    /^0x([0-9a-fA-F]{2})+$/,
+  );
+  return withLocalChain(chainId, rpc => {
     const salt = stringField(cast(['keccak', mixer]), 'derived salt', bytes32);
-    const factory = stringField(
-      firstAddress(cast(['create2', '--deployer', create2Factory, '--salt', salt, '--init-code', initcode])),
-      'predicted account factory',
-      address,
-    );
+    const factory = derivedAddress(mixer, initcode as Hex);
     cast(['send', create2Factory, salt + initcode.slice(2), '--rpc-url', rpc, '--private-key', anvilKey]);
     const implementation = stringField(
       cast(['call', factory, 'implementation()(address)', '--rpc-url', rpc]),
@@ -128,9 +129,7 @@ async function deployLocally(chainId: number, mixer: string, initcode: string): 
         bytes32,
       ),
     };
-  } finally {
-    anvil.kill();
-  }
+  });
 }
 
 // Requires the saved accounts plan to deploy the account factory exactly where, and as, the pins expect. An adopted
