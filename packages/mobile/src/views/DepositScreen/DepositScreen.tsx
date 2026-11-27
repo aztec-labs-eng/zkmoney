@@ -20,7 +20,7 @@ import {
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { depositView } from "../../logic/receive/receive"
+import { addressParts, depositView } from "../../logic/receive/receive"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./DepositScreen.copy"
 
@@ -102,7 +102,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
     ? [
         [copy.arrivesIn, fill(copy.minutes, { minutes })],
         [copy.fee, offer.fee],
-        [copy.max, offer.max],
+        [copy.limits, fill(copy.limitsValue, { min: offer.min, max: offer.max })],
       ]
     : [
         ...(deposit?.sent ? [[copy.sent, deposit.sent] as const] : []),
@@ -135,9 +135,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
           <View style={[styles.qr, { backgroundColor: color.white }]}>
             <Qr value={offer.address} size={size.qr} label={copy.code} />
           </View>
-          <Text variant="caption" tone="secondary" align="center" selectable>
-            {offer.address}
-          </Text>
+          <AddressText address={offer.address} />
           <View style={styles.button}>
             <Button
               icon="copy"
@@ -178,3 +176,15 @@ const styles = StyleSheet.create({
   step: { flexDirection: "row", alignItems: "flex-start", gap: space[12] },
   stepText: { flex: 1, gap: space[2] },
 })
+
+/** The address, its first and last characters standing out. */
+function AddressText({ address }: { address: string }) {
+  const { head, middle, tail } = addressParts(address)
+  return (
+    <Text variant="caption" tone="secondary" align="center" selectable>
+      <Text variant="captionBold">{head}</Text>
+      {middle}
+      <Text variant="captionBold">{tail}</Text>
+    </Text>
+  )
+}

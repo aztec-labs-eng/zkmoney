@@ -11,7 +11,9 @@ export const copy = {
   minutesLeft: "About {minutes} min left",
   arrivesIn: "Arrives in",
   fee: "Fee",
-  max: "Max",
+  limits: "Min · Max",
+  /** `{min}` and `{max}` are the least and most one deposit moves. */
+  limitsValue: "{min} · {max}",
   sent: "Sent",
   youGet: "You’ll get",
   youGot: "You got",

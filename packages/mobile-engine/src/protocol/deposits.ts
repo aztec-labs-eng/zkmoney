@@ -9,9 +9,11 @@ export interface DepositToken {
 
 /** A single-use deposit address for the account, with what a deposit of the token costs. */
 export interface DepositOffer {
+  /** Checksummed. */
   address: string
-  /** The sweep fee and the most one deposit moves, as the app shows them. */
+  /** The sweep fee, and the least and most one deposit moves, as the app shows them. */
   fee: string
+  min: string
   max: string
   /** Whole minutes until a deposit sent now is in the wallet. */
   minutes: number

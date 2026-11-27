@@ -37,3 +37,12 @@ export function searchTokens<T extends { symbol: string; name: string }>(
   const q = query.trim().toLowerCase()
   return tokens.filter((t) => `${t.symbol} ${t.name}`.toLowerCase().includes(q))
 }
+
+/**
+ * An address split as the web wallet's L1 addresses are, and as MetaMask splits them: the first 7
+ * characters (with `0x`) and the last 5 stand out. A value too short to split is all `head`.
+ */
+export function addressParts(address: string) {
+  if (address.length <= 12) return { head: address, middle: "", tail: "" }
+  return { head: address.slice(0, 7), middle: address.slice(7, -5), tail: address.slice(-5) }
+}

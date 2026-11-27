@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { depositView, searchTokens } from "./receive.ts"
+import { addressParts, depositView, searchTokens } from "./receive.ts"
 
 test("shows the address to copy until it is copied, then waits", () => {
   assert.equal(depositView(false, undefined), "copy")
@@ -23,4 +23,13 @@ test("finds tokens by symbol or name, in either case", () => {
   assert.deepEqual(searchTokens(tokens, " coin"), [tokens[0]])
   assert.deepEqual(searchTokens(tokens, "dai"), [tokens[1]])
   assert.deepEqual(searchTokens(tokens, "eth"), [])
+})
+
+test("picks out an address's first 7 and last 5 characters", () => {
+  assert.deepEqual(addressParts("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"), {
+    head: "0xd8dA6",
+    middle: "BF26964aF9D7eEd9e03E53415D37aA",
+    tail: "96045",
+  })
+  assert.deepEqual(addressParts("0x1234"), { head: "0x1234", middle: "", tail: "" })
 })

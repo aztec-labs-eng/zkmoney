@@ -15,9 +15,10 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core/headless"
 import { usdFigure } from "@obsidion/wallet-features/format"
+import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { formatUnits } from "viem"
+import { formatUnits, getAddress } from "viem"
 import type {
   DepositOffer,
   DepositStage,
@@ -110,8 +111,9 @@ export function openDeposits(session: Session, tag: string): AccountDeposits {
       shown = address
       const seconds = depositArrivalSeconds({ nowSeconds: page.now() / 1000, ...grid })
       return {
-        address,
+        address: getAddress(address),
         fee: usdFigure(facts.fee),
+        min: MINIMUM_DEPOSIT,
         max: usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals)),
         minutes: depositArrivalMinutes(seconds),
       }

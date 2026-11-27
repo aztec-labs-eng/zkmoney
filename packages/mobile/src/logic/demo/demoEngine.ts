@@ -286,6 +286,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     depositAddress: async () => ({
       address: `0x${"de70".repeat(10)}`,
       fee: "$0.50",
+      min: "$1",
       max: "$5,000",
       minutes: 7,
     }),
