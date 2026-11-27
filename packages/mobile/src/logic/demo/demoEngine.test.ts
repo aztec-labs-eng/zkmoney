@@ -4,7 +4,8 @@ import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { paymentNotice, paymentRow } from "../payment/payment.ts"
+import { payRequest } from "../pay/pay.ts"
+import { paymentNotice, paymentOf, paymentRow, retryOf } from "../payment/payment.ts"
 import { copy } from "./demo.copy.ts"
 import { createDemoEngineClient, REFUSED, STEPS, type DemoClock } from "./demoEngine.ts"
 import { ACCOUNT, FAILING_TAG, figureOf, PEOPLE, titleOf } from "./demoState.ts"
@@ -342,6 +343,47 @@ test("a send that pays a contact's request marks it paid", async () => {
     amount: theirs.amount,
     requestId: theirs.id,
   })
+  await tick(STEPS.length)
+  assert.ok((await reply).ok)
+  const paid = account().chats!.byTag["cleo-park"]!.find((line) => line.id === theirs.id)
+  assert.deepEqual(
+    [paid?.label, paid?.settled, paid?.request],
+    [copy.chat.youPaid, true, undefined],
+  )
+})
+
+test("Try again on a failed payment of a contact's request pays it, which settles it", async () => {
+  const { client, tick, account } = demo()
+  const theirs = account().chats!.byTag["cleo-park"]!.find((line) => line.request)!.request!
+  // The page's run of a send that paid the request and failed, as Wallet's notice reads it.
+  const failed = paymentOf(
+    {
+      kind: "send",
+      flow: "send",
+      amount: theirs.amount,
+      tag: "cleo-park",
+      requestId: theirs.id,
+      startedAt: NOW,
+      step: "sending",
+      since: NOW,
+      failure: { code: "tx.failed" },
+    },
+    undefined,
+    NOW,
+    NOW,
+  )
+  assert.ok(failed?.step === "failed")
+  const to = retryOf(failed)
+  assert.ok(to.kind === "tag" && to.request)
+  // The send the pay sheet makes as it opens on the request.
+  const send = payRequest(
+    "send",
+    { amount: to.request.amount, note: "", target: "tag", tag: to.tag, requestId: to.request.id },
+    { status: "payable", tag: to.tag, typed: to.tag },
+    account().balance,
+  )
+  assert.ok(send?.method === "send")
+  const reply = client.requestSigned("send", send.params)
   await tick(STEPS.length)
   assert.ok((await reply).ok)
   const paid = account().chats!.byTag["cleo-park"]!.find((line) => line.id === theirs.id)

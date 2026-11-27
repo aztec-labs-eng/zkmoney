@@ -186,7 +186,7 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
   /** Runs a payment's steps until the node would have it, and lands it a while after. */
   const pay = async (
     kind: BusyWork,
-    { amount, note }: { amount: string; note?: string },
+    { amount, note, requestId }: { amount: string; note?: string; requestId?: string },
     tag: string | undefined,
     listed: (at: number, id: number) => ActivityItem,
     /** A paylink's link, which the payment carries from its start, as the page's does. */
@@ -199,7 +199,13 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
       refuse("tx.failed", "the demo account holds less than that")
     paying = true
     const id = ++made
-    const about = { kind, amount, ...(tag && { tag }), ...(link && { url: link(id) }) }
+    const about = {
+      kind,
+      amount,
+      ...(tag && { tag }),
+      ...(requestId && { requestId }),
+      ...(link && { url: link(id) }),
+    }
     for (const [running, ms] of STEPS) {
       step({ ...about, step: running, since: clock.now() })
       await clock.wait(ms)

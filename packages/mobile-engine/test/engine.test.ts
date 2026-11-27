@@ -728,6 +728,22 @@ describe("engine payments", () => {
     expect(run(page)?.tag).toBe("bob")
   })
 
+  it("keeps the contact's request a failed send paid, and a queued one's, for Try again", async () => {
+    const db = openDatabase(memoryBackend())
+    const held = account({
+      queued: await openQueued(db),
+      bridged: bridged({ send: () => Promise.reject(new WalletError("tx.failed")) }),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const pays = { amount: "5", tag: "bob", requestId: "r1" }
+    expect(await page.request("send", JSON.stringify(pays))).toMatchObject({ ok: false })
+    expect(run(page)).toMatchObject({ ...pays, failure: { code: "tx.failed" } })
+    await page.request("queueAction", JSON.stringify({ action: "hold", kind: "send", ...pays }))
+    expect((await openQueued(db)).dropped.get()).toEqual({ kind: "send", ...pays })
+  })
+
   it("carries a paylink's address as soon as its flow names it", async () => {
     const page = (open = running(holding(account())))
     await page.settled()

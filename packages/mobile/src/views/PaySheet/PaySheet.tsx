@@ -229,11 +229,13 @@ export function PaySheet({
     kept.current = true
     const { amount } = request.params
     const tag = "tag" in request.params ? request.params.tag : undefined
+    const requestId = "requestId" in request.params ? request.params.requestId : undefined
     void engine.request("queueAction", {
       action: "hold",
       kind: request.method,
       amount,
       ...(tag && { tag }),
+      ...(requestId && { requestId }),
     })
   }
   useEffect(() => {

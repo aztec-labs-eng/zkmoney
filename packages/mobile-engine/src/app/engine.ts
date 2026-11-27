@@ -267,9 +267,24 @@ export function createEngine(deps: EngineDeps): Engine {
       void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
       const { flow, run } = held.bridged.payments[kind]
-      const { amount, tag: typed } = params as { amount: string; tag?: unknown }
+      const {
+        amount,
+        tag: typed,
+        requestId,
+      } = params as {
+        amount: string
+        tag?: unknown
+        requestId?: unknown
+      }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
-      deps.payment.hear({ kind: "begin", work: kind, flow, amount, ...(tag && { tag }) })
+      deps.payment.hear({
+        kind: "begin",
+        work: kind,
+        flow,
+        amount,
+        ...(tag && { tag }),
+        ...(typeof requestId === "string" && requestId && { requestId }),
+      })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
       const handed = new AbortController()
       // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.

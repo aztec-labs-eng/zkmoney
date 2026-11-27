@@ -76,12 +76,13 @@ const WORK: Record<string, BusyWork> = { "send": "send", "paylink-create": "crea
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks">,
   op: OperationRecord,
-): Promise<Pick<PaymentRun, "amount" | "tag" | "url"> | undefined> {
+): Promise<Pick<PaymentRun, "amount" | "tag" | "requestId" | "url"> | undefined> {
   if (op.kind === "send") {
-    const { amountAtomic, token, toTag } = op.payload
+    const { amountAtomic, token, toTag, requestId } = op.payload
     return {
       amount: formatUnits(BigInt(amountAtomic), token.decimals),
       ...(toTag && { tag: toTag }),
+      ...(requestId && { requestId }),
     }
   }
   const [link] = await loadRecords(

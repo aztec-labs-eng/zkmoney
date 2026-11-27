@@ -71,6 +71,8 @@ export interface PaymentRun {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The contact's request a send pays, so Try again pays that request again. */
+  requestId?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */
@@ -103,6 +105,8 @@ export interface QueuedPayment {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The contact's request a send pays, so Try again pays that request again. */
+  requestId?: string
 }
 
 export interface PaymentRequests {

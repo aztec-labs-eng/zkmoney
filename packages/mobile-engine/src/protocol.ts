@@ -44,7 +44,8 @@ export type * from "./protocol/stores"
  * the `deposits` Store. Version 8 lists the requests the account sent its contacts beside its
  * request links, told apart by `link`, and takes `requestFromContact`. Its `chats` Store holds
  * each person's chat as the web's contact page builds it, requests both ways included, which
- * `declineRequest`, `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer.
+ * `declineRequest`, `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The
+ * `paymentRun` and a queued payment keep the `requestId` their send pays.
  */
 export type ProtocolVersion = 8
 
