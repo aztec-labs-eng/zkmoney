@@ -238,7 +238,6 @@ function service(deps: ReadyPaylinkDeps): PaylinkService {
     deps.account,
     deps.tokenService,
     deps.contractService,
-    undefined,
     deps.teeSigner,
   )
 }
