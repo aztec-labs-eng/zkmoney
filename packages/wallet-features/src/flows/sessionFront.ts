@@ -17,9 +17,11 @@ import {
   claimReversalReports,
   derived,
   ensContactNames,
+  linkVouchers,
   liveStore,
   memoryStore,
   mergedRows,
+  newLinkVouchers,
   notificationStamps,
   recordReorgOutcome,
   oldVersionWithdrawalTask,
@@ -141,6 +143,9 @@ import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetect
 import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
+import { receiveCodeWork } from "./receive/receiveCodeTask"
+import { walletCodeDeps } from "./receive/walletCodeDeps"
+import { registrationOwed } from "./registration/openRegistration"
 import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
@@ -177,7 +182,12 @@ import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
-import type { PaylinkPage, PendingDepositsDevice } from "./paylink/sponsoredPaylink"
+import { linkVoucherUses } from "./paylink/paylinkExit"
+import {
+  voucherAvailable,
+  type PaylinkPage,
+  type PendingDepositsDevice,
+} from "./paylink/sponsoredPaylink"
 import { activityReads, contactActivity, feedBase, feedSources } from "./feedSources"
 import type { CatchUpAuth, CatchUpDeps } from "./identity/movedAccountCatchUp"
 import type { UpgradeLockPage } from "./migration/upgradeLock"
@@ -357,6 +367,7 @@ export type TaskGroup =
   | "reports"
   | "notifications"
   | "contacts"
+  | "receive"
 
 type Listed = readonly [TaskGroup, Task]
 
@@ -895,6 +906,44 @@ export function sessionFront(
       wakeBroadcasts,
       wake,
     })
+  const { receiveVisits, receiveCodes } = core
+  /**
+   * Whom Receive's code is for: none before the name is active. The registrations load after the
+   * Session's tasks start, and the owed read waits for them.
+   */
+  const receiveOwner = derived(
+    [session.identity, page.networkId, session.registrations.view, registrationOwed(session)],
+    ({ value: identity }, networkId, { loaded, failed }, owed) =>
+      !identity?.handle || !networkId || !(loaded || failed) || owed
+        ? null
+        : { tag: identity.handle, networkId, requester: identity.address },
+    (a, b) => a?.tag === b?.tag && a?.networkId === b?.networkId && a?.requester === b?.requester,
+  )
+  /** Receive's code, minted for the account's name once it is active. */
+  const receive =
+    signedIn && receiveVisits && token
+      ? receiveCodeWork({
+          visits: receiveVisits,
+          needs: { contracts: contractService, token },
+          deps() {
+            const owner = receiveOwner.get()
+            if (!owner) return null
+            return walletCodeDeps(
+              {
+                sipaDeposits,
+                receiveCodes,
+                token,
+                network: page.config.network,
+                sipaAddresses,
+                requests: signedIn.requests,
+                page,
+              },
+              owner,
+            )
+          },
+          now: page.now,
+        })
+      : null
   const registrationBroadcasts = {
     registrationPayloads,
     sipaDeposits,
@@ -1028,6 +1077,7 @@ export function sessionFront(
       ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
+    ...tagged("receive", receive ? [receive.task] : []),
     ...tagged("reorg", [
       reorg({
         wallet,
@@ -1076,6 +1126,9 @@ export function sessionFront(
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
+      // Another account, network or name, or the name turning active, opens Receive's code again.
+      if (receive && runs("receive"))
+        stops.push(receiveOwner.subscribe(() => void wake(receive.task)))
       if (runs("sipa"))
         stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's registration and burn
@@ -1144,6 +1197,8 @@ export function sessionFront(
       sipaAddresses,
       /** The SIPA pipeline's watch and last read, and its passes over a previous account. */
       sipaPipeline: pipeline,
+      /** Receive's code: its visits, Task and writes; null for a visitor. */
+      receiveCode: receive,
       /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
       fundDeposit(params: FundDepositParams) {
         const { config } = page
@@ -1173,6 +1228,12 @@ export function sessionFront(
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
       /** What a swap between two holdings costs and lands; null for a visitor. */
       vaultSwapQuote: work ? vaultSwapQuotes(page.query, work.ports) : null,
+      /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
+      linkVouchers: linkVouchers(page.query, (fragment, token) =>
+        linkVoucherUses(session, fragment, token),
+      ),
+      /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
+      voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),
       /** The holdings each holding can swap into. */
       vaultSwapTargets: work?.rails.vaultSwaps ?? NO_VAULT_SWAPS,
       /** The rails whose moves the account can recover itself. */
@@ -1234,6 +1295,8 @@ export function sessionFront(
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     requests: Requests
+    linkVouchers: ReturnType<typeof linkVouchers>
+    voucherAvailable: ReturnType<typeof newLinkVouchers>
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
     onboardingMock: (() => OnboardingMock | null) | undefined
     registrationPayloads: RegistrationPayloads

@@ -849,6 +849,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       closeRow()
       const tag = normalizeTag(value)
       if (!tag) return
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
       pause = setTimeout(() => resolve(tag), RESOLVE_DEBOUNCE_MS)
     },
     // A blur runs a pending read at once, and reads a tag nothing has answered yet — never one that

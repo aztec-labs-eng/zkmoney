@@ -151,6 +151,31 @@ describe("the voucher uses a link's escrow holds", () => {
     expect(h.seen.at(-1)?.error).toBeTruthy()
   })
 
+  it("shows no failure while a retry reads", async () => {
+    linkVoucherUses.mockRejectedValue(new Error("RPC unavailable"))
+    const h = harness((f) => useLinkVoucher(session, link(f)))
+    await h.renderAsync("frag-a")
+    expect(h.seen.at(-1)?.error).toBeTruthy()
+
+    linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
+    await act(async () => h.seen.at(-1)!.retry())
+    expect(h.seen.at(-1)?.error).toBeUndefined()
+    expect(h.seen.at(-1)?.uses).toBeUndefined()
+  })
+
+  it("keeps the read it began when the page's own read finds the token later", async () => {
+    let answer!: (n: number) => void
+    linkVoucherUses.mockReturnValueOnce(new Promise<number>((resolve) => (answer = resolve)))
+    let tokenAddress: string | undefined
+    const h = harness((f) => useLinkVoucher(session, link(f, { tokenAddress })))
+    await h.renderAsync("frag-a")
+    tokenAddress = "0xtoken"
+    await h.renderAsync("frag-a")
+
+    await act(async () => answer(2))
+    expect(h.seen.at(-1)?.uses).toBe(2)
+  })
+
   it("ignores a timed-out answer after a successful retry", async () => {
     vi.useFakeTimers()
     let finishOld!: (n: number) => void

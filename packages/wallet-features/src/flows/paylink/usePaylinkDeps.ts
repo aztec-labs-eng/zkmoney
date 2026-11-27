@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import {
   NO_SERVICE,
+  UNREAD,
   serviceStatus,
+  type linkVouchers,
   type Page,
   type Session,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
+import { linkWithdrawalIdentity, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import { selectLinkWithdrawal } from "../../paylink/linkWithdrawal"
 import type { PaymentLink } from "../../paylink/types"
+import copy from "../../paylink/linkVoucher.copy"
 
 /** The paylink deps once the PXE, contracts and enclave are up, before an account signs. */
 export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
@@ -85,7 +88,8 @@ const VOUCHER_ANSWER_MS = 12_000
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
  */
 export function useLinkVoucher(
-  session: ExitSession & Parameters<typeof linkVoucherUses>[0] & Pick<Session, "wallet">,
+  session: ExitSession &
+    Pick<Session, "wallet"> & { linkVouchers: ReturnType<typeof linkVouchers> },
   link: PaymentLink | null | undefined,
   /** `enabled: false` holds the read (answer stays unknown): for a caller whose own read of the
    *  escrow is still running, which a fresh escrow's note must land for first. `deadlineMs`: how
@@ -104,47 +108,26 @@ export function useLinkVoucher(
   // Checking funding requires neither an account nor the signer used for the eventual burn.
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
-  const [uses, setUses] = useState<number>()
-  const [error, setError] = useState<string>()
-  const [attempt, setAttempt] = useState(0)
-  const retry = useCallback(() => setAttempt((n) => n + 1), [])
   const eligible = !!link && link.status === "unclaimed"
-  const fragment = link?.fragment
-  // The token the page's own read found, so the voucher read skips its own read of the note.
-  const token = useRef(link?.tokenAddress)
-  token.current = link?.tokenAddress
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
-  useEffect(() => {
-    setUses(undefined)
-    setError(undefined)
-    if (!eligible || !enabled || !fragment) return
-    let stale = false
-    const fail = () => {
-      if (stale) return
-      stale = true
-      setError("We couldn't check Ethereum withdrawal availability. Please try again.")
-    }
-    // The deadline bounds the chain read, not the wallet boot that precedes it.
-    if (!walletBuilt || !contracts) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-    const timer = setTimeout(fail, deadlineMs)
-    void linkVoucherUses(session, fragment, token.current).then(
-      (n) => {
-        if (stale) return
-        clearTimeout(timer)
-        setUses(n)
-      },
-      () => {
-        clearTimeout(timer)
-        fail()
-      },
-    )
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [eligible, enabled, deadlineMs, walletBuilt, contracts, session, fragment, attempt])
-  return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
+  // The deadline bounds the chain read, not the wallet boot that precedes it.
+  const fragment = eligible && enabled && walletBuilt && contracts ? link.fragment : undefined
+  // The token the page's own read had found when this read began, so the voucher read skips its
+  // own read of the note, and a token found later doesn't start the read again.
+  const [began, setBegan] = useState({ fragment, token: link?.tokenAddress })
+  if (began.fragment !== fragment) setBegan({ fragment, token: link?.tokenAddress })
+  const token = began.fragment === fragment ? began.token : link?.tokenAddress
+  const entry = fragment ? session.linkVouchers(fragment, token, deadlineMs) : undefined
+  const state = useStore(entry ?? UNREAD)
+  const retry = useCallback(() => entry?.refresh(), [entry])
+  // A read under way, a retry's included, answers nothing yet.
+  const read = state.refreshing ? undefined : state
+  const failed = read?.status === "failed" || read?.error !== undefined
+  return {
+    uses: eligible ? (read?.status === "ready" && !failed ? read.value : undefined) : 0,
+    deps,
+    error: eligible && failed ? copy.failed : undefined,
+    retry,
+  }
 }
 
 /**

@@ -149,6 +149,7 @@ export function watchLink(
         } else writeRead(stash, fragment, null)
         onLink(link)
         if (missed && attempt < NOTE_RETRIES) {
+          // eslint-disable-next-line local/timer-in-view -- ZKM-1942
           timer = setTimeout(() => read(attempt + 1), NOTE_RETRY_MS)
         } else {
           onSettled?.(!missed)
