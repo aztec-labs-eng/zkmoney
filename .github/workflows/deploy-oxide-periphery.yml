@@ -87,11 +87,8 @@ concurrency:
 env:
   AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
-  BOOTSTRAP_INSTALL_FILTERS: >-
-    @obsidion/l1-deployer...
-    @oxide/oxide-client...
-    @oxide/tee-enclave...
-    @oxide/telemetry...
+  # The deployer, and @obsidion/l1-contracts alone for the libraries its forge project compiles against.
+  BOOTSTRAP_INSTALL_FILTERS: "@obsidion/l1-deployer... @obsidion/l1-contracts"
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
   DEPLOYER: packages/tooling/l1-deployer
