@@ -86,8 +86,6 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
   consumes no factory),
   `OXIDE_ACCOUNT_L1_RPC_URL` (the keyed-endpoint override), the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
-- oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
-  localhost
 - **The wallet's Oxide periphery owns, runs and funds the relayers, mainnet included**
   (`iac/modules/oxide-periphery/relayer`, released by
   `.github/workflows/oxide-periphery-relayer.yml`). It runs them for dev, devnext and staging

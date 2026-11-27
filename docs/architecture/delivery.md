@@ -119,7 +119,7 @@ sequenceDiagram
 
 - Image tags are `<service>-<full 40-char git sha>`. The repo is immutable, so a tag is never overwritten.
 - A failed deploy rolls back by itself: every ECS service has a deployment circuit breaker.
-- Backend images cover `account-service` and `zkmoney-api`. Their Docker build uses their declared dependency closure and needs no wallet SDK build or compiled Noir artifacts. The retired `oidc-jwk-cron` has no image or schedule.
+- Backend images cover `account-service` and `zkmoney-api`. Their Docker build uses their declared dependency closure and needs no wallet SDK build or compiled Noir artifacts. The OIDC JWK cron was deleted with the email paylink removal.
 - Terraform reads the running image back (`*_track_deployed_image = true`), so a later apply does not revert a roll.
 
 ## Production release
