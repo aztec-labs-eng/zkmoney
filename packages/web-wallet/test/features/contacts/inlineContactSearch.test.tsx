@@ -7,7 +7,12 @@ import { assignReads } from "../../support/fakeReads"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
 import { useSession } from "../../../src/session/session"
+import { useScreenFlow } from "../../../src/ui/parts/useScreenFlow"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 const mocks = { resolve: vi.fn(), fresh: vi.fn() }
@@ -32,7 +37,11 @@ function deferred<T>() {
 let current: ReturnType<typeof useInlineContactSearch>
 const rows: [] = []
 function Probe({ query }: { query: string }) {
-  current = useInlineContactSearch(useSession(), rows, query)
+  const session = useSession()
+  const search = useScreenFlow({ query }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  current = useInlineContactSearch(session, search, rows, query)
   return (
     <p>
       {current.panel.kind} {current.isSaving ? "busy" : "ready"} {current.saveError}
