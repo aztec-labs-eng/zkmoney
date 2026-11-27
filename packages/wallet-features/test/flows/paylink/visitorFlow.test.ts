@@ -94,7 +94,11 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
     noteMissed: false,
   })
   const analytics = { markTicket: vi.fn(), ticketStarted: vi.fn(), chose: vi.fn() }
-  const inputs: VisitorInputs = { session, sentHere: false, analytics }
+  const inputs: VisitorInputs = {
+    session: session as unknown as VisitorInputs["session"],
+    sentHere: false,
+    analytics,
+  }
   const open = () => {
     const flow = openVisitorFlow(
       { session: session as unknown as VisitorSession, linkPage: linkPage.readonly, link },
