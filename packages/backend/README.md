@@ -38,17 +38,3 @@ pnpm script:remove-jwk      # Remove specific JWK key
 ## Contract deployment and the local sandbox
 
 Contract deployment lives in [`packages/tooling/l2-contracts-deployer`](../tooling/l2-contracts-deployer/README.md); the sandbox bring-up, its Oxide stack and the sandbox-only stand-in services live in [`packages/tooling/sandbox-env`](../tooling/sandbox-env/README.md).
-
-## Server Operations
-
-### SSH
-
-```bash
-ssh -i ~/.ssh/id_ed25519 ubuntu@pxe.obsidion.xyz
-```
-
-### Nginx
-
-```bash
-sudo nginx -t && sudo nginx -s reload
-```
