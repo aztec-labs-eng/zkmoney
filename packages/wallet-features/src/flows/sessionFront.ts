@@ -104,7 +104,6 @@ import {
   type Page,
   type SessionCore,
   type Claims,
-  type EmailClaimOwner,
   type FundingPage,
   type RegistrationPage,
   type RegistrationSeedStores,
@@ -387,7 +386,6 @@ interface FrontDevice extends PendingDepositsDevice {
 export interface FrontPage extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits"> {
   auth: MigrationAuth &
     CatchUpAuth &
-    EmailClaimOwner["auth"] &
     WithdrawAuth &
     SponsorParts["auth"] &
     RegistrationSeedStores["auth"]

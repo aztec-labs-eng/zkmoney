@@ -158,9 +158,7 @@ folder ui/paylink/LinkRecoverModal.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkInfoModal.tsx no-css  # ZKM-1668
 folder ui/paylink/PaylinkInfoModal.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
-folder ui/paylink/PaylinkVisitorScreen.tsx no-css  # ZKM-1668
-folder ui/paylink/PaylinkVisitorScreen.tsx no-folder  # ZKM-1668
-folder ui/paylink/googleAuth.tsx no-folder  # ZKM-1668
+folder ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.tsx no-css  # ZKM-1668
 folder ui/receive/PrintedCard/PrintedCard.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-folder  # ZKM-1668
@@ -327,7 +325,6 @@ outside profiling/interceptors.ts  # ZKM-1668
 outside profiling/types.ts  # ZKM-1668
 outside shims/node-eth-kzg.ts  # ZKM-1668
 outside shims/node-module.ts  # ZKM-1668
-outside upgradeFreeze.ts  # ZKM-1668
 outside walletBoot.tsx  # ZKM-1668
 platform platform/auth/WebAlphaAuthService.ts -> telemetry/backupSignIn.ts  # ZKM-1881
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
@@ -358,7 +355,7 @@ rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> ui/onboarding/steps/ClaimRe
 rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> packages/wallet-features/src/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
 rank ui/paylink/NewLinkScreen/NewLinkScreen.tsx -> ui/contacts/SendScreen/SendScreen.tsx  # ZKM-1881
 rank ui/paylink/PaylinkOnboardingScreen.tsx -> ui/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
-rank ui/paylink/PaylinkVisitorScreen.tsx -> ui/onboarding/InvitationChrome.tsx  # ZKM-1881
+rank ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.tsx -> ui/onboarding/InvitationChrome.tsx  # ZKM-1881
 rank ui/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
 rank ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen.tsx -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881

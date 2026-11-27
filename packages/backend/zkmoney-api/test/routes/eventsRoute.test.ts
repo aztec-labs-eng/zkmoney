@@ -161,9 +161,10 @@ describe("POST /events", () => {
         props: {
           duration_ms: 1234.6, // rounded server-side
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           unknown_key: "anything", // key not in the schema
+          email_locked: false, // an older build's key, no longer in the schema
           stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
           reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
           action: "smuggledtag", // allowlisted key, out-of-enum value
@@ -180,7 +181,7 @@ describe("POST /events", () => {
         properties: {
           duration_ms: 1235,
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           platform: "web",
           app_version: "dev",
@@ -1613,6 +1614,9 @@ describe("POST /events", () => {
         ["the campaign platform", { platform: "campaign-web" }],
         ["a wallet session id", { platform: "web", session_id: sid }],
         ["a non-string session id", { session_id: 7, app_version: 3 }],
+        ["the iOS app", { platform: "ios", session_id: sid }],
+        ["the Android app", { platform: "android" }],
+        ["a platform outside the set", { platform: "iOS" }],
       ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
         for (const [event, props, stored] of [
           ["handoff_received", received, received],
@@ -1635,11 +1639,11 @@ describe("POST /events", () => {
             "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
           )
           const platform = (envelope as { platform?: unknown }).platform
-          const kept = platform === "web-signup"
+          const kept = ["web-signup", "ios", "android"].includes(platform as string)
           expect(params).toEqual([
             event,
             null,
-            kept ? "web-signup" : null,
+            kept ? platform : null,
             kept ? sha : null,
             null,
             JSON.stringify(stored),
@@ -1673,6 +1677,32 @@ describe("POST /events", () => {
           JSON.stringify(received),
           clock,
         ])
+        expect(capture).not.toHaveBeenCalled()
+      })
+
+      it("keeps the mobile app's platform and its semver build version on the daily wallet ping", async () => {
+        for (const [platform, app_version, stored] of [
+          ["ios", "0.0.1", ["ios", "0.0.1"]],
+          ["ios", "0.0.1+202611271002", ["ios", "0.0.1+202611271002"]],
+          ["android", "0.0.1+29409840", ["android", "0.0.1+29409840"]],
+          ["android", "1.2.3-beta.4", ["android", "1.2.3-beta.4"]],
+          ["ios", "v0.0.1", ["ios", null]],
+          ["android", "0.0.1+abc", ["android", null]],
+          ["ios", "0.0.1+", ["ios", null]],
+          ["mobile", "0.0.1", [null, null]],
+        ] as const) {
+          query.mockClear()
+          const res = await postHandoff({ event: "wallet_opened", platform, app_version })
+          expect(res.status).toBe(204)
+          expect(insertParams()[0]).toEqual([
+            "wallet_opened",
+            null,
+            ...stored,
+            null,
+            JSON.stringify({}),
+            clock,
+          ])
+        }
         expect(capture).not.toHaveBeenCalled()
       })
 

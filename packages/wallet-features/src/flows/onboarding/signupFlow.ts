@@ -19,7 +19,6 @@ import {
   createAccount,
   currentRegistration as latestOpenRegistration,
   drawTag,
-  type EmailClaimOwner,
   feeField,
   isTicketSignupCreating,
   latestRegistration,
@@ -30,7 +29,6 @@ import {
   memoryStore,
   type Navigate,
   normalizeTag,
-  obtainEmailClaimProof,
   type OnboardingKeys,
   type PasskeyAttempt,
   type PasskeyAttemptContext,
@@ -66,7 +64,7 @@ import { failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
-import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import { AUTH_TYPE } from "@obsidion/sdk"
 import { afterGate, type SpeedDecision } from "../../paylink/registrationSpeed"
 import {
   expectsEarned,
@@ -117,7 +115,7 @@ import {
 } from "./signupTransition"
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
-const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/
+const PASSKEY_STEP_CODE = /^passkey_/
 const CREATE_PASSKEY: PasskeyAttemptContext = { ceremony: "create", flow: "onboarding" }
 const REUSE_PASSKEY: PasskeyAttemptContext = { ceremony: "sign_in", flow: "onboarding" }
 /** How long an earned-price replacement waits on the old address's broadcast. */
@@ -156,7 +154,7 @@ export type SignupPage = SignInPage &
   }
 
 /**
- * What a signup reads of its session beyond a sign-in's, a sponsored link's and an email claim's:
+ * What a signup reads of its session beyond a sign-in's and a sponsored link's:
  * the device's keys, an auth that also takes the creation sheet's snapshot, the tab's signup, its
  * past user and the link claims running, and the registration's identity task.
  */
@@ -180,7 +178,7 @@ interface SignupParts {
 }
 
 /** The session a signup runs in: its parts first, so a read of the device sees every key it reads. */
-export type SignupSession = SignupParts & SignInSession & PaylinkSession & EmailClaimOwner
+export type SignupSession = SignupParts & SignInSession & PaylinkSession
 
 /**
  * What the front hands the signup that no platform member answers: the build's asks, a sign-in
@@ -1343,16 +1341,8 @@ export function openSignupFlow<P extends CreateTypes>(
     // once the wizard has gone.
     claims.start(fragment)
     try {
-      const link = await io.viewLink({ ...paying, ...(await chainOf(session)) }, fragment)
-      const zkProof =
-        link.flavor === "email"
-          ? await obtainEmailClaimProof(session, signer.getAddress(), {
-              paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-              commitment: link.commitment,
-              email: link.email,
-            })
-          : undefined
-      await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
+      await io.viewLink({ ...paying, ...(await chainOf(session)) }, fragment)
+      await io.claimLink(paying, fragment, undefined, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
       if (err instanceof TxInFlightError) clearClaimStash(platform.storage.tabStash, fragment)
