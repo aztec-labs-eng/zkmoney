@@ -14,7 +14,6 @@ import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsi
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
-import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
 import { usdFigure, shortL1Addr } from "../../../ui/format"
 import {
   ACTIVATION_STEP_COUNT,
@@ -79,8 +78,8 @@ function ActivationSteps(props: {
   subtitle?: string
   steps: ActivationStep[]
   detail: Record<ActivationStep["id"], string>
-  /** Under the tag, inside the block: the verified past-user banner, which speaks for the account. */
-  verified?: ReactNode
+  /** A past user's old wallet checked out: a chip beside the tag says so. */
+  verified?: boolean
   /** Under the block, at its width: the past-user offer, not tied to the account yet. */
   below?: ReactNode
   /** Under the passkey step once it is done. */
@@ -106,11 +105,23 @@ function ActivationSteps(props: {
               {fmt(copy.tag, { tag: props.tag })}
             </span>
           </h2>
-          {props.tagActions}
+          {(props.verified || props.tagActions) && (
+            <span className="ww-activation__tag-actions">
+              {props.verified && (
+                <span
+                  className="ww-activation__verified"
+                  data-testid="activation-past-user-verified"
+                >
+                  <Icon name="check-circle" size={14} />
+                  {copy.pastUser.verifiedTitle}
+                </span>
+              )}
+              {props.tagActions}
+            </span>
+          )}
         </div>
         <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
       </header>
-      {props.verified}
       <div className="ww-activation__list">
         {props.steps.map((step, i) =>
           i === at ? (
@@ -197,7 +208,7 @@ function TagActions(props: {
   const [busy, setBusy] = useState(false)
   const reroll = props.onReroll
   return (
-    <span className="ww-activation__tag-actions">
+    <>
       {reroll && (
         <button
           type="button"
@@ -224,7 +235,7 @@ function TagActions(props: {
           ? copy.chooseOwnFree
           : fmt(props.spent ? copy.chooseAnotherPaid : copy.chooseOwnPaid, { price: PAY_PRICE })}
       </button>
-    </span>
+    </>
   )
 }
 
@@ -326,35 +337,25 @@ function ActivateButton(props: { amount?: string; onClick: () => void }) {
   )
 }
 
-/** The past-user offer beside a step: Verify until the old wallet checks out, then a welcome back. */
-function PastUserBanner(props: { verified: boolean }) {
+/** The past-user offer under the block, until the old wallet checks out. */
+function PastUserBanner() {
   const { pastUser } = useSession()
   const { step, error } = usePastUserCheck().state
   const checking = (step === "sign" || step === "check") && !error
   return (
     // The whole card verifies; the button's click bubbles up and keeps it keyboard reachable.
-    <div
-      className="ww-past-user"
-      data-verified={props.verified || undefined}
-      onClick={props.verified ? undefined : () => pastUser.setOpen(true)}
-    >
-      <img
-        className="ww-past-user__art"
-        src={props.verified ? pastUserVerifiedArt : pastUserArt}
-        alt=""
-      />
-      <b>{props.verified ? copy.pastUser.verifiedTitle : copy.pastUser.title}</b>
-      <span>{props.verified ? copy.pastUser.verifiedBody : copy.pastUser.body}</span>
-      {!props.verified && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-past-user__verify"
-          data-testid="past-user-verify"
-        >
-          {checking ? copy.pastUser.checking : copy.pastUser.verify}
-          {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={14} />}
-        </button>
-      )}
+    <div className="ww-past-user" onClick={() => pastUser.setOpen(true)}>
+      <img className="ww-past-user__art" src={pastUserArt} alt="" />
+      <b>{copy.pastUser.title}</b>
+      <span>{copy.pastUser.body}</span>
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-past-user__verify"
+        data-testid="past-user-verify"
+      >
+        {checking ? copy.pastUser.checking : copy.pastUser.verify}
+        {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={14} />}
+      </button>
     </div>
   )
 }
@@ -422,8 +423,9 @@ export function ActivationDraft(props: {
       passkeys={
         root && <AccountPasskeys root={root} backup={backup} onAddBackup={props.onAddBackup} />
       }
-      verified={verified && <PastUserBanner verified />}
-      below={!verified && <PastUserBanner verified={false} />}
+      subtitle={verified && copy.pastUser.verifiedBody}
+      verified={verified !== undefined}
+      below={!verified && <PastUserBanner />}
       current={
         <>
           {props.notice?.kind === "error" && (
@@ -533,8 +535,8 @@ export function ActivationHome() {
         deposit: depositPitch(total),
       }}
       passkeys={root && <AccountPasskeys root={root} backup={backup} />}
-      verified={pastUser && <PastUserBanner verified />}
-      below={paidPending && <PastUserBanner verified={false} />}
+      verified={pastUser}
+      below={paidPending && <PastUserBanner />}
       current={
         <SecureNameNoticeCard
           ask={(note) => (

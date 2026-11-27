@@ -859,6 +859,20 @@
     background: rgba(var(--ink-rgb), 0.18);
   }
 }
+/* A past user's checked-out wallet, beside the tag. */
+.ww-activation__verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent-green) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-green) 35%, transparent);
+  color: var(--accent-green);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: normal;
+}
 .ww-activation__list {
   display: flex;
   flex-direction: column;
@@ -893,10 +907,11 @@
   color: var(--ink);
   transition: transform 200ms ease, box-shadow 200ms ease;
 }
-/* The art keeps its shape and size at any width, in the right corner, its top above the banner's. */
+/* The art keeps its shape and size at any width, in the right corner with its top above the
+   banner's, and never lifts its bottom edge into a banner its text makes taller. */
 .ww-past-user__art {
   position: absolute;
-  inset: -110% 0 auto auto;
+  inset: max(-110%, calc(100% - 280px)) 0 auto auto;
   width: auto;
   max-width: 100%;
   height: 280px;
@@ -904,16 +919,9 @@
   object-position: right bottom;
   pointer-events: none;
 }
-/* The verified banner has no button, so a larger coin would rise past its top. Its art is opaque,
-   so its left edge fades into the banner. */
-.ww-past-user[data-verified] .ww-past-user__art {
-  inset: auto 0 0 auto;
-  height: 184px;
-  mask-image: linear-gradient(to right, transparent, #000 50%);
-}
 /* On a phone the art sits in the bottom corner, as large as it goes clear of the text. */
 @media (max-width: 640px) {
-  .ww-past-user:not([data-verified]) .ww-past-user__art {
+  .ww-past-user__art {
     inset: auto 0 0 auto;
     height: 240px;
   }
@@ -1065,10 +1073,10 @@
     transform: translateY(-2px);
     box-shadow: 0 12px 24px -16px rgba(160, 0, 255, 0.5);
   }
-  .ww-past-user:not([data-verified]) {
+  .ww-past-user {
     cursor: pointer;
   }
-  .ww-past-user:not([data-verified]):hover {
+  .ww-past-user:hover {
     transform: translateY(-2px);
     box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12), 0 16px 32px -20px rgba(160, 0, 255, 0.4);
   }
