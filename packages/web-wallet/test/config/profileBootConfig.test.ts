@@ -179,7 +179,6 @@ describe("profile mode", () => {
         ...PROFILE_ENV,
         VITE_NODE_URL: "http://env-node.test",
         VITE_L1_RPC_URL: "http://env-l1.test",
-        VITE_ACCOUNT_SERVICE_URL: "http://env-account.test",
         VITE_XMTP_ENV: "production",
       },
       serve(sandboxProfile()),
@@ -194,12 +193,12 @@ describe("profile mode", () => {
   it("routes only the browser-restricted local account-service port through the proxy", async () => {
     const profile = sandboxProfile()
     profile.versions["0.0.1"].accountServiceUrl = "http://localhost:5060"
-    const env = { ...PROFILE_ENV, VITE_ACCOUNT_SERVICE_URL: "http://env-account.test" }
-
-    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("/svc/account")
+    expect((await boot(PROFILE_ENV, serve(profile))).config.accountServiceUrl).toBe("/svc/account")
 
     profile.versions["0.0.1"].accountServiceUrl = "http://localhost:8060"
-    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("http://localhost:8060")
+    expect((await boot(PROFILE_ENV, serve(profile))).config.accountServiceUrl).toBe(
+      "http://localhost:8060",
+    )
   })
 
   it("leaves the analytics endpoint alone", async () => {
@@ -346,7 +345,6 @@ describe("a deployed bundle's empty-string env", () => {
     ...PROFILE_ENV,
     VITE_NODE_URL: "",
     VITE_L1_RPC_URL: "",
-    VITE_ACCOUNT_SERVICE_URL: "",
   }
 
   it("takes the profile's endpoints, not the empty strings", async () => {
