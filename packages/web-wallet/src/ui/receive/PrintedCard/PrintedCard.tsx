@@ -1,6 +1,7 @@
-import { useState } from "react"
-import { StyledQr } from "../parts/StyledQr"
-import { CODE_LOGO } from "./ReceiveCodeFace"
+import { useRef, useState } from "react"
+import { StyledQr } from "../../parts/StyledQr"
+import { useDomEffect } from "../../parts/useDomEffect"
+import { CODE_LOGO } from "../ReceiveCodeFace"
 
 /** The printed code's host: it opens the pay page, and wallets resolve it through ENS. */
 export const printedCodeHost = (tag: string) => `${tag}.zk.money`
@@ -99,6 +100,17 @@ export function PrintedCard({ tag }: { tag: string }) {
 /** Downloads the printed card for `tag` as a PNG. */
 export function useSaveCard(tag: string) {
   const [saving, setSaving] = useState(false)
+  /** The last saved card: its URL lives until the next save replaces it or the screen goes. */
+  const [saved, setSaved] = useState<string>()
+  useDomEffect(() => (saved ? () => URL.revokeObjectURL(saved) : undefined), [saved])
+  /** The screen has gone, so a card that finishes rendering after it is revoked at once. */
+  const closed = useRef(false)
+  useDomEffect(() => {
+    closed.current = false
+    return () => {
+      closed.current = true
+    }
+  }, [])
   const save = async () => {
     const qr = document.querySelector<SVGSVGElement>(".ww-print-card svg")
     if (!qr || saving) return
@@ -109,8 +121,8 @@ export function useSaveCard(tag: string) {
       a.href = url
       a.download = `${tag}-zk-money.png`
       a.click()
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1941
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (closed.current) URL.revokeObjectURL(url)
+      else setSaved(url)
     } catch (err) {
       console.warn("[receive] card image failed:", err)
     } finally {
