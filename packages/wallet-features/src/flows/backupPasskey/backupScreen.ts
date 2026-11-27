@@ -203,8 +203,11 @@ export interface BackupProgress {
   rows?: readonly BackupMoveRow[]
   /** The pay's approval also authorized every move it planned, which goes on with no prompt. */
   automatic?: true
-  /** Where the pay's approval covers any of the move: the sends still to approve, which it does not cover. */
-  asks?: number
+  /**
+   * Where the pay's approval covers any of the move: the sends still to approve, which it does not
+   * cover. `several` while a plan the approval covers only in part has no run yet.
+   */
+  asks?: number | "several"
 }
 
 /** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
@@ -1139,7 +1142,12 @@ function progressAt(
         ...relanding,
         ...(out > 0 && { out }),
         ...(rows.length > 0 && { rows }),
-        ...(record.preauth?.sends.length && { asks: rotationAsks(record) }),
+        ...(record.preauth?.sends.length && {
+          asks:
+            !record.preauth.complete && !record.move?.runs.length
+              ? "several"
+              : rotationAsks(record),
+        }),
         ...automatic,
       }
     }
