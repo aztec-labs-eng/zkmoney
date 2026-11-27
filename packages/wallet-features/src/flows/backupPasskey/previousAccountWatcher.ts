@@ -536,6 +536,7 @@ export class PreviousAccountWatcher {
     const pace = this.parts?.session.page.pace
     if (!pace) return (await read) === true
     const done = new AbortController()
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const late = pace.wait(REFRESH_WAIT_MS, done.signal).then(() => undefined)
     try {
       return (await Promise.race([read, late])) === true
@@ -798,6 +799,7 @@ async function moveDeps(
       named ??= namedOnL1(reads, previous, keys.secretKey, destination.toString())
       return named
     },
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     sleep: (ms) => page.pace.wait(ms, signal),
     now: () => page.now(),
   }

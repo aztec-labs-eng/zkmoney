@@ -373,14 +373,3 @@ variable "web_wallet_prod_preview_ios_apps" {
   type        = list(string)
   default     = []
 }
-
-variable "cloud_console_reader" {
-  description = "cloud-console reader access for this tier's report database. Null creates nothing. console_task_role_arn is the console's exact ECS task role; parameter_name is the SSM parameter an operator writes."
-  type = object({
-    console_task_role_arn     = string
-    parameter_name            = string
-    console_environment_id    = string
-    console_environment_label = string
-  })
-  default = null
-}

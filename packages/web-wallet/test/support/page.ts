@@ -36,10 +36,8 @@ import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/brow
 import {
   browserAuthErrors,
   browserIdentityMap,
-  browserProofSealer,
   browserProvers,
 } from "../../src/platform/browserPlatform"
-import { browserGoogleSignIn } from "../../src/platform/googleRelay"
 import type { Page } from "../../src/app/sessionDeps"
 import { signInDeps } from "../../src/app/signInDeps"
 import { signupFront } from "../../src/app/signupFront"
@@ -209,7 +207,7 @@ function lazy<T extends object>(build: () => T): T {
 
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
-  ...browserHost(testCore().current, testCore().analytics, testDemo()),
+  ...browserHost(testCore().current, testCore().analytics),
   identityMap: browserIdentityMap,
   authErrors: browserAuthErrors,
   now: () => Date.now(),
@@ -231,7 +229,7 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const provers = browserProvers(
     noirWasm,
-    browserHost(testCore().current, testCore().analytics, testDemo()).telemetry,
+    browserHost(testCore().current, testCore().analytics).telemetry,
   )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
@@ -298,13 +296,11 @@ export function testPage(
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
-      ...browserHost(testCore().current, testCore().analytics, testDemo()),
+      ...browserHost(testCore().current, testCore().analytics),
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
       provers,
-      googleSignIn: browserGoogleSignIn,
-      proofSealer: browserProofSealer,
       l1: browserL1Exits(config, testWagmi, pace),
       generations: sourceGenerations,
       sourceChainOpener: browserSourceChainOpener,
@@ -342,7 +338,7 @@ export function testPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet.wallet),
-    chainClock: chainClock(query, wallet.wallet),
+    chainClock: chainClock(query, wallet.wallet, now),
     // A suite's page reads no slot grid.
     slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
     depositTokens: depositTokenReads(query, { config, chain }),
