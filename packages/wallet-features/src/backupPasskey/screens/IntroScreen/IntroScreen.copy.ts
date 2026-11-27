@@ -20,6 +20,11 @@ export default {
     move: "Move money to your new account",
     doneIn: "Done in about {minutes} min",
   },
+  // Request links made before the add stop working once it moves the account.
+  requestLinks: {
+    title: "Old request links will stop working",
+    body: "Once your backup is set up, create new ones.",
+  },
   links: {
     one: "Your open payment link will be cancelled",
     oneDetail: "Its funds move with your balance.",

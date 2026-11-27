@@ -82,6 +82,7 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
             { label: fmt(copy.steps.doneIn, { minutes }) },
           ]}
         />
+        <InfoBox title={copy.requestLinks.title}>{copy.requestLinks.body}</InfoBox>
         {links > 0 && (
           <InfoBox title={links === 1 ? copy.links.one : fmt(copy.links.many, { count: links })}>
             {links === 1 ? copy.links.oneDetail : copy.links.manyDetail}
