@@ -39,6 +39,8 @@ interface Props {
   dataStayed?: EngineFailure
   /** Logs in as the remembered account, or with any passkey on a phone that remembers none. */
   onLogIn(): void
+  /** Asks Face ID or a fingerprint again for the account the phone kept. */
+  onUnlock(): void
   /** Logs in with any passkey of the domain, another device's included. */
   onAnotherPasskey(): void
   /** Forgets the remembered account, so the phone greets nobody. */
@@ -105,6 +107,7 @@ export function WayInSheet({
   route,
   dataStayed,
   onLogIn,
+  onUnlock,
   onAnotherPasskey,
   onForget,
   onConfirmTag,
@@ -129,17 +132,30 @@ export function WayInSheet({
   let legal = false
   switch (sheet.kind) {
     case "welcomeBack": {
-      const { tag } = sheet
+      const { tag, unlock } = sheet
+      const again = unlock?.kind === "cancelled"
       head = (
         <SheetHead
           mark={<Avatar name={tag} size={size.sheetAvatar} />}
           title={fill(copy.welcomeBack, { tag })}
-          subtitle={copy.logInLine}
+          subtitle={
+            !unlock
+              ? copy.logInLine
+              : again
+                ? copy.unlockLine[unlock.method]
+                : copy.relearnLine[unlock.method]
+          }
         />
       )
       actions = (
         <>
-          <Button title={fill(copy.logInAs, { tag })} isDisabled={off} onPress={onLogIn} />
+          {again && <Button title={copy.unlock[unlock.method]} onPress={onUnlock} />}
+          <Button
+            buttonStyle={again ? "secondary" : "gradient"}
+            title={fill(copy.logInAs, { tag })}
+            isDisabled={off}
+            onPress={onLogIn}
+          />
           {links(
             <TextButton key="another" label={copy.anotherPasskey} onPress={onAnotherPasskey} />,
             <TextButton key="not" label={fill(copy.notYou.label, { tag })} onPress={() => notYou(tag)} />,

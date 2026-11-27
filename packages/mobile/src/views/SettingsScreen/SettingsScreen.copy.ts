@@ -1,5 +1,6 @@
 import type { Background } from "@obsidion/mobile-ds"
 import type { ThemeChoice } from "../../logic/appearance/appearance"
+import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 
 export const copy = {
   back: "Back",
@@ -12,6 +13,21 @@ export const copy = {
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",
+  /** The switch, by how the phone checks its owner. */
+  unlock: {
+    faceID: "Unlock with Face ID",
+    touchID: "Unlock with Touch ID",
+    biometrics: "Unlock with fingerprint or face",
+  } satisfies Record<UnlockMethod["kind"], string>,
+  /** Under the switch: what it does, and what still asks for the passkey. */
+  unlockNote:
+    "Opens your wallet on this phone without your passkey. Sending money still asks for your passkey.",
+  /** Under the switch, off, while the phone has none set up. */
+  unlockSetUp: {
+    faceID: "Set up Face ID in your iPhone's Settings to use this.",
+    touchID: "Set up Touch ID in your iPhone's Settings to use this.",
+    biometrics: "Set up a fingerprint in your phone's settings to use this.",
+  } satisfies Record<UnlockMethod["kind"], string>,
   about: "About",
   network: "Network",
   version: "Version",

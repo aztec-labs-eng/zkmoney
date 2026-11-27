@@ -59,9 +59,19 @@ function propsOf(notice: WalletNotice): NoticeProps {
           }
         : { icon: "search-field", busy: true, title: copy.finding, body: copy.confirmed }
     case "clearing":
-      return { icon: "info", busy: true, title: copy.clearing, body: copy.confirmed }
+      return {
+        icon: "info",
+        busy: true,
+        title: copy.clearing,
+        ...(!notice.kept && { body: copy.confirmed }),
+      }
     case "opening":
-      return { icon: "info", busy: true, title: copy.opening, body: copy.confirmed }
+      return {
+        icon: "info",
+        busy: true,
+        title: copy.opening,
+        ...(!notice.kept && { body: copy.confirmed }),
+      }
     case "syncing":
       return {
         icon: "hourglass",

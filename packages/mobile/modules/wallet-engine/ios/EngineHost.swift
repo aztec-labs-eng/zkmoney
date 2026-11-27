@@ -191,6 +191,20 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       } catch {
         replyHandler(nil, error.localizedDescription)
       }
+    case ("keepAccount", let record?):
+      do {
+        try KeptAccount.shared.keep(record)
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
+    case ("forgetAccount", _):
+      do {
+        try KeptAccount.shared.forget()
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
     #if DEBUG
     case ("log", let text?):
       NSLog("[wallet page] %@", text)

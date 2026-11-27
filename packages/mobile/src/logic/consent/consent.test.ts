@@ -13,7 +13,7 @@ const SIGNED_IN: WalletState = {
   threads: true,
   prover: "native",
   account: { address: "0x01", tag: "ana" },
-  prefs: { hideBalances: false },
+  prefs: { hideBalances: false, biometricUnlock: true },
 }
 const ABOUT = { kind: "send", amount: "5", tag: "leo", since: 0 } as const
 const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving", "sending"]
@@ -24,7 +24,10 @@ test("asks a signed-in account whose phone never answered", () => {
 
 test("asks once: either answer the phone keeps ends it", () => {
   for (const analyticsConsent of [true, false]) {
-    const state = { ...SIGNED_IN, prefs: { hideBalances: false, analyticsConsent } }
+    const state = {
+      ...SIGNED_IN,
+      prefs: { hideBalances: false, biometricUnlock: true, analyticsConsent },
+    }
     assert.equal(asksConsent(state, undefined, false), false)
   }
 })

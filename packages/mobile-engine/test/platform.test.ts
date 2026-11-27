@@ -5,13 +5,14 @@ import { readEngineConfig } from "../src/app/config"
 import {
   nativeHold,
   nativeHost,
+  nativeKeeper,
   nativeRelease,
   nativeSign,
   nativeStoreKey,
 } from "../src/platform/host"
 import { pageUsage } from "../src/platform/usage"
 import { markWalletOpened } from "../src/platform/walletStore"
-import type { EngineState } from "../src/protocol"
+import type { EngineState, KeptAccount } from "../src/protocol"
 
 describe("engine config", () => {
   it("names the sandbox when the build names no network, and drops empty settings", () => {
@@ -64,7 +65,7 @@ describe("native host", () => {
       wallet: "loading",
       threads: false,
       prover: "wasm",
-      prefs: { hideBalances: false },
+      prefs: { hideBalances: false, biometricUnlock: true },
     }
     nativeHost({ webkit: { messageHandlers: { zkmEngine } } })!(state)
     expect(posted.map(({ kind, body }) => ({ kind, state: JSON.parse(body) }))).toEqual([
@@ -228,5 +229,45 @@ describe("wallet opened mark", () => {
     expect(await markWalletOpened(db, "2026-11-27")).toBe(true)
     expect(await markWalletOpened(db, "2026-11-27")).toBe(false)
     expect(await markWalletOpened(db, "2026-11-28")).toBe(true)
+  })
+})
+
+describe("native keeper", () => {
+  const KEPT: KeptAccount = {
+    version: 1,
+    msk: `0x${"0a".repeat(32)}`,
+    address: `0x${"1f".repeat(32)}`,
+    pubkeyHex: "ab".repeat(64),
+    passkeys: ["ab".repeat(64)],
+    tag: "ada",
+    credentialId: "id",
+  }
+  const asked = () => {
+    const posted: unknown[] = []
+    const zkmEngine = {
+      postMessage: (message: unknown) => (posted.push(message), Promise.resolve(null)),
+    }
+    return { posted, keeper: nativeKeeper({ webkit: { messageHandlers: { zkmEngine } } })! }
+  }
+
+  it("is absent in a plain browser", () => {
+    expect(nativeKeeper({})).toBeUndefined()
+  })
+
+  it("hands the account to the app as JSON text, and asks it to forget the account", async () => {
+    const { posted, keeper } = asked()
+    await keeper.keep(KEPT)
+    await keeper.forget()
+    expect(posted).toEqual([
+      { kind: "keepAccount", body: JSON.stringify(KEPT) },
+      { kind: "forgetAccount" },
+    ])
+  })
+
+  it("rejects when the app keeps none", async () => {
+    const refused = new Error("the phone has no screen lock")
+    const zkmEngine = { postMessage: () => Promise.reject(refused) }
+    const keeper = nativeKeeper({ webkit: { messageHandlers: { zkmEngine } } })!
+    await expect(keeper.keep(KEPT)).rejects.toBe(refused)
   })
 })

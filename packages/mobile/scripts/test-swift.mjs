@@ -11,6 +11,8 @@ const ios = join(dirname(fileURLToPath(import.meta.url)), "../modules/wallet-eng
 const sources = [
   "AppVersion.swift",
   "AppearanceChoice.swift",
+  "KeptAccount.swift",
+  "KeychainVault.swift",
   "LaunchHold.swift",
   "RememberedAccount.swift",
   "SignatureWindow.swift",

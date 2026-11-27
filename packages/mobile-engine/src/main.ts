@@ -10,6 +10,7 @@ import { serve } from "./app/serve"
 import {
   nativeHold,
   nativeHost,
+  nativeKeeper,
   nativeRelease,
   nativeSign,
   nativeStoreKey,
@@ -65,6 +66,7 @@ async function openPage() {
     lifecycle,
     now,
     removeData: () => removePageData(storeKey),
+    keeper: nativeKeeper(window),
     reload: () => setTimeout(() => location.reload()),
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),

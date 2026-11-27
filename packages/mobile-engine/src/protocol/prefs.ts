@@ -8,6 +8,12 @@ export interface EnginePrefs {
    * turns it on. Unset until they answer the ask, which the app shows once after a sign-in.
    */
   analyticsConsent?: boolean
+  /**
+   * Face ID, Touch ID, or a fingerprint or face on Android opens the account at launch: the phone
+   * keeps its key for them. Off, each launch asks for the passkey. On until the person turns it
+   * off.
+   */
+  biometricUnlock: boolean
 }
 
 export interface PrefsRequests {

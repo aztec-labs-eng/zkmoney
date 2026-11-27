@@ -1,5 +1,5 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import type { EngineState, PasskeySignature } from "../protocol"
+import type { EngineState, KeptAccount, PasskeySignature } from "../protocol"
 
 /** The handlers the app's web view installs for the page. */
 export interface WebKitScope {
@@ -113,6 +113,31 @@ export function nativeStoreKey(scope: WebKitScope): StoreKey | undefined {
     },
     async forget() {
       await handler.postMessage({ kind: "forgetStoreKey" })
+    },
+  }
+}
+
+/** Where the app keeps the signed-in account's key, so a launch opens it without its passkey. */
+export interface AccountKeeper {
+  /** Keeps `account` in place of any other. Rejects on a phone with no screen lock, which keeps none. */
+  keep(account: KeptAccount): Promise<void>
+  /** Deletes it, so no launch opens the account without its passkey. */
+  forget(): Promise<void>
+}
+
+/**
+ * The app's keeper (docs/mobile/README.md, "Where keys rest"). The app hands the key back itself,
+ * with the `reopen` request. A plain browser has none.
+ */
+export function nativeKeeper(scope: WebKitScope): AccountKeeper | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  return {
+    async keep(account) {
+      await handler.postMessage({ kind: "keepAccount", body: JSON.stringify(account) })
+    },
+    async forget() {
+      await handler.postMessage({ kind: "forgetAccount" })
     },
   }
 }
