@@ -3,6 +3,7 @@ import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -14,7 +15,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, useAnalytics } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
 import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {

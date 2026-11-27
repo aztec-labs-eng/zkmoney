@@ -19,7 +19,9 @@ import {
   routeFee,
   type ExecutorTerms,
   ETHERFI_PROVIDER,
+  lapTimer,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
@@ -78,7 +80,7 @@ export interface WithdrawFlowDeps {
   /** Whether a send failed because the user closed its passkey prompt. */
   passkey: Pick<PasskeyPolicy, "isCancelled">
   /** Where a send's events and failures go. */
-  platform: Pick<WalletPlatform, "telemetry" | "errors">
+  platform: Pick<WalletPlatform, "telemetry" | "errors" | "now">
   /** Saves the recipient as a contact; absent for a visitor. */
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
@@ -603,7 +605,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       const { telemetry, errors } = deps.platform
       outcome.start("building")
       telemetry.event("withdraw_confirmed")
-      const elapsed = telemetry.lapTimer()
+      const elapsed = lapTimer(deps.platform.now)
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
         if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
@@ -638,7 +640,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           return
         }
         outcome.finish()
-        telemetry.event("action_failed", { action: context, code: telemetry.failureCode(e) })
+        telemetry.event("action_failed", { action: context, code: failureCode(e) })
         if (s().closed) return
         errors.report(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })

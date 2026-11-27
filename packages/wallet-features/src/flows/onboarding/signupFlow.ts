@@ -60,7 +60,9 @@ import {
   WalletError,
   type WalletPlatform,
   within,
+  lapTimer,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
@@ -545,7 +547,7 @@ export function openSignupFlow<P extends CreateTypes>(
       await fn()
     } catch (e) {
       io.report(e, context)
-      io.fire("action_failed", { action, code: platform.telemetry.failureCode(e) })
+      io.fire("action_failed", { action, code: failureCode(e) })
     } finally {
       dispatch({ type: "busy", delta: -1 })
     }
@@ -602,7 +604,7 @@ export function openSignupFlow<P extends CreateTypes>(
       if (signal.aborted) return
       io.fire("action_failed", {
         action: "unlock_access",
-        code: platform.telemetry.failureCode(err),
+        code: failureCode(err),
       })
       dispatch({ type: "inviteFailed", note: { kind: "unverified", error: err } })
     }
@@ -654,7 +656,7 @@ export function openSignupFlow<P extends CreateTypes>(
       latest().navigate("/")
     } catch (err) {
       if (signal.aborted) return
-      const code = platform.telemetry.failureCode(err)
+      const code = failureCode(err)
       io.fire("action_failed", { action: "draw_tag", code })
       io.fireOnboarding("onboarding_failed", { step: "draw", code })
       return dispatch({ type: "inviteFailed", note: { kind: "drawFailed" } })
@@ -676,7 +678,7 @@ export function openSignupFlow<P extends CreateTypes>(
       signup.setChosenTag(undefined)
       dispatch({ type: "settled", route: s().route, handle: s().handle })
     } catch (err) {
-      io.fire("action_failed", { action: "draw_tag", code: platform.telemetry.failureCode(err) })
+      io.fire("action_failed", { action: "draw_tag", code: failureCode(err) })
     }
   }
 
@@ -761,7 +763,7 @@ export function openSignupFlow<P extends CreateTypes>(
     // A pick the screen's own sheet took carries its warning in; every other run starts clean.
     dispatch({ type: "creating", keepWarning: unheld !== undefined })
     try {
-      const elapsed = platform.telemetry.lapTimer()
+      const elapsed = lapTimer(session.page.now)
       const keys = await acquire(signal)
       const address = keys.account.getAddress().toString()
       dispatch({ type: "keys", keys, address, recovered: s().recovered })
@@ -802,7 +804,7 @@ export function openSignupFlow<P extends CreateTypes>(
           () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
           undefined,
         )
-      const code = platform.telemetry.failureCode(err)
+      const code = failureCode(err)
       if (s().keys) return claimFailed(err)
       io.fire("action_failed", { action: "create_account", code })
       if (!PASSKEY_STEP_CODE.test(code))
@@ -833,7 +835,7 @@ export function openSignupFlow<P extends CreateTypes>(
 
   /** A claim that failed after the keys: a refused name steers back, anything else can retry. */
   const claimFailed = (err: unknown, current = true) => {
-    const code = platform.telemetry.failureCode(err)
+    const code = failureCode(err)
     io.fire("action_failed", { action: "claim_tag", code })
     io.fireOnboarding("onboarding_failed", { step: "claim", code })
     if (current && !steerAfterNameRefusal(err)) dispatch({ type: "claimFailed", error: err })
@@ -1026,8 +1028,8 @@ export function openSignupFlow<P extends CreateTypes>(
     if (!wallet) throw new WalletError("wallet.notReady")
     if (fromPaylink) await commitTicketSpeed(tapped)
     const ticketMarker = fromPaylink ? peekTicketSignup(platform.storage.tabStash) : null
-    const elapsed = platform.telemetry.lapTimer()
-    const lap = platform.telemetry.lapTimer()
+    const elapsed = lapTimer(session.page.now)
+    const lap = lapTimer(session.page.now)
     dispatch({ type: "stage" })
     // Every key this screen holds was handed to the session it claims in.
     handOff(keys)
@@ -1308,7 +1310,7 @@ export function openSignupFlow<P extends CreateTypes>(
               if (!platform.passkey.isRefusal(err)) throw err
               io.fire("action_failed", {
                 action: "pending_retry",
-                code: platform.telemetry.failureCode(err),
+                code: failureCode(err),
               })
               return dispatch({
                 type: "pendingRefusal",
