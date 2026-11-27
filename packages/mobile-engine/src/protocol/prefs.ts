@@ -3,6 +3,12 @@
 export interface EnginePrefs {
   /** The figures show as dots, as the web wallet's eye hides them. */
   hideBalances: boolean
+  /**
+   * Face ID, Touch ID, or a fingerprint or face on Android opens the account at launch: the phone
+   * keeps its key for them. Off, each launch asks for the passkey. On until the person turns it
+   * off.
+   */
+  biometricUnlock: boolean
 }
 
 export interface PrefsRequests {

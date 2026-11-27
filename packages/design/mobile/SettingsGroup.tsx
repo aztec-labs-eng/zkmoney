@@ -12,8 +12,8 @@ export type SettingsRowProps =
   | { kind: "value"; label: string; value: string }
   /** One of the group's choices: a check marks the one picked, and a tap picks it. */
   | { kind: "choice"; label: string; checked: boolean; onPress(): void }
-  /** A setting that is on or off, with a switch. */
-  | { kind: "switch"; label: string; on: boolean; onChange(on: boolean): void }
+  /** A setting that is on or off, with a switch. `disabled` while the phone can't offer it. */
+  | { kind: "switch"; label: string; on: boolean; onChange(on: boolean): void; disabled?: boolean }
   /** Opens something outside the app, such as a page in the browser. */
   | { kind: "link"; label: string; onPress(): void }
 
@@ -83,6 +83,7 @@ function SettingsRow(row: SettingsRowProps) {
           <Switch
             accessibilityLabel={row.label}
             value={row.on}
+            disabled={row.disabled}
             onValueChange={row.onChange}
             trackColor={{ false: color.control, true: color.action }}
             ios_backgroundColor={color.control}
