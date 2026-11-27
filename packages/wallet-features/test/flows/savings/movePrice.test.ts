@@ -2,6 +2,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import {
   memoryStore,
+  MOVE_QUOTE_STALE_MS,
   queries,
   WalletError,
   type MoveDirection,
@@ -58,11 +59,44 @@ describe("a move in's price", () => {
     expect(asked).toEqual([10n * ONE, 13n * ONE])
   })
 
+  it("prices a refused burn again as it stands, without burning the fee on top again", async () => {
+    const { price, asked } = pricing(async (amount) => landing(amount - 3n * ONE))
+    const priced = await price({ ...MOVE_IN, requote: 12n * ONE }).read()
+    expect(priced.amount).toBe(12n * ONE)
+    expect(priced.net).toBe(9n * ONE)
+    expect(asked).toEqual([12n * ONE])
+  })
+
   it("fails at once on a refusal that names no tips", async () => {
     const { price, asked } = pricing(async () => {
       throw new WalletError("move.overspent")
     })
     await expect(price(MOVE_IN).read()).rejects.toMatchObject({ code: "move.overspent" })
     expect(asked).toEqual([10n * ONE])
+  })
+
+  it("reads the rail again once its price is older than a quote stays good", async () => {
+    let at = 1_000
+    const asked: bigint[] = []
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => at,
+    })
+    const moveQuote = query<[string, MoveDirection, bigint], MoveQuote>("moveQuote", {
+      load: async (_line, _direction, amount) => {
+        asked.push(amount)
+        return landing(amount)
+      },
+      stale: MOVE_QUOTE_STALE_MS,
+    })
+    const price = movePrices(query, { moveQuote, vaultSwapQuote: null })
+    const flat = { ...MOVE_IN, feeOnTop: false }
+    await price(flat).read()
+    await price(flat).read()
+    expect(asked).toHaveLength(1)
+    at += MOVE_QUOTE_STALE_MS + 1
+    await price(flat).read()
+    expect(asked).toHaveLength(2)
   })
 })

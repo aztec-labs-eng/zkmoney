@@ -933,6 +933,28 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(host.textContent).not.toContain(usdAtomic(2n * ONE))
   })
 
+  it("prices a refused move again at the burn it confirmed, each time it is refused", async () => {
+    building = () => Promise.reject(new WalletError("move.quoteChanged"))
+    await review()
+    accept()
+    const quoted = state.quote.getMockImplementation()!
+    const feeOf = (fee: bigint) =>
+      state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
+        ...(await quoted(direction, amount)),
+        net: amount - fee,
+        fee,
+      }))
+    feeOf(3n * ONE)
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(host.textContent).toContain(usdAtomic(9n * ONE))
+    feeOf(4n * ONE)
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(host.textContent).toContain(usdAtomic(4n * ONE))
+    expect(host.textContent).not.toContain(usdAtomic(3n * ONE))
+  })
+
   it("forgets the acceptance when the sheet is closed and opened again", async () => {
     await review()
     accept()

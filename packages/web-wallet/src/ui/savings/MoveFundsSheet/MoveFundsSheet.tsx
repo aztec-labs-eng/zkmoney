@@ -62,13 +62,8 @@ import {
 } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "@obsidion/wallet-features/flows/savings/movesSession"
-import {
-  sheetQuote,
-  tipsOf,
-  vaultSwapSheetQuote,
-  type MovePriceRequest,
-  type SheetQuote,
-} from "@obsidion/wallet-features/flows/savings/movePrice"
+import type { MovePriceRequest } from "@obsidion/wallet-features/flows/savings/movePrice"
+import { refusedMoveFee } from "@obsidion/wallet-features/savings/moveFee"
 import {
   holdingRow,
   type HoldingRowView,
@@ -117,11 +112,7 @@ function priceProblem(
   position: Pick<SavingsPosition, "shares"> | null,
   worth: bigint | undefined,
 ): string {
-  const tips = tipsOf(err)
-  const fee =
-    tips === undefined || direction === "in" || !position || worth === undefined
-      ? tips
-      : (tips * worth) / (position.shares || 1n)
+  const fee = refusedMoveFee(err, direction, position, worth)
   return fee === undefined ? FEE_UNAVAILABLE_COPY : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
 }
 
@@ -198,8 +189,8 @@ export function MoveFundsSheet({
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   /** Which asset chip's choices are open. The From and To labels stay labels. */
   const [menu, setMenu] = useState<"from" | "to">()
-  /** The quote read again after the move refused the one confirmed, beside the request it prices. */
-  const [requote, setRequote] = useState<{ request: MovePriceRequest; quote: SheetQuote }>()
+  /** The move the rail refused at a changed quote, and its burn to price again as it stands. */
+  const [requote, setRequote] = useState<{ request: MovePriceRequest; again: MovePriceRequest }>()
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
   // Funds going into a vault need its terms accepted here, each time; a move out is the user's own
@@ -306,18 +297,15 @@ export function MoveFundsSheet({
       unworded,
     ],
   )
-  const price = useLookup(request, session.movePrice, { delayMs: QUOTE_DEBOUNCE_MS })
+  const price = useLookup(
+    requote && requote.request === request ? requote.again : request,
+    session.movePrice,
+    { delayMs: QUOTE_DEBOUNCE_MS },
+  )
   const quoting = price.status === "waiting"
-  const quoted =
-    requote && requote.request === request
-      ? requote.quote
-      : price.status === "answered"
-      ? price.value
-      : undefined
+  const quoted = price.status === "answered" ? price.value : undefined
   const priceError =
-    quoted === undefined && price.status === "failed"
-      ? priceProblem(price.error, direction, position, worth)
-      : undefined
+    price.status === "failed" ? priceProblem(price.error, direction, position, worth) : undefined
   // Once priced, what Main burns is the quote's amount: the typed figure plus the fee on a move in.
   const feeOverspent =
     feeOnTop && availableKnown && quoted !== undefined && quoted.amount > available
@@ -453,14 +441,16 @@ export function MoveFundsSheet({
           ? session.vaultSwapQuote?.(line.id, intoFigures.line.id, quoted.amount)
           : session.moveQuote?.(line.id, direction, quoted.amount)
         entry?.refresh()
-        const now = entry && (await bestEffort("unknown", entry.read()))
-        if (now && assetDecimals !== undefined && request) {
-          const next = intoFigures
-            ? vaultSwapSheetQuote(quoted.amount, quoted.value, now, assetDecimals)
-            : sheetQuote(direction, quoted.amount, now, assetDecimals)
-          session.movePrice(request).refresh()
-          setRequote({ request, quote: next })
-          setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
+        if (request) {
+          const again = { ...request, requote: quoted.amount }
+          const priced = session.movePrice(again)
+          priced.refresh()
+          const next = await bestEffort("unknown", priced.read())
+          if (next) {
+            session.movePrice(request).refresh()
+            setRequote({ request, again })
+            setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
+          }
         }
         setPhase("confirm")
         return

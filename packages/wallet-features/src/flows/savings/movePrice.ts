@@ -9,6 +9,7 @@ import {
   type SavingsDirection,
   type VaultSwapQuotes,
 } from "@obsidion/front-core/headless"
+import { tipsOf } from "../../savings/moveFee"
 
 /** A move's quote as the sheet shows it, in DAI: what leaves the source, what lands, the fee. */
 export interface SheetQuote {
@@ -47,12 +48,6 @@ export function vaultSwapSheetQuote(
   return { amount, value, net, fee: value - net, quote }
 }
 
-/** The tips a quote refused for exceeding the burn, in the burn's units. */
-export const tipsOf = (err: unknown): bigint | undefined =>
-  err instanceof WalletError && err.code === "move.tipsExceedAmount" && err.data?.tips
-    ? BigInt(err.data.tips)
-    : undefined
-
 /** A move the sheet prices: its route, what it burns, and whether the fee comes on top. */
 export interface MovePriceRequest {
   /** The line the burn leaves. */
@@ -66,6 +61,11 @@ export interface MovePriceRequest {
   assetDecimals: number
   /** A swap's destination line, and what its burn is worth in dollars once its source is priced. */
   into?: { line: string; value?: bigint }
+  /**
+   * A burn the rail refused at a changed quote, priced again as it stands: a fee on top isn't
+   * burned again, so the review shows the move it confirmed landing less.
+   */
+  requote?: bigint
 }
 
 /** The rail quotes a price reads; null for a visitor. */
@@ -90,7 +90,7 @@ export function movePrices(query: QueryFactory, quotes: MoveQuoteReads): MovePri
  */
 export async function priceMove(
   { moveQuote, vaultSwapQuote }: MoveQuoteReads,
-  { line, direction, burn, feeOnTop, assetDecimals, into }: MovePriceRequest,
+  { line, direction, burn, feeOnTop, assetDecimals, into, requote }: MovePriceRequest,
   signal?: AbortSignal,
 ): Promise<SheetQuote> {
   const quoteOf = async (amount: bigint) => {
@@ -104,6 +104,7 @@ export async function priceMove(
     const quote = await moveQuote(line, direction, amount).read(signal)
     return sheetQuote(direction, amount, quote, assetDecimals)
   }
+  if (requote !== undefined) return quoteOf(requote)
   if (!feeOnTop) return quoteOf(burn)
   let gross = burn
   for (let attempt = 0; attempt < 4; attempt++) {
