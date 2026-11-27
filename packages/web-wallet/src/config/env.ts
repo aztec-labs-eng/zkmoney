@@ -119,8 +119,6 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
-  /** Always empty: the wallet names no campaign. */
-  campaignUrl: string
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
@@ -344,7 +342,6 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
-    campaignUrl: "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

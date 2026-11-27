@@ -280,27 +280,6 @@ export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
 export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 
-/**
- * Prefix of the timestamped preimage the wallet personal-signs to prove bootstrap-key possession to
- * the campaign's admission check.
- */
-export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
-
-/**
- * Prefix of the timestamped preimage the wallet personal-signs to tell the campaign a reserved tag
- * was claimed (the reminder-email stop signal).
- */
-export const CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:TAG_CLAIMED:"
-
-/** The bytes the wallet signs and the campaign's `POST /api/registration/claimed` verifies. */
-export function campaignTagClaimedPreimage(
-  address: string,
-  handle: string,
-  timestamp: number,
-): string {
-  return `${CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX}${address.toLowerCase()}:${handle.toLowerCase()}:${timestamp}`
-}
-
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
