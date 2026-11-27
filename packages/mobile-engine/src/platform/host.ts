@@ -1,4 +1,5 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
+import type { Eip1193 } from "@obsidion/front-core/headless"
 import type { EngineState, KeptAccount, PasskeySignature } from "../protocol"
 
 /** The handlers the app's web view installs for the page. */
@@ -109,6 +110,27 @@ export function nativeKeeper(scope: WebKitScope): AccountKeeper | undefined {
     },
     async forget() {
       await handler.postMessage({ kind: "forgetAccount" })
+    },
+  }
+}
+
+/** What the app answers a wallet request with: the wallet's result, or its EIP-1193 error. */
+type L1Reply = { result: unknown } | { error: { code: number; message: string; data?: unknown } }
+
+/**
+ * The wallet the app connected, as an EIP-1193 provider: each request goes to the app, which asks
+ * the wallet. An error keeps the wallet's code, so viem reads a refusal as one. A plain browser has
+ * no app.
+ */
+export function nativeL1(scope: WebKitScope): Eip1193 | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  return {
+    async request({ method, params }) {
+      const body = JSON.stringify({ method, params })
+      const reply = JSON.parse(String(await handler.postMessage({ kind: "l1", body }))) as L1Reply
+      if ("error" in reply) throw Object.assign(new Error(reply.error.message), reply.error)
+      return reply.result
     },
   }
 }

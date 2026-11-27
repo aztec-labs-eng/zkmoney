@@ -16,7 +16,9 @@ import {
   readPortalChainIdentity,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
+import type { Eip1193 } from "@obsidion/front-core/headless"
 import type { StoreKey } from "../platform/host"
+import { providerL1Wallet } from "../platform/l1Wallet"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { mobilePlatform } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
@@ -40,6 +42,8 @@ export interface NativeDeps {
   prove?: NativeProve
   /** The key the page's stores are encrypted with. */
   storeKey?: StoreKey
+  /** The wallet the app connected, which signs the page's L1 transfers. */
+  wallet?: Eip1193
 }
 
 /**
@@ -50,7 +54,7 @@ export interface NativeDeps {
 export async function bootWallet(
   config: EngineConfig,
   page: PageDeps,
-  { prove, storeKey }: NativeDeps,
+  { prove, storeKey, wallet }: NativeDeps,
 ): Promise<BootedWallet> {
   const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
@@ -100,6 +104,7 @@ export async function bootWallet(
       pace: page.pace,
       now: page.now,
       linkOrigin,
+      ...(wallet && { l1Wallet: providerL1Wallet(wallet) }),
     }),
     {
       network,

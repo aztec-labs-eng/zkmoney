@@ -10,6 +10,7 @@ import {
   nativeHold,
   nativeHost,
   nativeKeeper,
+  nativeL1,
   nativeSign,
   nativeStoreKey,
   nativeStores,
@@ -44,7 +45,7 @@ function openPage() {
       bootWallet(
         config,
         { now, pace, visible, rpId: __PASSKEY_RP_ID__, sign: nativeSign(window), payment },
-        { prove, storeKey },
+        { prove, storeKey, wallet: nativeL1(window) },
       ),
     lifecycle,
     now,

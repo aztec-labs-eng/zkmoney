@@ -5,9 +5,11 @@ import {
   nativeHold,
   nativeHost,
   nativeKeeper,
+  nativeL1,
   nativeSign,
   nativeStoreKey,
 } from "../src/platform/host"
+import { providerL1Wallet } from "../src/platform/l1Wallet"
 import type { EngineState, KeptAccount } from "../src/protocol"
 
 describe("engine config", () => {
@@ -161,5 +163,33 @@ describe("native keeper", () => {
     const zkmEngine = { postMessage: () => Promise.reject(refused) }
     const keeper = nativeKeeper({ webkit: { messageHandlers: { zkmEngine } } })!
     await expect(keeper.keep(KEPT)).rejects.toBe(refused)
+  })
+})
+
+describe("native wallet", () => {
+  const wallet = (reply: object) => {
+    const posted: unknown[] = []
+    const zkmEngine = {
+      postMessage: (message: unknown) => (
+        posted.push(message), Promise.resolve(JSON.stringify(reply))
+      ),
+    }
+    return { posted, l1: nativeL1({ webkit: { messageHandlers: { zkmEngine } } })! }
+  }
+
+  it("is absent in a plain browser", () => {
+    expect(nativeL1({})).toBeUndefined()
+  })
+
+  it("sends the app each request and gives back the wallet's result", async () => {
+    const { posted, l1 } = wallet({ result: "0x1" })
+    await expect(l1.request({ method: "eth_chainId" })).resolves.toBe("0x1")
+    expect(posted).toEqual([{ kind: "l1", body: JSON.stringify({ method: "eth_chainId" }) }])
+  })
+
+  it("throws the wallet's refusal so the engine reads it as one", async () => {
+    const { l1 } = wallet({ error: { code: 4001, message: "User rejected" } })
+    const error = await l1.request({ method: "eth_chainId" }).catch((e: unknown) => e)
+    expect(providerL1Wallet(l1).isRejection(error)).toBe(true)
   })
 })

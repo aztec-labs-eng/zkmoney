@@ -5,6 +5,7 @@ import { toFailure, WalletError } from "@obsidion/core/errors"
 import type {
   DatabaseBackend,
   PlatformErrors,
+  PlatformL1Wallet,
   PlatformTelemetry,
   ReadonlyStore,
   WalletPlatform,
@@ -80,11 +81,13 @@ export interface MobilePlatformDeps {
   now: () => number
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The wallet the app connected. A plain browser has none. */
+  l1Wallet?: PlatformL1Wallet
 }
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
-  const { network, databaseBackend, visible, pace, now, linkOrigin } = deps
+  const { network, databaseBackend, visible, pace, now, linkOrigin, l1Wallet } = deps
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -117,7 +120,7 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     },
     identityMap: absent("identityMap"),
     authErrors: absent("authErrors"),
-    l1Wallet: absent("l1Wallet"),
+    l1Wallet: l1Wallet ?? absent("l1Wallet"),
     l1: absent("l1"),
     registrationAsks: absent("registrationAsks"),
   }
