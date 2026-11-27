@@ -84,8 +84,8 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
         />
         <InfoBox title={copy.requestLinks.title}>{copy.requestLinks.body}</InfoBox>
         {links > 0 && (
-          <InfoBox title={links === 1 ? copy.links.one : fmt(copy.links.many, { count: links })}>
-            {links === 1 ? copy.links.oneDetail : copy.links.manyDetail}
+          <InfoBox title={links === 1 ? copy.links.one : copy.links.many}>
+            {copy.links.detail}
           </InfoBox>
         )}
       </SheetShell>
