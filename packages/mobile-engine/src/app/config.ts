@@ -11,6 +11,11 @@ export interface EngineConfig {
   nodeApiKey?: string
   /** The web wallet a paylink or a request link opens in, in place of the network's own. */
   linkOrigin?: string
+  /**
+   * The wallet proxy the page posts its usage data and error reports to, of the tier the build
+   * reports to (`vite.config.ts`). Without it the page sends none.
+   */
+  usageUrl?: string
 }
 
 type Env = Partial<
@@ -20,7 +25,8 @@ type Env = Partial<
     | "VITE_CONFIG_EXPECTED_PROFILE_ID"
     | "VITE_L1_RPC_URL"
     | "VITE_NODE_API_KEY"
-    | "VITE_LINK_ORIGIN",
+    | "VITE_LINK_ORIGIN"
+    | "VITE_ZKMONEY_API_URL",
     string
   >
 >
@@ -34,5 +40,6 @@ export function readEngineConfig(env: Env): EngineConfig {
     l1RpcUrl: env.VITE_L1_RPC_URL || undefined,
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
     linkOrigin: env.VITE_LINK_ORIGIN || undefined,
+    usageUrl: env.VITE_ZKMONEY_API_URL?.replace(/\/$/, "") || undefined,
   }
 }

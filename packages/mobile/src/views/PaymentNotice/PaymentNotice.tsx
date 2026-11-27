@@ -1,4 +1,4 @@
-import type { EngineAccount, EngineActivity } from "@obsidion/mobile-engine/protocol"
+import type { EngineAccount, EngineActivity, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer } from "react"
 import { AccessibilityInfo } from "react-native"
 import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
@@ -12,7 +12,9 @@ import {
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./PaymentNotice.copy"
 
 interface Props {
@@ -23,6 +25,8 @@ interface Props {
   activity?: EngineActivity
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
+  /** The failures the person reported, for Report under a payment that failed. */
+  reports: Reports
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
 }
@@ -32,13 +36,14 @@ interface Props {
  * proves and sends, and a few seconds of "Sent" once the node has it. Below it, one on a queued
  * payment a restart dropped.
  */
-export function PaymentNotice({ payment, dropped, activity, paused, onRetry }: Props) {
+export function PaymentNotice({ payment, dropped, activity, paused, reports, onRetry }: Props) {
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
   return (
     <>
       <Tile
         notice={paymentNotice(payment, activity, paused, now)}
         retry={payment && retryOf(payment)}
+        report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
         onRetry={onRetry}
       />
       <Tile notice={droppedNotice(dropped)} retry={dropped && retryOf(dropped)} onRetry={onRetry} />
@@ -50,10 +55,12 @@ interface TileProps {
   notice: Said | undefined
   /** Where Try again opens the pay sheet, for the payment the notice is on. */
   retry: PayTo | undefined
+  /** The failure Report sends, for a payment that failed in the page. */
+  report?: { failure: EngineFailure; reports: Reports }
   onRetry(to: PayTo): void
 }
 
-function Tile({ notice, retry, onRetry }: TileProps) {
+function Tile({ notice, retry, report, onRetry }: TileProps) {
   const words = notice && wordsOf(notice)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
@@ -78,6 +85,9 @@ function Tile({ notice, retry, onRetry }: TileProps) {
             title={copy.tryAgain}
             onPress={() => retry && onRetry(retry)}
           />
+          {report && (
+            <ReportAction failure={report.failure} title={words.title} reports={report.reports} />
+          )}
         </Notice>
       )
     case "unconfirmed":

@@ -73,7 +73,8 @@ export interface WalletFirst {
  * page's ask for the @tag with the remembered one, or waits for the page to name its network, so
  * no sheet shows. The app's sheet shows only once the way in waits on the person: before anyone
  * asked, after the passkey sheet closed, while the page asks for the @tag, and after a sign-in
- * failed. `unlock` says why the account the phone kept didn't open, which Welcome back tells.
+ * failed. A boot fault the person can report shows on that sheet too, which covers the notice's
+ * Report. `unlock` says why the account the phone kept didn't open, which Welcome back tells.
  */
 export function walletFirst(
   way: WayIn,
@@ -119,7 +120,7 @@ export function walletFirst(
 }
 
 function sheetFor(
-  { error, passkey }: WayIn,
+  { error, passkey, bootFailure }: WayIn,
   remembered: string | undefined,
   unlock: KeptMissed | undefined,
 ): WalletSheet {
@@ -128,7 +129,8 @@ function sheetFor(
   }
   // Asked for the remembered account's passkey, Android's "none" means that passkey alone.
   if (error?.kind === "noPasskey" && !remembered) return { kind: "noPasskey" }
-  const said = { closed: passkey === "closed", ...(error && { failure: error.failure }) }
+  const failure = error?.failure ?? (bootFailure?.report ? bootFailure : undefined)
+  const said = { closed: passkey === "closed", ...(failure && { failure }) }
   if (!remembered) return { kind: "firstRun", ...said }
   return { kind: "welcomeBack", tag: remembered, ...said, ...(unlock && { unlock }) }
 }

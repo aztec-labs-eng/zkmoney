@@ -16,6 +16,7 @@ import type {
   StoreValues,
 } from "@obsidion/mobile-engine/protocol"
 import { followPayment, type EnginePayment } from "../payment/payment.ts"
+import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
 export const PROTOCOL: ProtocolVersion = 8
@@ -155,6 +156,8 @@ export interface EngineClient {
   store<S extends StoreName>(name: S): EngineStore<BridgedStores[S]>
   /** The payment the account runs, or ran last, from `paymentRun` and `operations`. */
   payment: EngineStore<EnginePayment>
+  /** The failures the person reported with `sendReport`, each once. */
+  reports: Reports
   /** The demo's sample wallet, served from memory in place of the wallet page. */
   demo?: true
 }
@@ -336,6 +339,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
     passkeyDomain: native.passkeyDomain() ?? undefined,
     store,
     payment: followPayment(store("paymentRun"), store("operations")),
+    reports: createReports((params) => ask("request", "sendReport", params)),
     async signInWithPasskey(credentialId) {
       try {
         await start()

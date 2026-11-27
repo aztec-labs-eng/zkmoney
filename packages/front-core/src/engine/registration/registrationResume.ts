@@ -28,8 +28,10 @@ export async function unlockedSessionKeys(
 
 /**
  * Whether the record's broadcast mined, from `sinceBlock` on when given (a republish): the `SIPA`
- * event it sends this wallet is in the PXE, matched by the salt the deposit rail seeded. Throws when
- * it cannot tell (an unseeded record, a failed event read) so the tick spends nothing.
+ * event it sends this wallet is in the PXE, matched by the salt and intent the deposit rail seeded.
+ * The salt alone is the name's, so it also matches the event of another address for the same name
+ * at another fee. Throws when it cannot tell (an unseeded record, a failed event read) so the tick
+ * spends nothing.
  */
 export async function registrationBroadcastSeen(
   deposits: Pick<SipaDeposits, "get">,
@@ -38,8 +40,10 @@ export async function registrationBroadcastSeen(
   wallet: ObsidionWallet,
   sinceBlock?: number,
 ): Promise<boolean> {
-  const salt = (await deposits.get(record.sipaAddress))?.messageSecret
-  if (!salt)
+  const deposit = await deposits.get(record.sipaAddress)
+  const salt = deposit?.messageSecret
+  const intentHash = deposit?.origin?.intentHash
+  if (!salt || !intentHash)
     throw new WalletError("unknown", `registration deposit ${record.sipaAddress} is not seeded`)
   const tuple = await chain.oxideTuple.read()
   const events = await fetchSipaEvents(
@@ -48,6 +52,9 @@ export async function registrationBroadcastSeen(
     AztecAddress.fromStringUnsafe(record.l2Address),
     sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
   )
-  const wanted = salt.toLowerCase()
-  return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)
+  return events.some(
+    (event) =>
+      event.sharedSecretSalt.toString().toLowerCase() === salt.toLowerCase() &&
+      event.intentHash.toLowerCase() === intentHash.toLowerCase(),
+  )
 }

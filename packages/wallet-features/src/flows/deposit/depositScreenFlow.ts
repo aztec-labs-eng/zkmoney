@@ -15,6 +15,7 @@ import {
   type WalletPlatform,
   amountBucket,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutInputs } from "./depositHandOutFlow"
 import {
   depositScreenTransition,
@@ -168,7 +169,7 @@ export function openDepositScreenFlow(
       const { telemetry } = platform
       telemetry.event("action_failed", {
         action: "deposit:facts",
-        code: telemetry.failureCode(error),
+        code: failureCode(error),
       })
     }
     quoted = { entry, off: entry.subscribe(report) }

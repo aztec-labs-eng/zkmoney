@@ -140,7 +140,9 @@ export function SendScreen({
                 onPress={() => setQuery(contact.tag)}
               />
             ))}
-            {lookup.kind !== "add-offer" && <LookupRow lookup={lookup} onOpen={() => {}} />}
+            {lookup.kind !== "add-offer" && (
+              <LookupRow lookup={lookup} reports={engine.reports} onOpen={() => {}} />
+            )}
           </>
         ) : (
           <View style={styles.people}>

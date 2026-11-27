@@ -103,6 +103,8 @@ export async function bootWallet(
       now: page.now,
       linkOrigin,
       messaging,
+      usage: page.usage,
+      origin: page.origin,
     }),
     {
       network,

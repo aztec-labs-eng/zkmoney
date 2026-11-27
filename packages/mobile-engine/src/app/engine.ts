@@ -9,6 +9,7 @@ import {
   type Backoff,
   type OperationRecord,
   type ReadonlyStore,
+  type Usage,
 } from "@obsidion/front-core/headless"
 import {
   PasskeyPolicyError,
@@ -137,6 +138,10 @@ export interface EngineDeps {
   keeper?: AccountKeeper
   /** Where the account's payment stands. The account's signer and the app's prover move it too. */
   payment: PaymentStage
+  /** Where the page's usage data and the reports the person sends go. */
+  usage: Pick<Usage, "bindConsent" | "report">
+  /** The page's own origin, whose scripts' frames a report keeps. */
+  origin: string
 }
 
 /** The page's wallet, as the app sees it. */
@@ -197,6 +202,9 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...(unreachable(e) && { unreachable: true as const }),
 })
 
+/** How many failures the page holds for the app to report: the newest ones. */
+const HELD_REPORTS = 20
+
 export function createEngine(deps: EngineDeps): Engine {
   const wallet = service<[], BootedWallet>(
     "wallet",
@@ -209,6 +217,33 @@ export function createEngine(deps: EngineDeps): Engine {
   /** The sign-in that runs, from its request until its account opens. */
   const signingIn = memoryStore<EngineSignIn | undefined>(undefined)
   const prefs = memoryStore(deps.prefs.read())
+  // Off until the person says yes, as the web wallet's consent is.
+  deps.usage.bindConsent(() => prefs.get().analyticsConsent === true)
+  /** The failures a reply named for `sendReport`, by their id, oldest first. */
+  const reportable = new Map<string, { error: Error; context: string }>()
+  const reportIds = new WeakMap<Error, string>()
+  /**
+   * A failure as the app hears it. One that is a fault carries the id the app reports it by, which
+   * the same error keeps however often the app hears it.
+   */
+  const failed = (e: unknown, context: string): EngineFailure => {
+    const failure = failureOf(e)
+    if (
+      !(e instanceof Error) ||
+      failure.code === "aborted" ||
+      failure.refusal ||
+      failure.unreachable
+    )
+      return failure
+    let id = reportIds.get(e)
+    if (!id) {
+      id = crypto.randomUUID()
+      reportIds.set(e, id)
+      reportable.set(id, { error: e, context })
+      if (reportable.size > HELD_REPORTS) reportable.delete(reportable.keys().next().value!)
+    }
+    return { ...failure, report: id }
+  }
   /** The open account's balance. The way in reads it with the account, so it is in the state. */
   const balance = memoryStore<EngineBalance | undefined>(undefined)
   /** The open account's queued payment that a restart dropped, as `balance` follows its own. */
@@ -225,7 +260,7 @@ export function createEngine(deps: EngineDeps): Engine {
       threads: deps.threads,
       prover: deps.prover,
       wallet: serviceStatus(booted),
-      ...(booted.status === "failed" && { failure: failureOf(booted.error) }),
+      ...(booted.status === "failed" && { failure: failed(booted.error, "boot") }),
       ...(booted.status === "ready" && {
         store: booted.value.store,
         rollupAddress: booted.value.rollupAddress,
@@ -329,7 +364,7 @@ export function createEngine(deps: EngineDeps): Engine {
         await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
         return await made
       } catch (e) {
-        const failure = failureOf(e)
+        const failure = failed(e, kind)
         deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
         throw e
       } finally {
@@ -533,6 +568,19 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     readScan: async ({ text }) => signedIn().readScan(text),
+    async sendReport({ failure, title }) {
+      const held = reportable.get(failure)
+      if (!held)
+        throw new WalletError("invariant", "the page no longer holds the failure to report")
+      const { error, context } = held
+      return deps.usage.report({
+        title,
+        message: toFailure(error).code,
+        error,
+        context,
+        origin: deps.origin,
+      })
+    },
     depositTokens: async () => signedIn().deposits.tokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
@@ -547,7 +595,9 @@ export function createEngine(deps: EngineDeps): Engine {
         const value = await run(parse(params) as never)
         return JSON.stringify({ ok: true, value })
       } catch (e) {
-        return JSON.stringify({ ok: false, failure: failureOf(e) })
+        // A sign-out reloads the page, which then holds no failure the app could report.
+        const failure = method === "signOut" ? failureOf(e) : failed(e, method)
+        return JSON.stringify({ ok: false, failure })
       }
     },
     lifecycle: deps.lifecycle.hear,

@@ -126,6 +126,7 @@ export async function startInbox(
   const drain = driver
     .pollNow()
     .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
+  // eslint-disable-next-line local/timer-in-view -- ZKM-2312
   void withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     .catch(() => {}) // a wedged drain flips "ready" anyway; it keeps running in the background

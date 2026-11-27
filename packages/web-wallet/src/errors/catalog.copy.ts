@@ -31,7 +31,6 @@ export default {
   "contact.cannotReceive": "This contact can't receive requests yet",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
-  "connect.scanInFlight": "Already processing a scan",
   "request.undelivered": "Request delivery failed: {reason}",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   // Proposed copy, pending review: the client now retries on its own backoff, not on a tab's return.
