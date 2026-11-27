@@ -23,13 +23,11 @@ export default {
   pastUser: {
     verifiedTitle: "Verified as past zk.money user",
     title: "Used zk.money before?",
-    verifiedBody: "Welcome back old friend, activate your account to continue.",
+    verifiedBody: "Welcome back old friend, activate your account to use private payments.",
     body: "Verify your old wallet and choose your own tag for free.",
     checking: "Checking…",
     verify: "Verify",
   },
-  pastUserSubtitle: "Your own tag, free as a past zk.money user.{verified}",
-  pastUserVerified: " Verified {address}.",
   depositProgress:
     "{seen} of {total} received. Deposit at least {remaining} more to activate your account.",
   activate: "Activate account",

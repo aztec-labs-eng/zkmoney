@@ -73,6 +73,8 @@ export default {
     feeUnread: "Couldn't check the network fee.",
     tryAgain: "Try again",
   },
+  /** Over Activate's spinner: the passkey exists, and the account is what is being made. */
+  createAccount: "Create your account",
   busyLabel: {
     preparing: "Preparing deposit address…",
     confirming: "Confirming with your passkey…",

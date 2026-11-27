@@ -802,6 +802,7 @@ export function OnboardingScreen({
         busy={busyLabel}
         warning={runningWarning}
         tag={handle}
+        {...(s.busyPhase === "claim" && { title: copy.createAccount })}
         onChoose={() => {}}
       />
     ) : termsBusy || inAppWait ? (
@@ -1227,7 +1228,7 @@ export function OnboardingScreen({
       )}
       {s.pickingName && !verifying && (
         <OwnTagSheet
-          free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
+          free={pastUserVerified !== undefined}
           submitLabel={copy.continue}
           onVerify={() => pastUser.setOpen(true)}
           onClose={() => flow.picking(false)}

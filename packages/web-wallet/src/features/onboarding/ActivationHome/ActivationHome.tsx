@@ -78,8 +78,8 @@ function ActivationSteps(props: {
   subtitle?: string
   steps: ActivationStep[]
   detail: Record<ActivationStep["id"], string>
-  /** A past user's old wallet checked out: a chip beside the tag says so. */
-  verified?: boolean
+  /** A past user's old wallet checked out: a chip under the tag says so, and names it when known. */
+  verified?: { account?: string }
   /** Under the block, at its width: the past-user offer, not tied to the account yet. */
   below?: ReactNode
   /** Under the passkey step once it is done. */
@@ -112,7 +112,17 @@ function ActivationSteps(props: {
         {props.verified && (
           <span className="ww-activation__verified" data-testid="activation-past-user-verified">
             <Icon name="check-circle" size={14} />
-            {copy.pastUser.verifiedTitle}
+            <span>
+              {copy.pastUser.verifiedTitle}
+              {props.verified.account && (
+                <>
+                  {" "}
+                  <span className="ww-activation__verified-address">
+                    {shortL1Addr(props.verified.account)}
+                  </span>
+                </>
+              )}
+            </span>
           </span>
         )}
         <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
@@ -405,7 +415,7 @@ export function ActivationDraft(props: {
         root && <AccountPasskeys root={root} backup={backup} onAddBackup={props.onAddBackup} />
       }
       subtitle={verified && copy.pastUser.verifiedBody}
-      verified={verified !== undefined}
+      verified={verified && { account: verified.account }}
       below={!verified && <PastUserBanner />}
       current={
         <>
@@ -501,22 +511,14 @@ export function ActivationHome() {
     <ActivationSteps
       testId="activation-home"
       tag={record.tag}
-      subtitle={
-        pastUser
-          ? fmt(copy.pastUserSubtitle, {
-              verified: verifiedAccount
-                ? fmt(copy.pastUserVerified, { address: shortL1Addr(verifiedAccount) })
-                : "",
-            })
-          : undefined
-      }
+      subtitle={pastUser ? copy.pastUser.verifiedBody : undefined}
       steps={steps}
       detail={{
         passkey: PASSKEY_PITCH,
         deposit: depositPitch(total),
       }}
       passkeys={root && <AccountPasskeys root={root} backup={backup} />}
-      verified={pastUser}
+      verified={pastUser ? { account: verifiedAccount } : undefined}
       below={paidPending && <PastUserBanner />}
       current={
         <SecureNameNoticeCard

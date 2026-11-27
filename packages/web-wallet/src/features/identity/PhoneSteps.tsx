@@ -139,7 +139,11 @@ export function KeyWarningLine({
 function SheetLine({ line }: { line: SignUpSheetLine }) {
   if (line.kind === "unfinished" || line.kind === "blocked") {
     return (
-      <p className="ww-phone-steps__unfinished" role="alert" data-testid={`phone-steps-${line.kind}`}>
+      <p
+        className="ww-phone-steps__unfinished"
+        role="alert"
+        data-testid={`phone-steps-${line.kind}`}
+      >
         {line.text}
       </p>
     )
@@ -202,6 +206,7 @@ export function PhoneSteps({
   busy,
   warning,
   tag,
+  title = SIGN_UP_SHEET_COPY.title,
 }: {
   /** The option picked, the managers behind it, and the warning the running sheet then shows. */
   onChoose: (choice: SignUpChoice, supported: readonly string[], warning?: string) => void
@@ -225,6 +230,8 @@ export function PhoneSteps({
   warning?: string
   /** Bare tag the passkey is for, shown under the heading. */
   tag?: string
+  /** The heading, where the work under it is no longer the passkey. */
+  title?: string
 }) {
   const pickerLabel = useId()
   const refusals = useStore(useSession().device, (s) => s.localRefusals)
@@ -245,7 +252,7 @@ export function PhoneSteps({
         <Icon name="key" size={28} color="#fff" />
       </span>
       <div className="ww-phone-steps__heading">
-        <p className="ww-phone-steps__hero-title">{SIGN_UP_SHEET_COPY.title}</p>
+        <p className="ww-phone-steps__hero-title">{title}</p>
         {tagPill}
       </div>
       {details}
