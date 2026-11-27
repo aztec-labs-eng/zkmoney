@@ -23,12 +23,14 @@ const IDLE: TagCheck = { status: "idle" }
 interface Props {
   engine: EngineClient
   account: WalletAccount
+  /** The amount a request typed into the search asks for. */
+  initialAmount?: string
   onBack(): void
 }
 
 /** The Receive page: a code and a link that ask anyone to pay the account. */
-export function RequestScreen({ engine, account, onBack }: Props) {
-  const [amount, setAmount] = useState("")
+export function RequestScreen({ engine, account, initialAmount = "", onBack }: Props) {
+  const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")
   /** The link made last, and the params it was made for. */
   const [link, setLink] = useState<{ url: string; params: string }>()

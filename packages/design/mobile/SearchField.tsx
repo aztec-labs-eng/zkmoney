@@ -1,9 +1,10 @@
 import type { ReactNode } from "react"
-import { Pressable, TextInput, View } from "react-native"
+import { LayoutAnimation, Pressable, TextInput, View } from "react-native"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
+import { useReduceMotion } from "./reduceMotion"
 import { Text } from "./Text"
-import { radius, size, space, type } from "./tokens"
+import { motion, radius, size, space, type } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 export interface SearchFieldProps {
@@ -16,6 +17,15 @@ export interface SearchFieldProps {
   placeholder: string
   /** A capsule after the text that empties the field, shown while it holds text. */
   clear?: { label: string; onPress(): void }
+  /** A capsule after the text that closes the search, shown while it is passed. */
+  cancel?: { label: string; onPress(): void }
+  /** The keyboard's Search key. */
+  onSubmit?(): void
+  /**
+   * The panel fills this height under the field, as while the top bar's search is open. Focus and
+   * Cancel then ease the layout change, unless Reduce Motion is on.
+   */
+  fill?: number
   /** A panel under the field, reaching under the top bar's button before it. */
   results?: ReactNode
   /** A page's own field, a capsule, rather than the top bar's: its panel spans the field alone. */
@@ -33,19 +43,30 @@ export function SearchField({
   label,
   placeholder,
   clear,
+  cancel,
+  onSubmit,
+  fill,
   results,
   alone,
   disabled,
 }: SearchFieldProps) {
   const styles = useStyles()
   const { color } = usePalette()
-  const clearing = clear && value !== ""
+  const reduce = useReduceMotion()
+  const animate = () => {
+    if (fill !== undefined && !reduce)
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(motion.search, "easeInEaseOut", "opacity"),
+      )
+  }
+  const capsule = cancel ?? (clear && value !== "" ? clear : undefined)
   return (
     <View
+      onAccessibilityEscape={cancel?.onPress}
       style={[
         styles.search,
         alone && styles.alone,
-        clearing && styles.clearing,
+        capsule && styles.clearing,
         focused && styles.focused,
       ]}
     >
@@ -53,8 +74,15 @@ export function SearchField({
       <TextInput
         value={value}
         onChangeText={onChangeText}
-        onFocus={() => onFocusChange(true)}
-        onBlur={() => onFocusChange(false)}
+        onFocus={() => {
+          animate()
+          onFocusChange(true)
+        }}
+        onBlur={() => {
+          animate()
+          onFocusChange(false)
+        }}
+        onSubmitEditing={onSubmit}
         accessibilityLabel={label}
         accessibilityState={{ disabled }}
         editable={!disabled}
@@ -68,20 +96,32 @@ export function SearchField({
         returnKeyType="search"
         style={styles.input}
       />
-      {clearing && (
+      {capsule && (
         <Pressable
           accessibilityRole="button"
           hitSlop={space[8]}
-          onPress={clear.onPress}
+          onPress={() => {
+            if (capsule === cancel) animate()
+            capsule.onPress()
+          }}
           style={({ pressed }) => [styles.clear, pressed && pressable.pressed]}
         >
           <Text variant="captionMed" maxFontSizeMultiplier={1.3}>
-            {clear.label}
+            {capsule.label}
           </Text>
         </Pressable>
       )}
       {results && (
-        <View style={[styles.results, alone ? styles.resultsAlone : styles.resultsBar]}>
+        <View
+          style={[
+            styles.results,
+            fill !== undefined
+              ? [styles.resultsFill, { height: fill }]
+              : alone
+              ? styles.resultsAlone
+              : styles.resultsBar,
+          ]}
+        >
           {results}
         </View>
       )}
@@ -139,4 +179,5 @@ const useStyles = themedStyles(({ color, shadow }) => ({
     right: 0,
   },
   resultsAlone: { top: size.field + space[8], left: 0, right: 0 },
+  resultsFill: { top: size.iconButton + space[12], left: 0, right: 0 },
 }))

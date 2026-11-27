@@ -112,7 +112,10 @@ const madeLink =
 
 const { notes } = copy
 
-/** About a dozen items, newest first, in every state a row draws, and no deposit. */
+/**
+ * About twenty items, newest first, in every state a row draws, and no deposit. The oldest span
+ * several months, for the search's dates.
+ */
 const SAMPLE_ITEMS = [
   transfer(2 * MINUTE_MS, "in", "40.00", "pending", "dmitri-vale"),
   transfer(9 * MINUTE_MS, "out", "12.50", "pending", "cleo-park", notes.lunch),
@@ -134,11 +137,26 @@ const SAMPLE_ITEMS = [
     state: "success",
     created: false,
   }),
+  (now: number, id: number): ActivityItem => ({
+    id: `demo-${id}`,
+    ts: now - 4 * DAY_MS,
+    direction: "in",
+    pending: false,
+    title: "Requested via paylink",
+    amount: figureOf("45.00", "+"),
+    label: "Unpaid",
+    note: notes.cab,
+    kind: "request",
+    paid: false,
+  }),
   transfer(5 * DAY_MS, "out", "60.00", "success", "bo-marsh", notes.tickets),
   transfer(6 * DAY_MS, "in", "32.00", "success", "ada-lumen"),
   madeLink(9 * DAY_MS, "30.00", "Expired", 7 * DAY_MS),
   madeLink(12 * DAY_MS, "25.00", "Reclaimed", 7 * DAY_MS),
   transfer(14 * DAY_MS, "in", "200.00", "success", "francesca-montgomery", notes.birthday),
+  transfer(35 * DAY_MS, "out", "1250.00", "success", "bo-marsh", notes.flat),
+  transfer(70 * DAY_MS, "in", "18.75", "success", "cleo-park", notes.lunch),
+  transfer(140 * DAY_MS, "out", "5.00", "success", "ada-lumen", notes.coffee),
 ]
 
 /** The tags of the book's contacts the account last paid or was paid by, newest first. */
