@@ -51,7 +51,7 @@ import {
 import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
 import { notifyIfArmed } from "../../platform/notify"
 import { TextButton } from "../cutover/parts"
-import { WINDOW_ENDS } from "../../upgradeFreeze"
+import { WINDOW_ENDS } from "./upgradeWindow"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
 import {
