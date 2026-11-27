@@ -280,7 +280,7 @@ export type OpenSourceChain = (
  * and the account's record with a provider for its root passkey, since an older network's account
  * derives from the identity's root key, whichever passkey the session holds.
  */
-export interface SourceChainKeys extends Pick<AlphaAuthService, "getSecretKey"> {
+export interface SourceChainKeys {
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
   accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined>
   providerFor(passkey: {
