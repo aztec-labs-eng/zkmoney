@@ -74,8 +74,8 @@ function ActivationSteps(props: {
   tag: string
   /** Beside the tag while it can still change. */
   tagActions?: ReactNode
-  /** Replaces the lede under the tag. */
-  subtitle?: string
+  /** Replaces the lede under the tag; null drops it, once nothing is left to do. */
+  subtitle?: string | null
   steps: ActivationStep[]
   detail: Record<ActivationStep["id"], string>
   /** A past user's old wallet checked out: a chip under the tag says so, and names it when known. */
@@ -124,7 +124,9 @@ function ActivationSteps(props: {
             </span>
           </span>
         )}
-        <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
+        {props.subtitle !== null && (
+          <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
+        )}
       </header>
       <div className="ww-activation__list">
         {props.steps.map((step, i) =>
@@ -495,9 +497,10 @@ export function ActivationHome() {
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
   // A paid tag waiting on activation: a past-user pass makes it free.
   const paidPending = route === "paid" && !confirmed
+  const deposited = !depositOwed(open.stage)
   const steps = activationSteps({
     account: true,
-    deposited: !depositOwed(open.stage),
+    deposited,
     ticket: registrationOffer(terms).funding === "paylink",
   })
   // Whole dollars read as "$5", as the deposit screen's ask does.
@@ -510,7 +513,7 @@ export function ActivationHome() {
     <ActivationSteps
       testId="activation-home"
       tag={record.tag}
-      subtitle={pastUser ? copy.pastUser.verifiedBody : undefined}
+      subtitle={deposited ? null : pastUser ? copy.pastUser.verifiedBody : undefined}
       steps={steps}
       detail={{
         passkey: PASSKEY_PITCH,
