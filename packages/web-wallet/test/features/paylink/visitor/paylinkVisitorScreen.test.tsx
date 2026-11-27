@@ -299,10 +299,10 @@ const button = (label: string) =>
 const testId = (id: string) => container.querySelector(`[data-testid="${id}"]`)
 
 describe("PaylinkVisitorScreen", () => {
-  it("keeps a failed email eligibility check out of signup and offers retry", async () => {
+  it("keeps a failed eligibility check out of signup and offers retry", async () => {
     voucher.uses = undefined
     voucher.error = "Could not check withdrawal availability"
-    await render({ link: link({ flavor: "email" }) })
+    await render({ link: link() })
     expect(testId("signup")).toBeNull()
     expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
     expect(button("Receive to zk.money")).toBeTruthy()
