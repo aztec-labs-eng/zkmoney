@@ -1,15 +1,8 @@
-import {
-  GradientText,
-  Icon,
-  InfoBox,
-  KeyStatusRow,
-  PrimaryGradientButton,
-  SheetCard,
-} from "@obsidion/web-ds"
+import { InfoBox, KeyStatusRow, PrimaryGradientButton, SheetCard } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../parts/format"
-import { AccountProtection } from "../../AccountProtection/AccountProtection"
+import { KeysHead } from "../KeysHead/KeysHead"
 import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
@@ -28,32 +21,6 @@ import { useSession } from "../../../../session/session"
 const keyDetail = (key: BackupKey): string =>
   [key.name, key.provider].filter(Boolean).join(" · ") ||
   (key.signsHere ? copy.current : copy.added)
-
-/** The sheet's title and the account's protection, which this browser's record already tells. */
-function KeysHead({ passkeys }: { passkeys?: number }) {
-  return (
-    <>
-      <div className="ww-passkeys__head">
-        <span className="ww-deposit__connect-icon">
-          <Icon name="passkey" size={24} color="#fff" />
-        </span>
-        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-          {copy.title}
-        </GradientText>
-      </div>
-      <AccountProtection {...(passkeys !== undefined && { passkeys })} />
-    </>
-  )
-}
-
-/** A1 while the account's keys are read: the head and card at once, the rows when they land. */
-export function KeysLoading() {
-  return (
-    <div className={styles.screen} data-testid="backup-keys-loading">
-      <KeysHead />
-    </div>
-  )
-}
 
 /** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
