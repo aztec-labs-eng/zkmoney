@@ -16,7 +16,6 @@ packages:
   - packages/backend/account-service
   - packages/backend/config-service
   - packages/backend/l1-observer
-  - packages/backend/oidc-jwk-cron
   - packages/backend/oxide-relayer
   - packages/backend/resolver-service
   - packages/backend/zkmoney-api
