@@ -30,6 +30,13 @@ describe("engineDeposit", () => {
     })
   })
 
+  it("shows a wallet send as arriving from its hash, before L1 shows the funds", () => {
+    expect(engineDeposit(record({ phase: "resolved" }), NOW, true).stage).toBe("arriving")
+    expect(engineDeposit(record({ phase: "resolved", fundingTxHash: "0x1" }), NOW).stage).toBe(
+      "arriving",
+    )
+  })
+
   it("credits the sent figure less the fee once the sweep names it", () => {
     const swept = { netAmount: String((4995n * DAI) / 10n), fee: String((5n * DAI) / 10n) }
     expect(engineDeposit(record({ phase: "pendingClaim", ...swept }), NOW)).toMatchObject({

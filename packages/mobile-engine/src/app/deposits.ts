@@ -18,6 +18,7 @@ import {
   loadDepositDisplayFacts,
   loadDepositTokens,
   loadRecords,
+  memoryStore,
   readL1DepositTokenBalance,
   settlementOf,
   type DepositDisplayFacts,
@@ -74,23 +75,33 @@ export function depositExit(record: SipaDeposit, now: number): DepositExit | und
   return undefined
 }
 
-/** Where a deposit to the address stands. Funds seen on L1 before any sweep are arriving. */
-export function depositStage(record: SipaDeposit, exit?: DepositExit): DepositStage {
+/**
+ * Where a deposit to the address stands. Funds seen on L1 before any sweep are arriving, and so is
+ * a send from the connected wallet once it has a hash.
+ */
+export function depositStage(
+  record: SipaDeposit,
+  exit?: DepositExit,
+  sending?: boolean,
+): DepositStage {
   if (record.phase === "claimed") return "added"
   if (record.phase === "recovered") return "recovered"
   if (record.recoveryTxHash) return "recovering"
   if (exit || STUCK.includes(record.phase)) return "stuck"
-  return ARRIVING.includes(record.phase) || depositAmounts(record).grossAtomic > 0n
+  return ARRIVING.includes(record.phase) ||
+    sending ||
+    record.fundingTxHash ||
+    depositAmounts(record).grossAtomic > 0n
     ? "arriving"
     : "waiting"
 }
 
-export function engineDeposit(record: SipaDeposit, now: number): EngineDeposit {
+export function engineDeposit(record: SipaDeposit, now: number, sending?: boolean): EngineDeposit {
   const amounts = depositAmounts(record, recordDecimals(record))
   const exit = depositExit(record, now)
   return {
     address: record.sipaAddress.toLowerCase(),
-    stage: depositStage(record, exit),
+    stage: depositStage(record, exit, sending),
     ...(exit && { exit }),
     ...(amounts.grossAtomic > 0n && { sent: usdFigure(amounts.grossDisplay) }),
     ...(amounts.feeKnown && {
@@ -194,7 +205,10 @@ export interface AccountDeposits {
   recover(address: string, from: string): Promise<{ hash: string }>
   /** What the connected wallet `account` holds of `token`. */
   walletBalance(token: string, account: string): Promise<{ amount: string }>
-  /** Sends from the connected wallet to the shown deposit address. Settles once Ethereum confirms it. */
+  /**
+   * Sends from the connected wallet to the shown deposit address. The address lists as arriving
+   * from the hash; this settles once Ethereum confirms the send.
+   */
   fund(funding: WalletFunding): Promise<{ hash: string }>
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
@@ -210,6 +224,8 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       .depositAddress(tag)
       .then(({ address }) => address)
       .finally(() => (deriving = undefined)))
+  // Where a wallet send is on its way: the record is stamped only once Ethereum confirms it.
+  const sending = memoryStore<ReadonlySet<string>>(new Set())
   const offered = async (token: string) => {
     const tokens = await loadDepositTokens(page)
     const picked = tokens.offered.find((t) => t.address.toLowerCase() === token.toLowerCase())
@@ -274,31 +290,38 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       // The form keeps the amount within the limits the offer named.
       if (admission.problem) throw new WalletError("invariant", `deposit ${admission.problem}`)
       const capacity = depositCapacityStore(page, await activeCapacityKey(page, picked.settlesIn))
-      const { txHash } = await session.fundDeposit({
-        target: { address: getAddress(address), name: tag },
-        amountDisplay: amount,
-        from: from as Hex,
-        walletName,
-        tokenSymbol: picked.symbol,
-        token: picked,
-        preflight: (fresh) =>
-          runFundingPreflight({
-            store: capacity,
-            required: admission.required,
-            unknownCapacity: UNKNOWN_CAPACITY,
-            shownFee: fee,
-            freshFee: fresh.feeDisplay,
-            now: page.now,
-          }),
-      })
+      const lower = address.toLowerCase()
+      const done = () => sending.update((s) => new Set([...s].filter((a) => a !== lower)))
+      const { txHash } = await session
+        .fundDeposit({
+          target: { address: getAddress(address), name: tag },
+          onSubmitted: () => sending.update((s) => new Set(s).add(lower)),
+          amountDisplay: amount,
+          from: from as Hex,
+          walletName,
+          tokenSymbol: picked.symbol,
+          token: picked,
+          preflight: (fresh) =>
+            runFundingPreflight({
+              store: capacity,
+              required: admission.required,
+              unknownCapacity: UNKNOWN_CAPACITY,
+              shownFee: fee,
+              freshFee: fresh.feeDisplay,
+              now: page.now,
+            }),
+        })
+        .finally(done)
       return { hash: txHash }
     },
     // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches;
     // the wall clock moves a sweep past its stuck time.
     list: derived(
-      [session.sipaDeposits.view, sipaPipeline.observedAt, page.wallClock] as const,
-      ({ records, loaded, failed }, _, now) => ({
-        records: records.filter((r) => r.slot).map((r) => engineDeposit(r, now)),
+      [session.sipaDeposits.view, sipaPipeline.observedAt, page.wallClock, sending] as const,
+      ({ records, loaded, failed }, _, now, sent) => ({
+        records: records
+          .filter((r) => r.slot)
+          .map((r) => engineDeposit(r, now, sent.has(r.sipaAddress.toLowerCase()))),
         loaded,
         failed,
       }),

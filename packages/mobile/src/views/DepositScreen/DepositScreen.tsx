@@ -132,8 +132,8 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
   const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
   const [step, setStep] = useState<FundingStep>("amount")
-  /** The wallet's send is confirmed: it shows arriving before the page reads it on L1. */
-  const [sent, setSent] = useState(false)
+  const [amount, setAmount] = useState("")
+  const [sendFailure, setSendFailure] = useState<EngineFailure>()
   const { color } = usePalette()
   // Subscribing makes the page watch L1 for the address's funds.
   const store = engine.store("deposits")
@@ -152,8 +152,7 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
   }, [engine, token.address, attempt])
 
   const deposit = offer && deposits?.records.find((r) => r.address === offer.address.toLowerCase())
-  const read = depositView(copied, deposit)
-  const view = sent && (read === "copy" || read === "waiting") ? "arriving" : read
+  const view = depositView(copied, deposit)
   const minutes = offer ? String(offer.minutes) : ""
   const words = copy.view[view]
   const title =
@@ -197,7 +196,7 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
         backLabel={copy.back}
         onBack={funding && step === "review" ? () => setStep("amount") : onBack}
       />
-      {!(funding && offer) && (
+      {offer && !funding && (
         <View style={styles.hero}>
           <CoinIcon symbol={token.symbol} chain="ethereum" size={size.sheetAvatar} />
           <Text variant="heading" align="center">
@@ -231,8 +230,11 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
           to={to}
           step={step}
           onStep={setStep}
+          amount={amount}
+          onAmount={setAmount}
+          failure={sendFailure}
+          onFailure={setSendFailure}
           onChangeWallet={onConnectWallet}
-          onSent={() => setSent(true)}
         />
       )}
       {offer && showsAddress && !funding && (

@@ -40,9 +40,15 @@ interface Props {
   /** DepositScreen holds it, so its Back returns from the review to the amount. */
   step: FundingStep
   onStep(step: FundingStep): void
+  /**
+   * DepositScreen holds these too: the form leaves once the send has a hash, and comes back with
+   * them if the send reverts.
+   */
+  amount: string
+  onAmount(amount: string): void
+  failure?: EngineFailure
+  onFailure(failure?: EngineFailure): void
   onChangeWallet(): void
-  /** The wallet sent it and Ethereum confirmed it. */
-  onSent(): void
 }
 
 /** Add money from the connected wallet: the amount (B2), its review (B3), then the wallet (B4). */
@@ -54,12 +60,13 @@ export function WalletDeposit({
   to,
   step,
   onStep: setStep,
+  amount,
+  onAmount: setAmount,
+  failure,
+  onFailure: setFailure,
   onChangeWallet,
-  onSent,
 }: Props) {
-  const [amount, setAmount] = useState("")
   const [balance, setBalance] = useState<string>()
-  const [failure, setFailure] = useState<EngineFailure>()
   const { decimals, symbol } = token
 
   useEffect(() => {
@@ -74,7 +81,7 @@ export function WalletDeposit({
     return () => {
       current = false
     }
-  }, [engine, token.address, wallet.address])
+  }, [engine, token.address, wallet.address, setFailure])
 
   const check = checkSend(amount, offer.send, decimals, balance)
   const get = youGet(amount, offer.send.fee, decimals)
@@ -93,7 +100,7 @@ export function WalletDeposit({
       from: wallet.address,
       walletName: wallet.name,
     })
-    if (reply.ok) return onSent()
+    if (reply.ok) return
     setFailure(reply.failure)
     setStep("review")
   }
