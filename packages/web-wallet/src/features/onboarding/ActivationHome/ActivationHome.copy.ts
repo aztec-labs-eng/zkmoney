@@ -1,9 +1,9 @@
 export default {
   titles: {
-    passkey: "Save your account",
+    passkey: "Set up your account",
     deposit: "Deposit funds",
   },
-  tagPitch: "Save your account, then deposit, to use private payments.",
+  tagPitch: "Set up your account, then deposit, to use private payments.",
   tagPitchOne: "Complete this step to use private payments.",
   passkeyPitch: "No password, syncs across your devices.",
   depositPitch: "Activate your account with a {amount} deposit.",
