@@ -13,7 +13,7 @@ interface Props {
 /** Receive's first ask: funds from the user's own wallet, or from someone else. */
 export function ReceiveSheet({ onYourself, onSomeoneElse, onClose }: Props) {
   return (
-    <Sheet>
+    <Sheet onClose={onClose}>
       <SheetHead title={copy.title} onClose={onClose} />
       <View style={styles.rows}>
         <ListRow

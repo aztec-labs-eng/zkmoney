@@ -145,6 +145,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setDetail(undefined)
     setMenu(false)
     setScanning(false)
+    setReceiving(undefined)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -173,6 +174,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
 
   const onSignOut = async () => {
     setMayAskEarly(false)
+    setReceiving(undefined)
     setSignIn(IDLE)
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))

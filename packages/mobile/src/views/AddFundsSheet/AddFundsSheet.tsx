@@ -44,7 +44,7 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
   }, [engine])
   // ponytail: no token search: the list holds a few tokens. Add it when the list outgrows a sheet.
   return (
-    <Sheet>
+    <Sheet onClose={onClose}>
       <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
       {CONNECT_WALLET && onConnectWallet && (
         <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
