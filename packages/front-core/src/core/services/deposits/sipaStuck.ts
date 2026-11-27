@@ -1,4 +1,4 @@
-import type { SipaDeposit } from "../../../engine/sipaDeposits"
+import type { SipaDeposit } from "../../../engine/deposits/sipaDeposits"
 
 /** How long a `sweeping` record has to sit before it offers recovery. */
 export const STUCK_SWEEP_MS = 4 * 60_000

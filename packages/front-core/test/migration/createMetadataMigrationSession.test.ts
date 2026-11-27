@@ -31,7 +31,6 @@ vi.mock("@obsidion/sdk", () => ({
   SipaSelfResolver: class {
     userPublicKey = "0xpk"
   },
-  resolverSelectionPolicy: () => ({}),
   selectManifestResolverOperator: () => ({ owner: "0xop" }),
 }))
 vi.mock("../../src/oxide/oxideAccountKeys", async (original) => ({
@@ -85,7 +84,6 @@ async function compose(storage: ReturnType<typeof memory>, who: ReturnType<typeo
     contracts: {} as never,
     tokenService: {} as never,
     current: { portal: "0xportal" } as never,
-    network: "sandbox" as never,
     secretKey: {} as never,
     client: {} as never,
     scans: { operatorRecords: () => ({ read: async () => [] }) },

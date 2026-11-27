@@ -2,29 +2,29 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   LegacySwapEscrowFactoryAbi,
-  MAX_DAI_FOR_GAS,
   SwapEscrowFactoryAbi,
   SwapRoute,
-  encodeEscrowRecoverERC20,
   encodeLegacySwapEscrowDeploy,
   encodeSwapEscrowDeploy,
   predictLegacySwapEscrowAddressLocally,
   predictSwapEscrowAddressLocally,
   type LegacySwapEscrowArgs,
   type SwapEscrowArgs,
-} from "@oxide/l1-contracts"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { encodeEscrowRecoverERC20 } from "@obsidion/l1-contracts/escrow.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex } from "viem"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
 
 /** The escrow's committed values, re-exported so consumers name the vendored types directly. */
-export type { LegacySwapEscrowArgs, SwapEscrowArgs } from "@oxide/l1-contracts"
+export type {
+  LegacySwapEscrowArgs,
+  SwapEscrowArgs,
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
 export { SWAP_ON_WITHDRAW_OUTPUTS } from "@obsidion/core/constants"
 export type { SwapEscrowOutput, SwapOnWithdrawOutput } from "@obsidion/core/types"
-/** The most DAI one escrow swaps to ETH for gas. */
-export { MAX_DAI_FOR_GAS }
 
 /**
  * The values an escrow address commits to, in the layout of the factory that derives it. Every new
@@ -138,13 +138,11 @@ export function swapInputAmount(amount: bigint, deductions: SwapDeductions): big
 }
 
 export function planSwapOnWithdraw(args: {
-  /** The manifest's `swapEscrowFactoryV2`: the factory whose `Args` carry `daiForGas`. */
+  /** The manifest's `swapEscrowFactoryV2`. */
   swapEscrowFactoryV2: Address
   output: SwapEscrowOutput
-  /** Final L1 recipient of the swap output. It must accept ETH on the ETH route and with `daiForGas`. */
+  /** Final L1 recipient of the swap output. It must accept ETH on the ETH route. */
   l1Recipient: Address
-  /** DAI of the escrow's balance it swaps to ETH for `l1Recipient` before the route. Defaults to 0. */
-  daiForGas?: bigint
   recovery: SwapRecovery
   /** The gross burn amount, raw token units. */
   amount: bigint
@@ -161,13 +159,12 @@ export function planSwapOnWithdraw(args: {
 }): SwapOnWithdrawPlan {
   // The factory executes only once the escrow balance EXCEEDS the tip, so a swap input at or below
   // zero leaves the operation deferring forever.
-  const { daiForGas = 0n } = args
   const swapInput = swapInputAmount(args.amount, args)
-  if (swapInput <= daiForGas) {
+  if (swapInput <= 0n) {
     throw new Error(
       `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus withdrawalFee ` +
         `${args.withdrawalFee}, withdrawalRelayerTip ${args.withdrawalRelayerTip}, proverTip ${args.proverTip} ` +
-        `and relayerTip ${args.relayerTip} leaves ${swapInput}, with ${daiForGas} of it for gas`,
+        `and relayerTip ${args.relayerTip} leaves ${swapInput}`,
     )
   }
   // No key signs for the zero address, so the escrow could never be recovered.
@@ -177,9 +174,7 @@ export function planSwapOnWithdraw(args: {
   const escrowArgs: SwapEscrowArgs = {
     route: swapRouteForOutput(args.output),
     recipient: args.l1Recipient,
-    daiForGas,
-    // 0: the gas swap is at most MAX_DAI_FOR_GAS, too small to sandwich at a profit, and a floor it
-    // missed would revert the whole escrow, funds included.
+    daiForGas: 0n,
     minEthForGas: 0n,
     recoveryCommitment: deriveRecoveryCommitment(
       args.recovery.salt,

@@ -32,10 +32,12 @@ import {
   hydrateTokenOperation,
 } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import { buildFinalizationRequestCall } from "@oxide/oxide-client/withdrawal_finalization_request.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { TEEMetadata } from "@oxide/oxide-lib/types.js"
-import type { WithdrawalFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
+import {
+  encodeFinalizationData,
+  type WithdrawalFinalizationData,
+} from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import {
   assertWalletWithdrawals,
   declaredWithdrawals,
@@ -242,13 +244,8 @@ export async function buildTeeBatchCalls(args: {
   ]
   const operationCalls = args.operations.map((op) => buildOperationCall(op, capsules))
   const finalizationRequests = declared.flatMap((withdrawal, k) =>
-    withdrawal.finalizationRequestBroadcastParams
-      ? [
-          buildFinalizationRequestCall(
-            withdrawal.finalizationRequestBroadcastParams,
-            finalizationData[k]!,
-          ),
-        ]
+    withdrawal.buildFinalizationRequestCall
+      ? [withdrawal.buildFinalizationRequestCall(finalizationData[k]!)]
       : [],
   )
   return { operationCalls, tail: [...args.teeUnsignedInteractions, ...finalizationRequests] }
@@ -367,6 +364,11 @@ export async function signTeeBatch(args: {
     gasDelta,
     enclaveMs,
   }
+}
+
+/** The signed withdrawals' finalization requests, as their broadcasts carry them. */
+export function encodeFinalizationRequests(data: WithdrawalFinalizationData[]): Hex[] {
+  return data.map((withdrawal) => `0x${encodeFinalizationData(withdrawal).toString("hex")}` as Hex)
 }
 
 /**
@@ -533,7 +535,11 @@ export async function buildTeeOperation(
       })
     }
 
-    return { payload, gasDelta: signed.gasDelta }
+    return {
+      payload,
+      gasDelta: signed.gasDelta,
+      finalizationRequests: encodeFinalizationRequests(signed.finalizationData),
+    }
   }
 
   return {

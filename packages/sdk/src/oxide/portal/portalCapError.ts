@@ -10,7 +10,7 @@
  * undefined, so callers need another signal for why such a sweep would fail.
  */
 import { decodeErrorResult, type Hex } from "viem"
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 
 export type PortalCapErrorKind = "global-limit" | "tx-limit" | "frozen"
 

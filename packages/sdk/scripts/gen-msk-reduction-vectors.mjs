@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Regenerates the `mskReductionVectors` block of test/fixtures/mskPrfParity.json with the real `Fr`, so
- * the sdk's `deriveMskFromPrfOutput` and @obsidion/passkey-web's bigint reduction are pinned to the
- * same answers at the arithmetic boundary. Run from packages/sdk after `pnpm build`; prints JSON.
+ * the sdk's `deriveMskFromPrfOutput` is pinned to fixed answers at the arithmetic boundary. Run from
+ * packages/sdk after `pnpm build`; prints JSON.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 

@@ -1,4 +1,4 @@
-/** Why something failed, as data. Copy for each code lives with the views. */
+/** Why something failed, as data. The words for each code live in wallet-features. */
 export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
@@ -37,6 +37,16 @@ export type ErrorCode =
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
+  /**
+   * A connect link or code that is malformed, tampered, or of an unknown version or kind, or one
+   * whose contact add failed.
+   */
+  | "connect.invalid"
+  /**
+   * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
+   * tag the registry doesn't know is not a mismatch.
+   */
+  | "connect.tagMismatch"
   | "request.undelivered"
   | "messaging.anotherTab"
   | "messaging.unsupported"
@@ -60,6 +70,14 @@ export type ErrorCode =
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
   | "withdraw.escrowRan"
+  /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
+  | "withdraw.recoveryAccountMismatch"
+  /** A gas share would go to an address with code, which the stablecoin withdrawal subsidy refuses to pay for. */
+  | "withdraw.gasShareToContract"
+  /** A swapped payout has no fee quote, so nothing prices its swap. */
+  | "withdraw.swapFeeUnavailable"
+  /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
+  | "withdraw.detailsUnstored"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -68,6 +86,10 @@ export type ErrorCode =
   | "savings.feeUnsettled"
   | "deposit.alreadySwept"
   | "deposit.untrackedEmpty"
+  /** The fee read for a send differs from the one the form showed; nothing was sent. */
+  | "deposit.feeChanged"
+  /** A new capacity read cannot take the deposit; nothing was sent. `detail` is the eligibility's kind. */
+  | "deposit.capacityChanged"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"
@@ -133,6 +155,7 @@ export type ErrorCode =
   | "refund.receiptUnread"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
+  | "paylink.belowWithdrawalFee"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
@@ -205,6 +228,18 @@ export class WalletError extends Error {
     super(detail ?? code, options)
     this.name = "WalletError"
     this.data = options?.data
+  }
+}
+
+/**
+ * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
+ * transport error so callers report the row as pending and let the chain settle it; reporting a
+ * failure here is what invites a second payment.
+ */
+export class TxInFlightError extends Error {
+  constructor(readonly txHash: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.name = "TxInFlightError"
   }
 }
 

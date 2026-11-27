@@ -21,22 +21,24 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
+import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
+import { getUserOpHash, CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
+import { getAuthKeys, predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import {
-  buildR1InstallUserOp,
-  getUserOpHash,
-  getAuthKeys,
-  CANONICAL_ENTRY_POINT_V08,
   encodeRegistrationIntentData,
   encodeRegistrationRecord,
-  predictAccountAddressLocally,
+  type RegistrationIntent,
+} from "@obsidion/l1-contracts/intent.js"
+import {
   predictSIPA,
+  encodeDeploySIPA,
+  type SipaDeployArgs,
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import {
   readRegistrationController,
   readUserAddress,
-  MintableTokenAbi,
-  encodeDeploySIPA,
-  type RegistrationIntent,
-  type SipaDeployArgs,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/name_registry.js"
+import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { p256 } from "@noble/curves/p256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { type ContractName, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
@@ -59,8 +61,12 @@ import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/account
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
-import { PaylinkService, type PaylinkParams } from "../../src/services/paylink/PaylinkService.js"
+import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
+import {
+  decodePaylinkInline,
+  encodePaylinkInline,
+} from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { buildRegistrationSweepCall, readDepositFee } from "../../src/services/sipa/sipaClaim.js"
 import {
   OxideSipaIntent,
@@ -392,9 +398,7 @@ describe.skipIf(!dockerAvailable())(
           sponsorOn(openRail),
         )
         await waitForPaylinkDepositMined(node, created)
-        const params = (await PaylinkService.parsePaylinkUrl(
-          await creatorPaylinks.generatePaymentLink(created),
-        )) as PaylinkParams
+        const params = decodePaylinkInline(encodePaylinkInline(created))
 
         // 2. The recipient: a fresh PXE, a fresh bootstrap key, an account nothing on chain knows yet.
         recipientDir = `pxe-gt-e2e-${Date.now()}`

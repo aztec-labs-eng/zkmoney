@@ -31,7 +31,7 @@ Verified against the vendored Oxide contracts at the current pin.
 
 ### Subjects
 
-A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, add-passkey addresses and resolver payments. Sources add subjects to the session's deposit store (`session.sipaDeposits`, `engine/sipaDeposits.ts`). They never read L1 themselves. A record changes only through `sipaDepositTransition`, one event per write; the store keeps one key per record under `acct/sipaDeposits` and indexes records by recipient.
+A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, add-passkey addresses and resolver payments. Sources add subjects to the session's deposit store (`session.sipaDeposits`, `engine/deposits/sipaDeposits.ts`). They never read L1 themselves. A record changes only through `sipaDepositTransition`, one event per write; the store keeps one key per record under `acct/sipaDeposits` and indexes records by recipient.
 
 Several addresses can share one commitment: a registration and the user operation that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
 
@@ -118,7 +118,7 @@ flowchart TD
   end
 ```
 
-Three session tasks run the pipeline (`features/deposit/sipaTasks.ts`), and each runs one kind of pass. The runtime paces them all: a run returns the delay to its next run, a failed run backs off, and while the page is hidden each waits at least 12 s between runs.
+Three session tasks run the pipeline (`wallet-features/src/flows/deposit/sipaTasks.ts`), and each runs one kind of pass. The runtime paces them all: a run returns the delay to its next run, a failed run backs off, and while the page is hidden each waits at least 12 s between runs.
 
 | Task | Runs while | Pass | Cadence |
 |---|---|---|---|

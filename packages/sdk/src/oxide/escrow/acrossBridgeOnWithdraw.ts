@@ -1,20 +1,20 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
+import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   AcrossBridgeEscrowFactoryAbi,
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
   type AcrossBridgeEscrowArgs,
-} from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
-import { fetchAcrossFees } from "@oxide/oxide-client/withdraw_escrows/across_api.js"
+} from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
+import { fetchAcrossFees } from "@obsidion/app-client/withdraw_escrows/across_api.js"
 import {
   ACROSS_EVM_DESTINATIONS,
   acrossEvmDestination,
   buildAcrossBridgeOnWithdraw,
   quoteAcrossBridge,
   type AcrossBridgeRoute,
-} from "@oxide/oxide-client/withdraw_escrows/across_bridge.js"
+} from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
 import {
   encodeFunctionData,
   keccak256,
@@ -33,9 +33,9 @@ export {
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
   type AcrossBridgeEscrowArgs,
-} from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
-export type { AcrossBridgeRoute } from "@oxide/oxide-client/withdraw_escrows/across_bridge.js"
-export { fetchAcrossDepositStatus } from "@oxide/oxide-client/withdraw_escrows/across_api.js"
+} from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
+export type { AcrossBridgeRoute } from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
+export { fetchAcrossDepositStatus } from "@obsidion/app-client/withdraw_escrows/across_api.js"
 
 /** What Across can land on another chain from a withdrawal: the escrow swaps DAI into one of these. */
 export type BridgeOutToken = keyof typeof ACROSS_EVM_DESTINATIONS

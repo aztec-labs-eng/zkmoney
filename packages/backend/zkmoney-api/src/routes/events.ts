@@ -100,7 +100,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_recovery",
   "account_history_checked",
   "account_history_move_ended",
-  // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
+  // The v5 to v6 upgrade funnel (wallet-features/src/flows/migration/useMigrationFunnel.ts).
   "migration_prompted",
   "migration_started",
   "migration_stage",
@@ -144,8 +144,6 @@ const PASSKEY_PROVIDERS = [
  */
 export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   ...WALLET_USAGE_EVENTS,
-  // paylink-web's identifier-free landing beacon.
-  "paylink_landing_view",
   // marketing-web's identifier-free page pings.
   "marketing_landing_view",
   "marketing_cta_clicked",
@@ -215,6 +213,12 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: its QR code
+  // shown, and a control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
+  // The all-user daily count: at most one per browser per UTC day, from a wallet holding an account.
+  "wallet_opened",
 ])
 
 type ForwardedPropSpec =
@@ -236,8 +240,7 @@ const INT: ForwardedPropSpec = { kind: "int" }
  * listed — or a value outside its domain — reaches Postgres (full fidelity, under our control)
  * but never PostHog. A new wallet prop or value must be added here to forward. Sources:
  * packages/web-wallet/src/lib/analytics.ts (buckets, codes, viewport), txTimingAnalytics.ts
- * (phases, status, BenchmarkFlow), the per-flow stage unions, the useAsyncAction names, and the
- * landing beacon.
+ * (phases, status, BenchmarkFlow), the per-flow stage unions, and the useAsyncAction names.
  */
 export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_wallet_handoff: `new` hands an unregistered tag to the claim wizard; `existing` is a
@@ -434,7 +437,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreachable",
     "corrupt",
     "other",
-    // migration_step_failed (migrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
+    // migration_step_failed (useMigrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
     "wrong_account",
     "reverted",
     "recipient",
@@ -562,7 +565,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdraw",
     "savings",
     "paylink",
-    // migration_step_failed (migrationFunnel.ts MigrationFailKind).
+    // migration_step_failed (useMigrationFunnel.ts MigrationFailKind).
     "user",
     "plan",
     "chain",
@@ -614,7 +617,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // backup_place_chosen: how many places the picker offered.
   options: INT,
-  // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
+  // campaign_phone_help_* and onboarding_phone_handoff_*: the laptop's OS family, in
+  // passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
   // admission_checked ("unreachable" is the wire name for a failed verify transport), how a
   // backup passkey add or sign-in ended, an unreadable backup rotation's latest funding, and how
@@ -642,7 +646,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
-  path: enumOf("/claim", "/request"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
@@ -761,7 +764,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
   // landing source, in the wallet's TrafficSource values.
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
-  // joined with "+" (migrationFunnel.ts migrationSource).
+  // joined with "+" (useMigrationFunnel.ts migrationSource).
   source: enumOf(
     "contact",
     "link",
@@ -809,7 +812,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "link_opened",
     "claimed",
     "refunded",
-    // migration_stage / migration_resumed (migrationFunnel.ts MigrationStage); `check` is a stop
+    // migration_stage / migration_resumed (useMigrationFunnel.ts MigrationStage); `check` is a stop
     // before any run.
     "preparing",
     "awaiting_messages",
@@ -823,7 +826,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   state: enumOf("held", "sent", "recovered", "empty"),
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
-  // migration_step_failed: the stage the upgrade stopped in (migrationFunnel.ts MigrationStage).
+  // migration_step_failed: the stage the upgrade stopped in (useMigrationFunnel.ts MigrationStage).
   step: enumOf(
     "check",
     "preparing",
@@ -916,7 +919,6 @@ export const FORWARDED_DISTINCT_ID =
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
-  "paylink-web",
   "marketing-web",
   "campaign-web",
   "ios",
@@ -1223,9 +1225,10 @@ const ATTRIBUTION = {
 const LOGIN_METHOD = enumOf("chooser", "pinned")
 
 /**
- * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
- * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
- * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
+ * The onboarding stream (docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
+ * and its daily wallet ping: each event's props and their domains. Sent before any consent answer,
+ * or whatever it is, so they are kept like a signup passkey result: no identifier, no user agent,
+ * the UTC hour.
  */
 export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   string,
@@ -1276,7 +1279,9 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     registration_deposit_swept: { duration_ms: INT },
     onboarding_tag_custody: { duration_ms: INT },
     onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
-    onboarding_completed: { total_duration_ms: INT, named: BOOL, ...ATTRIBUTION },
+    // `resumed`: the account's passkey was not made on this signup screen, as when a pending
+    // registration or a ticket signup from an earlier visit completes.
+    onboarding_completed: { total_duration_ms: INT, named: BOOL, resumed: BOOL, ...ATTRIBUTION },
     registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
     tag_change_opened: {},
     tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },
@@ -1329,8 +1334,28 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       screen: enumOf("enter", "onboarding"),
       control: enumOf("open_link", "copy_link", "update_link"),
     },
+    // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing
+    // of its QR code, and every control tapped. Displays and taps, never people, and never the link.
+    onboarding_phone_handoff_shown: { os: FORWARDED_PROPS.os },
+    onboarding_phone_handoff_exit: {
+      os: FORWARDED_PROPS.os,
+      control: enumOf("copy_link", "back"),
+    },
+    // At most one per browser per UTC day, once a wallet's account opens, whatever the consent
+    // answer: the all-user count of daily wallets. It carries no props.
+    wallet_opened: {},
   }),
 )
+
+/**
+ * The fronts whose onboarding rows keep their platform: the wallet's signup front, and the mobile
+ * app's wallet page on iOS and Android. Each keeps its build version in Postgres only.
+ */
+export const ONBOARDING_PLATFORMS: ReadonlySet<string> = new Set([
+  PASSKEY_SIGNUP_PLATFORM,
+  "ios",
+  "android",
+])
 
 const OnboardingEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
@@ -1347,10 +1372,13 @@ export function projectOnboardingProps(
 
 /**
  * The only form in which an onboarding event is stored: vocabulary props, no session id and no
- * user agent whatever the envelope claims, the signup platform or none, and its build version.
+ * user agent whatever the envelope claims, an onboarding platform or none, and its build version.
  */
 export function projectOnboardingEvent(body: z.infer<typeof OnboardingEventSchema>): StoredEvent {
-  const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
+  const platform =
+    typeof body.platform === "string" && ONBOARDING_PLATFORMS.has(body.platform)
+      ? body.platform
+      : null
   const version =
     platform !== null &&
     typeof body.app_version === "string" &&

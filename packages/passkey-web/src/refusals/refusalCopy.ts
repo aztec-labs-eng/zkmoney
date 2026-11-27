@@ -1,6 +1,10 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../browser/passkeyCapabilities.js"
+import {
+  type PhoneReach,
+  MAC_FIREFOX_FLOOR,
+  MAC_SAFARI_FLOOR,
+} from "../browser/passkeyCapabilities.js"
 import {
   type UserAgentInfo,
   IOS_PASSKEY_FLOOR,
@@ -342,7 +346,7 @@ export const PHONE_HELP_COPY = {
     title: "Sign up on your phone",
     body: "Scan this code with your phone's camera to open zk.money there.",
     inviteKept: "Your invite is kept.",
-    qrLabel: "QR code that opens this page on your phone",
+    qrLabel: "QR code that opens zk.money on your phone",
   },
   question: {
     title: "What happened?",
@@ -407,6 +411,7 @@ export const SIGN_UP_SHEET_COPY = {
   phone: {
     label: "Your phone",
     description: "Scan a QR code to save it on your phone",
+    linkDescription: "Scan a QR code to sign up on your phone",
   },
   key: {
     label: "Security key",

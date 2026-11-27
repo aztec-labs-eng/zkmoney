@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../support/demo"
 import { benchmarkRegistry, readTimingBenchFlag, setTimingBenchFlag } from "@obsidion/sdk"
 import type { BenchmarkSample } from "@obsidion/core/types"
 import { stubProvingDevice } from "../support/provingDevice"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
-const { bindAnalyticsConsent } = await import("../../src/lib/analytics")
+const { createAnalytics } = await import("../../src/lib/analytics")
+const { captureLanding } = await import("../../src/lib/trafficSource")
 const { txTimingProps, wireTxTimingAnalytics } = await import("../../src/lib/txTimingAnalytics")
+const analytics = createAnalytics(captureLanding(), testDemo())
 
 afterEach(() => {
   setTimingBenchFlag(undefined)
   benchmarkRegistry.setSampleSink(undefined)
-  bindAnalyticsConsent(() => false)
+  analytics.bindConsent(() => false)
 })
 
 describe("txTimingProps", () => {
@@ -51,9 +54,9 @@ describe("wireTxTimingAnalytics", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response())
     const restore = stubProvingDevice(true, 8)
     let consent = false
-    bindAnalyticsConsent(() => consent)
+    analytics.bindConsent(() => consent)
     try {
-      wireTxTimingAnalytics()
+      wireTxTimingAnalytics(analytics)
       expect(readTimingBenchFlag()).toBe(false)
       consent = true
       expect(readTimingBenchFlag()).toBe(true)

@@ -29,6 +29,8 @@ A root is a directory you run `terraform` in. Each has its own state.
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI roles, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
 | [`apex`](apex/README.md) | The zone apex and `www`: short-link function, distribution, certificate, alias records, site bucket | `<tier bucket>` / `iac/envs/<env>/apex/terraform.tfstate` | workstation |
+| [`oxide-periphery`](oxide-periphery/README.md) | Oxide periphery infrastructure for one wallet target. The first apply creates the Etherplan backend and records bucket before switch-over. | `<tier bucket>` / `iac/envs/<target>/oxide-periphery/terraform.tfstate` | workstation |
+| [`static-sites`](static-sites/README.md) | Static site buckets, distributions, and publication facts; auth-web initially | `<tier bucket>` / `iac/envs/<env>/static-sites/terraform.tfstate` | workstation; CI validates |
 
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
 
@@ -149,6 +151,7 @@ iac/
   accounts/          one root per AWS account: zones, DNSSEC, CI roles (workstation only)
     dev/ staging/ prod/
   zkmoney-app/       the app tier root (thin: one module call + per-tier ternaries)
+  oxide-periphery/   the periphery root, one state per wallet target
   modules/
     app-tier/        what a tier is; its private submodules live in app-tier/modules/
     lib/             generic single-purpose building blocks
@@ -162,7 +165,7 @@ iac/
 - **Secrets never enter Terraform state.** Terraform only computes SSM paths and IAM grants. Values are written by [`seed-secrets.sh`](secrets/README.md) and `rds-bootstrap.sh`.
 - **Account roots are never applied by CI.** They hold the CI roles themselves, so no CI job can widen its own permissions. A change that widens a CI role must be applied by hand before the PR that needs it merges, or that PR's CI job fails with `AccessDenied`.
 - **Images are immutable.** ECR repos reject overwritten tags. CI tags images `<service>-<full git sha>` and rolls them; Terraform reads the running image back (`*_track_deployed_image = true`) so an apply never reverts a deploy.
-- **Prod is planned only inside the release.** Pull requests plan staging only. Prod differs from staging only in the `environment` ternaries, so review those carefully.
+- **The app tier plans prod only inside its release.** Account roots, apex, and static-sites are operated locally. Pull requests plan staging only. Prod differs from staging only in the `environment` ternaries, so review those carefully.
 - **Every `iac/**` change needs a CODEOWNERS review.** CI runs `terraform fmt -check` on every root and `validate` on all but `accounts/prod` for every PR that touches `iac/`; `accounts/prod` is fmt-only until CI can read the private Sentinel module it uses.
 - **Providers come only from the committed locks.** Each root commits a `.terraform.lock.hcl`, and every scripted `init` runs with `-lockfile=readonly`, so a newly published provider build cannot reach a credentialed apply without a PR. Move versions with [`lock-providers.sh`](scripts/README.md#lock-providerssh).
 

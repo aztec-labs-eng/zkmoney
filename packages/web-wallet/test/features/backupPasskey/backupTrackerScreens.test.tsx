@@ -1,26 +1,29 @@
 /** Which button each tracker screen offers for its props, what it runs, and what it announces. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { failureLine, type BackupFailure } from "../../../src/features/backupPasskey/backupFailure"
-import { relandingCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import {
+  failureLine,
+  type BackupFailure,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   BackupScreen,
   Tracked,
-} from "../../../src/features/backupPasskey/backupScreen"
-import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import { AddingScreen } from "../../../src/features/backupPasskey/screens/AddingScreen/AddingScreen"
-import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"
-import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
-import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScreen/DoneScreen"
-import { FinishScreen } from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen"
-import finishCopy from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import { AddingScreen } from "../../../src/ui/backupPasskey/screens/AddingScreen/AddingScreen"
+import { ApproveScreen } from "../../../src/ui/backupPasskey/screens/ApproveScreen/ApproveScreen"
+import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+import { DoneScreen } from "../../../src/ui/backupPasskey/screens/DoneScreen/DoneScreen"
+import { FinishScreen } from "../../../src/ui/backupPasskey/screens/FinishScreen/FinishScreen"
+import finishCopy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { closeSession } from "../../../src/session/session"
-import stepsCopy from "../../../src/ui/MoveSteps/MoveSteps.copy"
+import stepsCopy from "../../../src/ui/parts/MoveSteps/MoveSteps.copy"
 import { PLAN } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const DAI = 10n ** 18n
 const at = (step: 2 | 3 | 4, stage: Tracked["progress"]["stage"]): Tracked => ({
@@ -83,7 +86,7 @@ function unmount() {
   act(() => root!.unmount())
   container.remove()
   root = undefined
-  closeSession()
+  closeTestSession()
 }
 
 function render(screen: BackupScreen) {
@@ -95,7 +98,7 @@ function render(screen: BackupScreen) {
   }) as unknown as BackupActions
   container = document.createElement("div")
   document.body.appendChild(container)
-  const at = createRoot(container)
+  const at = pageRoot(container)
   root = at
   act(() => {
     switch (screen.id) {

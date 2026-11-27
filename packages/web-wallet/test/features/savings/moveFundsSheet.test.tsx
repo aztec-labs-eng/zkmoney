@@ -4,18 +4,19 @@
  */
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, WalletError, type HoldingLine, type MoveQuote } from "@obsidion/front-core"
-import type {
-  SavingsLine,
-  SavingsLineFigures,
-  SavingsPosition,
-} from "../../../src/features/savings/savingsLine"
-import type { Session } from "../../../src/session/session"
-import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
-import { defaultConfig } from "../../support/page"
+import {
+  memoryStore,
+  WalletError,
+  type HoldingLine,
+  type MoveQuote,
+  type Session,
+} from "@obsidion/front-core"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
+import { usdAtomic, usdAtomicFloor } from "../../../src/ui/parts/format"
+import { defaultConfig, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -24,7 +25,6 @@ const state = vi.hoisted(() => ({
   quote: vi.fn(),
   move: vi.fn(),
   balance: 50n * 10n ** 18n,
-  timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
   savingsMoveEta: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -34,8 +34,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   tokenAmount: (v: string) => v,
   AMOUNT_MAX_DECIMALS: 2,
   decimalPlaces: (v: string) => (v.split(".")[1] ?? "").length,
-  formatDateLabel: () => "Today",
-  formatTimeLabel: () => "14:32",
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
 }))
@@ -45,8 +43,10 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
 }))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
-vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
+  useTxAmountCap: () => limits.cap,
+}))
+vi.mock("../../../../wallet-features/src/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
     cap !== undefined && shares > cap ? "protocol" : undefined,
@@ -54,7 +54,7 @@ vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
     cap !== undefined && shares > cap ? cap : shares,
   withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
 }))
-vi.mock("../../../src/features/limits/publicLimit", () => ({
+vi.mock("../../../src/ui/limits/publicLimit", () => ({
   usdFigureGrouped: (display: string) => `$${Number(display).toFixed(2)}`,
   LimitNotice: ({
     problem,
@@ -71,10 +71,10 @@ vi.mock("../../../src/features/limits/publicLimit", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/ui/Modal", () => ({
+vi.mock("../../../src/ui/parts/Modal", () => ({
   Modal: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
 }))
-vi.mock("../../../src/ui/hooks", () => ({
+vi.mock("../../../src/ui/parts/hooks", () => ({
   useProvingOutcome: () => ({
     start: vi.fn(),
     updateStage: vi.fn(),
@@ -82,12 +82,8 @@ vi.mock("../../../src/ui/hooks", () => ({
     cancel: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
-  useBusyLabel: () => "Busy",
-}))
 const handOff = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/features/operations/OperationHandOff", () => ({
+vi.mock("../../../src/ui/operations/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
     handOff(props)
     return (
@@ -98,27 +94,18 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/savings/savingsMoveTiming", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/savings/savingsMoveTiming")>()),
-  useSavingsMoveTiming: () => state.timing,
-  savingsEtaCopy: (eta: { seconds: number; remaining: boolean }) =>
-    `${eta.remaining ? "About" : "Usually about"} ${Math.round(eta.seconds / 60)} min${
-      eta.remaining ? " left" : ""
-    }`,
-}))
-vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
+vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
 const reported = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 import {
   MoveFundsSheet,
   sharesFor,
   sheetQuote,
   vaultSwapSheetQuote,
-} from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
+} from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
@@ -228,13 +215,12 @@ beforeEach(() => {
   state.balance = 50n * 10n ** 18n
   limits.cap = 10n ** 30n
   limits.dollars = 10n ** 30n
-  state.timing = undefined
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
   reported.mockReset()
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
   vi.useFakeTimers()
   state.quote.mockReset()
   state.move.mockReset()
@@ -463,6 +449,24 @@ describe("MoveFundsSheet", () => {
       expect(to()).not.toContain(B_RATE)
     })
 
+    it("names each side's list apart, and puts focus back on its chip after a pick from the keyboard", () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      const names = (["to", "from"] as const).map((side) => {
+        changeIn(side)
+        const name = host.querySelector('[role="listbox"]')!.getAttribute("aria-label")
+        const row = host.querySelector<HTMLButtonElement>(`[data-testid="picker-${B.id}"]`)!
+        row.focus()
+        act(() => row.click())
+        expect(host.querySelector('[role="listbox"]')).toBeNull()
+        expect(document.activeElement).toBe(
+          host.querySelector(`[data-testid="move-change-${side}"]`),
+        )
+        return name
+      })
+      expect(names.every(Boolean)).toBe(true)
+      expect(names[0]).not.toBe(names[1])
+    })
+
     it("shows the review the figure the sheet showed for what lands", async () => {
       act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
       changeIn("to")
@@ -597,6 +601,77 @@ describe("MoveFundsSheet", () => {
       await settle()
       expect(button("Review").disabled).toBe(true)
       expect(state.quote).not.toHaveBeenCalled()
+    })
+
+    describe("changing the vault of a move in", () => {
+      const VAULT_WORDS = { ...WORDS, rateName: "Other Rate" }
+      const card = () => host.querySelector(".zkm-holding-select")?.textContent ?? ""
+      const list = () => host.querySelector('[role="listbox"]')
+      beforeEach(() => {
+        withVault(0n)
+        // The vault's fee is $3, the first line's $2, so the figures say which one was quoted.
+        session = openTestSession({
+          balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
+          savingsLine: line.readonly,
+          moveQuote: (holding: string, _direction: string, amount: bigint) => ({
+            read: async () => {
+              const fee = (holding === VAULT.id ? 3n : 2n) * ONE
+              return railQuote({ value: amount, net: amount - fee })
+            },
+            refresh: () => {},
+          }),
+          moveCommands,
+        })
+        words({ [LINE.id]: WORDS, [VAULT.id]: VAULT_WORDS })
+      })
+
+      it("picks from a list under the card on the same sheet, and quotes the vault picked", async () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        type("10")
+        await settle()
+        expect(host.textContent).toContain(usdAtomicFloor(12n * ONE))
+        act(() => change()!.click())
+        expect(list()).not.toBeNull()
+        expect(change()!.getAttribute("aria-expanded")).toBe("true")
+        expect(input().value).toBe("10")
+        act(() =>
+          host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!.click(),
+        )
+        expect(list()).toBeNull()
+        expect(card()).toContain(VAULT_WORDS.rateName)
+        expect(input().value).toBe("10")
+        await settle()
+        expect(host.textContent).toContain(usdAtomicFloor(13n * ONE))
+      })
+
+      it("closes the list on a press outside it, and on Escape with focus back on Change", () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => change()!.click())
+        act(() => {
+          input().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
+        })
+        expect(list()).toBeNull()
+        expect(change()!.getAttribute("aria-expanded")).toBe("false")
+        act(() => change()!.click())
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+        })
+        expect(list()).toBeNull()
+        expect(document.activeElement).toBe(change())
+        expect(card()).toContain(WORDS.rateName)
+      })
+
+      it("names the list, and puts focus back on Change after a pick from the keyboard", () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => change()!.click())
+        expect(list()!.getAttribute("aria-label")).toBeTruthy()
+        const row = host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!
+        row.focus()
+        act(() => row.click())
+        expect(list()).toBeNull()
+        expect(card()).toContain(VAULT_WORDS.rateName)
+        expect(document.activeElement).toBe(change())
+      })
     })
 
     it("drops the terms accepted for one vault when the review's vault changes", async () => {
@@ -843,7 +918,7 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     expect(button("Confirm move").disabled).toBe(false)
     act(() => root.unmount())
-    root = createRoot(host)
+    root = pageRoot(host)
     await review()
     expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)

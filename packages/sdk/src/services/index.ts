@@ -7,6 +7,7 @@ export * from "./claimFpc/claimFpcAllowance.js"
 export * from "./claimFpc/claimFpcSpends.js"
 export * from "./oidc/OidcKeyRegistryService.js"
 export * from "./paylink/link/linkLocator.js"
+export * from "./donation/donationLink.js"
 export * from "./paylink/index.js"
 export * from "./paylink/claim/claimServices/index.js"
 export * from "./token/TokenService.js"
@@ -34,8 +35,17 @@ export * from "./token/transferEventSource.js"
 export * from "./withdrawal/withdrawalMemo.js"
 export * from "./withdrawal/withdrawEventSource.js"
 
-export { plainUserPayload, registerBroadcaster } from "./withdrawal/plainWithdrawal.js"
-export type { WithdrawalDeployment, WithdrawalOptions } from "./withdrawal/plainWithdrawal.js"
+export {
+  plainUserPayload,
+  registerBroadcaster,
+  stablecoinUserPayload,
+} from "./withdrawal/plainWithdrawal.js"
+export type {
+  StablecoinPayout,
+  SwappedStablecoinPayout,
+  WithdrawalDeployment,
+  WithdrawalOptions,
+} from "./withdrawal/plainWithdrawal.js"
 export * from "./migration/metadataMigrationContext.js"
 export * from "./token/depositReceipt.js"
 export * from "./migration/migrationDeposit.js"

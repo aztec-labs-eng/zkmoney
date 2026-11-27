@@ -22,6 +22,10 @@ import {
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import {
+  decodePaylinkInline,
+  encodePaylinkInline,
+} from "../../../src/services/paylink/link/paylinkInlineCodec.js"
+import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   getChainTimestamp,
@@ -149,8 +153,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
 
     expect(paylinkParams.fallbackSecret.equals(creatorPaylinkKeys.fallbackSecret!)).toBe(true)
 
-    const paylinkUrl = await paylinkService.generatePaymentLink(paylinkParams)
-    const parsedPaylinkParams = await PaylinkService.parsePaylinkUrl(paylinkUrl)
+    const parsedPaylinkParams = decodePaylinkInline(encodePaylinkInline(paylinkParams))
     expect(parsedPaylinkParams.secret.equals(creatorPaylinkKeys.secretKey)).toBe(true)
     expect(parsedPaylinkParams.fallbackKeyHash.equals(creatorPaylinkKeys.fallbackKeyHash)).toBe(
       true,

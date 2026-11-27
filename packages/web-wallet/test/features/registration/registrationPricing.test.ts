@@ -8,16 +8,17 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   registrationPricing,
   retryPricing,
-} from "../../../src/features/registration/registrationPricing"
-import { closeSession, namespaceOf, switchSession } from "../../../src/session/session"
-import { testPage } from "../../support/page"
+} from "@obsidion/wallet-features/flows/registration/registrationPricing"
+import { askRules } from "../../../src/app/askRules"
+import { namespaceOf, switchSession } from "../../../src/session/session"
+import { testPage, closeTestSession } from "../../support/page"
 import { PAID } from "../../support/registrationPrices"
 import { fakeClock, flush } from "../../../../front-core/test/engine/taskTable"
 fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => {
   for (const end of ends.splice(0)) end()
-  closeSession()
+  closeTestSession()
 })
 
 function pricing(schedule: RegistrationSchedule = PAID) {
@@ -27,7 +28,7 @@ function pricing(schedule: RegistrationSchedule = PAID) {
     visible: memoryStore(true),
     now: () => Date.now(),
   })
-  const built = registrationPricing(query, reads)
+  const built = registrationPricing(query, reads, askRules)
   return { ...built, reads }
 }
 

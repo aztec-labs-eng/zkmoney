@@ -1,0 +1,16 @@
+{
+  "extends": "@obsidion/lint-config/tsconfig.strict.json",
+  // Typecheck only: vitest runs the suites from source. Oxide's packages come from their dest/ (oxide-build).
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "customConditions": ["source"],
+    "types": ["node", "vitest/globals"],
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "vitest.config.ts", "vitest.migration.config.ts"]
+}

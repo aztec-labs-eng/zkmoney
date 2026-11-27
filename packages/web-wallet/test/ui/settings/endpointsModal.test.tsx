@@ -3,13 +3,14 @@
  * being sent, and no node API key sent to a node it was not saved for.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { startTabBoundOperation } from "../../support/operations"
+import { startTabBoundOperation, testSession } from "../../support/operations"
+import { pageRoot } from "../../support/page"
 
 type Kind = "node" | "l1Rpc" | "enclave"
 
-const { EndpointsModal } = await import("../../../src/ui/EndpointsModal")
+const { EndpointsModal } = await import("../../../src/ui/parts/EndpointsModal")
 const { readEndpointOverrides } = await import("../../../src/config/endpointOverrides")
 
 /** The booted config: each endpoint is the default unless the record holds one. */
@@ -41,9 +42,16 @@ const reload = vi.fn()
 async function mount() {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () =>
-    root.render(<EndpointsModal config={config()} onClose={onClose} reload={reload} />),
+    root.render(
+      <EndpointsModal
+        session={testSession()}
+        config={config()}
+        onClose={onClose}
+        reload={reload}
+      />,
+    ),
   )
 }
 

@@ -1,12 +1,13 @@
 /** Settings' Light mode switch is a view over the page theme, the Store the shell's control writes. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { closeSession, type Session } from "../../../src/session/session"
-import { SettingsScreen } from "../../../src/ui/screens/SettingsScreen"
-import copy from "../../../src/ui/screens/SettingsScreen.copy"
+import type { Session } from "@obsidion/front-core"
+import { SettingsScreen } from "../../../src/ui/settings/SettingsScreen"
+import copy from "../../../src/ui/settings/SettingsScreen.copy"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 let host: HTMLDivElement
 let root: Root
@@ -20,7 +21,7 @@ const on = () => lightMode()?.getAttribute("aria-checked")
 
 beforeEach(async () => {
   host = document.body.appendChild(document.createElement("div"))
-  root = createRoot(host)
+  root = pageRoot(host)
   session = openTestSession()
   await session.registrations.ready
   await act(async () =>
@@ -34,7 +35,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
-  closeSession()
+  closeTestSession()
 })
 
 describe("Light mode switch", () => {

@@ -4,14 +4,14 @@ import type { Network } from "@obsidion/core/constants"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
 import { assertHostProfileUrl, parseNetwork } from "../config/profilePolicy"
 import { formatLocalDate, formatUtcDate } from "../lib/date"
-import { EndpointFields, useEndpointEditor } from "../ui/endpointsEditor"
+import { EndpointFields, useEndpointEditor } from "../ui/parts/endpointsEditor"
 import {
   readDesktopSettingsState,
   type ConfigKey,
   type ConfigValues,
   type DesktopSettingsState,
 } from "./state"
-import { useDomEffect } from "../ui/useDomEffect"
+import { useDomEffect } from "../ui/parts/useDomEffect"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
@@ -208,6 +208,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     } catch {
       return "no-answer"
     }
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     const payload = (await response.json().catch(() => ({}))) as {
       error?: string
       status?: string

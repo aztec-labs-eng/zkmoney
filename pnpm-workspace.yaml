@@ -6,33 +6,46 @@ packages:
   - packages/passkey-web
   - packages/contracts
   - packages/oxide-build
+  - packages/l1-contracts
   - packages/sdk
   - packages/front-core
+  - packages/wallet-features
   # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.
   - packages/generation-v5
   - packages/backend
   - packages/backend/account-service
   - packages/backend/config-service
+  - packages/backend/l1-observer
   - packages/backend/oidc-jwk-cron
+  - packages/backend/oxide-relayer
+  - packages/backend/resolver-service
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
   - packages/web-bench
   - packages/web-faucet
   - packages/web-wallet
-  - packages/paylink-web
   - packages/marketing-web
   - packages/auth-web
   - packages/desktop-download-web
   - packages/design-system
   - packages/e2e-harness
+  # The app e2e suites moved from Oxide, on Oxide's bridge e2e harness.
+  - packages/app-e2e
   - packages/lint-config
   # Operator and developer tooling: deployment, local environments, and the package graph check.
   - packages/tooling/*
   # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).
+  # The app half of Oxide's client.
+  - packages/app-client
+  # The libraries of the relayer, the resolver and the migration tests.
+  - packages/watcher-lib
+  - packages/resolver-lib
+  - packages/resolver-proof
+  - packages/migration-lib
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Ten packages are included:
+  # to avoid duplicate @aztec/* installs. Eight packages are included:
   #   - oxide-lib-tee: shared protocol primitives for the enclave and client.
   #   - oxide-lib: protocol library (codec, encryption, framing,
   #     content_hash, types, da_extractors) + attestation verification
@@ -40,26 +53,20 @@ packages:
   #     workspace consumer imports from a subpath here.
   #   - tee-enclave: hosts `LocalTeeSigner` (sandbox in-process signer).
   #     Requires native `secp256k1@5.0.1` build at install time.
-  #   - l1-contracts: types/ABIs oxide-client consumes for L1 portal ops.
+  #   - l1-contracts: types/ABIs of the bridge contracts that oxide-client consumes for L1 portal ops.
   #   - refund-proof: frozen/unprocessed refund circuits oxide-client
   #     re-exports; we stub the Noir artifact JSON since the frozen-archive
   #     refund path isn't exercised here.
-  #   - noir-contracts.js: exports the Broadcaster and OxideToken L2 contract
-  #     bindings. Imported by the sandbox deploy script (deploySandboxOxide.ts)
-  #     and by oxide-client's broadcaster.ts / sipa_events.ts. Its dest is
+  #   - noir-contracts.js: exports the OxideToken L2 contract bindings.
+  #     Imported by the sandbox deploy script (deploySandboxOxide.ts)
+  #     and by oxide-client's token.ts. Its dest is
   #     produced by the package's own `yarn build` (codegen from the compiled
-  #     Noir artifacts), not by build-oxide-tee.mjs, which excludes those
-  #     oxide-client modules + the barrel index.ts so the TEE build itself needs
+  #     Noir artifacts), not by build-oxide-tee.mjs, which excludes token.ts
+  #     + the barrel index.ts so the TEE build itself needs
   #     no noir-contracts.js dest.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
-  #   - experiments: the oxide experiments' clients, one folder each (sky/: the
-  #     Sky savings escrow's encoders, predictors and withdrawal builder).
-  #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
-  #     (computeSharedSecret / deriveRecipientHash / deriveRecoveryAddress).
-  #     Node-only (native secp256k1).
-  #   - migration-lib: the source-runner protocol and its pinned artifacts.
-  #     front-core's v5 -> v6 migration e2e runs an older Oxide release with it.
+  #   - telemetry: the OpenTelemetry metrics client the relayer, the resolver and the L1 observer report through.
   # `tee-attestation`, `tee-local`, `tee-proxy` exist upstream but are NOT
   # imported by any workspace consumer (attestation moved into oxide-lib), so
   # they're omitted from this list.
@@ -75,6 +82,11 @@ packages:
   - vendor/oxide/yarn-project/refund-proof
   - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
-  - vendor/oxide/yarn-project/experiments
-  - vendor/oxide/yarn-project/resolver-lib
-  - vendor/oxide/yarn-project/migration-lib
+  - vendor/oxide/yarn-project/telemetry
+  # Oxide's bridge e2e harness and the two packages it imports, for @obsidion/app-e2e only.
+  - vendor/oxide/yarn-project/end-to-end
+  - vendor/oxide/yarn-project/deploy-lib
+  - vendor/oxide/yarn-project/snapshot-service
+  # Oxide's deployer, for sandbox-env's local bridges only (`run_local_bridges --prebuilt`). Nothing on zk.money's
+  # deploy path imports it.
+  - vendor/oxide/deployer

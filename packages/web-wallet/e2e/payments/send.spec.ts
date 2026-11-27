@@ -120,7 +120,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     await afterApprovingAgain(page, home, 180_000)
   } finally {
     page.off("console", onConsole)
-    await hidden.restore()
+    hidden.restore()
   }
   // The fallback came from the hidden account, not from a slow or failed read.
   expect(hidden.deployed, "the sender's L1 account code read was not rewritten").toContain(

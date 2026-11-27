@@ -1,7 +1,7 @@
 // The rollup identity as L1 states it: `OxidePortal.ROLLUP_VERSION()`, `ROLLUP()` and `INBOX()`
 // on the profile's portal, read only after `eth_chainId` has confirmed the RPC is on the expected
 // chain. The wallet checks the node against this and pins it; the node is never the source.
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { Hex, PublicClient } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
 

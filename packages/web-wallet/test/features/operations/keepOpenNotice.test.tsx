@@ -4,18 +4,33 @@
  * and the bell.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type OperationEvent } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
+import { KeepOpenNotice } from "../../../src/ui/operations/KeepOpenNotice/KeepOpenNotice"
+import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
   runOperation,
   SAFE_SHOWN_MS,
+  type OperationFlow,
   type OperationHandle,
-} from "../../../src/features/operations/operations"
-import { testCore, testPage } from "../../support/page"
+  type OperationInput,
+} from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { fundingSummary } from "@obsidion/wallet-features/flows/backupPasskey/fundingFigures"
+import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import refundCopy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
+import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { migrationSummary } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { cashOutSummary } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import { requestLinkSummary } from "@obsidion/wallet-features/flows/requests/shortRequest"
+import { moveSummary } from "@obsidion/wallet-features/flows/savings/moveSummary"
+import { fmt } from "../../../src/lib/fmt"
+import { tokenFigure, usdBalance } from "../../../src/ui/parts/format"
+import { testCore, testPage, closeTestSession, pageRoot } from "../../support/page"
 import { testSession } from "../../support/operations"
 
 let container: HTMLDivElement
@@ -28,7 +43,7 @@ beforeEach(async () => {
   switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => root.render(<KeepOpenNotice />))
 })
 
@@ -39,22 +54,30 @@ afterEach(async () => {
   flow = undefined
   await act(async () => root.unmount())
   container.remove()
-  closeSession()
+  closeTestSession()
 })
 
 const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
 const line = () => notice()?.getAttribute("data-line") ?? null
 
-/** A send that runs until `flow.end`. */
-async function start(operationId: string) {
+/** An operation, a send by default, that runs until `flow.end`. */
+async function start(
+  operationId: string,
+  named: Pick<OperationInput, "flow" | "summary"> = { flow: "send", summary: "$25" },
+) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
-  const done = runOperation(testSession(), { operationId, flow: "send", summary: "$25" }, (h) => {
-    op = h
-    return new Promise<void>((resolve, reject) => {
-      end = (err) => (err ? reject(err) : resolve())
-    })
-  })
+  const done = runOperation(
+    testSession(),
+    flowCancelled(testSession().page.platform),
+    { operationId, ...named },
+    (h) => {
+      op = h
+      return new Promise<void>((resolve, reject) => {
+        end = (err) => (err ? reject(err) : resolve())
+      })
+    },
+  )
   await act(async () => {
     while (!op) await new Promise((r) => setTimeout(r, 0))
   })
@@ -63,6 +86,38 @@ async function start(operationId: string) {
 
 const apply = (event: OperationEvent) =>
   act(async () => void (await testSession().operations.apply(flow!.op.operationId, event)))
+
+const sent = () => act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
+
+/** Every operation that binds the tab, as its caller names it. */
+const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
+  ["a send", "send", "$24 to @ada"],
+  ["a withdrawal", "withdraw", "$25 to Ethereum"],
+  ["an old version's withdrawal", "withdraw", withdrawingCopy.summary(usdBalance("1280"))],
+  [
+    "a v5 deposit's refund",
+    "withdraw",
+    fmt(refundCopy.operationSummary, { amount: tokenFigure("1250", "USDC") }),
+  ],
+  ["a backup passkey's funding", "withdraw", fundingSummary(2n * 10n ** 18n)],
+  ["a move to Savings", "savings", moveSummary("in", 5n * 10n ** 18n)],
+  ["a paylink", "paylink-create", "$25 paylink"],
+  ["a paylink's claim", "paylink-claim", "$25 paylink"],
+  ["a paylink's recovery", "paylink-reclaim", "$25 paylink"],
+  ["a paylink's cash-out", "paylink-claim-l1", cashOutSummary()],
+  ["a request link", "request-link", requestLinkSummary(1500)],
+  ["a request link for any amount", "request-link", requestLinkSummary(0)],
+  ["an upgrade", "migration", migrationSummary("1240")],
+  [
+    "an upgrade that moves only the account",
+    "migration",
+    fmt(upgradeCopy.summary, { handle: "ada" }),
+  ],
+]
+
+/** The words of a line by their first five letters, so "Upgrading" and "Upgrade" match. */
+const stems = (text: string) =>
+  (text.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((w) => w.slice(0, 5))
 
 /** Ends the flow with `err`, which `runOperation` throws on. */
 const fail = (err: Error) =>
@@ -111,7 +166,7 @@ describe("KeepOpenNotice", () => {
       removeEventListener() {},
     }))
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => root.render(<KeepOpenNotice />))
     await start("op-shrink")
     expect(notice()?.hasAttribute("data-shrunk")).toBe(false)
@@ -129,6 +184,33 @@ describe("KeepOpenNotice", () => {
     await fail(new WalletError("unknown", "proof failed"))
     expect(line()).toBeNull()
   })
+
+  // ZKM-2173: the line is the flow's verb, then the operation's summary, so the verb is one word and
+  // the summary names what moves, never the action again ("Upgrading Upgrade").
+  it.each(
+    TAB_BOUND.flatMap(([name, kind, summary]) =>
+      (["keep", "safe"] as const).map((phase) => ({ name, kind, summary, phase })),
+    ),
+  )(
+    "says $phase for $name, naming the action once, in the notice and the tab title",
+    async ({ kind, summary, phase }) => {
+      const { live } = flowCopy(kind)
+      await start(`op-${kind}-${phase}`, { flow: kind, summary })
+      if (phase === "safe") await sent()
+      expect(line()).toBe(phase)
+      const said = notice()!.querySelector("strong")!
+      if (phase === "keep") {
+        expect(live).toMatch(/^\S+$/)
+        expect(stems(summary).filter((s) => stems(live).includes(s))).toEqual([])
+        expect(said.textContent).toBe(fmt(copy.doing, { live, summary }))
+        expect(document.title).toBe(fmt(copy.tabTitle.keep, { live }))
+      } else {
+        expect(said.textContent).toBe(copy.sent)
+        expect(said.nextElementSibling?.textContent).toBe(summary)
+        expect(document.title).toBe(copy.tabTitle.safe)
+      }
+    },
+  )
 
   it("leaves a flow the user cancelled before anything was sent", async () => {
     await start("op-cancel")

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { tokenAtomicFloor } from "../../src/ui/format"
+import { tokenAtomicFloor } from "../../src/ui/parts/format"
 
 const DAI = 10n ** 18n
 

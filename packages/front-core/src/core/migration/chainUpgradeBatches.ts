@@ -1,5 +1,5 @@
 import { depositAmounts } from "../services/deposits/depositAmounts"
-import { isUnfundedSipaDeposit, type SipaDeposit } from "../../engine/sipaDeposits"
+import { isUnfundedSipaDeposit, type SipaDeposit } from "../../engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "./upgradeActivity"
 
 /**

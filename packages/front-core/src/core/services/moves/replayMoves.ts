@@ -3,17 +3,17 @@
 // the deposit's claim secret.
 import type { OxideBridge } from "@obsidion/core/oxide"
 import { WalletError } from "../../../engine/errors"
-import type { Milestones } from "../../../engine/milestones"
+import type { Milestones } from "../../../engine/runtime/milestones"
 import type {
   MoveDirection,
   MoveEvent,
   MoveQuote,
   ReplayedMove,
-} from "../../../engine/moveTransition"
-import { loadRecords } from "../../../engine/persistentStore"
+} from "../../../engine/moves/moveTransition"
+import { loadRecords } from "../../../engine/store/persistentStore"
 import { logger } from "../../../utils/logger"
-import { task, within, type Task } from "../../../engine/runtime"
-import type { Service } from "../../../engine/service"
+import { task, within, type Task } from "../../../engine/runtime/runtime"
+import type { Service } from "../../../engine/runtime/service"
 import { boundRails } from "./openMoves"
 import { chainEvents, type MovesDeps } from "./settleMoves"
 import {

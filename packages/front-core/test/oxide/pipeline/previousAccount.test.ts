@@ -2,8 +2,8 @@
 /** A rotated wallet's old account: what the sign-in's history pass and a later check do with it. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
-import { selectFeed, type FeedSources } from "../../../src/engine/activityFeed"
-import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
+import { selectFeed, type FeedSources } from "../../../src/engine/feed/activityFeed"
+import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import { DAI, pipelineWorld, RECIPIENT } from "./world"
 
 const ONE = 10n ** 18n

@@ -24,7 +24,7 @@ import {
   type PlainWithdrawalContext,
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import {
   planWithdrawal,
   type WithdrawalOptions,
@@ -278,7 +278,7 @@ describe("TokenService (OxideToken)", () => {
         contractService,
         tokenContract.address,
         { from: from.getAddress(), recipient, amount },
-        withdrawal,
+        { ...withdrawal, stablecoin: undefined },
       )
       return {
         ...operation,

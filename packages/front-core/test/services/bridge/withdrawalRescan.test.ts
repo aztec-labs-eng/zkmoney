@@ -1,9 +1,9 @@
-import { memoryBackend } from "../../../src/engine/memoryBackend"
-import { openDatabase } from "../../../src/engine/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { openDatabase } from "../../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
   planSwapOnWithdraw,
@@ -11,11 +11,11 @@ import {
   type ScannedWithdrawEvent,
 } from "@obsidion/sdk"
 import type { Holding } from "@obsidion/core/oxide"
-import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals"
+import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
-import { syncCatchUp } from "../../../src/engine/catchUp"
+import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
 const RECIPIENT = getAddress(`0x${"b0".repeat(20)}`)
 const ESCROW = getAddress(`0x${"e5".repeat(20)}`)

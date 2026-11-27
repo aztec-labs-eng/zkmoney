@@ -1,8 +1,9 @@
 import { selectNotifications, type OperationRecord } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import { activeNamespace, openedSession, switchSession } from "../../src/session/session"
-import { testCore, testPage } from "./page"
-import { listsEnding, operationText } from "../../src/features/operations/operationEntries"
+import { activeNamespace, switchSession } from "../../src/session/session"
+import { testCore, testPage, openedTestSession } from "./page"
+import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
+import { notificationText } from "../../src/ui/shell/notificationText"
 
 /** A `local` operation this page runs, as a flow's `runOperation` holds it; resolves to its end. */
 export async function startTabBoundOperation(
@@ -44,12 +45,12 @@ export function operationEntry(record: OperationRecord) {
     new Map(),
     0,
   )
-  return entry ? { ...entry, ...operationText(record) } : null
+  return entry ? { ...entry, ...notificationText({ about: { kind: "operation", record } }) } : null
 }
 
 /** The open session, opening the page's session if none is. */
 export const testSession = () =>
-  openedSession.get() ??
+  openedTestSession() ??
   switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 
 /** The open session's operations store. */

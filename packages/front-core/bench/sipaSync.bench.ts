@@ -37,7 +37,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const LATENCY_MS = Number(process.env.SIPA_BENCH_LATENCY_MS ?? 200)
@@ -59,11 +59,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { computeStealthRecipientHash } from "@obsidion/sdk"
-import { openDatabase, type Database } from "../src/engine/database"
-import { memoryBackend } from "../src/engine/memoryBackend"
-import { createSipaDeposits, type SipaDeposits } from "../src/engine/sipaDeposits"
+import { openDatabase, type Database } from "../src/engine/store/database"
+import { memoryBackend } from "../src/engine/store/memoryBackend"
+import { createSipaDeposits, type SipaDeposits } from "../src/engine/deposits/sipaDeposits"
 import { computeAccountSIPAAddress } from "../src/core/services/deposits/sipa/sipaAddress"
 import { deriveSelfSipaKey, deriveStealthKey } from "../src/oxide/oxideAccountKeys"
 import { createResolverWindow, SELF_SLOTS } from "../src/oxide/resolverPayments"

@@ -2,9 +2,9 @@
  * Storage migration: the withdraw funnel phases older builds reported, kept in one blob. Remove when
  * no supported build older than the one that writes `acct/withdrawFunnel` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import type { FunnelMark } from "../engine/withdrawFunnel"
+import type { FunnelMark } from "../engine/withdrawals/withdrawFunnel"
 import { carryRecordBlob } from "./recordBlob"
 
 export const WITHDRAW_FUNNEL_KEY = "analytics.withdrawFunnel"

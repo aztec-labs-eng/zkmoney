@@ -3,16 +3,17 @@ import { createRoot } from "react-dom/client"
 import "../../../design-system/fonts/fonts.css"
 import "../../../design-system/src/styles/styles.css"
 import "../../../design-system/src/styles/cards-modals.css"
-import "../../src/ui/shell.css"
-import { ScannerModal } from "../../src/features/scan/ScannerModal"
-import type { ScanResult } from "../../src/features/scan/scanPayload"
+import "../../src/ui/shell/shell.css"
+import { ScannerModal } from "../../src/ui/scan/ScannerModal"
+import { createDialogLayers, DialogLayersContext } from "../../src/ui/parts/dialogLayers"
+import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 const events: Array<{ type: string; text?: string }> = []
 
 /** The isolated parent only records handoffs. Production payload classification has its own tests. */
 async function resolveFixturePayload(text: string): Promise<ScanResult> {
   events.push({ type: "resolve", text })
-  if (text === "invalid") return { kind: "error", message: "This connect code is invalid. Try another code." }
+  if (text === "invalid") return { kind: "error", code: "connectInvalid" }
   return { kind: "destination", destination: { to: "/contacts", state: { searchTag: "alice" } } }
 }
 
@@ -37,4 +38,6 @@ function Harness() {
 }
 
 Object.assign(window, { __scannerSurfaceEvents: events })
-createRoot(document.getElementById("root")!).render(<Harness />)
+createRoot(document.getElementById("root")!).render(
+  <DialogLayersContext.Provider value={createDialogLayers()}><Harness /></DialogLayersContext.Provider>,
+)

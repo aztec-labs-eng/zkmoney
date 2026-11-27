@@ -6,18 +6,21 @@ import path from "node:path"
 import { chromium, type Browser } from "@playwright/test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { GradientQrCard } from "../../src/ui/GradientQrCard"
-import { decodeQrImage } from "../../src/features/scan/decodeQrImage"
-import { walletQrCorpus } from "../fixtures/scanPayloads"
+import { GradientQrCard } from "../../src/ui/parts/GradientQrCard"
+import { decodeQrImage } from "../../src/platform/scan/decodeQrImage"
+import { walletQrCorpus } from "../../../wallet-features/test/fixtures/scanPayloads"
 
 const corpus = await walletQrCorpus()
-const css = readFileSync(new URL("../../src/ui/shell.css", import.meta.url), "utf8")
+const css = readFileSync(new URL("../../src/ui/shell/shell.css", import.meta.url), "utf8")
 const output = mkdtempSync(path.join(tmpdir(), "ult-785-qr-cards-"))
 const evidence: object[] = []
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex")
-const decoderSources = Object.fromEntries(["decodeQrImage.ts", "qrFrame.ts"].map((file) => [
-  file, sha256(readFileSync(new URL(`../../src/features/scan/${file}`, import.meta.url))),
-]))
+const decoderSources = Object.fromEntries(
+  ["decodeQrImage.ts", "qrFrame.ts"].map((file) => [
+    file,
+    sha256(readFileSync(new URL(`../../src/platform/scan/${file}`, import.meta.url))),
+  ]),
+)
 
 describe("wallet share cards read by the scanner decoder", () => {
   let browser: Browser
@@ -26,7 +29,10 @@ describe("wallet share cards read by the scanner decoder", () => {
   })
   afterAll(async () => {
     await browser?.close()
-    writeFileSync(path.join(output, "report.json"), JSON.stringify({ decoderSources, cssSha256: sha256(css), evidence }, null, 2))
+    writeFileSync(
+      path.join(output, "report.json"),
+      JSON.stringify({ decoderSources, cssSha256: sha256(css), evidence }, null, 2),
+    )
     console.info(`QR card evidence: ${output}`)
   })
   for (const [width, height] of [

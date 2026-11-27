@@ -3,9 +3,9 @@
 import type { TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { moveRotation, type RotationFlowDeps } from "../../../src/core/rotation/backupRotationFlow"
-import { createBackupRotations } from "../../../src/engine/backupRotations"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { createBackupRotations } from "../../../src/engine/backup/backupRotations"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
 
 const DAI = 10n ** 18n

@@ -6,7 +6,7 @@ import {
   type PublicClient,
 } from "viem"
 import { normalize } from "viem/ens"
-import type { QueryEntry, QueryFactory } from "../../engine/query"
+import type { QueryEntry, QueryFactory } from "../../engine/runtime/query"
 
 /** A client on the L1 whose ENS names the lookups resolve. */
 export type EnsClient = Pick<PublicClient, "getEnsName" | "getEnsAddress">
@@ -62,8 +62,7 @@ export function ensNameOf(text: string): string | undefined {
 }
 
 /** Universal Resolver reverts that mean the name has no address, not that the lookup failed. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const NO_ADDRESS = new Set([
+const NO_ADDRESS: ReadonlySet<string> = new Set([
   "ResolverNotFound",
   "ResolverNotContract",
   "UnsupportedResolverProfile",

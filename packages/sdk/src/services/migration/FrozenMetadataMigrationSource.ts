@@ -1,12 +1,12 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { TxHash, TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
+import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import type {
   FrozenMigrationFundingBatch,
   FrozenRefundKind,
@@ -824,6 +824,14 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // The subsidy's floor read now: its owner can raise it.
     await o.runtime.minimumMigratedAmount?.({ fresh: true })
     const minimumAmount = await this.batchMinimum()
+    // An unsent batch planned for other deployments is planned again for these.
+    for (let index = 0; ; index++) {
+      const id = `remaining-${index}`
+      const batch = await o.batches.get(id)
+      if (!batch) break
+      if (!batch.abandoned && !batch.broadcastTx && batch.binding !== this.identity)
+        await o.batches.set(id, { ...batch, abandoned: true })
+    }
     // An unsent batch whose selection lost an id, or that is not on the current route, or that is
     // below the subsidy's floor now, is planned again. A sent batch stays: its refund is valid on
     // chain.

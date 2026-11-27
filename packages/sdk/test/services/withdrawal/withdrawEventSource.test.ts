@@ -5,7 +5,8 @@ import { getAddress, type Address } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
@@ -91,6 +92,48 @@ describe("readRecoveredWithdrawals", () => {
       },
     ])
   })
+
+  it.each([
+    { route: "USDC" as const, minOut: 5_000_000n, daiForGas: 0n },
+    { route: "DAI" as const, minOut: 0n, daiForGas: 5n * 10n ** 18n },
+  ])(
+    "rebuilds a $route payout's minimum, gas share and the nonce its memo names",
+    async (terms) => {
+      const recipient = EthAddress.fromNumber(0xa3)
+      const [burn] = recovered.withdrawals
+      const nonce = `0x${"9b".repeat(32)}` as const
+      const payout = {
+        ...terms,
+        recovery: { account: getAddress(recipient.toString()), salt: new Fr(3n) },
+        nonce,
+      }
+      const sent = {
+        withdrawals: [
+          {
+            ...burn!,
+            finalizationData: {
+              ...burn!.finalizationData,
+              userPayload: stablecoinUserPayload(recipient, payout),
+            },
+            memo: encodeWithdrawalMemo({ stablecoin: { nonce } }),
+          },
+        ],
+        failures: [],
+      } as unknown as typeof recovered
+      const executor = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
+      const { withdrawals } = await readRecoveredWithdrawals(sent, {
+        node,
+        portal: PORTAL,
+        readExecutor: async () => executor,
+      })
+      expect(withdrawals[0]?.stablecoin).toEqual({
+        output: terms.route,
+        minOut: terms.minOut,
+        daiForGas: terms.daiForGas,
+        nonce,
+      })
+    },
+  )
 
   it("leaves a vault move's burn to the moves engine, without reading its executor", async () => {
     const [burn] = recovered.withdrawals

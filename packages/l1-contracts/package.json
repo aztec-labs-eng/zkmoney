@@ -1,0 +1,49 @@
+{
+  "name": "@obsidion/l1-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "zk.money's L1 contracts: the Solidity that moved from Oxide's periphery, built and tested with Foundry, and the TypeScript that deploys and calls it, with Oxide's L1 operation and executor codecs",
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "solidity/bootstrap.sh build && node scripts/gen_abis.mjs && rm -rf dist && tsc -b tsconfig.build.json",
+    "generate": "node scripts/gen_abis.mjs",
+    "check:forge": "solidity/bootstrap.sh check",
+    "test:forge": "solidity/bootstrap.sh test",
+    "compare-bytecode": "node scripts/compare-bytecode.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aztec-foundation/l1-artifacts": "6.0.0",
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/constants": "v6.0.0",
+    "@aztec-labs/ethereum": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@obsidion/core": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
+    "@oxide/oxide-lib": "workspace:*",
+    "viem": "2.57.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@account-abstraction/contracts": "0.8.0",
+    "@obsidion/lint-config": "workspace:*",
+    "@obsidion/oxide-build": "workspace:*",
+    "@openzeppelin/contracts": "5.6.1",
+    "@types/node": "^22.19.6",
+    "@uniswap/universal-router": "2.1.0",
+    "@uniswap/v2-core": "1.0.1",
+    "@uniswap/v4-core": "1.0.2",
+    "@uniswap/v4-periphery": "1.0.3",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}

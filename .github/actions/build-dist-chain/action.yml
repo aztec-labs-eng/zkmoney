@@ -2,12 +2,12 @@ name: Build the @obsidion package graph
 description: >-
   The SDK dependency closure (the vendored @oxide adapter and the e2e harness the sdk's sandbox
   tests import included), restored from cache or built on a miss. `scope: web` widens it to
-  config-client, passkey-web and front-core.
+  config-client, passkey-web, front-core and wallet-features.
 
 # One action for every job that needs this graph, so the path list and the key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
 # make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
-# build more than they need. `web` adds four paths (blank lines in a cache `path` are ignored) and
+# build more than they need. `web` adds five paths (blank lines in a cache `path` are ignored) and
 # selects its own key shape.
 #
 # Deliberately a cache rather than a producer job the consumers depend on: consumers already run
@@ -28,7 +28,7 @@ description: >-
 inputs:
   scope:
     description:
-      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web and front-core."
+      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web, front-core and wallet-features."
     default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
@@ -55,24 +55,27 @@ runs:
           packages/contracts/dist
           packages/sdk/dist
           packages/e2e-harness/dist
+          packages/l1-contracts/dist
+          packages/l1-contracts/src/abis
+          packages/app-client/dist
           vendor/oxide/l1-contracts/node_modules
           vendor/oxide/dist/l1_contracts
           vendor/oxide/yarn-project/l1-contracts/src/abis
           vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
-          vendor/oxide/yarn-project/resolver-lib/dest
           vendor/oxide/yarn-project/tee-enclave/dest
           vendor/oxide/yarn-project/l1-contracts/dest
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
-          vendor/oxide/yarn-project/experiments/dest
-          vendor/oxide/yarn-project/migration-lib/dest
+          vendor/oxide/yarn-project/telemetry/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
           vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
+          ${{ inputs.scope == 'web' && 'packages/wallet-features/dist' || '' }}
+          ${{ inputs.scope == 'web' && 'packages/migration-lib/dist' || '' }}
         # Two key shapes, not one templated string: the scopes cache different path sets, and a key
         # must name exactly the inputs that can change what its scope restores.
         key:
@@ -87,12 +90,20 @@ runs:
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
           'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
+          'packages/l1-contracts/src/**', 'packages/l1-contracts/scripts/**', 'packages/l1-contracts/solidity/**',
+          'packages/l1-contracts/package.json', 'packages/l1-contracts/tsconfig.json', 'packages/l1-contracts/tsconfig.build.json',
+          'packages/app-client/src/**',
+          'packages/app-client/package.json', 'packages/app-client/tsconfig.json', 'packages/app-client/tsconfig.build.json',
           'packages/sdk/src/**',
           'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/e2e-harness/src/**',
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
           'packages/front-core/src/**',
           'packages/front-core/package.json', 'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json',
+          'packages/wallet-features/src/**',
+          'packages/wallet-features/package.json', 'packages/wallet-features/tsconfig.json', 'packages/wallet-features/tsconfig.build.json',
+          'packages/migration-lib/src/**',
+          'packages/migration-lib/package.json', 'packages/migration-lib/tsconfig.json', 'packages/migration-lib/tsconfig.build.json',
           'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
           'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) ||
           format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
@@ -102,6 +113,10 @@ runs:
           'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
           'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
+          'packages/l1-contracts/src/**', 'packages/l1-contracts/scripts/**', 'packages/l1-contracts/solidity/**',
+          'packages/l1-contracts/package.json', 'packages/l1-contracts/tsconfig.json', 'packages/l1-contracts/tsconfig.build.json',
+          'packages/app-client/src/**',
+          'packages/app-client/package.json', 'packages/app-client/tsconfig.json', 'packages/app-client/tsconfig.build.json',
           'packages/sdk/src/**',
           'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/e2e-harness/src/**',

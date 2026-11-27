@@ -51,6 +51,7 @@ const OXIDE_CHAIN = {
   sipaFactory: "L1",
   sipaResolver: "L1",
   resolverProofVerifier: "L1",
+  resolverOperator: "L1",
   depositSIPAImplementation: "L1",
   registrationSIPAImplementation: "L1",
   forwardingTable: "L1",
@@ -59,6 +60,8 @@ const OXIDE_CHAIN = {
   withdrawalSubsidy: "L1",
   proverSubsidy: "L1",
   plainWithdrawalExecutor: "L1",
+  stablecoinWithdrawalExecutor: "L1",
+  stablecoinWithdrawalSubsidy: "L1",
   swapEscrowFactoryV2: "L1",
   skyEscrowFactory: "L1",
   acrossBridgeEscrowFactory: "L1",
@@ -158,4 +161,10 @@ async function addressGroups(
     { title: "Oxide deployment", rows: [...oxideRows, ...featureRows] },
     { title: "Aztec protocol", rows: nodeRows },
   ]
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    contractAddresses: ReturnType<typeof contractAddresses>
+  }
 }

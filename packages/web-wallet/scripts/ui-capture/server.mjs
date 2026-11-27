@@ -28,7 +28,10 @@ export async function startCaptureServer(port) {
     configFile: path.join(walletDir, "vite.config.ts"),
     envDir: false,
     mode: "ui-capture",
-    cacheDir: path.join(walletDir, "node_modules/.vite-ui-capture"),
+    // A cache per port, as servers that run at once share the checkout. A cold server renames its bundle over
+    // the cache's, and two bundles of the same dependencies can differ in a chunk's name: the server whose
+    // bundle was replaced then asks for a chunk that is gone, and its page never loads.
+    cacheDir: path.join(walletDir, `node_modules/.vite-ui-capture-${port}`),
     logLevel: "warn",
     // The entries start at the page's own, so the scan finds every dependency. Vite bundles them all again
     // for one it finds later, and reloads the page when that bundle differs.
@@ -42,6 +45,9 @@ export async function startCaptureServer(port) {
       configResolved(config) {
         // Browser interception is the first guard; remove Vite's service proxies as well.
         config.server.proxy = {}
+        // No hot updates: builds and other tests write to the checkout while a page is under test. Set here, as
+        // Vite's merge with the config file drops a null.
+        config.server.watch = null
       },
       configureServer(vite) {
         vite.middlewares.use((req, res, next) => {

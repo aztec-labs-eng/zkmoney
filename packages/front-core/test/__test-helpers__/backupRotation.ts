@@ -3,7 +3,7 @@ import {
   type BackupFunding,
   type BackupRotationRecord,
   type BackupRotationStored,
-} from "../../src/engine/backupRotations"
+} from "../../src/engine/backup/backupRotations"
 
 export const OWNER = "0xAbCdEf0000000000000000000000000000001234"
 export const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`

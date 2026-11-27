@@ -59,7 +59,7 @@ for (let i = 0; i < Number(count); i++) {
     row: {
       emailPaymentAction: "Pay To Email",
       flavor: "direct",
-      paylink: `https://paylink.zk.money/claim#${encodePaylinkInline(params)}`,
+      paylink: `https://wallet.zk.money/link#${encodePaylinkInline(params)}`,
       fallbackSecret: fallbackSecret.toString(),
       txHash: `0x${(i + 1).toString(16).padStart(64, "0")}`,
     },

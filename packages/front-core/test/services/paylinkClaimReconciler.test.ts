@@ -5,10 +5,10 @@ import {
   sweepLinks,
   type CheckSpent,
 } from "../../src/core/services/paylink/PaylinkClaimReconciler"
-import type { Transfers } from "../../src/engine/transfers"
-import { createOperations, type Operations } from "../../src/engine/operations"
+import type { Transfers } from "../../src/engine/transfers/transfers"
+import { createOperations, type Operations } from "../../src/engine/operations/operations"
 import { seededActivity } from "../utils/transferFixture"
-import { loadRecords } from "../../src/engine/persistentStore"
+import { loadRecords } from "../../src/engine/store/persistentStore"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
 const NET = "0xnet"

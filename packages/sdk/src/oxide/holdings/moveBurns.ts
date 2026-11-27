@@ -5,8 +5,8 @@
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { PortalDepositAdapterAbi } from "@oxide/l1-contracts/artifacts.js"
-import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import { PortalDepositAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import type {
   RecoveredWithdrawal,

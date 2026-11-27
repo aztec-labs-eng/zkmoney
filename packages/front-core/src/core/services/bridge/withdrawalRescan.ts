@@ -11,14 +11,14 @@
 
 import { formatUnits, type Hash, type Hex } from "viem"
 import type { Holding } from "@obsidion/core/oxide"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
   type ScannedWithdrawEvent,
   type WithdrawEventSource,
 } from "@obsidion/sdk"
-import { syncCatchUp } from "../../../engine/catchUp"
-import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals"
+import { syncCatchUp } from "../../../engine/store/catchUp"
+import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import type { OnNetwork } from "../../../types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
@@ -116,7 +116,7 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
-  const { swap, sky, bridge } = event
+  const { swap, sky, bridge, stablecoin } = event
   return {
     localId: newWithdrawalLocalId((deps.now ?? Date.now)()),
     networkId: deps.networkId,
@@ -167,6 +167,16 @@ function rebuiltRecord(
             nonce: bridge.nonce,
             recoveryCommitment: bridge.recoveryCommitment,
             relayerTip: bridge.relayerTip.toString(),
+          },
+        }
+      : {}),
+    ...(stablecoin
+      ? {
+          stablecoinPayout: {
+            output: stablecoin.output,
+            minOut: stablecoin.minOut.toString(),
+            ...(stablecoin.daiForGas > 0n ? { daiForGas: stablecoin.daiForGas.toString() } : {}),
+            nonce: stablecoin.nonce,
           },
         }
       : {}),

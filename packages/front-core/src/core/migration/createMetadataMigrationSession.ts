@@ -1,6 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Network } from "@obsidion/core/constants"
 import {
   MetadataMigrationService,
   readBridgeDestination,
@@ -8,7 +7,6 @@ import {
   readNameClaimLog,
   accountRecordState as readAccountRecordState,
   SipaSelfResolver,
-  resolverSelectionPolicy,
   selectManifestResolverOperator,
   type ContractService,
   type ObsidionAccount,
@@ -19,7 +17,8 @@ import {
   type MetadataMigrationSource,
   type RefundChallengeSigner,
 } from "@obsidion/sdk"
-import { OxidePortalContract, type R1PublicKeyArg } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import type { R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
 import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"
@@ -29,7 +28,11 @@ import {
 } from "../../oxide/metadataMigrationBinding"
 import type { DeploymentScans } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
-import { claimedSweepsTotal, directDepositKey, type SipaDeposits } from "../../engine/sipaDeposits"
+import {
+  claimedSweepsTotal,
+  directDepositKey,
+  type SipaDeposits,
+} from "../../engine/deposits/sipaDeposits"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import type { MetadataMigrationSteps } from "./metadataMigrationFlow"
 import { MigrationFundingStore } from "./MigrationFundingStore"
@@ -52,7 +55,6 @@ export interface MetadataMigrationSessionOptions {
   metadataCurrent?: OxideEnvTuple
   /** A preceding queued source establishes registration before this source sends. */
   recoveryOnly?: boolean
-  network: Network
   secretKey: Fr
   client: PublicClient
   scans: DeploymentScans
@@ -148,6 +150,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         String(metadataCurrent[field as keyof OxideEnvTuple]).toLowerCase(),
     )
   )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Migration asset and registration must use the same destination deployment")
   const depositDestination = separateAsset
     ? {
@@ -162,8 +165,8 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const records = await o.scans.operatorRecords(destination.metadataRegistry, o.current).read()
   const resolver = selectManifestResolverOperator(records, {
     forwardingTable: destination.forwardingTable,
+    resolverOperator: o.current.resolverOperator,
     resolverGatewayUrl: o.current.resolverGatewayUrl,
-    ...resolverSelectionPolicy(o.network),
   })
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
   const owner = await accountOwner(o)
@@ -242,6 +245,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!claim) throw new Error("No existing name claim is available for migration")
       return {
         kind: "nameClaim",
