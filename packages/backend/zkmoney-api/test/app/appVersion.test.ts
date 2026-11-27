@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { projectPasskeyCeremony } from "../../src/routes/events.js"
+import { forwardedAppVersion, projectPasskeyCeremony } from "../../src/routes/events.js"
 
 const sha = "0123456789abcdef0123456789abcdef01234567"
 const valid = [
@@ -56,5 +56,21 @@ describe("app version grammar", () => {
 
   it("rejects other versions, including the campaign's 1", () => {
     for (const version of [...invalid, "1"]) expect(walletVersion(version)).toBeNull()
+  })
+})
+
+describe("forwarded app version", () => {
+  it("forwards dev, the campaign's 1 and any release, without its build number", () => {
+    expect(forwardedAppVersion("dev")).toBe("dev")
+    expect(forwardedAppVersion("1")).toBe("1")
+    expect(forwardedAppVersion("0.0.1")).toBe("0.0.1")
+    expect(forwardedAppVersion("0.0.1+202611271002")).toBe("0.0.1")
+    expect(forwardedAppVersion("2.10.3+29409840")).toBe("2.10.3")
+    expect(forwardedAppVersion("1.4.0-rc.2+7")).toBe("1.4.0-rc.2")
+  })
+
+  it("drops a SHA, a digit blob and any other shape", () => {
+    for (const version of [...invalid, sha, "2", "12345678901234567890", "1.2.3.4", undefined])
+      expect(forwardedAppVersion(version)).toBeUndefined()
   })
 })

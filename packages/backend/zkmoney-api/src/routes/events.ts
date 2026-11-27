@@ -912,8 +912,8 @@ export function sanitizeForwardedProps(
 }
 
 // Envelope grammars. The analytics id is a crypto.randomUUID() — anything else (including a 0x
-// address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
-// the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
+// address, which is hex too) forwards as "anonymous". The app version forwards only when it has a
+// declared version's shape (FORWARDED_APP_VERSION); platform is the closed client set.
 export const FORWARDED_DISTINCT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** The mobile app's wallet page, on each phone platform. */
@@ -932,20 +932,21 @@ export function forwardedDistinctId(sessionId: string | undefined): string {
 }
 
 /**
- * Exact allowlist of exported build identities (shared with the paylink forwarder): the values
- * our clients actually declare. Any other value — including the baked 40-hex commit SHA — drops:
- * shape rules can't tell a SHA from an unprefixed address, and even a truncated pass-through is a
- * chunked-exfiltration channel (five 8-hex events reassemble an address under one analytics id).
- * Build identity for deployed SHAs lives in Postgres only. The mobile app declares its release
- * with its build number as build metadata (`0.0.1+202611271002`): the build number stays in
- * Postgres, and the release forwards when it is listed here. Extend this set when a client ships a
- * new declared version.
+ * Exported build identities (shared with the paylink forwarder): `dev`, the campaign's `1`, and a
+ * semver release such as the mobile app's `0.0.1`, so a new release needs no change here. Any
+ * other value, including the baked 40-hex commit SHA, drops: shape rules can't tell a SHA from an
+ * unprefixed address, and a hex pass-through, even truncated, is a chunked-exfiltration channel
+ * (five 8-hex events reassemble an address under one analytics id). A release is three numbers of
+ * at most four digits: no address or SHA fits that shape, and it carries no more than one forwarded
+ * int prop can (FORWARDED_INT_MAX). Build identity for deployed SHAs lives in Postgres only. The mobile app declares its release with its build number as build metadata
+ * (`0.0.1+202611271002`): the release forwards, and the build number stays in Postgres.
  */
-export const FORWARDED_APP_VERSIONS: ReadonlySet<string> = new Set(["dev", "1", "0.0.1"])
+export const FORWARDED_APP_VERSION =
+  /^(?:dev|1|(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?)(?:\+\d{1,16})?)$/
 
 export function forwardedAppVersion(appVersion: string | undefined): string | undefined {
-  const declared = appVersion?.replace(/\+\d{1,16}$/, "")
-  return declared && FORWARDED_APP_VERSIONS.has(declared) ? declared : undefined
+  const match = appVersion?.match(FORWARDED_APP_VERSION)
+  return match ? match[1] ?? match[0] : undefined
 }
 
 export function forwardedEnvelope(

@@ -1403,7 +1403,7 @@ describe("POST /events", () => {
         name: "a wallet release version",
         body: { platform: "web", session_id: sid, app_version: "1.4.0-rc.2" },
         stored: [sid, "web", "1.4.0-rc.2"],
-        forwarded: { platform: "web" },
+        forwarded: { platform: "web", app_version: "1.4.0-rc.2" },
       },
       {
         name: "a wallet dev build",

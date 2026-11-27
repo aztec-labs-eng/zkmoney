@@ -487,7 +487,7 @@ describe("forwardPasskeyEvents", () => {
     table = [
       row({ ...wallet, platform: "ios", app_version: "0.0.1+202611271002" }),
       row({ ...wallet, platform: "android", app_version: "0.0.1+29409840" }),
-      // A release the allowlist does not name leaves no version.
+      // A later release forwards too, with no change to the server.
       row({ ...wallet, platform: "ios", app_version: "0.0.2+202612011200" }),
       // The signup front's version stays behind, dev included.
       row({ ...wallet, platform: "web-signup", app_version: "dev" }),
@@ -502,12 +502,12 @@ describe("forwardPasskeyEvents", () => {
       expect.arrayContaining([
         { platform: "ios", app_version: "0.0.1", ...flags },
         { platform: "android", app_version: "0.0.1", ...flags },
-        { platform: "ios", ...flags },
+        { platform: "ios", app_version: "0.0.2", ...flags },
         { platform: "web-signup", ...flags },
         { ...flags },
       ]),
     )
-    expect(JSON.stringify(posts())).not.toMatch(/202611271002|29409840/)
+    expect(JSON.stringify(posts())).not.toMatch(/202611271002|29409840|202612011200/)
   })
 
   it("stops after a day of hours per run and resumes from the cursor", async () => {
