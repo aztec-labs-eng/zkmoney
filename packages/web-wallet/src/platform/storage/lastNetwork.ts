@@ -8,7 +8,7 @@ export function lastNetwork(saved: string | null): number | undefined {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
-/** A pick that cannot be saved is logged; the flow then opens on its default next time. */
+/** A pick that cannot be saved is logged, and the pick saved before it stays. */
 export const rememberNetwork = (
   db: Database,
   key: "lastDepositNetwork" | "lastWithdrawNetwork",

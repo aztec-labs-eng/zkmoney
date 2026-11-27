@@ -21,6 +21,7 @@ import { lastNetwork } from "../../../platform/storage/lastNetwork"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { firstWithdrawNetwork } from "@obsidion/wallet-features/withdraw/firstWithdrawNetwork"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
@@ -174,9 +175,11 @@ export function WithdrawMethodScreen({
     ...routes.map(({ chain }) => chain),
   ]
   const routesKnown = tuple === null || routesRead.status !== "pending"
-  const lastWithdrawNetwork = lastNetwork(useStore(device).lastWithdrawNetwork)
-  // The bridge entry opens on the network last picked to withdraw to, else on Ethereum.
-  const bridgeStart = withdrawChains.find((chain) => chain.chainId === lastWithdrawNetwork)?.chainId
+  const bridgeStart = firstWithdrawNetwork({
+    networks: withdrawChains,
+    l1ChainId: config.l1ChainId,
+    lastNetwork: lastNetwork(useStore(device).lastWithdrawNetwork),
+  })
   const location = useLocation()
   const navigate = useNavigate()
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
