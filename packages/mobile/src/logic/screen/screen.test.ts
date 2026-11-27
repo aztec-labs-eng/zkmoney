@@ -4,7 +4,7 @@ import { screenFor, type AppScreen } from "./screen.ts"
 import type { WalletState } from "../engineClient/engineClient.ts"
 
 const page = {
-  protocol: 6,
+  protocol: 7,
   build: "b",
   network: "sandbox",
   threads: true,

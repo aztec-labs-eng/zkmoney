@@ -1,5 +1,5 @@
 // The account's activity: the Session's feed, in the web wallet's words for each row.
-import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
+import type { Network } from "@obsidion/core/constants"
 import {
   derived,
   fulfillingReceive,
@@ -27,6 +27,7 @@ import {
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
+import { recordDecimals } from "./deposits"
 
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
@@ -145,11 +146,7 @@ export function activityItems(
       }
       case "deposit": {
         const { record } = item
-        // A record that swaps into its row token holds that token's amounts; a past payment its own.
-        const decimals = record.rowToken
-          ? DEFAULT_DECIMALS
-          : record.tokenDecimals ?? DEFAULT_DECIMALS
-        const row = depositRow(item, decimals)
+        const row = depositRow(item, recordDecimals(record))
         return [
           {
             ...base,

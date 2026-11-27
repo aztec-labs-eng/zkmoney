@@ -30,6 +30,7 @@ function session() {
       paymentRun: paymentRun.readonly,
       activity: memoryStore({ items: [], complete: true }).readonly,
       contacts: memoryStore({ all: [], recent: [], complete: true }).readonly,
+      deposits: memoryStore({ records: [], loaded: true, failed: false }).readonly,
     },
     actions: {
       send: async () => ({ txHash: "0x1" }),
