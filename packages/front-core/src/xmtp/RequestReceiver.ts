@@ -6,6 +6,7 @@
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
  */
 
+import { bestEffortSync } from "@obsidion/core/errors"
 import { plainText } from "@obsidion/core/text"
 import type { TokenTransaction } from "../types/transactions.js"
 import { hasAddress } from "./tagForwardResolver.js"
@@ -38,9 +39,11 @@ export function fulfillmentSatisfiesRequest(
   }
   // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
   // scaled by the sender's wire-asserted decimals, so it must never decide fulfillment on its own —
-  // a payer asserting decimals:0 would let dust satisfy the request.
-  if (request.amountAtomic != null && tx.amountAtomic != null)
-    return BigInt(tx.amountAtomic) >= BigInt(request.amountAtomic)
+  // a payer asserting decimals:0 would let dust satisfy the request. An amount that doesn't parse
+  // satisfies nothing.
+  const owed = request.amountAtomic
+  const paid = tx.amountAtomic
+  if (owed != null && paid != null) return bestEffortSync(() => BigInt(paid) >= BigInt(owed), false)
   const requested =
     request.amountAtomic != null && request.tokenDecimals != null
       ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
