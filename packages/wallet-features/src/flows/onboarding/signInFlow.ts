@@ -121,8 +121,13 @@ export const signInIo = (
 
 export type SignInIo = ReturnType<typeof signInIo>
 
-/** What L1 says of a tag, and whether a tag with no account names a reserved signup. */
-type TagRead = { found: Awaited<ReturnType<SignInIo["lookup"]>>; reserved: boolean }
+/**
+ * What the field learns of a tag: that the list shows it, or what L1 says of it and whether a tag
+ * with no account names a reserved signup.
+ */
+type TagRead =
+  | { kind: "listed" }
+  | { kind: "read"; found: Awaited<ReturnType<SignInIo["lookup"]>>; reserved: boolean }
 
 export interface SignInDeps {
   /** The session the screen opened under: its auth is the front's sign-in auth service. */
@@ -211,7 +216,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   let chooseAll = false
   /** The arrival handle seeds the field once per arrival; Back returns to a blank field. */
   let seeded = false
-  /** The tag the field reads once it holds: none while the field is empty, invalid or listed. */
+  /** The tag the field reads once it holds: none while the field is empty or invalid. */
   const tagKey = memoryStore<string | undefined>(undefined)
   /** A listed tag the user asked to read anyway, until the field changes. */
   let unlisted: string | undefined
@@ -280,22 +285,31 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     return latest().gate.gate(options)
   }
 
-  /** Each tag's read, read afresh each time the field asks. */
-  const tagReads = session.page.query<[string], TagRead>("signInTag", {
-    load: async (tag) => {
+  /**
+   * Each tag's read, read afresh each time the field asks. A tag the list shows answers that it is
+   * listed, and L1 reads nothing.
+   */
+  const tagReads = session.page.query<[string, boolean], TagRead>("signInTag", {
+    load: async (tag, listed) => {
+      if (listed) return { kind: "listed" }
       const found = await io.lookup(tag, { page: session.page, resolveTag: resolveSignInTag })
-      if (found.kind !== "notFound") return { found, reserved: false }
+      if (found.kind !== "notFound") return { kind: "read", found, reserved: false }
       const { status } = await io.probeName(session.page, tag)
-      return { found, reserved: status === "reserved" || status === "blocked-reserved" }
+      return {
+        kind: "read",
+        found,
+        reserved: status === "reserved" || status === "blocked-reserved",
+      }
     },
     stale: 0,
   })
-  /** The typed tag's read, once it holds: the field shows the tag as resolving while it reads. */
+  /** The typed tag's read, once it holds: the field shows the tag as resolving while L1 reads it. */
   const tagAnswer = lookup(
     tagKey,
     (tag) => {
-      dispatch({ type: "resolving", on: true })
-      return tagReads(tag)
+      const shown = listed(tag)
+      if (!shown) dispatch({ type: "resolving", on: true })
+      return tagReads(tag, shown)
     },
     { delayMs: RESOLVE_DEBOUNCE_MS },
   )
@@ -704,6 +718,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       return dispatch({ type: "field", notice: { kind: "lookupFailed", tag } })
     }
     if (answer.status !== "answered") return
+    if (answer.value.kind === "listed")
+      return dispatch({ type: "field", notice: { kind: "listed", tag } })
     const { found, reserved } = answer.value
     if (found.kind === "resolved") {
       const resolved: AccountFound = {
@@ -725,15 +741,11 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     dispatch({ type: "field", notice: { kind: reserved ? "reserved" : "notFound", tag } })
   }
 
-  /** A tag the list shows is that row's sign-in: it is never read, unless the user asks. */
+  /** A tag the list shows is that row's sign-in: L1 never reads it, unless the user asks. */
   const listed = (tag: string) => tag !== unlisted && candidates().some((c) => c.usertag === tag)
 
-  /** Read `tag` now. A listed tag names its row instead. */
+  /** Read `tag` now. A listed tag names its row. */
   const resolve = (tag: string) => {
-    if (listed(tag)) {
-      dropResolve()
-      return dispatch({ type: "field", notice: { kind: "listed", tag } })
-    }
     tagKey.set(tag)
     tagAnswer.retry()
   }
@@ -873,7 +885,6 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       closeRow()
       const tag = normalizeTag(value)
       if (!tag) return
-      if (listed(tag)) return dispatch({ type: "field", notice: { kind: "listed", tag } })
       tagKey.set(tag)
     },
     // A blur runs a pending read at once, and reads a tag nothing has answered yet — never one that
