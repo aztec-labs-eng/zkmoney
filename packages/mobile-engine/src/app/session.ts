@@ -10,6 +10,8 @@ import {
   balanceScope,
   bestEffort,
   broadcastState,
+  chainClock,
+  createClaims,
   derived,
   fixed,
   keyedService,
@@ -34,6 +36,7 @@ import {
   UpgradeActivity,
   withFeePayer,
   type BalanceEntry,
+  type Claims,
   type DepositTokensConfig,
   type FeePayerEntry,
   type Page,
@@ -74,7 +77,10 @@ import {
 } from "@obsidion/wallet-features/flows/feedSources"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
-import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import type {
+  PaylinkSession,
+  PendingDepositsDevice,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
   normalizePubkeyHex,
@@ -105,6 +111,11 @@ declare module "@obsidion/front-core/headless" {
     confirmTag: RegistrationParts["confirmTag"]
     registrationAsk: RegistrationParts["registrationAsk"]
     owedRegistration: RegistrationParts["owedRegistration"]
+    /** The page's claims of paylinks, which a claim flow reads (`src/app/linkClaim.ts`). */
+    claims: Claims
+    // A paylink's claim names it for a claim that funds a registration, which the page never makes.
+    holdBroadcast: PaylinkSession["holdBroadcast"]
+    registrationFront: RegistrationParts["registrationFront"]
   }
 }
 
@@ -132,9 +143,14 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
- * `deposits` names and orders the tokens a deposit address takes, as the profile lists them.
+ * `deposits` names and orders the tokens a deposit address takes, as the profile lists them, and
+ * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  */
-export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "assets" | "portals">) {
+export function mobilePage(
+  page: Page,
+  deposits: Pick<DepositTokensConfig, "assets" | "portals">,
+  profileRollupVersion: string,
+) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
     {},
@@ -158,9 +174,19 @@ export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "asse
   return {
     ...page,
     // The page holds no Savings and reads no retired rollup.
-    config: { ...config, ...deposits, holdings: undefined, sourceRollups: undefined },
+    config: {
+      ...config,
+      ...deposits,
+      holdings: undefined,
+      sourceRollups: undefined,
+      profileRollupVersion,
+    },
     chain: {
       ...page.chain,
+      // The page withdraws nothing to Ethereum, and a paylink's claim stays on the rollup.
+      withdrawalExecutorAt: refuse("withdrawal executor"),
+      teeSignerOfToken: refuse("withdrawal TEE signer"),
+      acrossEscrowFactory: refuse("bridge-out escrow"),
       holdings: reads.holdings,
       savingsPrices: reads.savingsPrices,
       withdrawalRails: () => noRails(),
@@ -172,6 +198,8 @@ export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "asse
     tokenServices: pageTokenServices(wallet),
     // The app redeems no paylink ticket at sign-up.
     preparedTicket: absent<PreparedTicket>("paylink ticket"),
+    /** The chain's seconds, which place a paylink's claim window. */
+    chainClock: chainClock(query, wallet, now),
     fpcRefuel: pageFpcRefuel(wallet, {
       publicClient: page.chain.l1Client,
       threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
@@ -429,6 +457,9 @@ const mobileFront =
         subscriptionChecks,
         device: NO_DEVICE,
         requests,
+        claims: createClaims(),
+        // A paylink's claim here never funds a registration, so it holds no registration broadcast.
+        holdBroadcast: refuse("registration broadcast"),
         reads,
         feedBase: base,
         homeRows,

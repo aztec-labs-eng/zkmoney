@@ -30,8 +30,6 @@ export const copy = {
   },
   missing: {
     title: "Not in the app yet",
-    paylink:
-      "Claiming a paylink isn't in the app yet. Open the link in a browser to claim it on zk.money.",
     request:
       "Paying a request isn't in the app yet. Open the link in a browser to pay it on zk.money.",
     connect:

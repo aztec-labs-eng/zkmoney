@@ -143,6 +143,7 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
         ),
     }),
     navigation: absent("navigation"),
+    // The page is the app's one tab, and a paylink's claim keeps its reads in the tab's stash.
     storage: absent("storage", { tabStash: pageStash() }),
     generations: absent("generations"),
     sourceChainOpener: () => refuse("sourceChainOpener"),
