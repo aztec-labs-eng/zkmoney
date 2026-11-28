@@ -249,7 +249,7 @@ export function SidebarLayout({
       const opener = captureOpener(event?.currentTarget)
       setOpen(false)
       setNotificationsOpen(false)
-      openScanShare("scan", opener)
+      openScanShare(opener)
     },
     [scannerAvailable, setNotificationsOpen, openScanShare],
   )
@@ -530,7 +530,7 @@ export function SidebarLayout({
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
-        {scanShare.session?.surface === "scan" && (
+        {scanShare.session && (
           <ScannerModal
             key={scanShare.session.id}
             onClose={() => scanShare.close(scanShare.session!.id)}
