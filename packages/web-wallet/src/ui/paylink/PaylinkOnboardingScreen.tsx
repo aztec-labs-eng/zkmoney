@@ -5,7 +5,7 @@ import {
 } from "../onboarding/OnboardingScreen/OnboardingScreen"
 import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { usePaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { useSession } from "../../session/session"
+import { useSession, useSessionKey } from "../../session/session"
 import { Opened } from "../parts/useScreenFlow"
 
 /**
@@ -26,13 +26,12 @@ export function PaylinkOnboardingScreen(props: Omit<OnboardingScreenProps, "payl
  */
 export function ClaimRoute() {
   const session = useSession()
+  const sessionKey = useSessionKey()
   const [ticketFunded] = useState(() => pendingTicketRegistration(session))
   return (
     <>
       {ticketFunded ? <PaylinkOnboardingScreen /> : <OnboardingScreen />}
-      {ticketFunded && (
-        <Opened key={session.namespace.prefix} fire={() => session.assetsWanted.set(true)} />
-      )}
+      {ticketFunded && <Opened key={sessionKey} fire={() => session.assetsWanted.set(true)} />}
     </>
   )
 }

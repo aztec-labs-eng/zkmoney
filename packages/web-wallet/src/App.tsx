@@ -59,7 +59,7 @@ import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
-import { useSession } from "./session/session"
+import { useSession, useSessionKey } from "./session/session"
 import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
@@ -166,13 +166,14 @@ export function BootHold() {
  * They wait for the boot: before the contract service exists the TEE signer source has no oxide
  * client to load from.
  */
-function AssetGate() {
+export function AssetGate() {
   const ready = useBootReady()
-  const { assetsWanted, namespace } = useSession()
+  const { assetsWanted } = useSession()
+  const sessionKey = useSessionKey()
   return (
     <>
       <Outlet />
-      {ready && <Opened key={namespace.prefix} fire={() => assetsWanted.set(true)} />}
+      {ready && <Opened key={sessionKey} fire={() => assetsWanted.set(true)} />}
     </>
   )
 }

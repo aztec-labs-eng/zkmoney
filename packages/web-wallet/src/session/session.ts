@@ -19,7 +19,7 @@ import {
 } from "@obsidion/front-core"
 import { useSessionOf, useStore } from "@obsidion/front-core/react"
 import type { CommitSecretInput, ObsidionAccount } from "@obsidion/sdk"
-import { useContext } from "react"
+import { useContext, useState } from "react"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { CurrentSessionContext, type CurrentSession } from "./currentSession"
@@ -180,3 +180,11 @@ export const useOpenIdentity = (): ReadonlyStore<IdentityView> =>
 
 /** The open session; a view renders only once boot opens one. */
 export const useSession = (): Session => useSessionOf(useOpened())
+
+/** Changes with each new current Session, a replacement in the same namespace included. */
+export function useSessionKey(): number {
+  const session = useSession()
+  const [seen, setSeen] = useState({ session, count: 0 })
+  if (seen.session !== session) setSeen({ session, count: seen.count + 1 })
+  return seen.count
+}
