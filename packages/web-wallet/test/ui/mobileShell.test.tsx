@@ -91,13 +91,16 @@ const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
 }))
-vi.mock("../../src/ui/scan/ScannerModal", () => ({
-  ScannerModal: ({ onClose }: { onClose: () => void }) => (
-    <div role="dialog" aria-label="Scan QR code">
-      <button onClick={onClose}>Close scanner</button>
-    </div>
-  ),
-}))
+function scannerModalMock() {
+  return {
+    ScannerModal: ({ onClose }: { onClose: () => void }) => (
+      <div role="dialog" aria-label="Scan QR code">
+        <button onClick={onClose}>Close scanner</button>
+      </div>
+    ),
+  }
+}
+vi.mock("../../src/ui/scan/ScannerModal/ScannerModal", scannerModalMock) // debt-check-ignore: the base mocked the same component at ui/scan/ScannerModal.tsx, now in its folder
 vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../src/ui/contacts/TagSearchBar", () => ({
   TagSearchBar: ({

@@ -27,7 +27,7 @@ import { useTagPresentationPending } from "@obsidion/wallet-features/flows/regis
 import { useOpenSession, useSession } from "../../../session/session"
 import { getDesktopL1Bridge } from "../../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../../platform/storage/theme"
-import { ScannerModal } from "../../scan/ScannerModal"
+import { ScannerModal } from "../../scan/ScannerModal/ScannerModal"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"

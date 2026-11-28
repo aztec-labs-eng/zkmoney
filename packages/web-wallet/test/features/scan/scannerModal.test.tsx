@@ -5,7 +5,7 @@ import { uiRoot } from "../../support/uiRoot"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CameraState } from "../../../src/platform/scan/cameraSession"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
-import { ScannerModal, type ScannerModalProps } from "../../../src/ui/scan/ScannerModal"
+import { ScannerModal, type ScannerModalProps } from "../../../src/ui/scan/ScannerModal/ScannerModal"
 
 const fixture = vi.hoisted(() => ({
   state: { kind: "requesting" } as CameraState,
