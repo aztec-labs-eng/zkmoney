@@ -1,6 +1,10 @@
 // The paylink the app opened last, as the claim sheet reads it, and its claim (docs/mobile/README.md,
 // "Claiming a paylink"). The fragment stays in here: the view carries only what the reads found.
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  WALLET_TOKEN_SYMBOL,
+  tokenDecimalsForNetwork,
+  type Network,
+} from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
@@ -86,12 +90,12 @@ const toSecond = (ms: number) => Math.round(ms / 1000) * 1000
 export function linkClaimView(
   read: LinkRead,
   time: ChainTime | undefined,
-  network: string | undefined,
+  network: Network | undefined,
   signedIn: boolean,
 ): LinkClaim {
   const link = read.link && withExpiry(read.link, time?.seconds)
   const wait = link && time && claimWaitSeconds(link.claimableFrom, time.seconds)
-  const decimals = network === undefined ? undefined : tokenDecimalsForNetwork(network as never)
+  const decimals = network === undefined ? undefined : tokenDecimalsForNetwork(network)
   const until = link?.claimableUntil
   return {
     id: read.held.id,
