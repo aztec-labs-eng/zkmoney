@@ -114,7 +114,7 @@ export function SwapExitModal({
   const { l1TxUrl } = l1Links({ config, demo })
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(session.page)
   const swap = move ? undefined : record
   const moved = move?.record
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.

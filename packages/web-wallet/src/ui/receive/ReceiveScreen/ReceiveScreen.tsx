@@ -78,6 +78,7 @@ export function ReceiveScreen() {
   const shortLink = useShortRequestLink(session, code)
   const publishing = shortLink.status === "publishing"
   const { copied, copy, share } = useLinkSharing(
+    session.page,
     shortLink.url,
     "Pay me",
     requestShareText(code?.amount ?? 0),

@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { bestEffort } from "@obsidion/core/errors"
+import type { Page } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import { useDomEffect } from "./useDomEffect"
+import { useScreenFlow } from "./useScreenFlow"
 
 /**
  * History-aware back for ScreenNavBar arrows: pop the browser history when this isn't the first
@@ -154,40 +158,30 @@ export function useSubmit(send: () => Promise<boolean>) {
   return { status, submit }
 }
 
-/** Clipboard write with a 2s "Copied!" indicator; the timer dies with the component. */
-export function useCopy() {
-  const [copied, setCopied] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  /** Bumped per copy: any copy that lands clears the failure, only the latest can report one. */
-  const latest = useRef(0)
+/** The key every copy of {@link useCopy} shows under: its screen has one copy button. */
+const ONE_KEY = "copy"
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => () => clearTimeout(timer.current), [])
-
-  // A refused clipboard (permission denied, no gesture, insecure context) is ordinary and
-  // recoverable: swallow it so it cannot reach the global unhandled-rejection handler and
-  // surface as a crash dialog. `failed` is the signal nothing was copied.
-  const copy = useCallback(async (text: string) => {
-    const mine = ++latest.current
-    setFailed(false)
-    const ok = await writeClipboard(text)
-    if (ok || mine === latest.current) setFailed(!ok)
-    if (!ok) return false
-    setCopied(true)
-    clearTimeout(timer.current)
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    timer.current = setTimeout(() => setCopied(false), 2000)
-    return true
-  }, [])
-
-  return { copied, failed, copy }
+/**
+ * Clipboard write with a "Copied" beat on the page's clock; the beat ends with the component. A
+ * refused clipboard (permission denied, no gesture, insecure context) is ordinary and recoverable,
+ * so it never throws: `failed` is the signal nothing was copied.
+ */
+export function useCopy(clock: Pick<Page, "now" | "seconds">) {
+  const flow = useScreenFlow(clock, () => openCopyFlow({ clock, write: writeClipboard }))
+  const { copied, failed } = useStore(flow.state)
+  const copy = useCallback((text: string) => flow.copy(ONE_KEY, text), [flow])
+  return { copied: copied !== undefined, failed, copy }
 }
 
 /** Web Share of a link, with clipboard fallback where the API is absent or declines. `text` rides
  * along so the message is a sentence with a link in it rather than a bare URL. */
-export function useLinkSharing(url?: string, title = "Payment request", text?: string) {
-  const { copied, copy: copyText } = useCopy()
+export function useLinkSharing(
+  clock: Pick<Page, "now" | "seconds">,
+  url?: string,
+  title = "Payment request",
+  text?: string,
+) {
+  const { copied, copy: copyText } = useCopy(clock)
 
   const copy = useCallback(async () => {
     if (url) await copyText(url)
