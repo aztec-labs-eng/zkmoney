@@ -512,6 +512,17 @@ describe("the add's tap and check events", () => {
     ])
   })
 
+  it("sends a ready add's check before the intro's answer on Continue's tap", async () => {
+    await mount()
+    const spy = spyEvents()
+    await walkTo("place")
+    expect(
+      spy.mock.calls
+        .map(([event]) => event)
+        .filter((event) => event === "backup_add_checked" || event === "backup_intro_answered"),
+    ).toEqual(["backup_add_checked", "backup_intro_answered"])
+  })
+
   it("reports a tap's check once, however often Continue is tapped after it", async () => {
     page.posture = "phone"
     h.deps = makeBackupAddDeps({
