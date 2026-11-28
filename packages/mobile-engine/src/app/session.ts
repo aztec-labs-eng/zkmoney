@@ -66,6 +66,7 @@ import {
   feedBase,
   feedSources,
 } from "@obsidion/wallet-features/flows/feedSources"
+import { slotGrids } from "@obsidion/wallet-features/flows/pageChain"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type {
   PaylinkSession,
@@ -75,6 +76,7 @@ import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/with
 import {
   normalizePubkeyHex,
   type AlphaAuthProvider,
+  type createNode,
   type ObsidionAccount,
   type ObsidionWallet,
   type RecoveredPaylinkParams,
@@ -130,11 +132,13 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `deposits` names and orders the tokens a deposit address takes, as the profile lists them, and
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
+ * `node` is the page's node client, which reads the rollup's slot grid.
  */
 export function mobilePage(
   page: Page,
   deposits: Pick<DepositTokensConfig, "assets" | "portals">,
   profileRollupVersion: string,
+  node: ReturnType<typeof createNode>,
 ) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
@@ -181,6 +185,8 @@ export function mobilePage(
     tokenServices: pageTokenServices(wallet),
     /** The chain's seconds, which place a paylink's claim window. */
     chainClock: chainClock(query, wallet, now),
+    /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
+    slotGrid: slotGrids(query, () => node),
     fpcRefuel: pageFpcRefuel(wallet, {
       publicClient: page.chain.l1Client,
       threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,

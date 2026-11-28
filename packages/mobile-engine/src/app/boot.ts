@@ -157,6 +157,7 @@ export async function bootWallet(
         portals: profile.version.portals,
       },
       profile.profile.shared.rollupVersion,
+      node,
     )
     const accounts = openAccounts(
       {

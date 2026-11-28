@@ -11,6 +11,8 @@ export const copy = {
   waiting: {
     title: "Not open yet",
     body: "This paylink can be claimed in {time}.",
+    /** Under the countdown, which stays at 0:00 until the block that opens the window lands. */
+    reason: "New links wait a moment so the sender can cancel a mistake.",
   },
   logIn: {
     body: "Log in as @{tag} to claim this paylink to your wallet.",

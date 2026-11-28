@@ -9,7 +9,8 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
   memoryStore,
-  subscribeToChainSeconds,
+  type ArrivalGrid,
+  type ChainTime,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
@@ -31,7 +32,11 @@ import {
   type SponsoredPaylinkDeps,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
-import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
+import {
+  claimWaitSeconds,
+  secondsToOpeningBlock,
+  withExpiry,
+} from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { parseUnits } from "viem"
 import type { EngineFailure, LinkClaim, LinkClaimRun, Sent } from "../protocol"
@@ -78,18 +83,30 @@ export interface LinkRead {
   claim?: LinkClaimRun
 }
 
-/** The chain's seconds, and when the phone heard them. */
-export interface ChainTime {
-  seconds: number
+/** The chain's time, and when the phone heard it. */
+export interface HeardTime extends ChainTime {
   at: number
 }
 
 const toSecond = (ms: number) => Math.round(ms / 1000) * 1000
 
-/** The claim sheet's view of `read`, placed by the chain's time. */
+/**
+ * When the block that opens the window `wait` seconds past `time` lands, by the phone's clock. On
+ * the slot grid it is the same moment whenever the phone heard `time`; off it, the wait counts from
+ * then.
+ */
+function openingBlockAt(time: HeardTime, wait: number, grid: ArrivalGrid | undefined) {
+  if (!grid) return toSecond(time.at + wait * 1000)
+  const now = Math.floor(time.at / 1000)
+  const slots = { genesis: grid.l1GenesisTime, slotDuration: grid.slotDuration }
+  return (now + secondsToOpeningBlock(time.seconds + wait, now, slots, time.lead ?? 0)) * 1000
+}
+
+/** The claim sheet's view of `read`, placed by the chain's time and the rollup's slot `grid`. */
 export function linkClaimView(
   read: LinkRead,
-  time: ChainTime | undefined,
+  time: HeardTime | undefined,
+  grid: ArrivalGrid | undefined,
   network: Network | undefined,
   signedIn: boolean,
 ): LinkClaim {
@@ -113,7 +130,8 @@ export function linkClaimView(
     ...(link?.senderTag && { senderTag: link.senderTag }),
     ...(link?.memo && { memo: link.memo }),
     status: link?.status ?? "unclaimed",
-    ...(time && typeof wait === "number" && { opensAt: toSecond(time.at + wait * 1000) }),
+    ...(wait === 0 && { open: true as const }),
+    ...(time && wait != null && wait > 0 && { opensAt: openingBlockAt(time, wait, grid) }),
     ...(time && until != null && { closesAt: toSecond(time.at + (until - time.seconds) * 1000) }),
     signedIn,
     ...(read.claim && { claim: read.claim }),
@@ -157,10 +175,12 @@ function lookUp(page: MobilePage, seed: Uint8Array, signal: AbortSignal) {
  */
 export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
   const read = memoryStore<LinkRead | undefined>(undefined)
-  const chain = memoryStore<ChainTime | undefined>(undefined)
+  const chain = memoryStore<HeardTime | undefined>(undefined)
+  const grid = memoryStore<ArrivalGrid | undefined>(undefined)
   const view = derived(
-    [read, chain, deps.page, deps.account],
-    (r, time, page, account) => r && linkClaimView(r, time, page?.config.network, !!account),
+    [read, chain, grid, deps.page, deps.account],
+    (r, time, slots, page, account) =>
+      r && linkClaimView(r, time, slots, page?.config.network, !!account),
   )
   /** The claim flow of the shown link, while an account is signed in. */
   let flow: ReturnType<typeof openClaimFlow> | undefined
@@ -197,10 +217,18 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       return set({ refused, settled: true })
     }
     set({ link })
-    signal.addEventListener(
-      "abort",
-      subscribeToChainSeconds(page.chainClock, (seconds) => chain.set({ seconds, at: deps.now() })),
-    )
+    const hear = () => {
+      const time = page.chainClock.get()
+      if (time) chain.set({ ...time, at: deps.now() })
+    }
+    const place = () => {
+      const s = page.slotGrid.get()
+      if (s.status === "ready") grid.set(s.value)
+    }
+    signal.addEventListener("abort", page.chainClock.subscribe(hear))
+    signal.addEventListener("abort", page.slotGrid.subscribe(place))
+    hear()
+    place()
     if (!account) {
       const wallet = await page.wallet.ready(signal)
       const contractService = await page.contractService.ready(signal)
