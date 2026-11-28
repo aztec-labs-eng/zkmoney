@@ -61,7 +61,7 @@ export function createPastUser(
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
   // Without tab storage the page keeps the check.
-  const tryStash = (write: () => void) => bestEffortSync(write, undefined)
+  const tryStash = (write: () => void) => bestEffortSync("unknown", write, undefined)
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {
     const saved = owner

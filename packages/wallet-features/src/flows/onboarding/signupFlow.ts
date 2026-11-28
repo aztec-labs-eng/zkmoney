@@ -800,6 +800,7 @@ export function openSignupFlow<P extends CreateTypes>(
       // An unreadable attempt leaves the original error, shown below.
       if (fromPaylink)
         bestEffortSync(
+          "unknown",
           () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
           undefined,
         )
@@ -1557,7 +1558,7 @@ export function openSignupFlow<P extends CreateTypes>(
       return true
     } catch (err) {
       // An unreadable attempt keeps the saved one, and the restart error shows.
-      const attempt = bestEffortSync(readTicketAttempt, s().ticketAttempt)
+      const attempt = bestEffortSync("unknown", readTicketAttempt, s().ticketAttempt)
       fastRefusals = 0
       dispatch({ type: "ticketAttempt", attempt, error: err })
       return false

@@ -73,9 +73,13 @@ export function createSignupStash(stash: TabStash) {
   const write = (next: Partial<SignupStashState>, keys: [string, string | undefined][]) => {
     state.set({ ...state.get(), ...next })
     // Without tab storage the page keeps the values.
-    bestEffortSync(() => {
-      for (const [key, value] of keys) put(key, value)
-    }, undefined)
+    bestEffortSync(
+      "unknown",
+      () => {
+        for (const [key, value] of keys) put(key, value)
+      },
+      undefined,
+    )
   }
   const setGrant = (grant?: { token: string; handle?: string }) =>
     write({ grant }, [

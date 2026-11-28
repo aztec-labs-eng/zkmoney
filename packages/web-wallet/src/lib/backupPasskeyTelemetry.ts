@@ -55,11 +55,15 @@ export function backupPasskeyOutcomeFor(
   error: unknown,
 ): Exclude<BackupPasskeyOutcome, "succeeded"> {
   // An error whose fields throw when read is still a failure.
-  return bestEffortSync<Exclude<BackupPasskeyOutcome, "succeeded">>(() => {
-    if (isPasskeyCancelled(error)) return "cancelled"
-    if (isPasskeyPolicyError(error)) return "refused"
-    return "failed"
-  }, "failed")
+  return bestEffortSync<Exclude<BackupPasskeyOutcome, "succeeded">>(
+    "unknown",
+    () => {
+      if (isPasskeyCancelled(error)) return "cancelled"
+      if (isPasskeyPolicyError(error)) return "refused"
+      return "failed"
+    },
+    "failed",
+  )
 }
 
 /** The id rides only for an `other` provider whose id is itself unlisted, lowercased. */
@@ -78,6 +82,7 @@ function reportBackupPasskeyAdd(
 ): void {
   // Telemetry never fails the add.
   bestEffortSync(
+    "unknown",
     () =>
       analytics.fireEvent("backup_passkey_add", {
         outcome,
@@ -119,7 +124,7 @@ export async function trackBackupPasskeyAdd<T>(
   const observe: CeremonyObserver = (event) => {
     if (event.phase !== "created") return
     // Unreadable facts leave the add with what the browser said, if anything.
-    facts = bestEffortSync(() => backupCreationFacts(event.result), facts)
+    facts = bestEffortSync("unknown", () => backupCreationFacts(event.result), facts)
   }
   let result: T
   try {
@@ -149,6 +154,7 @@ export function reportBackupPasskeySignIn(
 ): void {
   // Telemetry never fails a sign-in.
   bestEffortSync(
+    "unknown",
     () =>
       analytics.fireEvent("backup_passkey_sign_in", {
         outcome,

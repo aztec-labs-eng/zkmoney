@@ -89,11 +89,15 @@ function writeRead(stash: TabStash, fragment: string, read: NoteRead | null): vo
   const key = cacheKey(fragment)
   if (!key) return
   // A tab without storage reads the link again on the next page.
-  bestEffortSync(() => {
-    const kept = read && noteRead(read)
-    if (kept) stash.set(key, JSON.stringify(kept))
-    else stash.remove(key)
-  }, undefined)
+  bestEffortSync(
+    "unknown",
+    () => {
+      const kept = read && noteRead(read)
+      if (kept) stash.set(key, JSON.stringify(kept))
+      else stash.remove(key)
+    },
+    undefined,
+  )
 }
 
 /** What the visitor page read before a ticket signup, off its marker. */

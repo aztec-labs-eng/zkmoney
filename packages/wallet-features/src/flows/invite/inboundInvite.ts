@@ -17,12 +17,16 @@ export function captureInboundInvite(
   now: number,
 ): void {
   // Without storage the invite is not credited.
-  bestEffortSync(() => {
-    const code = new URL(href).searchParams.get("invite")
-    if (code && INVITE_CODE.test(code)) {
-      stash.set(STORAGE_KEY, JSON.stringify({ code, at: now }))
-    }
-  }, undefined)
+  bestEffortSync(
+    "unknown",
+    () => {
+      const code = new URL(href).searchParams.get("invite")
+      if (code && INVITE_CODE.test(code)) {
+        stash.set(STORAGE_KEY, JSON.stringify({ code, at: now }))
+      }
+    },
+    undefined,
+  )
 }
 
 export function inboundInvite(stash: Pick<DeviceStash, "get">, now: number): string | undefined {
@@ -38,7 +42,7 @@ export function inboundInvite(stash: Pick<DeviceStash, "get">, now: number): str
 
 function forget(stash: Pick<DeviceStash, "remove">): void {
   // Without storage there is nothing to forget.
-  bestEffortSync(() => stash.remove(STORAGE_KEY), undefined)
+  bestEffortSync("unknown", () => stash.remove(STORAGE_KEY), undefined)
 }
 
 /**
