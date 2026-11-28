@@ -22,8 +22,8 @@ export function watchForFreeze(
 ): () => void {
   let stopped = false
   const poll = async () => {
-    const frozen = await bestEffort("unknown", Promise.all(tuples.map((t) => isFrozen(t))))
-    if (stopped || !frozen?.some(Boolean)) return
+    const frozen = await Promise.all(tuples.map((t) => bestEffort("unknown", isFrozen(t))))
+    if (stopped || !frozen.some(Boolean)) return
     stop()
     onFrozen()
   }
