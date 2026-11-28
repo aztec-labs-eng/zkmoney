@@ -75,6 +75,7 @@ async function open(
       recoverFromCache: async () => undefined,
       recordsStale: () => false,
       createdFacts: () => ({ securityKey: false }),
+      lockOut: vi.fn(),
     },
   })
   await session.registrations.ready
@@ -232,6 +233,67 @@ describe("a passkey made before the claim", () => {
     expect(flow.state.get()).toMatchObject({ step: "invite", rootPasskey: undefined })
     expect(session.device.get().storageId).toBeNull()
     expect(front.discardPasskey).toHaveBeenCalledWith("made")
+  })
+
+  it("is kept once a claim ran for its account, even one the claim refused", async () => {
+    // The device names the passkey the create below makes, as a saved account's does.
+    await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
+    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const saved = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(saved)
+    io.claimTag.mockRejectedValueOnce(new Error("refused"))
+    flow.createChosenAccount()
+    await flush()
+    flow.activateAccount()
+    await vi.waitFor(() => expect(io.claimTag).toHaveBeenCalledOnce())
+    await flush()
+    await flow.rerollDrawnTag()
+    expect(front.discardPasskey).not.toHaveBeenCalled()
+  })
+
+  it("is never one an earlier visit made, even after this visit adds its backup", async () => {
+    await writeDeviceKeys(testCore().database, {
+      storageId: "a1",
+      credentialId: "earlier",
+      msk: "0x01",
+    })
+    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
+    const address = `0x${"cd".repeat(32)}`
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const account = {
+      getAddress: () => ({ toString: () => address }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, {
+      sessionKeys: async () => ({ secretKey: {}, authProvider }),
+      recoverFromCache: async () => ({ expectedAddress: address, credentialId: "earlier" }),
+    })
+    io.reuse.mockResolvedValueOnce({ account })
+    const add = vi.fn(async ({ session: s }: { session: unknown }) => ({
+      account,
+      session: s,
+      passkey: { securityKey: true },
+    }))
+    Object.assign(front, {
+      signupBackup: {
+        ...signupBackup,
+        passkeyOf: () => ({ securityKey: false }),
+        backupIdOf: () => "backup",
+        add,
+      },
+    })
+    flow.backupFromHome()
+    await flush()
+    flow.addBackup()
+    await vi.waitFor(() => expect(flow.state.get().backupPasskey).toBeDefined())
+    await flow.rerollDrawnTag()
+    expect(front.discardPasskey).not.toHaveBeenCalled()
   })
 })
 

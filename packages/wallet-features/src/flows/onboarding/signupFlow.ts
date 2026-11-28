@@ -757,7 +757,8 @@ export function openSignupFlow<P extends CreateTypes>(
   /**
    * A passkey is made for its tag: the account made for the tag just replaced is signed out, and
    * the next passkey is made for the new tag. The managers are asked to delete the passkeys this
-   * page made for it; one from an earlier page load is left alone.
+   * page made for it before any claim; one from an earlier page load, or one a claim ran for, is
+   * left alone.
    */
   const dropAccount = async (step?: Step) => {
     if (made) {
@@ -771,7 +772,7 @@ export function openSignupFlow<P extends CreateTypes>(
     }
     const { credentialId } = session.device.get()
     if (mock || !credentialId) return
-    const madeHere = s().created !== undefined
+    const madeHere = discardable.has(credentialId)
     const backup = s().backupPasskey ? front.signupBackup?.backupIdOf(session) : undefined
     abandonOp()
     dispatch({ type: "accountDropped", ...(step && { step }) })
@@ -885,6 +886,11 @@ export function openSignupFlow<P extends CreateTypes>(
    * a tag changed before then signs no account out and the page serves one account.
    */
   let made: MadePasskey | undefined
+  /**
+   * The passkeys this page made whose account no claim has run for, the only ones a changed tag
+   * may delete. A claim can leave a record that names its account, so it empties the set.
+   */
+  const discardable = new Set<string>()
   /** The backup made for the held passkey, or one whose save failed: the claim saves it first. */
   let madeBackup: MadeSignupBackup | undefined
   /** Moves the saved account to the two-key set of a backup still held. */
@@ -1068,7 +1074,8 @@ export function openSignupFlow<P extends CreateTypes>(
       session = added.session
       const next = await collectOnboardingKeys(session, added.account)
       const address = next.account.getAddress().toString()
-      dispatch({ type: "keys", keys: next, address, created: address, recovered: s().recovered })
+      const created = s().created !== undefined ? address : undefined
+      dispatch({ type: "keys", keys: next, address, created, recovered: s().recovered })
       dispatch({ type: "backupAdded", passkey: added.passkey })
     } catch (err) {
       if (ran !== op) return
@@ -1246,6 +1253,7 @@ export function openSignupFlow<P extends CreateTypes>(
         if (!wallet) throw new WalletError("wallet.missing")
         const status = front.attemptStatus(scope)
         const passkey = await io.makePasskey(session.auth, status, handle, { route, signal })
+        discardable.add(passkey.credentialId)
         if (defersAccount) {
           made = passkey
           return undefined
@@ -1288,6 +1296,7 @@ export function openSignupFlow<P extends CreateTypes>(
     const wallet = valueOf(session.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
     if (fromPaylink) await commitTicketSpeed(tapped)
+    discardable.clear()
     const ticketMarker = fromPaylink ? peekTicketSignup(platform.storage.tabStash) : null
     const elapsed = platform.telemetry.lapTimer()
     const lap = platform.telemetry.lapTimer()
