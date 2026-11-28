@@ -1,6 +1,8 @@
 export const copy = {
   nav: { wallet: "Wallet", activity: "Activity" },
   openMenu: "Open menu",
+  /** A guest's account button, which brings back the way in's sheet. */
+  logIn: "Log in",
   scan: "Scan QR code",
   closeMenu: "Close menu",
   settings: "Settings",

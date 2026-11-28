@@ -47,6 +47,8 @@ interface Props {
   onForget(): void
   /** Opens the sign-up. */
   onCreate(): void
+  /** Closes the first-run sheet to a guest's Wallet. */
+  onGuest(): void
   /** Answers the page's ask for the account's @tag with what the person typed. */
   onConfirmTag(typed: string): Promise<unknown>
   /** Ends the sign-in that asks for the @tag. */
@@ -113,6 +115,7 @@ export function WayInSheet({
   onAnotherPasskey,
   onForget,
   onCreate,
+  onGuest,
   onConfirmTag,
   onCancelTag,
   onDemo,
@@ -138,6 +141,7 @@ export function WayInSheet({
   let failure: EngineFailure | undefined
   let closed = false
   let legal = false
+  let close: (() => void) | undefined
   switch (sheet.kind) {
     case "welcomeBack": {
       const { tag, unlock } = sheet
@@ -208,11 +212,13 @@ export function WayInSheet({
       break
     }
     case "firstRun":
+      close = onGuest
       head = (
         <SheetHead
           mark={<BrandTile size={size.sheetAvatar} />}
           title={copy.title}
           subtitle={copy.lead}
+          onClose={onGuest}
         />
       )
       actions = (
@@ -260,7 +266,7 @@ export function WayInSheet({
       break
   }
   return (
-    <Sheet>
+    <Sheet onClose={close}>
       {onDemo && DEMO_ENTRY.kind === "hold" ? (
         // Nothing shows the hold: the App Review notes describe it. The phone taps once when the
         // hold registers, and the demo opens as the finger lifts: a sheet taken down under a touch

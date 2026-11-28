@@ -30,6 +30,8 @@ interface Props {
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
+  /** No account yet, by the person's choice: the figure is $0, with a line on how to start. */
+  guest?: boolean
   /** Send waits for the balance. */
   send: boolean
   /** The row of a payment Wallet carries, until the page lists its transfer. */
@@ -52,6 +54,7 @@ export function HomeScreen({
   onHide,
   notice,
   receive,
+  guest,
   send,
   payment,
   onReceive,
@@ -61,7 +64,7 @@ export function HomeScreen({
 }: Props) {
   const { color } = usePalette()
   const balance = account?.balance
-  const figure = balance && dollars(balance.atomic, balance.decimals)
+  const figure = balance ? dollars(balance.atomic, balance.decimals) : guest ? dollars("0", 0) : undefined
   const parts = figure && splitCents(figure)
   const incomplete = !!balance && !balance.complete
   return (
@@ -116,6 +119,11 @@ export function HomeScreen({
             </CrossFade>
           )}
         </View>
+        {guest && (
+          <Text variant="caption" tone="secondary" align="center">
+            {copy.guestLead}
+          </Text>
+        )}
       </View>
       <View style={styles.actions}>
         <View style={styles.action}>

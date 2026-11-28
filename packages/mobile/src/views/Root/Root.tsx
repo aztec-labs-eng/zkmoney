@@ -108,6 +108,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [signUp, setSignUp] = useState<SignUp>()
   /** The @tag of the account a sign-up opened, which Add money greets until it closes. */
   const [ready, setReady] = useState<string>()
+  /** The person closed the first-run sheet, and looks at Wallet with no account. */
+  const [guest, setGuest] = useState(false)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
   const [person, setPerson] = useState<Person>()
@@ -155,7 +157,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     remembered?.tag,
     askingSoon || keptSoon || !state || !!autoTag,
     missed && method && { kind: missed, method: method.kind },
+    guest,
   )
+  /** Receive: who the money comes from, or for a guest, the sign-up first. */
+  const onReceive = () => (page.guest ? setSignUp(OFFERED) : setReceiving("whom"))
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -418,6 +423,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       onAnotherPasskey={() => void onSignIn()}
       onForget={() => engine.forgetRemembered()}
       onCreate={() => setSignUp(OFFERED)}
+      onGuest={() => setGuest(true)}
       onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
       onCancelTag={() => {
         // The sheet stays up and turns into the way in's once the page drops the sign-in.
@@ -447,7 +453,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         onDetail={setDetail}
         onAction={(action) => {
           if (action === "send") openSend()
-          else if (action === "receive") setReceiving("whom")
+          else if (action === "receive") onReceive()
           else if (action === "scan") setScanning(true)
           else if (action === "contacts") openContacts()
           else open(action)
@@ -463,6 +469,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
         remembered={remembered?.tag}
+        onLogIn={page.guest ? () => setGuest(false) : undefined}
         onForget={() => {
           engine.forgetRemembered()
           setMenu(false)
@@ -514,7 +521,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   receive={page.receive}
                   send={page.send}
                   payment={paymentRow(payment, account?.activity, Date.now())}
-                  onReceive={() => setReceiving("whom")}
+                  guest={page.guest}
+                  onReceive={onReceive}
                   onSend={() => openSend()}
                   onOpen={setDetail}
                   onViewAll={() => open("activity")}

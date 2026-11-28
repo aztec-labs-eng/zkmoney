@@ -12,5 +12,7 @@ export const copy = {
   hide: "Hide balance",
   show: "Show balance",
   receive: "Receive",
+  /** Under a guest's $0, Paper's O1. */
+  guestLead: "Add money to start sending, saving and getting paid, privately.",
   send: "Send",
 }

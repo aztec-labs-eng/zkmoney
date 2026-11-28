@@ -90,6 +90,8 @@ interface Props {
   /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
   remembered?: string
   onForget(): void
+  /** Present for a guest, who has no account: the account button logs in. */
+  onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
   onLeaveDemo?(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
@@ -131,6 +133,7 @@ export function Shell({
   onSignOut,
   remembered,
   onForget,
+  onLogIn,
   onLeaveDemo,
   menu,
   onMenu,
@@ -183,6 +186,15 @@ export function Shell({
       {searching ? null : !account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
+        ) : onLogIn ? (
+          <RoundButton
+            big
+            tone="brand"
+            icon="person"
+            iconSize={size.menuIcon}
+            label={copy.logIn}
+            onPress={onLogIn}
+          />
         ) : (
           <BrandTile size={size.iconButton} />
         )
