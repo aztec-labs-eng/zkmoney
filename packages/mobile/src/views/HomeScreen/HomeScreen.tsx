@@ -16,7 +16,7 @@ import {
 } from "@obsidion/mobile-ds"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
-import { unfunded } from "../../logic/receive/receive"
+import { addMoneyFirst, unfunded } from "../../logic/receive/receive"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
@@ -29,7 +29,7 @@ interface Props {
   onHide(hidden: boolean): void
   /** What the way in or a payment says, under Receive and Send. */
   notice?: ReactNode
-  /** Receive opens once the account does. */
+  /** Receive, or Add money while it leads, opens once the account does or for a guest. */
   receive: boolean
   /** No account yet, by the person's choice: the figure is $0, with a line on how to start. */
   guest?: boolean
@@ -44,7 +44,8 @@ interface Props {
 }
 
 /**
- * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
+ * The wallet page: the balance, Receive and Send, and the newest activity. Until the first money,
+ * Receive's place is Add money's. It draws as skeletons
  * until the account opens and reads them, and each skeleton cross-fades into what it stood for. A
  * guest's $0, and an account's until its first money, carry a line on how to start.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
@@ -131,7 +132,7 @@ export function HomeScreen({
         <View style={styles.action}>
           <Button
             icon="arrow-down-left-bold"
-            title={copy.receive}
+            title={addMoneyFirst(!!guest, account) ? copy.addMoney : copy.receive}
             isDisabled={!receive}
             onPress={onReceive}
           />

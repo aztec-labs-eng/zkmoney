@@ -110,8 +110,20 @@ export function shownUnfunded(
     ?.sipaAddress
 }
 
+/** The tokens a deposit address takes, in picker order. They need no account, so a guest's Add money lists them. */
+export async function listDepositTokens(
+  page: Parameters<typeof loadDepositTokens>[0],
+): Promise<DepositToken[]> {
+  const { offered } = await loadDepositTokens(page)
+  return offered.map(({ address, symbol, decimals }) => ({
+    address,
+    symbol,
+    name: tokenName(symbol),
+    decimals,
+  }))
+}
+
 export interface AccountDeposits {
-  tokens(): Promise<DepositToken[]>
   address(token: string): Promise<DepositOffer>
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
@@ -128,15 +140,6 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       .then(({ address }) => address)
       .finally(() => (deriving = undefined)))
   return {
-    async tokens() {
-      const { offered } = await loadDepositTokens(page)
-      return offered.map(({ address, symbol, decimals }) => ({
-        address,
-        symbol,
-        name: tokenName(symbol),
-        decimals,
-      }))
-    },
     async address(token) {
       const tokens = await loadDepositTokens(page)
       const picked = tokens.offered.find((t) => t.address.toLowerCase() === token.toLowerCase())

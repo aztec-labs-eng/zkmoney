@@ -9,6 +9,7 @@ import {
   DetailRows,
   GradientSpinner,
   Icon,
+  Notice,
   Qr,
   radius,
   ScreenHeader,
@@ -22,12 +23,15 @@ import {
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
+import { copy as addFunds } from "../AddFundsSheet/AddFundsSheet.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./DepositScreen.copy"
 
 interface Props {
   engine: EngineClient
   token: DepositToken
+  /** The @tag of the account a sign-up inside Add money just opened, which the page greets. */
+  ready?: string
   /** Back, and Back to wallet: the page sits over Wallet. */
   onBack(): void
 }
@@ -118,7 +122,7 @@ function Pulse() {
 }
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
-export function DepositScreen({ engine, token, onBack }: Props) {
+export function DepositScreen({ engine, token, ready, onBack }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -174,6 +178,15 @@ export function DepositScreen({ engine, token, onBack }: Props) {
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
+      {ready && (
+        <Notice
+          icon="check"
+          tone="brand"
+          title={addFunds.ready}
+          body={fill(addFunds.readyLine, { tag: ready })}
+          compact
+        />
+      )}
       <View style={styles.hero}>
         <CoinIcon symbol={token.symbol} chain="ethereum" size={size.sheetAvatar} />
         <Text variant="heading" align="center">

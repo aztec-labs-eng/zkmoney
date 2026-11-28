@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
-import { addressParts, depositView, searchTokens, unfunded } from "./receive.ts"
+import { addMoneyFirst, addressParts, depositView, searchTokens, unfunded } from "./receive.ts"
 
 test("an account is unfunded while its balance is $0 and it has no activity, both read in full", () => {
   const account = (atomic: string, items: number, complete = true) =>
@@ -14,6 +14,18 @@ test("an account is unfunded while its balance is $0 and it has no activity, bot
   assert.equal(unfunded(account("0", 1)), false)
   assert.equal(unfunded(account("0", 0, false)), false)
   assert.equal(unfunded(undefined), false)
+})
+
+test("Wallet leads with Add money for a guest and an unfunded account, and Receive after", () => {
+  const account = (atomic: string) =>
+    ({
+      balance: { atomic, complete: true },
+      activity: { items: [], complete: true },
+    }) as unknown as WalletAccount
+  assert.equal(addMoneyFirst(true, undefined), true)
+  assert.equal(addMoneyFirst(false, account("0")), true)
+  assert.equal(addMoneyFirst(false, account("1")), false)
+  assert.equal(addMoneyFirst(false, undefined), false)
 })
 
 test("shows the address to copy until it is copied, then waits", () => {

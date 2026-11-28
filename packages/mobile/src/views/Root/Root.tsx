@@ -12,7 +12,7 @@ import {
 } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
-import { unfunded } from "../../logic/receive/receive"
+import { addMoneyFirst, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import {
   asking,
@@ -130,6 +130,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [receiving, setReceiving] = useState<"whom" | "addFunds">()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
+  /** The token a guest picked in Add money: the sign-up runs next, then its deposit address opens. */
+  const [firstToken, setFirstToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
@@ -161,11 +163,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     guest,
   )
   /**
-   * Receive: who the money comes from. A guest signs up first, and an account with no money yet adds
-   * its own, since its @tag takes payments only once the first deposit registers it.
+   * Receive: who the money comes from. Until the first money it is Add money: a guest picks a token
+   * and signs up on the way, and an account with no money yet adds its own, since its @tag takes
+   * payments only once the first deposit registers it.
    */
   const onReceive = () =>
-    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
+    setReceiving(addMoneyFirst(!!page.guest, state?.account) ? "addFunds" : "whom")
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -257,7 +260,13 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
     setReady(reply.value.tag)
-    setReceiving("addFunds")
+    if (!firstToken) {
+      setReceiving("addFunds")
+      return
+    }
+    setFirstToken(undefined)
+    setDepositToken(firstToken)
+    open("deposit")
   }
 
   useEffect(() => {
@@ -397,18 +406,23 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       }}
       onClose={() => setReceiving(undefined)}
     />
-  ) : account && receiving === "addFunds" ? (
+  ) : (account || page.guest) && receiving === "addFunds" ? (
     <AddFundsSheet
       engine={engine}
       ready={ready}
       onPick={(token) => {
         setReceiving(undefined)
         setReady(undefined)
+        if (!account) {
+          setFirstToken(token)
+          setSignUp(OFFERED)
+          return
+        }
         setDepositToken(token)
         open("deposit")
       }}
       onBack={
-        unfunded(state?.account)
+        !account || unfunded(state?.account)
           ? undefined
           : () => {
               setReady(undefined)
@@ -425,8 +439,25 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       signUp={signUp}
       reports={engine.reports}
       canAsk={route?.kind === "prompt"}
+      symbol={firstToken?.symbol}
       onContinue={() => void onSignUp()}
-      onClose={signUp.busy ? undefined : () => setSignUp(undefined)}
+      onBack={
+        firstToken && !signUp.busy
+          ? () => {
+              setSignUp(undefined)
+              setFirstToken(undefined)
+              setReceiving("addFunds")
+            }
+          : undefined
+      }
+      onClose={
+        signUp.busy
+          ? undefined
+          : () => {
+              setSignUp(undefined)
+              setFirstToken(undefined)
+            }
+      }
     />
   ) : !account && page.sheet ? (
     <WayInSheet
@@ -572,7 +603,11 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
-                  onBack={() => open("wallet")}
+                  ready={ready}
+                  onBack={() => {
+                    setReady(undefined)
+                    open("wallet")
+                  }}
                 />
               )}
               {holds === "settings" && account && (

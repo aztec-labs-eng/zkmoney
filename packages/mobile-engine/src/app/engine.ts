@@ -27,6 +27,7 @@ import type {
   BridgedActions,
   BridgedMethod,
   BusyWork,
+  DepositToken,
   EngineBalance,
   EngineFailure,
   EngineMethod,
@@ -116,6 +117,8 @@ export interface BootedWallet
   reopen(kept: KeptAccount): Promise<FoundAccount>
   /** A @tag account-service draws for a new account. */
   drawTag(): Promise<DrawnTag>
+  /** The tokens a deposit address takes, which Add money lists with or without an account. */
+  depositTokens(): Promise<DepositToken[]>
   /** The new account a sign-up's passkey makes. */
   created(creation: PasskeyCreation): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
@@ -639,7 +642,7 @@ export function createEngine(deps: EngineDeps): Engine {
         origin: deps.origin,
       })
     },
-    depositTokens: async () => signedIn().deposits.tokens(),
+    depositTokens: async () => (await wallet.ready()).depositTokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
   return {

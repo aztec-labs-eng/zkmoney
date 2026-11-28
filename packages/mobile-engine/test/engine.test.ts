@@ -124,7 +124,6 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     removeContact: () => Promise.resolve(null),
   },
   deposits: {
-    tokens: () => Promise.resolve([]),
     address: () => Promise.reject(new Error("no deposit address")),
     list: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   },
@@ -162,6 +161,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   find: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+  depositTokens: () => Promise.resolve([]),
   created: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
@@ -1356,6 +1356,15 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+
+  it("lists the tokens a deposit address takes before any account signs in", async () => {
+    const tokens = [{ address: "0xdai", symbol: "DAI", name: "Dai", decimals: 18 }]
+    const page = (open = running(() =>
+      Promise.resolve(booted({ depositTokens: () => Promise.resolve(tokens) })),
+    ))
+    await page.settled()
+    expect(await page.request("depositTokens", "null")).toEqual({ ok: true, value: tokens })
   })
 })
 

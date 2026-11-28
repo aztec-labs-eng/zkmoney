@@ -21,6 +21,7 @@ import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { mobilePlatform } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
+import { listDepositTokens } from "./deposits"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
@@ -150,6 +151,10 @@ export async function bootWallet(
       ),
     )
     const wallet = await engine.wallet.ready()
+    const front = mobilePage(engine, {
+      assets: profile.version.assets ?? [],
+      portals: profile.version.portals,
+    })
     const accounts = openAccounts(
       {
         wallet,
@@ -160,10 +165,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
-        page: mobilePage(engine, {
-          assets: profile.version.assets ?? [],
-          portals: profile.version.portals,
-        }),
+        page: front,
       },
       page,
     )
@@ -177,6 +179,7 @@ export async function bootWallet(
       find: accounts.find,
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
+      depositTokens: () => listDepositTokens(front),
       created: accounts.created,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }

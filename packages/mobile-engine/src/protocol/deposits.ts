@@ -33,7 +33,7 @@ export interface EngineDeposit {
 }
 
 export interface DepositRequests {
-  /** The tokens a deposit address takes, in picker order. */
+  /** The tokens a deposit address takes, in picker order. Served before any account signs in. */
   depositTokens: { params: null; result: DepositToken[] }
   /** Hands out an address nobody was shown. Its broadcast lands behind it. */
   depositAddress: { params: { token: string }; result: DepositOffer }

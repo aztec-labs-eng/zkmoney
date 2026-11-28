@@ -17,6 +17,14 @@ export function unfunded(account: WalletAccount | undefined) {
 }
 
 /**
+ * Wallet's main action is Add money: a guest's, whose sign-up runs inside it, and an account's with
+ * no money yet. Receive comes back with the first money.
+ */
+export function addMoneyFirst(guest: boolean, account: WalletAccount | undefined) {
+  return guest || unfunded(account)
+}
+
+/**
  * The build offers Add money's Connect wallet path. Off unless `EXPO_PUBLIC_CONNECT_WALLET=true` at
  * build time, and then Add money offers the deposit address alone.
  */
