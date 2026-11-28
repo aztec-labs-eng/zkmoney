@@ -12,7 +12,7 @@ import {
 } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
-import { unfunded } from "../../logic/receive/receive"
+import { funded, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import {
   asking,
@@ -45,11 +45,13 @@ import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
+import { FirstDepositSheet } from "../FirstDepositSheet/FirstDepositSheet"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
 import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
@@ -126,8 +128,16 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [menu, setMenu] = useState(false)
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
-  /** Receive's sheet: who the funds come from, then Add money's token. */
-  const [receiving, setReceiving] = useState<"whom" | "addFunds">()
+  /**
+   * Receive's sheet: who the funds come from, then Add money's token. Before the first money, why
+   * Receive waits for it.
+   */
+  const [receiving, setReceiving] = useState<"whom" | "first" | "addFunds">()
+  /**
+   * The @tag of the account Wallet last showed with no money: once its first money arrives, Wallet
+   * says the @tag is theirs, until dismissed.
+   */
+  const [setupFor, setSetupFor] = useState<string>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -137,6 +147,9 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [consentAnswered, setConsentAnswered] = useState(false)
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
+  if (state?.account && unfunded(state.account) && setupFor !== state.account.tag)
+    setSetupFor(state.account.tag)
+  const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account)
   const reached = signUp && reach(signUp, state?.signUp?.step)
   if (reached !== signUp) setSignUp(reached)
   const hidden = !!state?.prefs?.hideBalances
@@ -161,11 +174,11 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     guest,
   )
   /**
-   * Receive: who the money comes from. A guest signs up first, and an account with no money yet adds
-   * its own, since its @tag takes payments only once the first deposit registers it.
+   * Receive: who the money comes from. A guest signs up first, and an account with no money yet hears
+   * why it waits, since its @tag takes payments only once the first deposit registers it.
    */
   const onReceive = () =>
-    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
+    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "first" : "whom")
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -358,6 +371,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  const tag = account?.tag
   const pay = (to: PayTo) => account && setPaying({ to, account })
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
@@ -395,6 +409,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         setReceiving(undefined)
         openRequest()
       }}
+      onClose={() => setReceiving(undefined)}
+    />
+  ) : tag && receiving === "first" ? (
+    <FirstDepositSheet
+      tag={tag}
+      onAddMoney={() => setReceiving("addFunds")}
       onClose={() => setReceiving(undefined)}
     />
   ) : account && receiving === "addFunds" ? (
@@ -522,6 +542,16 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                       <WayInNotice notice={page.notice} reports={engine.reports} />
                     ) : (
                       <>
+                        {tag && unfunded(state?.account) ? (
+                          <SetupCard
+                            engine={engine}
+                            tag={tag}
+                            onAddMoney={() => setReceiving("addFunds")}
+                          />
+                        ) : null}
+                        {tag && tagReady ? (
+                          <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
+                        ) : null}
                         {engine.demo && <DemoNotice />}
                         <PaymentNotice
                           payment={payment}

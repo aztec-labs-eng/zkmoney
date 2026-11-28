@@ -1,7 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
-import { addressParts, depositView, searchTokens, unfunded } from "./receive.ts"
+import {
+  addressParts,
+  depositView,
+  funded,
+  onItsWay,
+  searchTokens,
+  unfunded,
+} from "./receive.ts"
 
 test("an account is unfunded while its balance is $0 and it has no activity, both read in full", () => {
   const account = (atomic: string, items: number, complete = true) =>
@@ -14,6 +21,32 @@ test("an account is unfunded while its balance is $0 and it has no activity, bot
   assert.equal(unfunded(account("0", 1)), false)
   assert.equal(unfunded(account("0", 0, false)), false)
   assert.equal(unfunded(undefined), false)
+})
+
+test("an account is funded once it holds money or has moved some", () => {
+  const account = (atomic: string, items: number) =>
+    ({
+      balance: { atomic, complete: false },
+      activity: { items: Array.from({ length: items }), complete: false },
+    }) as unknown as WalletAccount
+  assert.equal(funded(account("1", 0)), true)
+  assert.equal(funded(account("0", 1)), true)
+  assert.equal(funded(account("0", 0)), false)
+  assert.equal(funded(undefined), false)
+})
+
+test("follows a deposit on its way until the balance holds it, and none still waiting", () => {
+  assert.equal(onItsWay(undefined), undefined)
+  assert.equal(onItsWay([{ address: "0xa", stage: "waiting" }]), undefined)
+  assert.equal(onItsWay([{ address: "0xa", stage: "stuck" }]), undefined)
+  assert.equal(
+    onItsWay([
+      { address: "0xa", stage: "waiting" },
+      { address: "0xb", stage: "arriving" },
+    ]),
+    "arriving",
+  )
+  assert.equal(onItsWay([{ address: "0xa", stage: "added" }]), "added")
 })
 
 test("shows the address to copy until it is copied, then waits", () => {

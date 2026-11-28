@@ -16,6 +16,21 @@ export function unfunded(account: WalletAccount | undefined) {
   )
 }
 
+/** The account has money, or has moved some: a balance above $0, or anything in its activity. */
+export function funded(account: WalletAccount | undefined) {
+  const { balance, activity } = account ?? {}
+  return (!!balance && BigInt(balance.atomic) > 0n) || !!activity?.items.length
+}
+
+/**
+ * Where the account's deposit on its way stands, if one is: still moving, or added and not yet in
+ * the balance. Before the first money, Wallet follows it.
+ */
+export function onItsWay(deposits: readonly EngineDeposit[] | undefined) {
+  const moving = deposits?.find(({ stage }) => stage === "arriving" || stage === "added")
+  return moving?.stage as "arriving" | "added" | undefined
+}
+
 /**
  * The build offers Add money's Connect wallet path. Off unless `EXPO_PUBLIC_CONNECT_WALLET=true` at
  * build time, and then Add money offers the deposit address alone.
