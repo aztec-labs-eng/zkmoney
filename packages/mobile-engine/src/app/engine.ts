@@ -542,6 +542,8 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     readScan: async ({ text }) => signedIn().readScan(text),
+    openLink: async () => ({ kind: "unknown" }),
+    closeLink: async () => null,
     async sendReport({ failure, title }) {
       const held = reportable.get(failure)
       if (!held)

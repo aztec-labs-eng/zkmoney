@@ -14,6 +14,7 @@ import type {
 import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
+import type { LinkRequests } from "./protocol/links"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
@@ -27,6 +28,7 @@ export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
+export type * from "./protocol/links"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
@@ -111,6 +113,7 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     DepositRequests,
+    LinkRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,

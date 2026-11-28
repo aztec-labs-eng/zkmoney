@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalSt
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { asksConsent } from "../../logic/consent/consent"
+import type { Links } from "../../logic/links/links"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -55,6 +56,8 @@ import { WayInSheet } from "../WayInSheet/WayInSheet"
 
 interface Props {
   engine: EngineClient
+  /** The paylink whose claim sheet shows, over whatever shows. */
+  links: Links
   /** The look Settings picked. */
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
