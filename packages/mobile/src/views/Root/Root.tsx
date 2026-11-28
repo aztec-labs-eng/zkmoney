@@ -12,6 +12,7 @@ import {
 } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
+import { unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import {
   asking,
@@ -159,8 +160,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     missed && method && { kind: missed, method: method.kind },
     guest,
   )
-  /** Receive: who the money comes from, or for a guest, the sign-up first. */
-  const onReceive = () => (page.guest ? setSignUp(OFFERED) : setReceiving("whom"))
+  /**
+   * Receive: who the money comes from. A guest signs up first, and an account with no money yet adds
+   * its own, since its @tag takes payments only once the first deposit registers it.
+   */
+  const onReceive = () =>
+    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -402,10 +407,14 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         setDepositToken(token)
         open("deposit")
       }}
-      onBack={() => {
-        setReady(undefined)
-        setReceiving("whom")
-      }}
+      onBack={
+        unfunded(state?.account)
+          ? undefined
+          : () => {
+              setReady(undefined)
+              setReceiving("whom")
+            }
+      }
       onClose={() => {
         setReady(undefined)
         setReceiving(undefined)

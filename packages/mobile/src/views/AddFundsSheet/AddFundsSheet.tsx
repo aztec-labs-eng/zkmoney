@@ -39,7 +39,8 @@ interface Props {
   onPick(token: DepositToken): void
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
-  onBack(): void
+  /** Absent while the account has no money yet, when Receive opens this sheet itself. */
+  onBack?(): void
   onClose(): void
 }
 
