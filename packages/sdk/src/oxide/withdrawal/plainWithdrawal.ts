@@ -10,17 +10,41 @@ import { chunkRecoveryData } from "@oxide/oxide-lib/withdrawal_recovery_data.js"
 import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
-} from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+} from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import {
+  assertStablecoinWithdrawalTip,
+  decodeStablecoinWithdrawalPayload,
+  type StablecoinWithdrawalPayload,
+} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 
 import type { Operation } from "../token/l2_operations.js"
 
 export type { WithdrawOperation }
 
-/** What a TEE batch needs to check its plain withdrawals. */
+/** What a TEE batch needs to check its plain withdrawals: the executor they pay, the plain or the stablecoin one. */
 export interface PlainWithdrawalContext {
   executor: EthAddress
   /** The executor's `FEE()`, taken from each withdrawal. */
   fee: bigint
+}
+
+/** The stablecoin withdrawal executor's packed payload; the plain executor's is 64 bytes. */
+const STABLECOIN_PAYLOAD_BYTES = 101
+
+/**
+ * The recipient and relayer tip of a plain withdrawal's payload, in the layout of the executor that reads it, and a
+ * stablecoin payload's route, minimum and gas share. The length tells the two apart whatever executor address a burn
+ * named, so a past executor reads too.
+ */
+export function decodeWalletWithdrawalPayload(payload: Buffer): {
+  recipient: EthAddress
+  relayerTip: bigint
+  stablecoin?: Pick<StablecoinWithdrawalPayload, "route" | "minOut" | "daiForGas">
+} {
+  if (payload.length !== STABLECOIN_PAYLOAD_BYTES) return decodePlainWithdrawalPayload(payload)
+  const { recipient, relayerTip, route, minOut, daiForGas } =
+    decodeStablecoinWithdrawalPayload(payload)
+  return { recipient, relayerTip, stablecoin: { route, minOut, daiForGas } }
 }
 
 /** The recovery chunk events `op`'s burn emits. */
@@ -52,17 +76,16 @@ export function assertWalletWithdrawals(
     throw new Error("A withdrawal needs the deployment's plain withdrawal executor")
   }
   for (const withdrawal of withdrawals) {
-    if (!withdrawal.finalizationRequestBroadcastParams) {
+    if (!withdrawal.buildFinalizationRequestCall) {
       throw new Error("A wallet withdrawal must broadcast its finalization request")
     }
     if (withdrawal.executor.equals(plainWithdrawal!.executor)) {
-      const { relayerTip } = decodePlainWithdrawalPayload(withdrawal.userPayload)
-      assertPlainWithdrawalTip(
-        withdrawal.amount,
-        withdrawal.proverTip,
-        relayerTip,
-        plainWithdrawal!.fee,
-      )
+      const { relayerTip } = decodeWalletWithdrawalPayload(withdrawal.userPayload)
+      const assertTip =
+        withdrawal.userPayload.length === STABLECOIN_PAYLOAD_BYTES
+          ? assertStablecoinWithdrawalTip
+          : assertPlainWithdrawalTip
+      assertTip(withdrawal.amount, withdrawal.proverTip, relayerTip, plainWithdrawal!.fee)
     }
   }
 }

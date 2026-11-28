@@ -4,12 +4,12 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { SIPAFactoryAbi } from "@oxide/l1-contracts"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { describe, expect, it, vi } from "vitest"
-import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
-import { rotationDepositOrigin } from "../../../src/engine/backupRotations"
+import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
+import { rotationDepositOrigin } from "../../../src/engine/backup/backupRotations"
 import { runSipaRecovery, sipaDeployArgCandidates } from "../../../src/oxide/sipaRecovery"
 import { addr, SIPA, storedRotation, word } from "../../__test-helpers__/backupRotation"
 

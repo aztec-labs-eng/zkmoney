@@ -1,4 +1,4 @@
-import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 /**
  * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
@@ -8,7 +8,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
  * the intent type (a `DepositSIPA` / `RegistrationSIPA` clone) and the plumbing names the
  * forwarding table that routes its sweeps. `intentData` and any
  * `proofs` are revealed at sweep. The record encoders, the deploy/sweep/predict encoders,
- * and the payload frame all live in `@oxide/l1-contracts`; these builders assemble the
+ * and the payload frame all live in `@obsidion/l1-contracts`; these builders assemble the
  * `(implementation, intentHash, intentData, proofs)` tuple one intent at a time and pack it
  * for the L2 broadcast.
  */
@@ -16,46 +16,42 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { encodeDepositIntentData, type RegistrationIntent } from "@obsidion/l1-contracts/intent.js"
 import {
-  encodeDepositIntentData,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  depositPayoutTokenFor,
-  DepositSubsidyAbi,
+} from "@obsidion/l1-contracts/sipa_sweep_operation.js"
+import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { DepositSubsidyAbi, SIPAAbi, SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import {
   predictSIPA,
   type SipaDeployArgs,
-  encodeRegistrationIntentData,
-  encodeRegistrationProofs,
-  readForwardingTableRow,
   readSIPAImplementation,
-  SIPAAbi,
-  SIPAFactoryAbi,
   SipaIntent as OxideSipaIntent,
-  type DomainAuthArg,
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import {
+  readForwardingTableRow,
   type ForwardingTableRow,
-  type R1InstallArg,
-  type RegistrationIntent,
-  type SignedTermsArg,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/forwarding_table.js"
+import type { DomainAuthArg } from "@obsidion/l1-contracts/name_registry.js"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
   type L1OperationBroadcaster,
   type L1OperationPairBroadcaster,
-} from "@oxide/oxide-client/broadcaster_calls.js"
-import { notifySipaRecipient, type SipaNotifier } from "@oxide/oxide-client/sipa_event_calls.js"
+} from "@obsidion/app-client/broadcaster_calls.js"
+import { notifySipaRecipient, type SipaNotifier } from "@obsidion/app-client/sipa_event_calls.js"
 import {
   encodeL1OperationCalldata,
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   BaseError,
   ContractFunctionRevertedError,
   InternalRpcError,
   erc20Abi,
   keccak256,
-  toHex,
   type Address,
   type Hex,
   type PublicClient,
@@ -361,44 +357,10 @@ export function buildDepositIntent(params: {
   }
 }
 
-/**
- * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is the factory's `implementationFor(Registration)`.
- */
-export function buildRegistrationIntent(params: {
-  implementation: Address
-  intent: RegistrationIntent
-  consentSig: Hex
-  bootstrap: Address
-  domainAuth: DomainAuthArg
-  signedTerms: SignedTermsArg
-  r1Install: R1InstallArg
-}): SipaIntent {
-  const intentData = encodeRegistrationIntentData(params.intent)
-  const proofs = encodeRegistrationProofs({
-    consentSig: params.consentSig,
-    bootstrap: params.bootstrap,
-    domainAuth: params.domainAuth,
-    signedTerms: params.signedTerms,
-    r1Install: params.r1Install,
-  })
-  return {
-    implementation: params.implementation,
-    intentHash: keccak256(intentData),
-    intentData,
-    proofs,
-  }
-}
-
 /** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPA` event carries. */
 export function splitIntentHash(intentHash: Hex): { hi: bigint; lo: bigint } {
   const value = BigInt(intentHash)
   return { hi: value >> 128n, lo: value & ((1n << 128n) - 1n) }
-}
-
-/** Recombine the event's two big-endian u128 limbs back into the `bytes32` intentHash. */
-export function joinIntentHash(hi: bigint, lo: bigint): Hex {
-  return toHex((hi << 128n) | lo, { size: 32 })
 }
 
 /** What the recipient of a SIPA learns from its `SIPA` event. */
@@ -441,21 +403,25 @@ export function buildSipaBroadcast(
 
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
 export type { RegistrationIntent, DomainAuthArg }
-export type { RegistrationProofs, R1InstallArg, K1PointArg } from "@oxide/l1-contracts"
+export type { RegistrationProofs, R1InstallArg } from "@obsidion/l1-contracts/intent.js"
+export type { K1PointArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */
-export { encodeRegistrationProofs, encodeLegacyRegistrationProofs } from "@oxide/l1-contracts"
-
 export {
-  buildSipaDeployAndSweepOperation,
+  encodeRegistrationProofs,
+  encodeLegacyRegistrationProofs,
+} from "@obsidion/l1-contracts/intent.js"
+
+export { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
+export {
   predictAccountAddress,
   predictAccountAddressLocally,
   encodeAccountInitCode,
-  depositPayoutTokenFor,
-  SipaIntent as OxideSipaIntent,
-} from "@oxide/l1-contracts"
-export { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
+} from "@obsidion/l1-contracts/account.js"
+export { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+export { SipaIntent as OxideSipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+export { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+export { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

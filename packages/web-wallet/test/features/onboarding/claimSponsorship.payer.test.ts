@@ -17,33 +17,31 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
-const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
-  collectOnboardingKeys: vi.fn(),
-  buildClaimSubscribeWitness: vi.fn(),
-}))
-vi.mock("../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  collectOnboardingKeys,
-}))
-vi.mock("../../../src/features/registration/registrationDeps", () => ({
-  buildClaimSubscribeWitness,
-}))
-
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  buildClaimSubscribeWitness,
+  type SponsorAccounts,
   claimSponsorContext,
   noteSubscribed,
-  type SponsorAccounts,
-} from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
-import { closeSession } from "../../../src/session/session"
+  RAIL_REGISTERED,
+} from "@obsidion/front-core"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
+import { answered } from "../../support/query"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }
 
+/** The session's unlocked keys: its accounts sign with their provider, so the keys are theirs. */
+const SECRET = new Fr(0x5eedn)
+const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+const sessionKeys = vi.fn(async () => ({ secretKey: SECRET, authProvider }))
+const TUPLE = { ensDomain: "zk.money" }
+const CLAIM = { signature: `0x${"11".repeat(65)}`, nonce: "1", deadline: "2" }
+
 const address = (s: string) => ({ toString: () => s })
-const account = (at: string) => ({ getAddress: () => address(at) } as never)
+const account = (at: string) =>
+  ({ getAddress: () => address(at), getAuthProvider: () => authProvider } as never)
 let fpcSerial = 0
 
 /** One instance per case: a subscribed answer is memoized per (account, instance, rail). */
@@ -64,15 +62,15 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
     await nameClaims.put({
       address: getAddress().toString(),
       handle: "tag",
-      signature: "0xs",
-      nonce: "1",
-      deadline: "2",
+      ...CLAIM,
     })
-  collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
-  buildClaimSubscribeWitness.mockResolvedValue({ nameHash: new Uint8Array(32) })
   const sponsors = { ...session.page.sponsors, accounts: async () => accounts }
+  const chain = { ...session.page.chain, oxideTuple: answered(TUPLE) }
   return {
-    session: Object.assign(Object.create(session), { page: { ...session.page, sponsors } }),
+    session: Object.assign(Object.create(session), {
+      auth: { sessionKeys },
+      page: { ...session.page, sponsors, chain },
+    }),
     wallet: { pxe: {}, node: {} },
     account: accounts.acting,
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
@@ -82,7 +80,7 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
 const askedFor = () => hasClaimFpcSubscription.mock.calls.map(([, , , user]) => user.toString())
 
 describe("the payer of a sponsored batch", () => {
-  afterEach(() => closeSession())
+  afterEach(closeTestSession)
 
   it("is the acting account on its own note when the payer's is gone", async () => {
     const payer = account("0xpayer2")
@@ -97,16 +95,19 @@ describe("the payer of a sponsored batch", () => {
   })
 
   it("is the acting account subscribing itself when neither holds a note", async () => {
-    const payer = account("0xpayer3")
-    const acting = account("0xacting3")
+    const payer = account(`0x${"b3".repeat(32)}`)
+    const acting = account(`0x${"a3".repeat(32)}`)
     const deps = await setup([], { payer, acting })
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     expect(sponsor.payer).toBeUndefined()
-    expect(sponsor.subscribe).toBeDefined()
-    expect(collectOnboardingKeys).toHaveBeenCalledWith(
-      (deps as { session: unknown }).session,
-      acting,
+    // The leg carries the acting account's own NameClaim, bound to its address.
+    const witness = await buildClaimSubscribeWitness(
+      "tag",
+      { account: acting, secretKey: SECRET },
+      CLAIM as never,
+      { chain: { oxideTuple: answered(TUPLE) } } as never,
     )
+    expect(sponsor.subscribe?.gate).toEqual({ kind: "nameClaim", ...witness })
   })
 })
 
@@ -115,7 +116,7 @@ describe("the payer of a sponsored batch", () => {
  * the two-key account.
  */
 describe("a failed subscription read", () => {
-  afterEach(() => closeSession())
+  afterEach(closeTestSession)
 
   it("fails the batch instead of subscribing, and is read again next time", async () => {
     const payer = account("0xpayer7")
@@ -125,7 +126,7 @@ describe("a failed subscription read", () => {
     await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
       code: "sponsorship.unconfirmed",
     })
-    expect(collectOnboardingKeys).not.toHaveBeenCalled()
+    expect(sessionKeys).not.toHaveBeenCalled()
     expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer7")
   })
 

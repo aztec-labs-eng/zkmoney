@@ -2,7 +2,7 @@
  * Drives the saved backup-passkey rotations of the session's account for as long as the session
  * lives, so a rotation advances whichever screen is open. No UI, no React.
  */
-import type { BackupRotationRecord, BackupRotations } from "../../engine/backupRotations"
+import type { BackupRotationRecord, BackupRotations } from "../../engine/backup/backupRotations"
 import { WalletError } from "../../engine/errors"
 import { RootPasskeyRequiredError } from "../../oxide/accountUserOp"
 import type { Pace } from "@obsidion/core/cadence"
@@ -226,6 +226,7 @@ export class RotationDriver {
     const next = lane.tail.then(task)
     lane.tail = next.then(
       () => undefined,
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
       () => undefined,
     )
     return next
@@ -255,6 +256,7 @@ export class RotationDriver {
     step: (deps: RotationFlowDeps, record: BackupRotationRecord) => Promise<FlowResult>,
   ): Promise<FlowResult> {
     const lane = this.lanes.get(owner.toLowerCase())
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!lane?.active) return Promise.reject(new Error("backup rotation: nothing to drive"))
     lane.timer?.()
     const generation = this.generation
@@ -279,12 +281,15 @@ export class RotationDriver {
 
   /** Throws once the session ended or the store no longer holds the record. */
   private assertLive(lane: Lane, generation: number): void {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (generation !== this.generation) throw new Error("backup rotation: the session ended")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!lane.active) throw new Error("backup rotation: nothing to drive")
   }
 
   private depsFor(lane: Lane): Promise<RotationFlowDeps> {
     const source = this.source
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!source) return Promise.reject(new Error("backup rotation: the session ended"))
     lane.deps ??= source.deps(lane.drive.record.owner).catch((err: unknown) => {
       lane.deps = undefined

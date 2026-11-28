@@ -61,6 +61,7 @@ import {
 } from "../utils/claimFpc/claimFpcFixture.js"
 import { withClaimFpcGasRecord, withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x3333333333333333333333333333333333333333")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -169,7 +170,6 @@ describe("short links (e2e)", () => {
       user,
       await TokenService.create(wallet, user, tokenContract.address, teeSigner),
       contractService,
-      undefined,
       teeSigner,
     )
 
@@ -213,7 +213,7 @@ describe("short links (e2e)", () => {
         sandbox.node,
         { dataDirectory: `pxe-short-${Date.now()}` },
         undefined,
-        { contractService: () => sandbox.contractService },
+        { contractService: () => sandbox.contractService, tokenImmutables: sandboxTokenImmutables },
       )
       const deps = {
         wallet: holder,
@@ -262,7 +262,6 @@ describe("short links (e2e)", () => {
         creator,
         sandbox.tokenService,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
       const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)

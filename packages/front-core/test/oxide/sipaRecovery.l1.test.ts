@@ -33,15 +33,16 @@ import {
   deployForwardingTable,
   DEFAULT_FORWARDING_TABLE_INTENTS,
   deployOxideAccountFactory,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import {
   predictAccountAddress,
   encodeAccountInitCode,
-  MintableTokenAbi,
-  MintableTokenBytecode,
-  predictSIPA,
   getAuthKeys,
-} from "@oxide/l1-contracts"
-import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/account.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { predictSIPA } from "@obsidion/l1-contracts/sipa_factory.js"
+import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { startL1Sim } from "@obsidion/l1-sim"
 import { buildDepositIntent, deriveRecoveryAddress } from "@obsidion/sdk"
 import {
@@ -50,9 +51,9 @@ import {
   type SipaRecoveryDeps,
 } from "../../src/oxide/sipaRecovery"
 import { signAccountDigest } from "../../src/oxide/accountSignature"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDeposits"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 
 /** A real store holding `record` as the recovery screen finds it. */
 async function savedDeposit(record: Pick<SipaDeposit, "sipaAddress"> & Partial<SipaDeposit>) {
@@ -364,10 +365,7 @@ describe.each([false, true])("historical persisted deposit (resweepable=%s)", (r
   it("reconstructs a codeless address and moves its funds through the old recovery protocol", async () => {
     const fixture = JSON.parse(
       readFileSync(
-        new URL(
-          "../../../../vendor/oxide/yarn-project/end-to-end/src/test_utils/fixtures/legacy_sipa.json",
-          import.meta.url,
-        ),
+        new URL("../../../l1-contracts/test/fixtures/legacy_sipa.json", import.meta.url),
         "utf8",
       ),
     )

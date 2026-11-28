@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
-import { predictAccountAddressLocally, type AuthKeyEntry } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally, type AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { readInstalledPasskeyKey } from "../../src/oxide/installedPasskeyKey"

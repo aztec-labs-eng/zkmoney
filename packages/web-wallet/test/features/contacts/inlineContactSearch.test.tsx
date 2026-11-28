@@ -1,23 +1,16 @@
 // Guards: no save of a changed or cancelled verification; a stale lookup never wins.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { setIdentity } from "../../support/identity"
+import { assignReads } from "../../support/fakeReads"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
-const mocks = vi.hoisted(() => ({
-  resolve: vi.fn(),
-  fresh: vi.fn(),
-  probe: vi.fn(),
-}))
-vi.mock("../../../src/features/registration/nameAvailability", () => ({
-  probeNameAvailability: mocks.probe,
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: mocks.resolve,
-  resolveTagForCommit: mocks.fresh,
-}))
-import { useInlineContactSearch } from "../../../src/features/contacts/useInlineContactSearch"
+import { useSession } from "../../../src/session/session"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import { closeTestSession, pageRoot } from "../../support/page"
+
+const mocks = { resolve: vi.fn(), fresh: vi.fn() }
 
 const hit = (address = "0xalice"): RegistryTagResolution => ({
   status: "resolved",
@@ -39,7 +32,7 @@ function deferred<T>() {
 let current: ReturnType<typeof useInlineContactSearch>
 const rows: [] = []
 function Probe({ query }: { query: string }) {
-  current = useInlineContactSearch(rows, query)
+  current = useInlineContactSearch(useSession(), rows, query)
   return (
     <p>
       {current.panel.kind} {current.isSaving ? "busy" : "ready"} {current.saveError}
@@ -49,15 +42,17 @@ function Probe({ query }: { query: string }) {
 
 const { openTestSession } = await import("../../support/session")
 const { testContacts } = await import("../../support/contacts")
-const { closeSession } = await import("../../../src/session/session")
 let add: MockInstance
 beforeEach(async () => {
   const contacts = testContacts()
   add = vi.spyOn(contacts, "addEntry")
-  openTestSession({ contacts })
+  assignReads(openTestSession({ contacts }).page.chain, {
+    resolveTag: (tag: string, { fresh }: { fresh: boolean }) =>
+      (fresh ? mocks.fresh : mocks.resolve)(tag),
+  })
   await setIdentity({ handle: "me" })
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("shared inline contact verification", () => {
   let root: Root
@@ -77,10 +72,9 @@ describe("shared inline contact verification", () => {
     mocks.resolve.mockResolvedValue(hit())
     mocks.fresh.mockResolvedValue(hit())
     add.mockResolvedValue(undefined)
-    mocks.probe.mockResolvedValue({ status: "unknown", grantValid: false, grantBound: false })
     container = document.createElement("div")
     document.body.append(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(() => {
     act(() => root.unmount())

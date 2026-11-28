@@ -3,10 +3,14 @@
  * build older than the one that writes `acct/contacts` v1 remains and the rollup migration
  * (ZKM-1625) reads no legacy book.
  */
-import { isValidContact, reconcileL1Duplicates, type StoredContact } from "../engine/contacts"
-import type { Write } from "../engine/database"
+import {
+  isValidContact,
+  reconcileL1Duplicates,
+  type StoredContact,
+} from "../engine/contacts/contacts"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord, timeKey } from "../engine/persistentStore"
+import { encodeRecord, timeKey } from "../engine/store/persistentStore"
 
 export const CONTACT_STORAGE_KEY = "obsidion_contacts"
 

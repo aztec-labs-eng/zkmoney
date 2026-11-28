@@ -5,7 +5,7 @@
  * covered in front-core alongside the store it reads.
  */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedOnboarded } from "../support/identity"
@@ -13,42 +13,35 @@ import { liveBalances } from "../support/balances"
 import { memoryStore } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
 import { testContacts } from "../support/contacts"
+import { pageRoot } from "../support/page"
 
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
 let assetsLoaded = true
 let pendingDeposits = false
 
-// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
-vi.mock("../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => 0n,
-  activeWithdrawalFee: async () => 0n,
-  activeWithdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutor: async () => ({ fee: 0n }),
-  useActiveWithdrawalFee: () => 0n,
-}))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   createSponsoredLink: vi.fn(),
   hasPendingDeposits: () => pendingDeposits,
 }))
-vi.mock("../../src/features/withdraw/withdrawGateway", () => ({
+vi.mock("../../../wallet-features/src/flows/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: vi.fn(),
 }))
-vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
+vi.mock("../../../wallet-features/src/flows/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
-vi.mock("../../src/features/contacts/contactPay", () => ({
+vi.mock("../../../wallet-features/src/flows/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
   recipientUpgraded: async () => true,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
-vi.mock("../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
-vi.mock("../../src/features/actionGate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
+vi.mock("../../src/ui/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../wallet-features/src/flows/useActionGate")>()),
   useActionVerdict: () => "open",
 }))
 // An offline L1 client, whose portal cap is above every amount here.
@@ -56,16 +49,9 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
-vi.mock("../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "under_50",
-  requestAmountBucket: () => "under_50",
-}))
 vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
-vi.mock("../../src/features/allowance/SponsoredActionNotice", () => ({
+vi.mock("../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,
   SponsoredActionNotice: () => null,
 }))
@@ -117,10 +103,8 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen/NewLinkScreen")
-const { ContactPayScreen } = await import(
-  "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
-)
+const { NewLinkScreen } = await import("../../src/ui/paylink/NewLinkScreen/NewLinkScreen")
+const { ContactPayScreen } = await import("../../src/ui/contacts/ContactPayScreen/ContactPayScreen")
 
 /** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
 function typeInto(input: HTMLInputElement, value: string) {
@@ -136,7 +120,7 @@ const max = (c: HTMLDivElement) =>
 function mountHarness(ui: React.ReactElement) {
   const container = document.createElement("div")
   document.body.appendChild(container)
-  const root = createRoot(container)
+  const root = pageRoot(container)
   return { container, root, ui }
 }
 

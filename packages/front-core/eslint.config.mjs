@@ -1,13 +1,27 @@
+import { readdirSync } from "node:fs"
 import { migrated } from "@obsidion/lint-config"
 
-export default migrated({
+const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
-  effectPrimitives: ["src/hooks/useAfter.ts", "src/hooks/useLookup.ts"],
+  // The guidelines' barrel ban covers components, so front-core builds its entries from barrels.
+  allowBarrels: true,
+  effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
   pageTime: [
     "src/engine/**/*.ts",
     "src/core/services/holdings/*.ts",
     "src/core/services/moves/**/*.ts",
+  ],
+  timerFree: ["src/engine/**/*.ts"],
+  // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
+  // engine's timers.
+  timerOwners: [
+    "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/query.ts",
+    "src/engine/runtime/service.ts",
+    "src/engine/runtime/milestones.ts",
+    "src/engine/runtime/lookup.ts",
+    "src/engine/store/clock.ts",
   ],
   copyFreeTests: true,
   engine: [
@@ -30,16 +44,15 @@ export default migrated({
     "src/oxide/registrationRefunds.ts",
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
+    "src/oxide/chainFacts.ts",
+    "src/oxide/chainReads.ts",
   ],
-  react: [
-    "src/hooks/useStore.ts",
-    "src/hooks/useResource.ts",
-    "src/hooks/createAccount.ts",
-    "src/hooks/useAfter.ts",
-  ],
+  react: ["src/**/*.ts", "src/**/*.tsx"],
+  views: ["src/**/*.tsx"],
+  // store.ts says beside `depth` and `queue` why the Store primitive keeps its batch at module level.
+  moduleStateIgnores: ["src/engine/store/store.ts"],
   tests: [
     "test/engine/**/*.ts",
-    "test/hooks/useStore.test.tsx",
     "test/core/failureReason.test.ts",
     "test/types/networkStamp.test.ts",
     "test/paymentRequest/requestLinkMint.test.ts",
@@ -58,7 +71,59 @@ export default migrated({
     "test/oxide/registrationRecovery.test.ts",
     "test/oxide/oxideRegistrationFakes.ts",
     "test/oxide/oxideRegistrationResume.test.ts",
+    "test/oxide/chainFacts.test.ts",
+    "test/oxide/chainFactsDeps.ts",
+    "test/oxide/chainReads.test.ts",
+    "test/oxide/savingsPrices.test.ts",
     "test/e2e/reorg.e2e.ts",
     "test/services/deposits/sipa/sipaAddress.l1.test.ts",
   ],
 })
+
+// React stays in src/react/, images in src/assets/ and OPFS code in src/opfs/, so `./headless`
+// reaches none of them (scripts/check-headless.mjs checks the whole graph). src/react/ imports files,
+// not barrels.
+const folder = (name) => `^\\.\\.?/(?:\\.\\./)*${name}(?:/.*)?$`
+const REACT = [
+  {
+    regex: "^(react|react-dom|react-router-dom)(/.*)?$",
+    message: "React code lives in src/react/.",
+  },
+  { regex: folder("react"), message: "Only src/react/ imports src/react/." },
+]
+const SELF = {
+  regex: "^@obsidion/front-core(/.*)?$",
+  message: "Import front-core's own files by path.",
+}
+const IMAGES = [
+  { regex: "\\.(png|svg|jpe?g|gif|webp)$", message: "Images live in src/assets/." },
+  { regex: folder("assets"), message: "Only src/assets/ imports src/assets/." },
+]
+const OPFS = [
+  { regex: "^@aztec-labs/kv-store/sqlite-opfs$", message: "OPFS code lives in src/opfs/." },
+  { regex: folder("opfs"), message: "Only src/opfs/ imports src/opfs/." },
+]
+const barrels = readdirSync(new URL("src", import.meta.url), { recursive: true })
+  .filter((file) => /(^|\/)index\.ts$/.test(file))
+  .map((file) => file.replace(/\/?index\.ts$/, ""))
+const BARRELS = [
+  {
+    regex: `^\\.\\.?(?:/(?:${["headless", ...barrels].filter(Boolean).join("|")}))?(?:/index)?$`,
+    message: "src/react/ imports the file that defines a name, not a barrel.",
+  },
+]
+const restrict = (patterns) => ({
+  "@typescript-eslint/no-restricted-imports": ["error", { patterns: [SELF, ...patterns] }],
+})
+
+export default [
+  ...lint,
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/react/**", "src/assets/**", "src/opfs/**"],
+    rules: restrict([...REACT, ...IMAGES, ...OPFS]),
+  },
+  { files: ["src/react/**/*.{ts,tsx}"], rules: restrict([...IMAGES, ...OPFS, ...BARRELS]) },
+  { files: ["src/assets/**/*.{ts,tsx}"], rules: restrict([...REACT, ...OPFS]) },
+  { files: ["src/opfs/**/*.ts"], rules: restrict([...REACT, ...IMAGES]) },
+]

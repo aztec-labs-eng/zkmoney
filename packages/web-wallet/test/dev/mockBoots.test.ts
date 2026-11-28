@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { PageBoot } from "../../src/app/sessionDeps"
 import { mockBoots, opensMock } from "../../src/dev/mockBoots"
+import { currentSession } from "../../src/session/currentSession"
 import { answered, testQuery } from "../support/query"
 
 afterEach(() => history.replaceState(null, "", "/"))
@@ -19,28 +20,38 @@ describe("opensMock", () => {
 })
 
 describe("mockBoots", () => {
-  /** A ready boot over a page that only carries `leaving`. */
-  const booted = async () => {
+  /** A page that only carries `leaving` and an open session, and whether that session closed. */
+  const page = () => {
     const leaving = memoryStore(false)
-    const boot = answered({ page: { leaving } } as unknown as PageBoot)
-    await boot.read()
-    return { boot, leaving }
+    const current = currentSession()
+    let closed = false
+    current.open.set({ close: () => (closed = true) } as never)
+    return { page: { leaving, current }, leaving, closed: () => closed }
   }
 
-  it("builds the next boot on a move to another mock and marks the page it leaves", async () => {
+  /** A ready boot over `page()`. */
+  const booted = async () => {
+    const built = page()
+    const boot = answered({ page: built.page } as unknown as PageBoot)
+    await boot.read()
+    return { boot, ...built }
+  }
+
+  it("builds the next boot on a move to another mock, marks the page it leaves and stops its session", async () => {
     history.replaceState(null, "", "/dev/mock/deposit")
-    const { boot, leaving } = await booted()
+    const { boot, leaving, closed } = await booted()
     const next = answered({} as PageBoot)
     const boots = mockBoots(boot, () => next)
     history.pushState(null, "", "/dev/mock/deposit/address")
     boots.follow()
     expect(boots.current.get().boot).toBe(next)
     expect(leaving.get()).toBe(true)
+    expect(closed()).toBe(true)
   })
 
   it("lets the next boot seed only once a loading one lands, and marks the page it built", async () => {
     history.replaceState(null, "", "/dev/mock/withdraw/withdraw-journey")
-    const leaving = memoryStore(false)
+    const built = page()
     let land = (_: PageBoot) => {}
     const loading = testQuery()<[], PageBoot>("loading", {
       load: () => new Promise<PageBoot>((resolve) => (land = resolve)),
@@ -57,9 +68,10 @@ describe("mockBoots", () => {
     void after.then(() => (settled = true))
     await Promise.resolve()
     expect(settled).toBe(false)
-    land({ page: { leaving } } as unknown as PageBoot)
+    land({ page: built.page } as unknown as PageBoot)
     await after
-    expect(leaving.get()).toBe(true)
+    expect(built.leaving.get()).toBe(true)
+    expect(built.closed()).toBe(true)
   })
 
   it("keeps the page on a move that opens no other mock", async () => {

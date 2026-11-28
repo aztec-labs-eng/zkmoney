@@ -21,7 +21,6 @@ import {
 } from "../claimFpc/claimSponsor.js"
 import { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
 import {
-  type ContractService,
   DEFAULT_CONTRACTS,
   OxideTokenContract,
   OxideTupleUnresolvedError,
@@ -38,13 +37,9 @@ import type {
   SpendMetadataResolver,
 } from "../../oxide/index.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
-import {
-  publishAndLockOxideTokenWithArtifact,
-  registerOxideTokenWithArtifact,
-} from "@oxide/oxide-client/token_registration.js"
+import { publishAndLockOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
-import type { OxideTokenImmutablesSource } from "../../oxide/token/tokenRegistration.js"
 
 /** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
 export interface SponsoredExitPlanOptions {
@@ -99,17 +94,6 @@ export type VerifyTransferClaimsResult =
  * as the L1 bridge endpoint.
  */
 export class TokenService extends ServiceContractBase {
-  private static immutablesSource?: OxideTokenImmutablesSource
-  private static immutablesStored = new WeakMap<ObsidionWallet, Map<string, Promise<void>>>()
-
-  /**
-   * Where every token service reads its token's immutables, which the token's private functions read from the PXE.
-   * Unset, a token is called without storing them.
-   */
-  public static setImmutablesSource(source: OxideTokenImmutablesSource | undefined): void {
-    TokenService.immutablesSource = source
-  }
-
   private tokenInfo?: Token
   private bridgeContract?: OxideTokenContract
   private relayerUrl?: string
@@ -266,45 +250,8 @@ export class TokenService extends ServiceContractBase {
       const contract = await this.getContract(address)
       this.bridgeContract = contract as OxideTokenContract
     }
-    await TokenService.ensureImmutablesStored(
-      this.wallet,
-      this.contractService,
-      this.bridgeContract.address,
-    )
+    await this.wallet.ensureTokenImmutablesStored(this.contractService, this.bridgeContract.address)
     return this.bridgeContract
-  }
-
-  /**
-   * Stores `token`'s immutables in `wallet`'s PXE, once per wallet and token. For token calls made outside a token
-   * service. A failed store is not sticky.
-   */
-  public static async ensureImmutablesStored(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    token: AztecAddress,
-  ): Promise<void> {
-    const source = TokenService.immutablesSource
-    if (!source) return
-    const byToken = TokenService.immutablesStored.get(wallet) ?? new Map<string, Promise<void>>()
-    TokenService.immutablesStored.set(wallet, byToken)
-    const key = token.toString()
-    let stored = byToken.get(key)
-    if (!stored) {
-      const pending = (async () => {
-        const artifact = await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          token,
-          wallet,
-        )
-        await registerOxideTokenWithArtifact(wallet, artifact, await source(token), token)
-      })()
-      byToken.set(key, pending)
-      pending.catch(() => {
-        if (byToken.get(key) === pending) byToken.delete(key)
-      })
-      stored = pending
-    }
-    await stored
   }
 
   /** The token contract, with its immutables stored so its private functions can run. */
@@ -402,7 +349,7 @@ export class TokenService extends ServiceContractBase {
   public async fetchTokenInformation(): Promise<Token> {
     if (this.tokenInfo) return this.tokenInfo
     const address = this.requireTokenAddress()
-    const source = TokenService.immutablesSource
+    const source = this.wallet.tokenImmutables
     if (!source) throw new Error(`No immutables source to read the metadata of token ${address}`)
     const { name, symbol, decimals } = await source(address)
     this.tokenInfo = { address: address.toString(), name, symbol, decimals }

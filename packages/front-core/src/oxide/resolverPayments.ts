@@ -15,7 +15,7 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -34,7 +34,7 @@ import {
   deriveSharedSecret,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type { SipaDeposit, SipaDepositFields } from "../engine/sipaDeposits"
+import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDeposits"
 import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 
 /**

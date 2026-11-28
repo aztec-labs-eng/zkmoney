@@ -1,5 +1,5 @@
 import type { Pace } from "@obsidion/core/cadence"
-import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
@@ -25,15 +25,11 @@ import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
  */
 
 import { type Address, type Hex, zeroAddress } from "viem"
-import {
-  buildR1InstallUserOp,
-  computeUserOpHash,
-  type AuthKeyEntry,
-  type R1InstallArg,
-  type R1InstallGas,
-  type R1PublicKeyArg,
-  type UserRecordArg,
-} from "@oxide/l1-contracts"
+import { buildR1InstallUserOp, type R1InstallGas } from "@obsidion/l1-contracts/r1_install.js"
+import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
+import type { AuthKeyEntry, R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
+import type { R1InstallArg } from "@obsidion/l1-contracts/intent.js"
+import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   EMPTY_SIGNED_TERMS,
   type DomainAuthArg,
@@ -47,14 +43,14 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
   type RegistrationTerms,
-} from "../engine/registrationRecord"
+} from "../engine/registration/registrationRecord"
 import {
   currentRegistration,
   latestRegistration,
   type RegistrationEvent,
   type RegistrationStore,
-} from "../engine/registrations"
-import { loadRecords } from "../engine/persistentStore"
+} from "../engine/registration/registrations"
+import { loadRecords } from "../engine/store/persistentStore"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
 import {
@@ -67,9 +63,9 @@ import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
-import type { SipaOrigin } from "../engine/sipaDeposits"
+import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort } from "../engine/errors"
-import type { Turn } from "../engine/turns"
+import type { Turn } from "../engine/store/turns"
 import { logger } from "../utils/logger"
 
 /**

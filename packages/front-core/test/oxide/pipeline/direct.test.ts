@@ -11,7 +11,7 @@ import {
   directDepositKey,
   sipaCursorKey,
   sipaSweepsReceived,
-} from "../../../src/engine/sipaDeposits"
+} from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
   PORTAL,

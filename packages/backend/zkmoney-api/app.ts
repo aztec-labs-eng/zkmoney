@@ -51,8 +51,8 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // req.ip is the CloudFront hop in front of the ALB; limiters key on the /svc viewer header first (viewerKey).
   app.set("trust proxy", 1)
   app.use(cors())
-  // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
-  // content type — a CORS-simple request that never preflights, so nothing races the page redirect.
+  // text/plain is parsed as JSON too: marketing-web's page pings POST with a text/plain content
+  // type — a CORS-simple request that never preflights, so nothing races a click leaving the page.
   app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
   app.use(requireStorableText)
 

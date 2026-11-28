@@ -103,7 +103,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
       senderAccount,
       tokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
 
@@ -124,7 +123,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
   }, 600_000)
@@ -257,7 +255,8 @@ describe("PaylinkDirect: claim_to_l1", () => {
 
   it("rejects a zero L1 recipient without consuming the note", async () => {
     const params = await createDirectPaylink(await openWindow())
-    await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/recipient must not be zero/)
+    // A DAI payout's recovery account is its recipient.
+    await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/zero recoveryAccount/)
     expect(await isClaimed(params)).toBe(false)
 
     const { txHash } = await claimToL1(params, L1_RECIPIENT)

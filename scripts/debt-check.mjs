@@ -5,12 +5,13 @@
 // A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another
 // (see countFrom).
-// The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
-// list; `--write-layout-baseline` rewrites the baseline from HEAD.
+// The layout check reads the web wallet's and wallet-features' imports at HEAD and fails on each one
+// the baseline does not list; `--write-layout-baseline` rewrites the baseline from HEAD.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
+import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
 import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 import { readTree } from "./storeMap.mjs"
 
@@ -23,7 +24,12 @@ const writeLayoutBaseline = process.argv.includes("--write-layout-baseline")
 const TARGET = process.env.TARGET_BRANCH || "main"
 const remote = `origin/${TARGET}`
 const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? remote
-const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
+const SCOPE = [
+  "packages/web-wallet",
+  "packages/front-core",
+  "packages/passkey-web",
+  "packages/wallet-features",
+]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
 const isComponent = (f) => !isTest(f) && f.endsWith(".tsx")
@@ -76,13 +82,19 @@ const RULES = [
   },
   {
     name: "jsx-text",
-    why: why("Move this text into the component's Foo.copy.ts and render it from there", "Component structure"),
+    why: why(
+      "Move this text into the feature's copy file in wallet-features, or into a part's or shell view's Foo.copy.ts, and render it from there",
+      "Component structure",
+    ),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: JSX_TEXT,
   },
   {
     name: "jsx-attr-literal",
-    why: why("Move this attribute's text into the component's Foo.copy.ts", "Component structure"),
+    why: why(
+      "Move this attribute's text into the feature's copy file in wallet-features, or into a part's or shell view's Foo.copy.ts",
+      "Component structure",
+    ),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: JSX_ATTR,
   },
@@ -238,10 +250,12 @@ const hits = []
 const hit = (where, slug, reason, text) =>
   hits.push(`${where} ${slug}: ${reason}${text === undefined ? "" : `\n    ${text.trim()}`}`)
 const NO_REASON = why(`Say why this line is exempt, after "// ${NAME}-ignore:"`)
+// A line in a hunk that changes only comments or layout, such as a Prettier reflow, is not new code.
+const changed = changesIn(diff)
 for (const [i, { file, line, text }] of added.entries()) {
   const ignore = IGNORE.exec(text)
   if (ignore && !ignore[2]) hit(`${file}:${line}`, "ignore-without-reason", NO_REASON, text)
-  if (ignore) continue
+  if (ignore || !changed.code(file, line)) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
     if (!/\.tsx?$/.test(file) || !rule.applies(file) || !rule.match.test(text)) continue
@@ -251,48 +265,86 @@ for (const [i, { file, line, text }] of added.entries()) {
 
 // Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
 // feature and nothing from app/, platform/ imports only platform/, no import joins two features
-// into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Engine code
-// (stores, selectors, transitions, tasks) stays out of ui/ and component folders, and a component on
-// a lint list has its folder, copy file and CSS module.
+// into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Every source
+// file sits in one of the Layout block's top-level folders, and under ui/ in a feature's folder,
+// ui/parts/ or ui/shell/. Stores, Selectors, Transitions and Tasks stay out of ui/ and component
+// folders, in the engine or in their feature's wallet-features folder, and a component on a lint
+// list has its folder, copy file and CSS module. wallet-features holds each feature's code but its
+// views, one folder each (`src/<x>/` for `ui/<x>/`, and `src/flows/<x>/` for its flows, Tasks and
+// hooks until the split its README describes ends): they join the same ranked graph, and nothing
+// in wallet-features imports web-wallet.
 const SRC = "packages/web-wallet/src"
+const FEATURES = "packages/wallet-features/src"
+const FEATURES_PACKAGE = "@obsidion/wallet-features/"
+const WEB_WALLET = /^(@obsidion\/web-wallet(\/|$)|packages\/web-wallet\/)/
 const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
 const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
-const order = /The order: (.*?)\. A slice/s.exec(readFileSync(PREAMBLE, "utf8"))?.[1]
+const preamble = readFileSync(PREAMBLE, "utf8")
+const order = /The order: (.*?)\. A slice/s.exec(preamble)?.[1]
 if (!order) throw new Error(`${NAME}: no "The order:" feature list in ${PREAMBLE}`)
 const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name, i]))
 
-const srcFiles = [...headFiles].filter(
-  (f) => f.startsWith(`${SRC}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts"),
-)
+const isSource = (f, dir) => f.startsWith(`${dir}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts")
+const srcFiles = [...headFiles].filter((f) => isSource(f, SRC))
 const contents = readTree("HEAD", (f) => srcFiles.includes(f))
+const featureContents = readTree("HEAD", (f) => isSource(f, FEATURES))
+// The ui/ folders that hold no feature: the presentational parts and the page-level views.
+const UI_SHARED = new Set(["parts", "shell"])
 const areaOf = (file) => {
+  if (file.startsWith(`${FEATURES}/`)) {
+    const parts = path.posix.relative(FEATURES, file).split("/")
+    if (parts[0] === "flows") parts.shift()
+    return parts.length === 1 ? "wallet-features" : `features/${parts[0]}`
+  }
   const parts = path.posix.relative(SRC, file).split("/")
-  if (parts[0] === "features" && parts.length > 2) return `features/${parts[1]}`
+  if (parts[0] === "ui" && parts.length > 2 && !UI_SHARED.has(parts[1])) return `features/${parts[1]}`
   return parts.length === 1 ? "(root)" : parts[0]
 }
 const featureOf = (area) => (area.startsWith("features/") ? area.slice(9) : undefined)
+const folderOf = (file) =>
+  file.startsWith(`${FEATURES}/`)
+    ? `${FEATURES}/${featureOf(areaOf(file))}`
+    : `${SRC}/${areaOf(file)}`
+// A web-wallet file by its path under src/, a wallet-features file by its repository path.
+const where = (file) => (file.startsWith(`${SRC}/`) ? path.posix.relative(SRC, file) : file)
+// An import() of a template literal with no expression names its module as a string does.
 const IMPORT =
-  /(?:import|export)\s[^'"]*?from\s*["'](\.[^"']+)["']|import\(\s*["'](\.[^"']+)["']\s*\)|import\s+["'](\.[^"']+)["']/g
+  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)|import\s+["']([^"']+)["']/g
 const layout = new Set()
+const folders = layoutFolders(preamble)
+for (const file of srcFiles) {
+  const where = path.posix.relative(SRC, file)
+  const [top, ...rest] = where.split("/")
+  if (!folders.has(top) || rest.length < (top === "ui" ? 2 : 1)) layout.add(`outside ${where}`)
+}
 const featureEdges = new Map()
 const unranked = new Set()
-for (const [file, text] of contents) {
+for (const [file, text] of [...contents, ...featureContents]) {
   const from = areaOf(file)
+  const own = featureOf(from)
+  if (own && !rank.has(own)) unranked.add(folderOf(file))
   for (const m of text.matchAll(IMPORT)) {
-    const target = resolveMock(m[1] ?? m[2] ?? m[3], file, headFiles)
-    if (!target.startsWith(`${SRC}/`)) continue
+    const spec = m[1] ?? m[2] ?? m[3] ?? m[4]
+    const target = spec.startsWith(FEATURES_PACKAGE)
+      ? `${FEATURES}/${spec.slice(FEATURES_PACKAGE.length)}.ts`
+      : resolveMock(spec, file, headFiles)
+    if (file.startsWith(`${FEATURES}/`) && WEB_WALLET.test(target)) {
+      layout.add(`upward ${file} -> ${target}`)
+      continue
+    }
+    if (!target.startsWith(`${SRC}/`) && !target.startsWith(`${FEATURES}/`)) continue
     const to = areaOf(target)
     if (from === to) continue
-    const edge = `${path.posix.relative(SRC, file)} -> ${path.posix.relative(SRC, target)}`
+    const edge = `${where(file)} -> ${where(target)}`
     const [a, b] = [featureOf(from), featureOf(to)]
-    for (const name of [a, b]) if (name && !rank.has(name)) unranked.add(name)
+    if (b && !rank.has(b)) unranked.add(folderOf(target))
     if (a && b && rank.has(a) && rank.has(b)) {
       if (rank.get(b) > rank.get(a)) layout.add(`rank ${edge}`)
       if (!featureEdges.has(a)) featureEdges.set(a, new Set())
       featureEdges.get(a).add(b)
     }
     if (from === "session" && (b || to === "app")) layout.add(`session ${edge}`)
-    if (from === "platform") layout.add(`platform ${edge}`)
+    if (from === "platform" && target.startsWith(`${SRC}/`)) layout.add(`platform ${edge}`)
     if (to === "dev" && !target.endsWith("/dev/demoFlag.ts")) layout.add(`dev ${edge}`)
   }
 }
@@ -326,9 +378,7 @@ for (const [a, targets] of featureEdges)
   for (const b of targets)
     if (component.get(a) === component.get(b)) layout.add(`cycle features/${a} -> features/${b}`)
 
-// A component folder is `Foo/` holding `Foo.tsx`; a file under one, at any depth, is view code. A
-// screen flow (`fooFlow.ts`, `fooTransition.ts`) sits beside the screen that runs it through
-// useScreenFlow, with its state in a memoryStore and one transition (rewrite plan §4.4).
+// A component folder is `Foo/` holding `Foo.tsx`; a file under one, at any depth, is view code.
 const inComponentFolder = (file) => {
   for (let dir = path.posix.dirname(file); dir.startsWith(`${SRC}/`); dir = path.posix.dirname(dir))
     if (headFiles.has(`${dir}/${path.posix.basename(dir)}.tsx`)) return dir
@@ -342,17 +392,15 @@ const TRANSITIONS = /export (function|const) \w+Transition\b/
 for (const [file, text] of contents) {
   const folder = inComponentFolder(file)
   if (!file.startsWith(`${SRC}/ui/`) && !folder) continue
-  const screen = folder && contents.get(`${folder}/${path.posix.basename(folder)}.tsx`)
-  const screenFlow = /(Flow|Transition)\.ts$/.test(file) && screen?.includes("useScreenFlow")
-  const own = screenFlow ? false : MEMORY.test(text) || TRANSITIONS.test(text)
-  if (own || STORES.test(text) || SELECTORS.test(text))
-    layout.add(`engine ${path.posix.relative(SRC, file)}`)
+  if (MEMORY.test(text) || TRANSITIONS.test(text) || STORES.test(text) || SELECTORS.test(text))
+    layout.add(`logic ${path.posix.relative(SRC, file)}`)
 }
 
-// Each component a lint list names, by path or by glob, has its folder, a copy file when it holds
-// text of its own, and a CSS module when it has styles of its own: it imports a CSS module, or one of
-// its class names appears in no other file. A component styled only by shared sheets, or whose text
-// all comes from a shared copy file, needs none.
+// Each component a lint list names, by path or by glob, has its folder, a copy file when it sits in
+// ui/parts/ or ui/shell/ and holds text of its own, and a CSS module when it has styles of its own:
+// it imports a CSS module, or one of its class names appears in no other file. A component styled
+// only by shared sheets, or whose text all comes from a shared copy file, needs none. A feature's
+// view takes its words from the feature's copy file in wallet-features.
 const linted = srcFiles.filter(
   (f) => f.endsWith(".tsx") && onList(f, [...SOURCE_LISTS, "tests"]),
 )
@@ -362,7 +410,8 @@ for (const file of linted) {
   const dir = path.posix.dirname(file)
   const where = path.posix.relative(SRC, file)
   if (path.posix.basename(dir) !== name) layout.add(`folder ${where} no-folder`)
-  if (!headFiles.has(`${dir}/${name}.copy.ts`) && holdsText(contents.get(file) ?? ""))
+  const ownsCopy = where.startsWith("ui/") && UI_SHARED.has(where.split("/")[1])
+  if (ownsCopy && !headFiles.has(`${dir}/${name}.copy.ts`) && holdsText(contents.get(file) ?? ""))
     layout.add(`folder ${where} no-copy`)
   if (!headFiles.has(`${dir}/${name}.module.css`) && hasOwnStyles(contents.get(file), classUsers))
     layout.add(`folder ${where} no-css`)
@@ -401,30 +450,48 @@ const LAYOUT_WHY = {
   platform: why("Move the code platform/ needs into platform/, or have its caller pass it in", STRUCTURE),
   dev: why("Move the imported code out of dev/, since production imports only dev/demoFlag.ts", STRUCTURE),
   cycle: why("Move the code both features share into the lower-ranked one", STRUCTURE),
-  engine: why("Move this store, selector, transition or task out of ui/ and component folders", "Component structure"),
+  upward: why("Move the code wallet-features needs out of web-wallet, into wallet-features or below it", STRUCTURE),
+  outside: why(
+    `Move the file into one of the preamble's Layout folders: ${[...folders]
+      .map((name) => (name === "ui" ? "ui/<x>/, ui/parts/, ui/shell/" : `${name}/`))
+      .join(", ")}`,
+    STRUCTURE,
+  ),
+  logic: why(
+    "Move this store, selector, transition or task out of ui/ and component folders, into the engine or its feature in wallet-features",
+    "Component structure",
+  ),
   "no-folder": why("Move the component into a folder named after it", "Component structure"),
   "no-copy": why("Move the component's text into a Foo.copy.ts beside it", "Component structure"),
   "no-css": why("Move the component's own styles into a Foo.module.css beside it", "Component structure"),
 }
 const UNRANKED = why(`Add the feature to "The order:" in ${PREAMBLE}, or move its code into a ranked feature`)
-for (const name of unranked) hit(`${SRC}/features/${name}`, "layout-unranked", UNRANKED)
+for (const folder of unranked) hit(folder, "layout-unranked", UNRANKED)
 const layoutFlag = "--write-layout-baseline"
 for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag)) {
   const words = entry.split(" ")
   const kind = words[0] === "folder" ? words.at(-1) : words[0]
-  hit(SRC, `layout-${entry}`, LAYOUT_WHY[kind])
+  hit(kind === "upward" ? FEATURES : SRC, `layout-${entry}`, LAYOUT_WHY[kind])
 }
+
+// A folder in CLOSED takes no new file, added or moved in from outside it: front-core's older
+// generation of services, which ZKM-1989 moves onto the engine.
+const CLOSED = ["packages/front-core/src/core/services/"]
+const CLOSED_WHY = why("Build this on the engine in src/engine/, since this folder takes no new file", "The engine")
+const nameStatus = git("diff", "--name-status", "-M", `${mergeBase}..HEAD`, "--", "packages/front-core/src")
+for (const file of addedTo(CLOSED, nameStatus.split("\n"))) hit(file, "closed-folder", CLOSED_WHY)
 
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
 // counts once per rule for each issue it names, and no issue's count may rise over the merge base.
 // A tag the change adds over a line whose code the base already had is old debt made visible, and
 // does not count; a tag the base had there counts on both sides (debtTags.mjs). A base whose lint config has no tagged-disable rule predates the tags, so
 // the counts only print.
-const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
+const DISABLE_SCOPE =
+  /^packages\/(core|sdk|front-core|passkey-web|wallet-features|web-wallet|backend\/[\w-]+)\/(src|test)\//
 const disableSources = (rev) =>
   readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
 const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))
-const { before, after } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
+const { before, after, total } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
 for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort())
   console.log(
     `${NAME}: ${issue} tagged disables: ${before.get(issue) ?? 0} at the base, ${after.get(issue) ?? 0} at HEAD`,
@@ -437,6 +504,16 @@ if (tagged)
       `rose from ${was} to ${now}`,
       why("Fix the code the new disables silence, so the count does not rise", "Removing debt"),
     )
+
+// A slice's debt number (preamble "Slice scope and size"): its tagged disables plus layout entries.
+const entries = (text) => (text ?? "").split("\n").filter(Boolean).length
+const atBase = [
+  [...before.values()].reduce((a, b) => a + b, 0),
+  entries(tryGit("show", `${mergeBase}:${LAYOUT_BASELINE}`)),
+]
+const atHead = [total, entries(readFileSync(LAYOUT_BASELINE, "utf8"))]
+const debt = ([tags, layout]) => `${tags + layout} (${tags} tagged disables, ${layout} layout entries)`
+console.log(`${NAME}: debt ${debt(atBase)} at the base, ${debt(atHead)} at HEAD`)
 
 for (const line of hits) console.log(line)
 console.log(

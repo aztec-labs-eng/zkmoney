@@ -1,10 +1,11 @@
 /** The cutover pages' account pill opens a menu whose Logout asks before signing out. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
+import { uiRoot } from "../../support/uiRoot"
 import { MemoryRouter } from "react-router-dom"
 
-vi.mock("../../../src/features/operations/operations", () => ({
+vi.mock("../../../../wallet-features/src/flows/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
 }))
 vi.stubGlobal(
@@ -16,7 +17,7 @@ vi.stubGlobal(
   },
 )
 
-const { CutoverPage } = await import("../../../src/features/cutover/parts")
+const { CutoverPage } = await import("../../../src/ui/cutover/parts")
 
 const run = vi.fn(async () => {})
 let blocked = false
@@ -36,7 +37,7 @@ afterEach(() => {
 })
 const mount = () => {
   const host = document.body.appendChild(document.createElement("div"))
-  root = createRoot(host)
+  root = uiRoot(host)
   act(() => root!.render(page))
   return host
 }
@@ -67,7 +68,7 @@ describe("the account pill's menu", () => {
   })
   it("stays a plain pill without a logout", () => {
     const host = document.body.appendChild(document.createElement("div"))
-    root = createRoot(host)
+    root = uiRoot(host)
     act(() =>
       root!.render(
         <MemoryRouter>

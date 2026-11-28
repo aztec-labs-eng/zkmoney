@@ -27,8 +27,13 @@ import {
   goldenTicketPublicInputVector,
   PAYLINK_NOTE_STORAGE_SLOT,
 } from "../../src/services/paylink/goldenTicket.js"
+import {
+  decodePaylinkInline,
+  encodePaylinkInline,
+} from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 import { TIMEOUT } from "../utils/constants.js"
 
 const CIRCUIT_PATH = resolve(
@@ -94,6 +99,7 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
   const openHolder = () =>
     ObsidionWalletTest.create(sandbox.node, { dataDirectory: HOLDER_DIR }, undefined, {
       contractService: () => sandbox.contractService,
+      tokenImmutables: sandboxTokenImmutables,
     })
 
   const escrowAddress = async () => {
@@ -125,7 +131,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
       sender,
       sandbox.tokenService,
       sandbox.contractService,
-      undefined,
       sandbox.teeSigner,
     )
 
@@ -152,7 +157,7 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
       },
     )
     await waitForPaylinkDepositMined(sandbox.node, created)
-    params = await PaylinkService.parsePaylinkUrl(await paylinkService.generatePaymentLink(created))
+    params = decodePaylinkInline(encodePaylinkInline(created))
     holder = await openHolder()
   }, TIMEOUT * 2)
 

@@ -5,7 +5,6 @@ import type { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { SendInteractionOptions, TxSendResultMined } from "@aztec-labs/aztec.js/contracts"
-import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Gas, GasFees, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -71,33 +70,6 @@ export const createAsyncTransaction = <T, R>(
   }
 }
 
-// Example: ciphertext: Fr[]
-export function frArrayToBase64(ciphertext: Fr[]): string {
-  const bytes = Buffer.concat(
-    ciphertext.map(
-      (fr) => Buffer.from(fr.toBuffer()), // Aztec Fr is already 32 bytes BE
-    ),
-  )
-  return bytes.toString("base64")
-}
-
-export function base64ToFrArray(base64: string): Fr[] {
-  const bytes = Buffer.from(base64, "base64")
-
-  if (bytes.length % 32 !== 0) {
-    throw new Error("Invalid ciphertext length")
-  }
-
-  const frs: Fr[] = []
-
-  for (let i = 0; i < bytes.length; i += 32) {
-    const chunk = bytes.slice(i, i + 32)
-    frs.push(Fr.fromBuffer(chunk))
-  }
-
-  return frs
-}
-
 // Helper function to process a batch of addresses with a given processor function
 export const processBatch = async <T, R>(
   batch: T[],
@@ -109,16 +81,6 @@ export const processBatch = async <T, R>(
     console.log(`Batch ${batchNumber} processing completed`)
   }
   return results
-}
-
-export const isValidBool = (response: Fr[][]): boolean => {
-  if (
-    response.toString() === "0x0000000000000000000000000000000000000000000000000000000000000001"
-  ) {
-    return true
-  } else {
-    return false
-  }
 }
 
 /** Per wallet: a handle sends through the wallet, and so the node, it is bound to. */
@@ -247,61 +209,6 @@ export async function warpSandboxTimeTo(
     `L2 time ${timestamp}`,
     options,
   )
-}
-
-/**
- * Retry a transaction wait operation multiple times with configurable options
- * @param fn The function to retry that returns a promise
- * @param options Configuration options including number of retries, delay between retries, etc.
- * @returns The result of the successful function call or undefined if all retries fail
- */
-export const retryTransactionWait = async <T>(
-  fn: () => Promise<T>,
-  options: {
-    maxRetries?: number
-    delayMs?: number
-    onError?: (error: any, attempt: number) => void
-    onRetry?: (attempt: number) => void
-  } = {},
-): Promise<T | undefined> => {
-  const {
-    maxRetries = 10,
-    delayMs = 1000,
-    onError = (error, attempt) => console.log(`Attempt ${attempt} failed:`, error),
-    onRetry = (attempt) => console.log(`Retrying... Attempt ${attempt + 1}/${maxRetries}`),
-  } = options
-
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    try {
-      return await fn()
-    } catch (error) {
-      onError(error, attempt + 1)
-
-      if (attempt < maxRetries - 1) {
-        onRetry(attempt)
-        if (delayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delayMs))
-        }
-      }
-    }
-  }
-
-  return undefined
-}
-
-// Checks `window`, not `process`: browser bundles polyfill `process`.
-export const isNodeJS = () => !("window" in globalThis)
-
-/**
- * Hash encrypted data and truncate to 112 bits (14 bytes)
- * @param encryptedData - Encrypted data to hash
- * @returns Truncated hash as hex string
- */
-export function hashAndTruncate(encryptedData: Buffer): string {
-  const hash = sha256(encryptedData)
-  // Truncate to 112 bits (14 bytes)
-  const truncated = hash.subarray(0, 14)
-  return truncated.toString("hex")
 }
 
 /** The L2 anchor day the FPC checks freshness against — chain time, never the browser clock. */

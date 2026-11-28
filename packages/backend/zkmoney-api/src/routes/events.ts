@@ -100,7 +100,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_recovery",
   "account_history_checked",
   "account_history_move_ended",
-  // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
+  // The v5 to v6 upgrade funnel (wallet-features/src/flows/migration/useMigrationFunnel.ts).
   "migration_prompted",
   "migration_started",
   "migration_stage",
@@ -144,8 +144,6 @@ const PASSKEY_PROVIDERS = [
  */
 export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   ...WALLET_USAGE_EVENTS,
-  // paylink-web's identifier-free landing beacon.
-  "paylink_landing_view",
   // marketing-web's identifier-free page pings.
   "marketing_landing_view",
   "marketing_cta_clicked",
@@ -215,6 +213,12 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: its QR code
+  // shown, and a control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
+  // The all-user daily count: at most one per browser per UTC day, from a wallet holding an account.
+  "wallet_opened",
 ])
 
 type ForwardedPropSpec =
@@ -236,8 +240,7 @@ const INT: ForwardedPropSpec = { kind: "int" }
  * listed — or a value outside its domain — reaches Postgres (full fidelity, under our control)
  * but never PostHog. A new wallet prop or value must be added here to forward. Sources:
  * packages/web-wallet/src/lib/analytics.ts (buckets, codes, viewport), txTimingAnalytics.ts
- * (phases, status, BenchmarkFlow), the per-flow stage unions, the useAsyncAction names, and the
- * landing beacon.
+ * (phases, status, BenchmarkFlow), the per-flow stage unions, and the useAsyncAction names.
  */
 export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_wallet_handoff: `new` hands an unregistered tag to the claim wizard; `existing` is a
@@ -372,9 +375,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   code: enumOf(
     "tag_taken",
     "tag_mismatch",
-    "signin_cancelled",
-    "signin_timeout",
-    "popup_blocked",
     "wallet_locked",
     "wallet_not_ready",
     "passkey_no_key_material",
@@ -434,7 +434,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreachable",
     "corrupt",
     "other",
-    // migration_step_failed (migrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
+    // migration_step_failed (useMigrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
     "wrong_account",
     "reverted",
     "recipient",
@@ -496,7 +496,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
-  email_locked: BOOL,
   enclave_ms: INT,
   // backup_add_tapped: the backup screen the add was tapped on.
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
@@ -562,7 +561,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdraw",
     "savings",
     "paylink",
-    // migration_step_failed (migrationFunnel.ts MigrationFailKind).
+    // migration_step_failed (useMigrationFunnel.ts MigrationFailKind).
     "user",
     "plan",
     "chain",
@@ -614,7 +613,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // backup_place_chosen: how many places the picker offered.
   options: INT,
-  // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
+  // campaign_phone_help_* and onboarding_phone_handoff_*: the laptop's OS family, in
+  // passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
   // admission_checked ("unreachable" is the wire name for a failed verify transport), how a
   // backup passkey add or sign-in ended, an unreadable backup rotation's latest funding, and how
@@ -642,7 +642,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
-  path: enumOf("/claim", "/request"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
@@ -761,7 +760,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
   // landing source, in the wallet's TrafficSource values.
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
-  // joined with "+" (migrationFunnel.ts migrationSource).
+  // joined with "+" (useMigrationFunnel.ts migrationSource).
   source: enumOf(
     "contact",
     "link",
@@ -809,7 +808,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "link_opened",
     "claimed",
     "refunded",
-    // migration_stage / migration_resumed (migrationFunnel.ts MigrationStage); `check` is a stop
+    // migration_stage / migration_resumed (useMigrationFunnel.ts MigrationStage); `check` is a stop
     // before any run.
     "preparing",
     "awaiting_messages",
@@ -823,7 +822,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   state: enumOf("held", "sent", "recovered", "empty"),
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
-  // migration_step_failed: the stage the upgrade stopped in (migrationFunnel.ts MigrationStage).
+  // migration_step_failed: the stage the upgrade stopped in (useMigrationFunnel.ts MigrationStage).
   step: enumOf(
     "check",
     "preparing",
@@ -909,18 +908,19 @@ export function sanitizeForwardedProps(
 }
 
 // Envelope grammars. The analytics id is a crypto.randomUUID() — anything else (including a 0x
-// address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
-// the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
+// address, which is hex too) forwards as "anonymous". The app version forwards only when it has a
+// declared version's shape (FORWARDED_APP_VERSION); platform is the closed client set.
 export const FORWARDED_DISTINCT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** The mobile app's wallet page, on each phone platform. */
+export const APP_PLATFORMS: ReadonlySet<string> = new Set(["ios", "android"])
+
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
-  "paylink-web",
   "marketing-web",
   "campaign-web",
-  "ios",
-  "android",
+  ...APP_PLATFORMS,
 ])
 
 export function forwardedDistinctId(sessionId: string | undefined): string {
@@ -928,17 +928,25 @@ export function forwardedDistinctId(sessionId: string | undefined): string {
 }
 
 /**
- * Exact allowlist of exported build identities (shared with the paylink forwarder): the values
- * our clients actually declare. Any other value — including the baked 40-hex commit SHA — drops:
- * shape rules can't tell a SHA from an unprefixed address, and even a truncated pass-through is a
- * chunked-exfiltration channel (five 8-hex events reassemble an address under one analytics id).
- * Build identity for deployed SHAs lives in Postgres only. Extend this set when a client ships a
- * new declared version.
+ * Exported build identities (shared with the paylink forwarder): `dev`, the campaign's `1`, and a
+ * semver release such as the mobile app's `0.0.1`, so a new release needs no change here. Any
+ * other value, including the baked 40-hex commit SHA, drops: shape rules can't tell a SHA from an
+ * unprefixed address, and a hex pass-through, even truncated, is a chunked-exfiltration channel
+ * (five 8-hex events reassemble an address under one analytics id). A release is digits only:
+ * three numbers and an optional alpha, beta or rc number, each of at most four digits, so no
+ * address or SHA fits that shape. Its at most 16 chosen digits are more than one forwarded int prop
+ * holds (below FORWARDED_INT_MAX, 13 digits), but a consented event can already carry every int
+ * prop in FORWARDED_PROPS, so a release gives a client no new kind of room. Build identity for
+ * deployed SHAs lives in Postgres only. The mobile app declares its release with its build number
+ * as build metadata (`0.0.1+202611271002`): the release forwards, and the build number stays in
+ * Postgres.
  */
-export const FORWARDED_APP_VERSIONS: ReadonlySet<string> = new Set(["dev", "1"])
+export const FORWARDED_APP_VERSION =
+  /^(?:dev|1|(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?)(?:\+\d{1,16})?)$/
 
 export function forwardedAppVersion(appVersion: string | undefined): string | undefined {
-  return appVersion && FORWARDED_APP_VERSIONS.has(appVersion) ? appVersion : undefined
+  const match = appVersion?.match(FORWARDED_APP_VERSION)
+  return match ? match[1] ?? match[0] : undefined
 }
 
 export function forwardedEnvelope(
@@ -972,8 +980,9 @@ export function viewerGeo(header: string | undefined): Record<string, string> {
 }
 
 /**
- * The envelope the wallet's consent-gated `fireEvent` sends. The API cannot see consent; the
- * wallet enforces it, and any client can send this shape.
+ * The envelope the wallet's consent-gated `fireEvent` sends, from the web wallet or the mobile
+ * app's wallet page. The API cannot see consent; the wallet enforces it, and any client can send
+ * this shape.
  */
 export function isConsentedWalletEvent(row: {
   event: string
@@ -983,7 +992,8 @@ export function isConsentedWalletEvent(row: {
 }): boolean {
   return (
     WALLET_USAGE_EVENTS.has(row.event) &&
-    row.platform === "web" &&
+    row.platform !== null &&
+    (row.platform === "web" || APP_PLATFORMS.has(row.platform)) &&
     row.session_id !== null &&
     FORWARDED_DISTINCT_ID.test(row.session_id) &&
     row.app_version !== null &&
@@ -1223,9 +1233,10 @@ const ATTRIBUTION = {
 const LOGIN_METHOD = enumOf("chooser", "pinned")
 
 /**
- * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
- * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
- * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
+ * The onboarding stream (docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
+ * and its daily wallet ping: each event's props and their domains. Sent before any consent answer,
+ * or whatever it is, so they are kept like a signup passkey result: no identifier, no user agent,
+ * the UTC hour.
  */
 export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   string,
@@ -1276,7 +1287,9 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     registration_deposit_swept: { duration_ms: INT },
     onboarding_tag_custody: { duration_ms: INT },
     onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
-    onboarding_completed: { total_duration_ms: INT, named: BOOL, ...ATTRIBUTION },
+    // `resumed`: the account's passkey was not made on this signup screen, as when a pending
+    // registration or a ticket signup from an earlier visit completes.
+    onboarding_completed: { total_duration_ms: INT, named: BOOL, resumed: BOOL, ...ATTRIBUTION },
     registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
     tag_change_opened: {},
     tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },
@@ -1329,8 +1342,28 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       screen: enumOf("enter", "onboarding"),
       control: enumOf("open_link", "copy_link", "update_link"),
     },
+    // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing
+    // of its QR code, and every control tapped. Displays and taps, never people, and never the link.
+    onboarding_phone_handoff_shown: { os: FORWARDED_PROPS.os },
+    onboarding_phone_handoff_exit: {
+      os: FORWARDED_PROPS.os,
+      control: enumOf("copy_link", "back"),
+    },
+    // At most one per browser per UTC day, once a wallet's account opens, whatever the consent
+    // answer: the all-user count of daily wallets. It carries no props.
+    wallet_opened: {},
   }),
 )
+
+/**
+ * The fronts whose onboarding rows keep their platform: the wallet's signup front, and the mobile
+ * app's wallet page on iOS and Android. Each keeps its build version in Postgres; only the app's
+ * listed release also reaches PostHog.
+ */
+export const ONBOARDING_PLATFORMS: ReadonlySet<string> = new Set([
+  PASSKEY_SIGNUP_PLATFORM,
+  ...APP_PLATFORMS,
+])
 
 const OnboardingEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
@@ -1347,10 +1380,13 @@ export function projectOnboardingProps(
 
 /**
  * The only form in which an onboarding event is stored: vocabulary props, no session id and no
- * user agent whatever the envelope claims, the signup platform or none, and its build version.
+ * user agent whatever the envelope claims, an onboarding platform or none, and its build version.
  */
 export function projectOnboardingEvent(body: z.infer<typeof OnboardingEventSchema>): StoredEvent {
-  const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
+  const platform =
+    typeof body.platform === "string" && ONBOARDING_PLATFORMS.has(body.platform)
+      ? body.platform
+      : null
   const version =
     platform !== null &&
     typeof body.app_version === "string" &&

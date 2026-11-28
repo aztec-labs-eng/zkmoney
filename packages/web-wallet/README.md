@@ -30,7 +30,7 @@ Specs live under `e2e/` in one folder per rail. CI schedules them through [`pack
 | Folder        | Rail                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
 | `onboarding/` | PXE boot and route guards, the invitation page's states, the deposit-funded claim, a fault at every registration phase boundary, the analytics consent gate |
-| `payments/`   | Paylinks (direct + email-locked, create/claim/reclaim), a sponsored send to a @tag resolved from the Registry, payment-request links read by an account-less browser |
+| `payments/`   | Paylinks (create/claim/reclaim), a sponsored send to a @tag resolved from the Registry, payment-request links read by an account-less browser |
 | `bridge/`     | L1→L2 deposits over a one-time SIPA address, and L2→L1 withdrawal — direct, and swapped to another output — through to the L1 credit |
 | `migration/`  | Funds left on a retired deployment, and the modal that will not stay dismissed until they move |
 
@@ -78,10 +78,9 @@ default.
 | `VITE_NETWORK`                                               | `sandbox`                            | `sandbox` \| `testnet` \| `mainnet`; unknown values throw                                                                                                                                                                          |
 | `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                                                                                                                         |
 | `VITE_NODE_API_KEY`                                          | unset                                | `x-api-key` for a gateway-fronted node; unset targets an open node                                                                                                                                                                 |
-| `VITE_V5_ARCHIVE_NODE_URL`                                   | unset                                | Archive node for the retired v5 rollup the migration reads anchor blocks from; replaces the node its profile document names. Unset keeps that node                                                                              |
+| `VITE_V5_ARCHIVE_NODE_URL`                                   | unset                                | Archive node or snapshot service for the retired v5 rollup the migration reads anchor blocks from; replaces the node its profile document names. Unset keeps that node. The `v5Snapshot` feature's node replaces this one                                                          |
 | `VITE_V5_ARCHIVE_NODE_API_KEY` | active node key | Gateway key for historical v5 reads when the archive uses a different credential |
 | `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                                                                                                                            |
-| `VITE_ACCOUNT_SERVICE_URL`                                   | ignored by profile boot              | The selected profile owns this URL; local SIP ports 5060/5061 use the `/svc/account` proxy                                                                                                                                          |
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet                                                                                                      |
 | `VITE_ENCLAVE_URL`                                           | manifest's `enclaveUrl`              | sandbox defaults to the `/svc/enclave` proxy (its mock TEE is CORS-free); set it explicitly for any other tier whose enclave serves no CORS                                                                                         |
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
@@ -112,25 +111,6 @@ network failure, timeout, or a 5xx — showing a notice that the configuration m
 profile the server *answers* with but the app cannot accept — a 404, an expired document, one
 naming another network, or one identifying as something else — is still a boot error with a
 retry, never a boot on values nobody chose.
-
-### X sign-in
-
-Without test mode, onboarding gates account-service on an X session instead of the App Attest a
-browser cannot produce. It needs an account-service that mints them — set
-`ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session`, the
-`OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET}` pair and `OXIDE_ACCOUNT_X_REDIRECT_URI` there.
-
-That redirect URI must be this app's `/auth/x/callback`, registered byte-identically on the X app,
-or the code exchange is refused. The service sends its own configured value, so it is single-valued
-in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
-app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/zkmoney-app/`) rather than an SSM secret — it is public
-by nature, and holding the setting that must match byte-for-byte where nobody could read it was its
-own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override), so the
-tfvar is authoritative.
-
-Sign-in happens once, in a popup, and the session is dropped when onboarding finishes — nothing is
-persisted, so the wallet never carries a live link to a social account. Allow popups on the origin.
 
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
@@ -235,17 +215,14 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | ---------------------------------------- | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                                       |
 | `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                             |
-| `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node the migration reads anchor blocks from                                                                      |
+| `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node or snapshot service the migration reads anchor blocks from                                                  |
 | `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
-| `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                                    |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                          |
-| `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
-| `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — still required by canonical staging and production deploys, but the wallet arms no waitlist gate: every passkey enters                                         |
 
-Canonical deployments require `WEB_WALLET_ADMISSION_GATE=true`, but wallet entry no longer asks the campaign's waitlist: the flag is accepted and arms nothing. The wallet names no campaign and accepts no hand-off from the campaign: a passkey the campaign made enters through `/enter`.
+The wallet names no campaign and accepts no hand-off from the campaign: a passkey the campaign made enters through `/enter`.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to
@@ -253,8 +230,7 @@ There is no Predicate API key setting — the key lives in SSM and the proxy inj
 loopback server has no analytics proxy), and `VITE_PREDICATE_BASE_URL` stays at its
 `/svc/predicate` default. The deploy job's first step fails the run when any required setting is
 unset for the environment: an empty value does not fall back to the table's default (`loadConfig`
-coalesces only on undefined) but bakes an empty string. The campaign URL is also checked in the
-built assets, and the build step requires the admission flag to be exactly `true`.
+coalesces only on undefined) but bakes an empty string.
 
 Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf` + the auth-web
 related-origins/AASA ask, U9) attach to the project later; production-slot deploys auto-alias to
@@ -270,16 +246,14 @@ retargeting a tier is a settings change plus a redeploy.
 | ---------------------------------------- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                              |
 | `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                    |
-| `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node the migration reads anchor blocks from                                                                      |
+| `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node or snapshot service the migration reads anchor blocks from                                                  |
 | `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                          |
-| `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                      |
 | `WEB_WALLET_PREDICATE_API_KEY`           | secret | `VITE_PREDICATE_API_KEY`           | a rate-limited Predicate key                                                                                           |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                 |
 | `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default rides the `vercel.json` rewrite, whose destination picks the Predicate tier |
-| `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim). Must NOT also exist as a Vercel project env var — the pulled value outranks the baked one |
 | `WEB_WALLET_CONFIG_PROFILE_URL`          | var    | `VITE_CONFIG_PROFILE_URL`          | the published profile                                                                                                  |
 | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID`  | var    | `VITE_CONFIG_EXPECTED_PROFILE_ID`  | the id that document must carry — required with the URL                                                                |
 
@@ -298,10 +272,7 @@ variables exist — the oxide pointer comes solely from the resolved profile ver
 
 Only the CDN alias can onboard. `rpId` has to be the origin's host or a registrable-domain suffix of
 it (staging uses `staging.zk.money`, shared with the previews), so the raw
-`*.cloudfront.net` domain fails WebAuthn — and account-service holds exactly ONE
-`OXIDE_ACCOUNT_X_REDIRECT_URI`, so whichever origin owns it is the only one where X sign-in
-completes. Pointing it at the deployed wallet takes local `:5173` out of service, and vice versa;
-`GET /xauth/info` reports which one currently holds it.
+`*.cloudfront.net` domain fails WebAuthn.
 
 ### PR previews
 
@@ -314,16 +285,13 @@ registrable-domain suffix of every preview host, so one passkey and its account 
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 uses the same `staging.zk.money` (the shared deployment policy), so a passkey made on staging or on a
 preview is one credential everywhere under that zone; production bakes
-`auth.zk.money` through the related-origins document. X sign-in stays bound to the canonical origin. Google
-email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL
-(`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth
-client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
+`auth.zk.money` through the related-origins document. A
 PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
 therefore produce a broken preview by design.
 
-**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `main`); the PR build reads its variables from `preview-prod`, which holds no role. Google/X sign-in complete only on the one long-lived preview PR registered on the prod Google client (iac/docs/web-wallet-hosting.md, "Prod-backed preview host"); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
+**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `main`); the PR build reads its variables from `preview-prod`, which holds no role. A PR labelled `preview-keep` keeps its preview: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
 
 Draft and ready PRs use the same explicit opt-in: `preview-wallet` or `preview-full`, which select the same staging preview. With no preview label, nothing previews. A selected preview rebuilds on pushes and base changes regardless of changed paths, and when its label changes. Removing labels or closing a PR stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
 
@@ -338,9 +306,9 @@ One-time setup, two halves:
    distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
    apply publishes the function itself — no wallet redeploy is involved.
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
-   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,V5_ARCHIVE_NODE_URL,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
+   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,V5_ARCHIVE_NODE_URL,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,L1_RPC_URL}`,
    `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
-   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The shared preview policy uses `staging.zk.money` as the RP; the host zone does not override it. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The shared preview policy uses `staging.zk.money` as the RP; the host zone does not override it. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard.
 3. Prod-backed previews: the `preview.zk.money` zone, its NS delegation, the staging-hosted preview host, the optional `preview-basic-auth` key, and the `preview-prod` / `web-wallet-preview-prod` environments — step list in iac/docs/web-wallet-hosting.md ("Bring up the host").
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
@@ -351,10 +319,7 @@ and deposits, receipt polling while a deposit tx confirms, and — the heaviest 
 `eth_getLogs` at the 10k-block default. Any endpoint must accept that range (or pass a smaller
 `logRangeBlocks`) and send `ACAO: *`.
 
-Two things outside the wallet gate onboarding on this tier. The account-service's
-`OXIDE_ACCOUNT_X_REDIRECT_URI` must be the deployed origin's `/auth/x/callback` and byte-identical
-on the X app, or the code exchange is refused — `GET /xauth/info` reports the value the service will
-send. And `claimFpc` must appear in the profile document's live version; the deployed document is
+One thing outside the wallet gates onboarding on this tier: `claimFpc` must appear in the profile document's live version; the deployed document is
 `0.0.3`, which predates that slot.
 
 ### Running locally against staging
@@ -371,9 +336,7 @@ export ENCLAVE_TARGET=http://100.58.229.205:8080
 pnpm build && pnpm preview --port 5173 --strictPort
 ```
 
-Port 5173 is load-bearing, not a default: it's the origin already provisioned in the
-account-service's `OXIDE_ACCOUNT_X_REDIRECT_URI`, so X sign-in works untouched, and `vite preview`
-would otherwise pick 4173. Prefer `preview` over `pnpm dev` for anything that syncs or proves — the
+Port 5173 keeps the origin `pnpm dev` uses; `vite preview` would otherwise pick 4173. Prefer `preview` over `pnpm dev` for anything that syncs or proves — the
 dep optimizer discovers the WASM worker packages mid-session and sweeps served chunk hashes out from
 under the PXE's dynamic imports.
 
@@ -417,7 +380,7 @@ without the flag carries none of it. Caveats and how to read a report:
 ## External dependencies (tracked in roadmap §3)
 
 oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed —
-withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9), X OAuth credentials + `OXIDE_ACCOUNT_X_*` secrets on the staging tier.
+withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9).
 
 ## Passkey RP policy
 

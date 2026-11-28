@@ -136,7 +136,7 @@ Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `
 | `POSTHOG_PAYLINK_PEPPER` | Re-keys paylink ids sent to PostHog |
 | `POSTHOG_STAGING_*` (dev, staging), `POSTHOG_PRODUCTION_*` (prod), `POSTHOG_HOST` | Optional. Without an API key, forwarding is off and Postgres is unaffected |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `FEEDBACK_EMAIL_TO` | Optional. Feedback sends from `feedback@<MAILGUN_DOMAIN>` |
-| `SENTRY_DSN` | Optional. With it, error reports go to that Sentry project and not to Postgres. US-region DSN only (`…ingest.us.sentry.io`); the service refuses to start on any other |
+| `SENTRY_DSN` | Optional. With it, error reports go to that Sentry project and not to Postgres. US-region DSN only (`…ingest.us.sentry.io`); the deploy gate stops any other, and the service refuses to start on it. See [Send error reports to Sentry](#send-error-reports-to-sentry) |
 
 > [!WARNING]
 > Rotating `ANALYTICS_PEPPER` breaks every in-flight created-to-claimed paylink join for the 30-day claim window. When you must rotate it, bump `ANALYTICS_PEPPER_VERSION` in the same change. Rotating `POSTHOG_PAYLINK_PEPPER` splits PostHog paylink funnels at the rotation.
@@ -161,9 +161,62 @@ curl -fsS https://api.$ZONE/health
 
 Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`.
 
-## oidc-jwk-cron
+### Send error reports to Sentry
 
-The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration.
+With `SENTRY_DSN` set, zkmoney-api sends each error report to Sentry and writes no `error_reports` row. Without it, reports stay in Postgres. [Error reports](../../docs/analytics/dashboards.md#sentry) lists what a report holds when it reaches Sentry.
+
+Set Sentry up once, as an owner of the organization:
+
+1. Create the organization with **Data Storage Location** set to the United States. Sentry cannot change the location later. The organization's settings page shows it.
+2. In **Organization Settings > Security & Privacy**, keep data scrubbing on, and turn on the setting that stops Sentry storing IP addresses. zkmoney-api already tells Sentry not to record an address, so this setting is a second guard.
+3. In the same section, add the advanced data scrubbing rule `[Remove] [Anything] from [$user.geo.**]`. Sentry can derive a location from an address even when it does not store the address.
+4. Turn off the organization's generative AI features, unless the team decides that Sentry may pass report text to them.
+5. Create one project with the Browser JavaScript platform. Skip the SDK install steps: the wallet never starts Sentry's SDK and never contacts Sentry.
+6. In **Project Settings > Client Keys (DSN)**, create one key for each tier and name it after the tier, so that one tier's key can be revoked alone. Each report names its environment, `staging` for dev and staging and `production` for prod, so one project serves every tier.
+7. Add an alert that tells the team about a new issue in the `production` environment.
+
+Sentry keeps an error for 30 days on the Developer plan and for 90 days on the Team and Business plans. The plan sets the period.
+
+Then, for each tier:
+
+1. Store the tier's DSN. It must read `https://<key>@o<org>.ingest.us.sentry.io/<project>`. This command sets or replaces this key and prompts for no other:
+
+   ```sh
+   iac/scripts/seed-secrets.sh $ENV --rotate zkmoney-api/SENTRY_DSN
+   ```
+
+2. Run the deploy gate. It fails on a DSN for any other host, and prints `error reports to Sentry` when the DSN passes:
+
+   ```sh
+   TIER=$ENV iac/scripts/validate-secrets.sh
+   ```
+
+3. [Re-roll](operations.md#re-roll-a-service) zkmoney-api. A deploy of the commit the tier already runs does not restart the service.
+4. Send one report:
+
+   ```sh
+   KEY=$(aws ssm get-parameter --region $AWS_REGION --with-decryption \
+     --name /obsidion/$ENV/zkmoney-api/METRICS_KEY --query Parameter.Value --output text)
+   curl -sS -o /dev/null -w '%{http_code}\n' https://api.$ZONE/v1/usage/error-reports \
+     -H "x-metrics-key: $KEY" -H 'content-type: application/json' \
+     -d "{\"title\":\"Sentry check\",\"message\":\"Sentry check for $ENV\"}"
+   ```
+
+   `204` means the service took the report. Only the event in Sentry shows that Sentry received it: a service that has not loaded the key also answers `204`, and stores the report in Postgres. `502` means Sentry refused the report or did not answer within 5 seconds, and the service's log has `[error-reports] sentry refused a report` with the status, or `sentry unreachable`.
+
+5. Open the event in Sentry whose message names this tier, and read its JSON. Its environment must be `production` for prod, and `staging` for dev and staging. It must hold no IP address, location, URL or user agent. If no such event arrives, the service has most likely not loaded the key: a `Sentry check` row in the tier's `error_reports` table confirms that, so check that the re-roll finished. Do this check for the first report of every new project or key: the repository's tests send reports to a stand-in, not to Sentry.
+
+To go back to Postgres, delete the key and re-roll the service. Do not store an empty value: the deploy gate fails on one.
+
+```sh
+aws ssm delete-parameter --region $AWS_REGION --name /obsidion/$ENV/zkmoney-api/SENTRY_DSN
+```
+
+To replace a key, create the new one in Sentry, run step 1 with it, re-roll the service, and then revoke the old key in Sentry.
+
+## OIDC JWK cron (deleted)
+
+The scheduled backend was deleted with the email paylink removal; its source is in git history. It has no package, image recipe, ECS task, hourly schedule, or alarms.
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
@@ -174,7 +227,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../docs/conventions/package-graph.md).
 2. **Image.** Add an entry to [`packages/backend/images.json`](../../packages/backend/images.json): `dir`, `entry`, `kind` (`service` or `scheduled`), `maxBytes`, and `migrations` plus `migrationsDir` if it has a database.
 3. **Terraform.** In `iac/modules/app-tier/`:
-   - Add `<name>.tf` using `../lib/ecs-service` (HTTP) or `../lib/eventbridge-cron-task` (scheduled). Pick an unused listener rule priority.
+   - Add `<name>.tf` using `../lib/ecs-service`. Pick an unused listener rule priority.
    - For a public HTTP service, add a `../lib/cloudfront-origin` distribution with `web_acl_arn = module.waf_cloudfront.web_acl_arn`, list every header the service reads in `forward_headers`, and add a Route 53 record gated by `publish_dns`.
    - Add the service to `local.secret_services` in `main.tf` and to the `backend_services` output in `outputs.tf`. CI builds and rolls exactly that list.
    - Add an enable flag in `variables.tf`, set it in `iac/zkmoney-app/environment.tf`, and add alarms in `observability.tf`.

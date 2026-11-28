@@ -1,31 +1,21 @@
-// Guards: one proof and submit; no claim before the amount, fee or limit allow it.
+// Guards: one submit; no claim before the amount, fee or limit allow it.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import claimCopy from "@obsidion/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
-
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
+import { pageRoot } from "../../../support/page"
 
 const m = vi.hoisted(() => ({
-  verify: vi.fn(),
-  caller: vi.fn(async (_executor: string, payee: string) => ({ bound: payee })),
-  executor: "0xe8ec000000000000000000000000000000000e8c",
   confirm: vi.fn(),
   close: vi.fn(),
   handOff: vi.fn(),
   screening: { cleared: true, screener: {} },
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", () => ({
-  obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => m.verify(...a),
-  emailL1Caller: m.caller,
-}))
-vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
-  paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
-}))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,
 }))
@@ -36,13 +26,10 @@ vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: ()
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
 const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unavailable" }))
 const FEE_COPY = "The fee can't be read right now. Check your connection and try again."
-vi.mock("../../../../src/features/withdraw/withdrawQuote", async () => {
-  const { formatUnits } = await import("viem")
+vi.mock("../../../../src/ui/withdraw/withdrawQuote", () => {
   return {
     FEE_UNAVAILABLE_COPY: "The fee can't be read right now. Check your connection and try again.",
     SWAP_QUOTE_REFRESH_MS: 30_000,
-    withdrawalFeeDisplay: (state: { fee?: { floorAtomic: bigint } }) =>
-      state.fee ? formatUnits(state.fee.floorAtomic, 18) : undefined,
     useSwapSimulation: ({ proverTip = 0n }: { proverTip?: bigint }) =>
       route.state === "ready"
         ? {
@@ -55,25 +42,26 @@ vi.mock("../../../../src/features/withdraw/withdrawQuote", async () => {
             },
           }
         : { status: route.state === "unavailable" ? "unavailable" : "ready" },
-    swapFloorAtomic: (state: { fee?: { floorAtomic: bigint } }) => state.fee?.floorAtomic ?? 0n,
     WithdrawalEstimate: () => null,
   }
 })
-vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
-  >()),
-  useFasterWithdrawal: () => ({ loading: false }),
-}))
+vi.mock(
+  "../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../wallet-features/src/flows/withdraw/useFasterWithdrawal")
+    >()),
+    useFasterWithdrawal: () => ({ loading: false }),
+  }),
+)
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-vi.mock("../../../../src/ui/format", () => ({
+vi.mock("../../../../src/ui/parts/format", () => ({
   shortAddr: (v: string) => v,
   shortL1Addr: (v: string) => v,
   usdFigure: (v: string) => v,
   tokenAmount: (v: string) => v,
 }))
-const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
-const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
+const { ClaimToL1Modal } = await import("../../../../src/ui/paylink/ClaimToL1Modal")
 const address = "0x2222222222222222222222222222222222222222"
 let container: HTMLDivElement
 let root: Root
@@ -87,7 +75,6 @@ function render() {
         onClose={m.close}
         onHandOff={m.handOff}
         onConfirm={m.confirm}
-        planSwap={async () => undefined}
       />,
     ),
   )
@@ -119,34 +106,27 @@ beforeEach(() => {
   m.handOff.mockReset()
   m.screening.cleared = true
   route.state = "ready"
-  m.verify.mockResolvedValue(proof)
   m.confirm.mockReturnValue(new Promise(() => {}))
   link = {
     fragment: "fragment",
     url: "",
     amount: "25",
     status: "unclaimed",
-    flavor: "email",
+    flavor: "direct",
     tokenAddress: `0x${"5c".repeat(32)}`,
   }
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
 })
 
-describe("email external-wallet claim modal", () => {
-  it("verifies before confirmation and submits only once with the proof", async () => {
+describe("external-wallet claim modal", () => {
+  it("submits only once", async () => {
     await review()
-    expect(button("Confirm and claim")).toBeUndefined()
-    await click("Verify email with Google")
-    // The proof binds the source deployment's executor and the payload paying the recipient.
-    expect(m.caller).toHaveBeenCalledWith(m.executor, address)
-    expect(m.verify.mock.calls[0]![0]).toEqual({ bound: address })
-    expect(m.confirm).not.toHaveBeenCalled()
     const confirm = button("Confirm and claim")
     await act(async () => {
       confirm.click()
@@ -154,74 +134,27 @@ describe("email external-wallet claim modal", () => {
     })
     expect(m.confirm).toHaveBeenCalledTimes(1)
     expect(m.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ recipient: address, zkProof: proof }),
+      expect.objectContaining({ recipient: address }),
       expect.any(Function),
     )
   })
 
-  it("holds verification until the proof's caller is hashed", async () => {
-    let finish!: (caller: { bound: string }) => void
-    m.caller.mockReturnValueOnce(new Promise((r) => (finish = r)))
+  it("waits for the escrow amount before a withdrawal", async () => {
+    link.amount = undefined
     await review()
-    expect(button("Verify email with Google").disabled).toBe(true)
-    await act(async () => finish({ bound: address }))
-    expect(button("Verify email with Google").disabled).toBe(false)
-  })
-
-  it("discards verification when returning to edit the address", async () => {
-    await review()
-    await click("Verify email with Google")
-    await click("Cancel")
-    expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
-    await click("Claim")
-    expect(button("Verify email with Google")).toBeTruthy()
-    expect(button("Confirm and claim")).toBeUndefined()
-  })
-
-  it("ignores a late proof after close and prevents duplicate verification", async () => {
-    let finish!: (value: typeof proof) => void
-    m.verify.mockReturnValue(
-      new Promise((r) => {
-        finish = r
-      }),
-    )
-    await review()
-    await click("Verify email with Google")
-    await click("Verify email with Google")
-    expect(m.verify).toHaveBeenCalledTimes(1)
-    await click("Close")
-    const isActive = m.verify.mock.calls[0]![3] as () => boolean
-    expect(isActive()).toBe(false)
-    expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
-    await act(async () => finish(proof))
+    expect(button("Connecting…").disabled).toBe(true)
+    expect(container.textContent).not.toContain(claimCopy.belowDirectFloor)
+    await click("Connecting…")
     expect(m.confirm).not.toHaveBeenCalled()
-    expect(button("Confirm and claim")).toBeUndefined()
+
+    link.amount = "25"
+    render()
+    expect(button("Confirm and claim").disabled).toBe(false)
+    await click("Confirm and claim")
+    expect(m.confirm).toHaveBeenCalledTimes(1)
   })
-
-  it.each(["email", "direct"] as const)(
-    "waits for the escrow amount before a %s withdrawal",
-    async (flavor) => {
-      link.flavor = flavor
-      link.amount = undefined
-      await review()
-      expect(button("Connecting…").disabled).toBe(true)
-      expect(container.textContent).not.toContain("too little")
-      await click("Connecting…")
-      expect(m.verify).not.toHaveBeenCalled()
-      expect(m.confirm).not.toHaveBeenCalled()
-
-      link.amount = "25"
-      render()
-      const title = flavor === "email" ? "Verify email with Google" : "Confirm and claim"
-      expect(button(title).disabled).toBe(false)
-      await click(title)
-      if (flavor === "email") await click("Confirm and claim")
-      expect(m.confirm).toHaveBeenCalledTimes(1)
-    },
-  )
 
   it("refuses a link the fee would consume", async () => {
-    link.flavor = "direct"
     link.amount = "0.3"
     await review()
     expect(container.textContent).toContain("too little")
@@ -235,8 +168,7 @@ describe("external-wallet claim — the per-withdrawal limit", () => {
   const ONE_UNIT_OVER = `${LIMIT}.000000000000000001`
   const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
 
-  it("refuses a direct link one atomic unit over before review, email proof or burn", async () => {
-    link.flavor = "direct"
+  it("refuses a link one atomic unit over before review or burn", async () => {
     link.amount = ONE_UNIT_OVER
     await review()
     expect(notice()).toBe(REFUSAL)
@@ -245,8 +177,7 @@ describe("external-wallet claim — the per-withdrawal limit", () => {
     expect(m.confirm).not.toHaveBeenCalled()
   })
 
-  it("holds a direct claim whose amount is read as over the limit after review", async () => {
-    link.flavor = "direct"
+  it("holds a claim whose amount is read as over the limit after review", async () => {
     link.amount = undefined
     await review()
     link.amount = ONE_UNIT_OVER
@@ -275,6 +206,6 @@ describe("external-wallet claim — the direct route's fee", () => {
     expect(container.textContent).toContain(FEE_COPY)
     // Not a wait any more, and nothing the sheet can price: the CTA stays shut.
     expect(button("Connecting…")).toBeUndefined()
-    expect(button("Verify email with Google").disabled).toBe(true)
+    expect(button("Confirm and claim").disabled).toBe(true)
   })
 })

@@ -56,9 +56,9 @@ import {
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "../engine/errors"
 
-import { SipaIntent } from "@oxide/l1-contracts"
-import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import {
   deploymentSipaRoute,
@@ -115,8 +115,8 @@ import {
   type SipaObservation,
   type SIPAPendingSweep,
   type SIPASweep,
-} from "../engine/sipaDeposits"
-import type { Database } from "../engine/database"
+} from "../engine/deposits/sipaDeposits"
+import type { Database } from "../engine/store/database"
 
 /**
  * Overlap re-read on a resumed scan, so a `Sweep` cannot fall between two windows when

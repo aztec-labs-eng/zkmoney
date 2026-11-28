@@ -1,0 +1,21 @@
+export default {
+  goToWallet: "Go to wallet",
+  decline: "Decline",
+  tryAgain: "Try again",
+  close: "Close",
+  beats: {
+    building: "Preparing transaction…",
+  },
+  signing: "Confirm with passkey…",
+  title: "Claim your payment",
+  acceptLead: "Accept to receive funds in your account",
+  note: "Note",
+  date: "Date",
+  txHash: "Tx hash",
+  timingUnknown: "Couldn't check when this link can be claimed.",
+  waitReason: "New links wait a moment so the sender can cancel a mistake.",
+  claimToL1: "Claim to an Ethereum wallet instead",
+  checking: "Checking…",
+  accept: "Accept",
+  claiming: "Claiming payment",
+} as const

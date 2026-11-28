@@ -5,15 +5,15 @@
  */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { WalletError } from "@obsidion/core/errors"
-import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
-import { encodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
-import type { CompiledRoute, MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
-import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { encodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import type { CompiledRoute, MultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import { calculateMultiStepRemainder } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
-} from "@oxide/oxide-client/l1_operation_quote.js"
-import { encodeExecutorRelayerPayload } from "@oxide/oxide-lib/executor.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
+import { encodeExecutorRelayerPayload } from "@obsidion/l1-contracts/executor.js"
 import {
   BaseError,
   bytesToHex,
@@ -180,7 +180,7 @@ export async function quoteMove(
     if (amount - proverTip <= relayerTip + feePoolCut) {
       throw tipsExceedAmount(amount, proverTip + relayerTip + feePoolCut)
     }
-    const routed = checkedMultiStepRemainder({
+    const routed = calculateMultiStepRemainder({
       amount,
       proverTip,
       relayerTip,

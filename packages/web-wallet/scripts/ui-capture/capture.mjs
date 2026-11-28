@@ -87,7 +87,7 @@ async function main() {
   const repo = path.resolve(walletDir, "../..")
   const outputDir = await externalOutputDir(args["output-dir"] ?? await mkdtemp(path.join(tmpdir(), "web-wallet-ui-")), repo)
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim()
-  const cssHash = createHash("sha256").update(await readFile(path.join(walletDir, "src/ui/shell.css"))).digest("hex")
+  const cssHash = createHash("sha256").update(await readFile(path.join(walletDir, "src/ui/shell/shell.css"))).digest("hex")
   const require = createRequire(path.join(walletDir, "package.json"))
   for (const dependency of ["@obsidion/core/constants", "@obsidion/sdk", "@obsidion/front-core", "@obsidion/config-client"]) {
     try { require.resolve(dependency) }

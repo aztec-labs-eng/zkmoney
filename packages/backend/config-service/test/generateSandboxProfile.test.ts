@@ -33,7 +33,6 @@ const ADMIN_ACCOUNT = L2("a")
 const ACCOUNT_FACTORY = "0x1111111111111111111111111111111111111111"
 const GIT_SHA = "e".repeat(40)
 const PORTAL = "0x4444444444444444444444444444444444444444"
-const VKEY_HASH = L2("f")
 
 const POLICY_MANIFEST = {
   version: 2,
@@ -90,7 +89,6 @@ function envelopeDoc(): any {
       paylinkEmail: { classId: classIdOf("paylinkEmail") },
       obsidionAccountAlpha: { classId: classIdOf("obsidionAccountAlpha") },
     },
-    vkeys: { zkJwtVkeyHash: VKEY_HASH },
   }
 }
 
@@ -124,7 +122,7 @@ const ENDPOINTS: SandboxEndpoints = {
   l1RpcUrl: "http://localhost:8545",
   accountServiceUrl: "http://localhost:5060",
   zkmoneyApiUrl: "http://localhost:5090",
-  paylinkDomain: "https://paylink.zk.money",
+  paylinkDomain: "http://localhost:5173",
   oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
 }
 
@@ -255,10 +253,9 @@ describe("sandbox profile document", () => {
 
   it("carries an entry for every contract the wallet dereferences at boot", async () => {
     const { contracts } = liveVersion(await build())
-    // The initFPC pair plus the snapshot-fed reads. A schema-valid but sparse profile boots into
+    // The `boot` entries of the generator's table. A schema-valid but sparse profile boots into
     // missing addresses, which is what this pins.
     for (const name of [
-      "sponsorFPC",
       "oidcKeyRegistry",
       "claimFpc",
       "paylinkDirect",
@@ -268,10 +265,6 @@ describe("sandbox profile document", () => {
       const entry = contracts[name]
       expect(entry && isL2ContractEntry(entry) && entry.classId).toMatch(/^0x[0-9a-f]{64}$/)
     }
-  })
-
-  it("carries the envelope's vkeys, matching what the fleet compiled", async () => {
-    expect(liveVersion(await build()).vkeys).toEqual({ zkJwtVkeyHash: VKEY_HASH })
   })
 
   it("carries every endpoint in the version, so it stands alone", async () => {
@@ -370,6 +363,15 @@ describe("contract entries", () => {
     await build({ envelope, warn })
     expect(warn.mock.calls.flat().join("\n")).toContain("fpcUSDContract")
   })
+
+  it("omits the sponsorFPC with a warning when the envelope lacks it", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.sponsorFPC
+    const warn = vi.fn()
+    const { contracts } = liveVersion(await build({ envelope, warn }))
+    expect(contracts.sponsorFPC).toBeUndefined()
+    expect(warn.mock.calls.flat().join("\n")).toContain("sponsorFPC")
+  })
 })
 
 describe("failure modes", () => {
@@ -438,7 +440,7 @@ describe("sandbox endpoints", () => {
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5160",
       zkmoneyApiUrl: "http://localhost:5090",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://localhost:5173",
       oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
     })
     expect(sandboxEndpoints({}, join(dir, "absent")).accountServiceUrl).toBe(

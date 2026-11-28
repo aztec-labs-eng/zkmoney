@@ -1,10 +1,11 @@
 /** Guards: only a verified passkey unlock opens the wallet, and a stale one shows nothing. */
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { committed, seedDeviceKeys } from "../../support/page"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import type { Analytics } from "../../../src/lib/analytics"
+import { leaveTestPage, committed, seedDeviceKeys } from "../../support/page"
 import catalogCopy from "../../../src/errors/catalog.copy"
 
 declare global {
@@ -34,10 +35,7 @@ const h = vi.hoisted(() => ({
   unlockError: "locked",
   wallet: undefined as unknown,
   assign: vi.fn(),
-  fireEvent: vi.fn(),
 }))
-
-vi.mock("../../../src/lib/analytics", () => ({ fireEvent: h.fireEvent, failureCode: () => "err" }))
 
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
@@ -92,7 +90,7 @@ async function openLockedSession() {
 }
 
 async function render(entry: string | { pathname: string; state: unknown } = "/") {
-  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate/UnlockGate")
+  const { UnlockGate } = await import("../../../src/ui/identity/UnlockGate/UnlockGate")
   await openLockedSession()
   const gate = (
     <UnlockGate>
@@ -136,8 +134,15 @@ const tapUnlock = async () => {
   await flush()
 }
 
+/** The root over the graph each test imports again. */
+let pageRoot: typeof import("../../support/page").pageRoot
+let fireEvent: MockInstance<Analytics["fireEvent"]>
+
 beforeEach(async () => {
   vi.resetModules()
+  ;({ pageRoot } = await import("../../support/page"))
+  const { testAnalytics } = await import("../../support/analytics")
+  fireEvent = vi.spyOn(testAnalytics(), "fireEvent")
   localStorage.clear()
   h.unlock.mockReset()
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
@@ -146,18 +151,19 @@ beforeEach(async () => {
   h.retryUnlock.mockClear()
   h.unlockError = "locked"
   h.assign.mockClear()
-  h.fireEvent.mockClear()
   h.wallet = undefined
   Object.defineProperty(window, "location", { value: { assign: h.assign }, writable: true })
   await seedRecord()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  leaveTestPage()
+  fireEvent.mockRestore()
 })
 
 describe("UnlockGate", () => {
@@ -384,7 +390,7 @@ describe("UnlockGate", () => {
     await act(async () => finish())
     await flush()
     expect(h.retryUnlock).not.toHaveBeenCalled()
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {
@@ -412,9 +418,9 @@ describe("UnlockGate", () => {
     await tapUnlock()
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("PasskeyEnvelopeError")
     expect(byTestId("unlock-retry")).not.toBeNull()
-    expect(h.fireEvent).toHaveBeenCalledWith("action_failed", {
+    expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
-      code: "err",
+      code: "backup_envelope_failed",
     })
     expect(h.retryUnlock).not.toHaveBeenCalled()
   })
@@ -518,7 +524,7 @@ describe("UnlockGate in an app's built-in browser", () => {
   const unsupported = () =>
     new DOMException("Error connecting to Web Authentication service", "NotSupportedError")
   const failures = () =>
-    h.fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
+    fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
   let ua: { mockRestore: () => void } | undefined
 
   /** The signed-in page at `pathname` in a browser with this user agent. */

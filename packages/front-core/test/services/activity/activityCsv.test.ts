@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest"
 import { parseUnits, type Address } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
-import type { SipaDeposit, SIPASweep } from "../../../src/engine/sipaDeposits"
-import type { MoveRecord } from "../../../src/engine/moveTransition"
-import type { ActivityItem } from "../../../src/engine/feedRules"
+import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
+import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
+import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import {
   ACTIVITY_CSV_COLUMNS,
   ACTIVITY_CSV_COVERAGE,

@@ -2,15 +2,15 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { ensureDirectMigrationDepositRecords } from "../../src/oxide/directMigrationDeposits"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import {
   claimedSweepsTotal,
   createSipaDeposits,
   directDepositKey,
   directDepositSettled,
   type SipaDeposit,
-} from "../../src/engine/sipaDeposits"
+} from "../../src/engine/deposits/sipaDeposits"
 import type { SipaRow } from "../../src/oxide/sipaRows"
 
 const DAI_PORTAL = "0x00000000000000000000000000000000000000a0" as Address

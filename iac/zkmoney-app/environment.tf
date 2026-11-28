@@ -40,12 +40,6 @@ data "aws_sns_topic" "prod_us_east_1_alerts" {
   name     = "obsidion-prod-alerts-us-east-1"
 }
 
-# The cloud-console ECS task role that both tiers' reader roles trust (README.md, "cloud-console reader").
-# While null, the checked-in reader settings on the module call create no reader.
-locals {
-  cloud_console_task_role_arn = null
-}
-
 # A thin instantiation of modules/app-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
@@ -125,11 +119,9 @@ module "app_tier" {
   web_wallet_geo_enforce             = var.environment == "prod"
   # The mobile app build that opens the tier's wallet links as universal links.
   web_wallet_ios_link_apps = var.environment == "prod" ? ["YL5MS3Z639.money.zk.mobile"] : var.environment == "staging" ? ["YL5MS3Z639.money.zk.mobile.staging"] : []
-  # The same build on Android, with the key that signs it: Google Play's app signing key for the
-  # store build, the team's staging key for the staging build.
-  web_wallet_android_link_apps = var.environment == "prod" ? [
-    { package_name = "money.zk.mobile", sha256_cert_fingerprints = ["PLAY_APP_SIGNING_SHA256_PLACEHOLDER"] },
-    ] : var.environment == "staging" ? [
+  # The staging build on Android, with the team's staging key that signs it. The store build joins
+  # on prod once Google Play's app signing key is known.
+  web_wallet_android_link_apps = var.environment == "staging" ? [
     { package_name = "money.zk.mobile.staging", sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"] },
   ] : []
 
@@ -181,27 +173,4 @@ module "app_tier" {
   # MANIFEST_AZTEC_VERSION. Pin the expected identity separately so a wrong URL fails at boot.
   config_profile_generation  = "v6"
   config_expected_profile_id = "${var.environment}-v6"
-
-  # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
-  # deployed reader. A tier set to null gets no reader from them.
-  cloud_console_reader = (
-    !var.cloud_console_reader_enabled ? null :
-    var.cloud_console_reader != null ? var.cloud_console_reader :
-    local.cloud_console_task_role_arn == null ? null :
-    {
-      dev = null
-      staging = {
-        console_task_role_arn     = local.cloud_console_task_role_arn
-        parameter_name            = "/cloud-console-reader/staging/zkmoney-api"
-        console_environment_id    = "staging"
-        console_environment_label = "Staging"
-      }
-      prod = {
-        console_task_role_arn     = local.cloud_console_task_role_arn
-        parameter_name            = "/cloud-console-reader/production/zkmoney-api"
-        console_environment_id    = "production"
-        console_environment_label = "Production"
-      }
-    }[var.environment]
-  )
 }

@@ -1,7 +1,7 @@
 /**
  * SIPA resolver-operator discovery — the L1 `AccountMetadataRegistry` reads that locate
- * the Labs operator's L2 broadcast account. The env manifest does not carry that address;
- * the on-chain `ResolverOperator` record is the only source. The caller
+ * the Labs operator's L2 broadcast account. The env manifest names the operator's L1 owner but not
+ * that account; the on-chain `ResolverOperator` record is the only source of it. The caller
  * feeds `l2Address` to `pxe.registerSender`
  * so the PXE can discover the operator's broadcast SIPA notes.
  *
@@ -19,9 +19,8 @@ import {
   hasUserRecord,
   readResolverOperator,
   type ResolverOperatorArg,
-} from "@oxide/l1-contracts"
-import { readResolverOperatorHistory } from "@oxide/l1-contracts/resolver_operator_history.js"
-import { Network } from "@obsidion/core/constants"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { readResolverOperatorHistory } from "@obsidion/l1-contracts/resolver_operator_history.js"
 import type { SipaK1Point } from "./sipaStealth.js"
 
 export interface SipaResolverOperatorRecord {
@@ -56,10 +55,10 @@ const recordOf = (owner: Address, entry: ResolverOperatorArg): SipaResolverOpera
 /**
  * The registry's operator writes in `range`, in block order.
  *
- * `range` is required and has no default: selection here is an anti-squatter decision, and a window
- * that hides the legitimate operator while showing a recent impostor turns the preferred-owner
- * tie-break and the mainnet ambiguity check into a silent first-match. Pass a window that starts
- * at or before the deployment whose portal you will select for — its record cannot predate it.
+ * `range` is required and has no default: for a manifest that names no `resolverOperator`, a window
+ * that hides the legitimate operator while showing a recent impostor makes the impostor the only
+ * match. Pass a window that starts at or before the deployment whose portal you will select for —
+ * its record cannot predate it.
  */
 export async function readSipaResolverOperatorEvents(
   publicClient: PublicClient,
@@ -126,90 +125,53 @@ export async function readAccountResolution(
   }
 }
 
-/**
- * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
- * as the anti-squatter tie-break (`preferredOwner`) when selecting among
- * manifest-matched operator records — `setResolverOperator` is permissionless and
- * the owner key is the one record field a squatter cannot copy. It is NOT authoritative
- * and MUST NOT be recorded into `UserRecord.resolverOperator` directly: operators rotate on
- * oxide deployment rolls, and a stale owner baked into the user record makes every
- * subsequent resolve of that tag revert with
- * `AccountMetadataRegistry__ResolverOperatorNotFound`. Staleness HERE degrades gracefully
- * (selection falls back to the manifest-matched record) but silently forfeits the squatter
- * defense — refresh this alongside the vendor pin on each roll (the live staging registry's
- * `ResolverOperatorUpdated` history).
- */
-export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
-
-/**
- * Per-network anti-squatter policy for `selectManifestResolverOperator`, shared by
- * ALL resolver-operator callers (signup, SIPA deposit discovery, and the ClaimFPC deploy that pins
- * the operator key its users must derive against) so they can't drift — a deploy pinning one
- * resolver's key while clients derive against another rejects every proof.
- * Testnet/sandbox use the known staging operator as the `preferredOwner`
- * tie-break; the first mainnet build ships with NO known operator and instead
- * fails closed on multiple manifest-matching candidates rather than silently
- * first-matching. If oxide later designates a canonical mainnet resolver owner
- * it becomes a manifest/config value.
- */
-export function resolverSelectionPolicy(network: Network): {
-  preferredOwner?: Address
-  failOnAmbiguousMatch: boolean
-} {
-  return network === Network.MAINNET
-    ? { failOnAmbiguousMatch: true }
-    : { preferredOwner: PREFERRED_RESOLVER_OWNER, failOnAmbiguousMatch: false }
+/** What a deployment's manifest says about the resolver operator serving it. */
+export interface ManifestResolverOperator {
+  /** The table the operator's record commits to. */
+  forwardingTable: string
+  /** The record's owner. Absent on manifests that predate it. */
+  resolverOperator?: string
+  /** Picks the operator only when the manifest names no `resolverOperator`. */
+  resolverGatewayUrl?: string
 }
 
+const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
 /**
- * Pick the operator whose record matches the manifest's forwarding table (+ gateway URL
- * when the manifest carries one) — i.e. the operator publishing for the
- * CURRENT deployment. Operator records survive deployment rolls, so a
- * multi-record array can contain stale entries pointing at retired tables;
- * selecting one of those would register a sender that never broadcasts for
- * deposits on the live portal. `setResolverOperator` is permissionless, so a
- * squatter can also register manifest-matching values — callers that know
- * the operator's EOA pass it as `preferredOwner`, which wins over any other
- * candidate (a squatter can copy every record field except the owner key).
- * A caller with no known operator (e.g. the first mainnet build) sets
- * `failOnAmbiguousMatch` so multiple manifest-matching candidates fail closed
- * rather than silently first-matching a possible squatter.
+ * The latest of `records` written by the operator serving the manifest's forwarding table. Records
+ * outlive deployment rolls, so one for a retired table is skipped.
+ *
+ * `setResolverOperator` is permissionless: a squatter can copy every field of a record except its
+ * owner. So a manifest that names its `resolverOperator` picks by owner and table alone, whatever
+ * URL the record carries. A manifest that predates the field picks the one owner whose record
+ * matches its table and gateway URL, and fails closed when more than one does.
  */
 export function selectManifestResolverOperator(
-  records: SipaResolverOperatorRecord[],
-  manifest: {
-    forwardingTable: string
-    resolverGatewayUrl?: string
-    preferredOwner?: string
-    failOnAmbiguousMatch?: boolean
-  },
+  records: readonly SipaResolverOperatorRecord[],
+  manifest: ManifestResolverOperator,
 ): SipaResolverOperatorRecord {
+  const { forwardingTable, resolverOperator, resolverGatewayUrl } = manifest
   const candidates = records.filter(
     (record) =>
-      record.forwardingTable.toLowerCase() === manifest.forwardingTable.toLowerCase() &&
-      (!manifest.resolverGatewayUrl || record.url === manifest.resolverGatewayUrl),
+      sameAddress(record.forwardingTable, forwardingTable) &&
+      (resolverOperator
+        ? sameAddress(record.owner, resolverOperator)
+        : !resolverGatewayUrl || record.url === resolverGatewayUrl),
   )
-  if (candidates.length === 0) {
+  const owners = new Set(candidates.map((record) => record.owner.toLowerCase()))
+  if (owners.size === 0) {
     throw new Error(
-      `no resolver-operator record matches the manifest forwarding table ${manifest.forwardingTable} ` +
-        `(${records.length} registered operator(s))`,
+      `no resolver-operator record${resolverOperator ? ` of ${resolverOperator}` : ""} matches ` +
+        `the manifest forwarding table ${forwardingTable} (${records.length} record(s))`,
     )
   }
-  const preferred =
-    manifest.preferredOwner &&
-    candidates.find(
-      (record) => record.owner.toLowerCase() === manifest.preferredOwner!.toLowerCase(),
-    )
-  if (preferred) return preferred
-  if (manifest.failOnAmbiguousMatch && candidates.length > 1) {
+  if (owners.size > 1) {
     throw new Error(
-      `${candidates.length} resolver-operator records match the manifest forwarding table ` +
-        `${manifest.forwardingTable} ` +
-        `and no preferred owner disambiguates them — refusing to first-match ` +
-        `(anti-squatter fail-closed).`,
+      `${owners.size} resolver operators match the manifest forwarding table ${forwardingTable} ` +
+        "and the manifest names none of them — refusing to pick one (anti-squatter fail-closed).",
     )
   }
-  return candidates[0]!
+  return candidates[candidates.length - 1]!
 }
 
 type OperatorHistory = Awaited<ReturnType<typeof readResolverOperatorHistory>>
@@ -257,29 +219,27 @@ function operatorHistory(
   return read.then(({ logs }) => logs.filter((log) => log.blockNumber <= range.toBlock))
 }
 
-/** Historical senders for one deployment, including rotations by its selected operator. */
+/**
+ * Historical senders for one deployment: every sender its operator published for the deployment's
+ * table, under any gateway URL, so a URL change keeps the senders from before it.
+ */
 export async function fetchHistoricalSipaResolverOperators(
   publicClient: PublicClient,
   accountMetadataRegistry: Address,
   range: { fromBlock: bigint; toBlock: bigint },
-  manifest: Parameters<typeof selectManifestResolverOperator>[1],
+  manifest: ManifestResolverOperator,
 ): Promise<SipaResolverOperatorRecord[]> {
   const history = await operatorHistory(publicClient, accountMetadataRegistry, range)
-  const records = history
-    .map(({ owner, entry }) => recordOf(owner, entry))
-    .filter(
-      (record) =>
-        record.forwardingTable.toLowerCase() === manifest.forwardingTable.toLowerCase() &&
-        (!manifest.resolverGatewayUrl || record.url === manifest.resolverGatewayUrl),
-    )
-  const latest = [
-    ...new Map(records.map((record) => [record.owner.toLowerCase(), record])).values(),
-  ]
-  const selected = selectManifestResolverOperator(latest, manifest)
+  const records = history.map(({ owner, entry }) => recordOf(owner, entry))
+  const { owner } = selectManifestResolverOperator(records, manifest)
   return [
     ...new Map(
       records
-        .filter((record) => record.owner.toLowerCase() === selected.owner.toLowerCase())
+        .filter(
+          (record) =>
+            sameAddress(record.owner, owner) &&
+            sameAddress(record.forwardingTable, manifest.forwardingTable),
+        )
         .map((record) => [record.l2Address.toLowerCase(), record]),
     ).values(),
   ]

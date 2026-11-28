@@ -1,15 +1,15 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { useStore, type QueryEntry } from "@obsidion/front-core"
+import type { QueryEntry } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ActiveTabGate } from "./ActiveTabGate/ActiveTabGate"
 import type { PageBoot } from "./app/sessionDeps"
-import { GoogleCallbackScreen } from "./features/paylink/googleAuth"
-import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
-import { BOOT_ERROR_LAYOUT } from "./ui/BootErrorScreen"
-import { PreBootLayer } from "./ui/PreBootLayer"
-import { BootSplash } from "./ui/PxeBoot"
+import { BOOT_ERROR_LAYOUT } from "./ui/shell/BootErrorScreen"
+import { PreBootLayer } from "./ui/shell/PreBootLayer"
+import { BootSplash } from "./ui/shell/PxeBoot"
 import { PreviewDraftRecovery } from "./dev/PreviewDraftRecovery"
+import { CurrentSessionContext } from "./session/currentSession"
 
 /** The page's configuration, read once the gate subscribes. */
 export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
@@ -44,18 +44,14 @@ export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
   if (!boot) {
     return <BootSplash />
   }
-  // Google's OAuth popup only relays a token to its opener, the active tab, so it skips the gate,
-  // which would stop it at the other-tab screen. It still waits for the configuration: the relay
-  // writes to the partition of the rollup the configuration names.
-  if (location.pathname === GOOGLE_CALLBACK_PATH) return <GoogleCallbackScreen />
   return (
-    <>
+    <CurrentSessionContext.Provider value={boot.page.current}>
       <ActiveTabGate boot={boot} />
       <PreBootLayer
         preBoot={boot.page.preBoot}
         page={boot.page}
         landingRate={boot.page.landingRate}
       />
-    </>
+    </CurrentSessionContext.Provider>
   )
 }

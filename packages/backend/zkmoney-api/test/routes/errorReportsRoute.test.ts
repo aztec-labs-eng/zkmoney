@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
+import { sentryEnabled } from "@obsidion/metrics-policy/config"
 
 import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
 import { sentryDelivery } from "../../src/sentry.js"
@@ -262,6 +263,20 @@ describe("POST /error-reports with a Sentry DSN", () => {
     })
   })
 
+  it.each([
+    ["0.0.1+202611271002", "0.0.1+202611271002"],
+    ["0.0.1+29409840", "0.0.1+29409840"],
+    ["0.0.1+abc", undefined],
+  ])("sends the app build %s as the release %s", async (version, release) => {
+    const res = await post(
+      { title: "t", message: "m", platform: "ios", app_version: version },
+      "/sentry",
+    )
+    expect(res.status).toBe(204)
+    const event = JSON.parse(String(sentry.mock.calls[0]![1]!.body).split("\n")[2]!)
+    expect(event.release).toBe(release)
+  })
+
   // Each value fits the request, and each could name a user.
   it.each([
     [
@@ -317,16 +332,41 @@ describe("POST /error-reports with a Sentry DSN", () => {
     expect(query).not.toHaveBeenCalled()
   })
 
-  it("is off without a DSN", () => {
-    expect(sentryDelivery({})).toBeNull()
-  })
-
+  // The gate must stop exactly the DSNs this service would refuse to start on.
   it.each([
-    ["Sentry's EU region", DSN.replace(".us.", ".de.")],
-    ["a host that is not Sentry's", DSN.replace("o1234.ingest.us.sentry.io", "reports.example")],
-    ["a host that only ends like Sentry's", DSN.replace("@", "@evil.example/")],
-    ["plain http", DSN.replace("https:", "http:")],
-  ])("refuses a DSN for %s", (_case, dsn) => {
-    expect(() => sentryDelivery({ SENTRY_DSN: dsn })).toThrow(/US-region/)
+    ["a US-region DSN", DSN, "sentry"],
+    ["a US-region DSN with spaces around it", ` ${DSN}\n`, "sentry"],
+    ["no DSN", undefined, "postgres"],
+    ["a blank DSN", "  ", "postgres"],
+    ["Sentry's EU region", DSN.replace(".us.", ".de."), "refused"],
+    ["Sentry's host with no region", DSN.replace(".us.", "."), "refused"],
+    [
+      "a host that is not Sentry's",
+      DSN.replace("o1234.ingest.us.sentry.io", "reports.example"),
+      "refused",
+    ],
+    ["a host that only ends like Sentry's", DSN.replace("@", "@evil.example/"), "refused"],
+    ["a host with a dot replaced", DSN.replace("us.sentry", "us-sentry"), "refused"],
+    ["a port", DSN.replace(".io/", ".io:443/"), "refused"],
+    ["plain http", DSN.replace("https:", "http:"), "refused"],
+    ["a key with an uppercase digit", DSN.replace("0a", "0A"), "refused"],
+    ["a key one digit short", DSN.replace("0a", "0"), "refused"],
+    ["a key one digit long", DSN.replace("0a", "0a0"), "refused"],
+    ["a secret after the key", DSN.replace("@", ":secret@"), "refused"],
+    ["an organization with no number", DSN.replace("o1234", "o"), "refused"],
+    ["a project that is not a number", DSN.replace("/42", "/wallet"), "refused"],
+    ["a path after the project", `${DSN}/`, "refused"],
+    ["a query string", `${DSN}?x=1`, "refused"],
+    ["the unseeded placeholder", "REPLACE", "refused"],
+  ])("decides %s as the deploy gate does", (_case, dsn, outcome) => {
+    const decided = (decide: () => unknown) => {
+      try {
+        return decide() ? "sentry" : "postgres"
+      } catch (error) {
+        return /US-region/.test(String(error)) ? "refused" : error
+      }
+    }
+    expect(decided(() => sentryDelivery({ SENTRY_DSN: dsn }))).toBe(outcome)
+    expect(decided(() => sentryEnabled({ SENTRY_DSN: dsn }))).toBe(outcome)
   })
 })

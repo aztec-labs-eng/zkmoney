@@ -42,6 +42,7 @@ export async function creatorLinksFromRows(
     if (!params) continue
     try {
       links.push({ ...params, fallbackSecret: Fr.fromString(row.fallbackSecret!) })
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // A malformed fallback secret recovers nothing.
     }

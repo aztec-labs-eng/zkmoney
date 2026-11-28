@@ -34,7 +34,8 @@ function sites(sources) {
   return found
 }
 
-// A line's code as tokens, string and template text kept, comments and layout dropped.
+// A line's code as tokens, string and template text kept, comments and layout dropped. A trailing
+// comma is layout.
 function tokens(text) {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text)
   const out = []
@@ -47,6 +48,8 @@ function tokens(text) {
       kind = scanner.reScanTemplateToken(false)
       if (kind === ts.SyntaxKind.TemplateMiddle) braces.push("template")
     }
+    const closes = [ts.SyntaxKind.CloseParenToken, ts.SyntaxKind.CloseBracketToken, ts.SyntaxKind.CloseBraceToken]
+    if (closes.includes(kind) && out.at(-1) === ",") out.pop()
     out.push(scanner.getTokenText())
   }
   return out.join("\u0000")
@@ -55,7 +58,8 @@ function tokens(text) {
 /**
  * What a `git diff -U0` (rename detection on) changes: `added(path, line)`, the lines it adds;
  * `code(path, line)`, those in a hunk whose code changed, not only its comments or layout; and
- * `base(path, line)`, where an unchanged line sat at the base, as `[path, line]`.
+ * `base(path, line)`, the base lines a line whose code did not change came from, as
+ * `[path, lines]`: its own line, or every old line of the comment- or layout-only hunk it sits in.
  */
 export function changesIn(diff) {
   const added = new Map()
@@ -90,49 +94,83 @@ export function changesIn(diff) {
       if (oldFile && oldFile !== "/dev/null") from.set(file, oldFile)
     } else if (row.startsWith("@@") && file) {
       close()
-      const [, oldCount, newStart, newCount] = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row)
-      hunk = { oldCount: Number(oldCount ?? 1), newStart: Number(newStart), newCount: Number(newCount ?? 1), removed: [], added: [] }
+      const [, oldStart, oldCount, newStart, newCount] = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row)
+      hunk = {
+        oldStart: Number(oldStart),
+        oldCount: Number(oldCount ?? 1),
+        newStart: Number(newStart),
+        newCount: Number(newCount ?? 1),
+        removed: [],
+        added: [],
+      }
     } else if (hunk && row.startsWith("-")) hunk.removed.push(row.slice(1))
     else if (hunk && row.startsWith("+")) hunk.added.push(row.slice(1))
   }
   close()
   const has = (map) => (path, line) => map.get(path)?.has(line) ?? false
   const base = (path, line) => {
+    const was = from.get(path) ?? path
     let shift = 0
     for (const h of hunks.get(path) ?? []) {
+      if (line >= h.newStart && line < h.newStart + h.newCount)
+        return [was, Array.from({ length: h.oldCount }, (_, i) => h.oldStart + i)]
       const end = h.newCount === 0 ? h.newStart : h.newStart + h.newCount - 1
       if (end < line) shift += h.newCount - h.oldCount
     }
-    return [from.get(path) ?? path, line - shift]
+    return [was, [line - shift]]
   }
   return { added: has(added), code: has(code), base }
 }
 
 /**
  * Tags per issue at the base and at HEAD. A HEAD tag that the change added over a line whose code
- * it did not change counts only as far as the base had tags of that issue over that line.
+ * it did not change counts only as far as the base had tags of that issue over that line, after the
+ * tags the change kept there. `total` is HEAD's tags whatever their issue, so a tag moved to another
+ * issue still counts in it, and a tag added over an old line counts only in place of a base tag.
  */
 export function ratchetCounts(baseSources, headSources, changes) {
   const before = new Map()
   const atBase = new Map()
+  const atLine = new Map()
   const add = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n)
+  // Claims up to `n` of the base's tags over `lines` of `file`, each once.
+  const claim = (map, [file, lines], suffix, n) => {
+    let counted = 0
+    for (const line of lines) {
+      const key = `${file}\u0000${line}${suffix}`
+      const found = Math.min(n - counted, map.get(key) ?? 0)
+      map.set(key, (map.get(key) ?? 0) - found)
+      counted += found
+    }
+    return counted
+  }
   for (const s of sites(baseSources)) {
     add(before, s.issue, s.rules)
     add(atBase, `${s.file}\u0000${s.target}\u0000${s.issue}`, s.rules)
+    add(atLine, `${s.file}\u0000${s.target}`, s.rules)
   }
   const after = new Map()
-  for (const s of sites(headSources)) {
-    if (!changes.added(s.file, s.line) || changes.code(s.file, s.target)) add(after, s.issue, s.rules)
-    else {
-      // Each base tag over that line is claimed once.
-      const [file, line] = changes.base(s.file, s.target)
-      const key = `${file}\u0000${line}\u0000${s.issue}`
-      const counted = Math.min(s.rules, atBase.get(key) ?? 0)
-      atBase.set(key, (atBase.get(key) ?? 0) - counted)
-      add(after, s.issue, counted)
+  let total = 0
+  const heads = sites(headSources)
+  const kept = heads.filter((s) => !changes.added(s.file, s.line))
+  // A kept tag counts, and claims its line's base tags first, so a tag added beside it finds none.
+  for (const s of kept) {
+    add(after, s.issue, s.rules)
+    total += s.rules
+    if (changes.code(s.file, s.target)) continue
+    claim(atBase, changes.base(s.file, s.target), `\u0000${s.issue}`, s.rules)
+    claim(atLine, changes.base(s.file, s.target), "", s.rules)
+  }
+  for (const s of heads.filter((s) => !kept.includes(s))) {
+    if (changes.code(s.file, s.target)) {
+      add(after, s.issue, s.rules)
+      total += s.rules
+    } else {
+      add(after, s.issue, claim(atBase, changes.base(s.file, s.target), `\u0000${s.issue}`, s.rules))
+      total += claim(atLine, changes.base(s.file, s.target), "", s.rules)
     }
   }
-  return { before, after }
+  return { before, after, total }
 }
 
 /** Each issue whose count rose from `before` to `after`, as `[issue, was, now]`. */

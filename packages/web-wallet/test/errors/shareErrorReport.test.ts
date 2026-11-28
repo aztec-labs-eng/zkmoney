@@ -6,6 +6,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ErrorModalPayload } from "../../src/errors/errorModal"
 import { copyErrorReport, sendErrorReport } from "../../src/errors/shareErrorReport"
+import { testAnalytics } from "../support/analytics"
 import { defaultConfig } from "../support/page"
 
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage"))
@@ -57,7 +58,7 @@ function fetchFailure(): Error {
 /** The report `sendErrorReport` posts for `payload`. */
 async function sent(payload: ErrorModalPayload): Promise<string> {
   const posted = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-  await expect(sendErrorReport(payload)).resolves.toBe(true)
+  await expect(sendErrorReport(payload, testAnalytics())).resolves.toBe(true)
   expect(posted).toHaveBeenCalledOnce()
   return String(posted.mock.calls[0]![1]!.body)
 }
@@ -116,9 +117,10 @@ describe("sendErrorReport", () => {
       { message: "seal/failed/TypeError for [hex]" },
     ],
   ])("sends %s", async (_case, payload, expected) => {
-    const body = await sent(payload())
-    expect(JSON.parse(body)).toMatchObject(expected)
-    expect(body).not.toMatch(/alice|rpc\.example|chrome-extension|abab/)
+    // The report id is random hex, which can spell part of ADDRESS.
+    const { session_id: _, ...report } = JSON.parse(await sent(payload()))
+    expect(report).toMatchObject(expected)
+    expect(JSON.stringify(report)).not.toMatch(/alice|rpc\.example|chrome-extension|abab/)
   })
 
   it("sends the report without frames when the stack cannot be parsed", async () => {

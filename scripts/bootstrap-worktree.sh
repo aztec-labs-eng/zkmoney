@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Prepares a checkout for builds, tests and deploys: submodule, install, contract artifacts, a root build target
-# (default build:web-deps) and, when asked, the v5 source generation. Laptops, deployctl and the deploy workflows all
-# prepare through it. Contract artifacts and Oxide's forge output are shared across worktrees through caches keyed by
-# their sources and toolchain versions, so only the first worktree pays the Noir and Solidity compiles.
+# (default build:web-deps) and, when asked, the v5 source generation. Laptops, deployctl and the web deploy workflows
+# prepare through it; the Oxide periphery workflows build the deployer alone, with `pnpm build:l1-deployer`. Contract
+# artifacts and Oxide's forge output are shared across worktrees through caches keyed by their sources and toolchain
+# versions, so only the first worktree pays the Noir and Solidity compiles.
 #
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
@@ -59,7 +60,7 @@ pnpm install --frozen-lockfile
 CACHE_ROOT=${OBSIDION_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
 # build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.
 OXIDE_L1_DIST=vendor/oxide/dist/l1_contracts
-# Same inputs as CI's dist cache of this directory (build-dist-chain), plus the forge version.
+# The inputs that decide the forge output.
 forge_key() {
   {
     git -C vendor/oxide rev-parse HEAD

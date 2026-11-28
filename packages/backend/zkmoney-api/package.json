@@ -9,7 +9,6 @@
     "dev": "tsx watch app.ts",
     "test": "vitest run",
     "test:pg": "vitest run --config vitest.pg.config.ts",
-    "test:provisioner": "vitest run --config vitest.provisioner.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",
@@ -29,6 +28,7 @@
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",

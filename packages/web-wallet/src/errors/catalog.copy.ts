@@ -29,6 +29,8 @@ export default {
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
+  "connect.invalid": "Invalid QR code",
+  "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
@@ -49,6 +51,8 @@ export default {
   "deposit.fundingReverted": "Funding transfer {hash} reverted",
   "deposit.fundingFailed": "The funding transaction failed or was replaced. Try again.",
   "deposit.switchNetwork": "Switch to the registration network first.",
+  "deposit.feeChanged": "The fee changed. Check the new amounts before sending.",
+  "deposit.capacityChanged": "Network capacity changed. Review your deposit.",
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":
@@ -155,11 +159,18 @@ export default {
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
+  "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
+  "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   // Proposed copy for the bridge refusals, pending review.
   "bridge.belowFee": "This amount is too small to cover the bridge fee.",
   "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",
   "withdraw.bridgeBelowFloor": "This amount is too small to bridge.",
   "withdraw.escrowRan": "This escrow has already run. The record will update shortly.",
+  "withdraw.recoveryAccountMismatch": "This wallet can't recover this withdrawal.",
+  "withdraw.gasShareToContract":
+    "This address is a contract, which can't take ETH for gas. Withdraw without gas.",
+  "withdraw.detailsUnstored":
+    "This withdrawal's details weren't stored, so this wallet can't act on it.",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount": "This amount does not cover the L1 fees. Try a larger amount.",

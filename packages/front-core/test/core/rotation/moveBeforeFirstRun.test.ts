@@ -2,7 +2,7 @@
 /** Home's count of the one-key balance from a backup add's switch until its move plans a run. */
 import { describe, expect, it, vi } from "vitest"
 import { rerootRotation, resumeRotation } from "../../../src/core/rotation/backupRotationFlow"
-import { balanceToMove } from "../../../src/engine/backupRotations"
+import { balanceToMove } from "../../../src/engine/backup/backupRotations"
 import { OWNER, TWO_KEY, signedRecord } from "../../__test-helpers__/backupRotation"
 import { DAI, harness } from "./rotationFlowHarness"
 

@@ -2,6 +2,7 @@
 /** A link read shows the creator's tag only when the name registry puts that tag on the funding transfer's sender. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
+import { testAnalytics } from "../../support/analytics"
 
 const CREATOR = "0x" + "0a".repeat(32)
 const OTHER = "0x" + "0b".repeat(32)
@@ -15,9 +16,6 @@ const resolveTagViaRegistry = vi.fn()
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
 const config = await (await import("../../support/seedBootConfig")).sandboxConfig()
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: (_page: unknown, tag: string) => resolveTagViaRegistry(tag),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
@@ -37,8 +35,15 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
 }))
 
-const { viewLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const deps = { session: { page: { config } }, wallet: {}, contractService: {} } as never
+const { viewLink } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
+const { browserHost } = await import("../../../src/app/browserHost")
+const { currentSession } = await import("../../../src/session/currentSession")
+const page = {
+  config,
+  platform: browserHost(currentSession(), testAnalytics()),
+  chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
+}
+const deps = { session: { page }, wallet: {}, contractService: {} } as never
 
 describe("viewLink's sender tag", () => {
   beforeEach(() => {

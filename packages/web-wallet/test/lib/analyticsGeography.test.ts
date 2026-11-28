@@ -8,10 +8,13 @@ import { join } from "node:path"
 import vm from "node:vm"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { eventsIngestServer } from "../../../backend/zkmoney-api/test/support/eventsIngestServer"
-import { resetDemoFlagForTests } from "../../src/dev/demoFlag"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://wallet.test/svc/usage")
-const analytics = await import("../../src/lib/analytics")
+const { createAnalytics } = await import("../../src/lib/analytics")
+const { captureLanding } = await import("../../src/lib/trafficSource")
+/** The page's demo switch, which the demo case turns on. */
+const demo = { on: false }
+const analytics = createAnalytics(captureLanding(), { active: () => demo.on })
 
 const proxySource = readFileSync(
   join(__dirname, "../../../../iac/modules/app-tier/modules/web-wallet/lambda/index.mjs"),
@@ -83,7 +86,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   vi.unstubAllGlobals()
-  analytics.bindAnalyticsConsent(() => false)
+  analytics.bindConsent(() => false)
   await ingest.close()
 })
 
@@ -109,7 +112,7 @@ describe("wallet usage events at the ingest route", () => {
 
   it("carry the country and region once consent is granted, and nothing after it is revoked", async () => {
     let consent = true
-    analytics.bindAnalyticsConsent(() => consent)
+    analytics.bindConsent(() => consent)
     analytics.fireEvent("send_submitted", { flow: "send" })
     analytics.fireEvent("passkey_ceremony", {
       ceremony: "unlock",
@@ -132,35 +135,32 @@ describe("wallet usage events at the ingest route", () => {
     analytics.fireEvent("send_submitted", { flow: "send" })
     await settle()
     expect(ingest.rows).toEqual([])
-    analytics.bindAnalyticsConsent(() => false)
+    analytics.bindConsent(() => false)
   })
 
   it("send nothing in demo mode, even with consent", async () => {
-    analytics.bindAnalyticsConsent(() => true)
-    window.history.replaceState({}, "", "/?demo=activity")
-    resetDemoFlagForTests()
+    analytics.bindConsent(() => true)
+    demo.on = true
     try {
       analytics.fireEvent("send_submitted", { flow: "send" })
       await settle()
       expect(ingest.rows).toEqual([])
     } finally {
-      window.history.replaceState({}, "", "/")
-      sessionStorage.removeItem("webwallet.demo")
-      resetDemoFlagForTests()
-      analytics.bindAnalyticsConsent(() => false)
+      demo.on = false
+      analytics.bindConsent(() => false)
     }
   })
 
   it("keep the signup stream free of geography, whatever the consent answer", async () => {
     for (const granted of [false, true]) {
-      analytics.bindAnalyticsConsent(() => granted)
+      analytics.bindConsent(() => granted)
       analytics.fireEvent("passkey_ceremony", {
         ceremony: "create",
         outcome: "succeeded",
         flow: "onboarding",
       })
     }
-    analytics.bindAnalyticsConsent(() => false)
+    analytics.bindConsent(() => false)
     await settle()
     expect(ingest.rows).toHaveLength(2)
     for (const row of ingest.rows) {

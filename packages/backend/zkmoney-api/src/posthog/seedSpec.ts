@@ -97,7 +97,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  "paylink_landing_view",
   "marketing_landing_view",
   "marketing_cta_clicked",
   "marketing_film_opened",
@@ -165,6 +164,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing of
+  // its QR code, and each control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
   // The v5 to v6 upgrade funnel (consented).
   "migration_prompted",
   "migration_started",
@@ -225,7 +228,6 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "named",
   "outcome",
   "page",
-  "path",
   "phase",
   "pooled",
   "address_source",
@@ -1542,7 +1544,7 @@ group by week order by week desc`,
   {
     name: "Paylink",
     description:
-      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Landing page views carry no identifier and need no consent. Exact numbers are in the Postgres k=5 views.",
+      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (delayed)",
@@ -1634,14 +1636,6 @@ group by week order by week desc`,
         query: trends([ev("paylink_ticket_paused", { label: "Paused ticket signups" })], {
           interval: "week",
           dateFrom: "-90d",
-        }),
-      },
-      {
-        name: "Landing page views (request and legacy claim links)",
-        description:
-          "Views of the paylink-web landing page; they carry no identifier. /request is payment requests; /claim is older paylinks shared through the landing page. Current paylinks open at the wallet's /link and never reach this page, so do not use it to count paylink opens.",
-        query: trends([ev("paylink_landing_view", { label: "Landing views" })], {
-          breakdown: ["path"],
         }),
       },
       {
@@ -1790,7 +1784,7 @@ order by week desc`,
   {
     name: "Wallet geography",
     description:
-      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, paylink page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
     insights: [
       {
         name: "Active wallet devices by country",
@@ -1831,7 +1825,7 @@ order by active_devices desc, region`,
         name: "Deposits and sends by country",
         formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from web wallets and app installs that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
@@ -1854,7 +1848,7 @@ order by swept_deposit_devices desc, country`,
       {
         name: "Wallet events with a country, weekly",
         description:
-          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+          "Share of the web wallet's events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -2984,6 +2978,22 @@ group by day order by day`,
         description:
           "Taps on the card's controls: Open in browser, Copy link, or the Play Store link (update_link). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left.",
         query: trends([ev("onboarding_in_app_exit", { label: "Card taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off shown",
+        description:
+          "The QR code and link that Your phone opens on the sign-up sheet where this computer can't reach a phone, by os. Every showing counts, so Back and Continue again count twice: displays, not people. A paylink's sign-up hands over the paylink itself; any other, the home page with the visit's invite.",
+        query: trends([ev("onboarding_phone_handoff_shown", { label: "Codes shown" })], {
+          breakdown: ["os"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off taps",
+        description:
+          "Taps on the hand-off's Copy link (copy_link) and Back (back). Every tap counts. Scanning the code sends nothing, so taps over codes shown is not a share of people who moved to the phone.",
+        query: trends([ev("onboarding_phone_handoff_exit", { label: "Taps" })], {
           breakdown: ["control"],
         }),
       },

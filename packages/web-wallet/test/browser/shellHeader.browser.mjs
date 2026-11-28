@@ -55,9 +55,9 @@ async function phone({ width, height }) {
 
 /**
  * Loads Home once, so that the tests' loads find Vite's dependencies bundled. A fresh checkout has no Vite cache:
- * the server bundles the dependencies during the first load, holds the page's requests until it has and reloads
- * the page for those it finds late, which can take two minutes on CI's two CPUs. The capture guard fails a request
- * held for 30 seconds, which leaves the page on its loading screen, so this page only refuses other origins.
+ * the server bundles the dependencies during the first load and holds the page's requests until it has, which can
+ * take two minutes on CI's two CPUs. The capture guard fails a request held for 30 seconds, which leaves the page
+ * on its loading screen, so this page only refuses other origins.
  */
 async function warm() {
   const context = await phone({ width: 402, height: 500 })

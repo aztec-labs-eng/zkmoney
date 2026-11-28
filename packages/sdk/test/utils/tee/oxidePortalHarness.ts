@@ -6,34 +6,41 @@ import type { Buffer32 } from "@aztec-labs/foundation/buffer"
 import {
   deployNamePortal,
   deployNameRegistryStack,
-  updateDomainOwner,
-  updateRegistrationController,
-  deployFrozenDepositsRefundVerifier,
-  deployFrozenNotesRefundVerifier,
-  deployNitroValidator,
   deployPlainWithdrawalExecutor,
-  deployPortalFactory,
-  deployTeeRegistry,
-  ADD_PASSKEY_SWEEP_FEE,
+  deployStablecoinWithdrawalExecutor,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  SipaIntent,
   blessSIPAImplementation,
-  deployAddPasskeySIPA,
   deployForwardingTable,
   deploySIPAImplementations,
   deployRegistrationController,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import {
+  updateDomainOwner,
+  updateRegistrationController,
+} from "@obsidion/l1-contracts/name_registry.js"
+import {
+  deployFrozenDepositsRefundVerifier,
+  deployFrozenNotesRefundVerifier,
+  deployNitroValidator,
+  deployPortalFactory,
+  deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
+} from "@oxide/l1-contracts/deploy/index.js"
+import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { deployAddPasskeySIPA } from "@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js"
+import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
   MintableTokenAbi,
   MintableTokenBytecode,
-  type OxidePortalContract,
-  type PortalFactoryContract,
-  type TeeRegistryContract,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/artifacts.js"
+import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import type { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
+import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
@@ -63,6 +70,9 @@ export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 export const HARNESS_WITHDRAWAL_FEE = ONE_ETH / 10n
 /** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the FPCFunder, with no code and no other inflow. */
 export const HARNESS_FEE_BENEFICIARY = `0x${"fee".padStart(40, "0")}` as Address
+/** The subsidy a stablecoin payout's finalization request names. No relayer watches a harness portal: a test releases
+ *  the burn at the portal, which never calls it. */
+export const HARNESS_STABLECOIN_SUBSIDY = `0x${"5b".repeat(20)}` as Address
 
 export interface AztecL1Wiring {
   registry: EthAddress
@@ -155,9 +165,11 @@ export interface DeploymentResultWithNitro {
   accountFactory?: Address
   /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
   namePortal?: Address
-  /** Every withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
+  /** A plain withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
    *  pays the relayer tip and forwards the rest. */
   plainWithdrawalExecutor: Address
+  /** A DAI payout to its recipient settles into it, at the plain executor's fee and beneficiary. */
+  stablecoinWithdrawalExecutor: Address
   registrationController?: Address
   /** Routes this stack's SIPAs to `portal`; its registration row charges the heavier tip. */
   forwardingTable: Address
@@ -398,6 +410,13 @@ export async function deploySandboxOxidePortalStack(
     owner,
     priceFeed,
   )
+  const stablecoinWithdrawalExecutor = await deployStablecoinWithdrawalExecutor(
+    extendedClient,
+    portal.address,
+    HARNESS_WITHDRAWAL_FEE,
+    EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
+    priceFeed,
+  )
 
   return {
     tokenPortal: portal.address.toString() as Address,
@@ -411,6 +430,7 @@ export async function deploySandboxOxidePortalStack(
     namePortal,
     registrationController,
     plainWithdrawalExecutor: plainWithdrawalExecutor.toString() as Address,
+    stablecoinWithdrawalExecutor: stablecoinWithdrawalExecutor.toString() as Address,
     forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,

@@ -14,24 +14,27 @@ import {
   memoryStore,
   NOMINAL_USD_VALUATION,
   openDatabase,
+  type DepositTokenOption,
+  InsufficientL1BalanceError,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
-import { createWalletPrompt } from "../../../src/session/walletPrompt"
 import {
   SWITCH_WAIT_MS,
   openFundFlow,
   type FundInputs,
-} from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
+} from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
 import {
   fundStart,
   fundTransition,
-} from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletTransition"
-import { selectFeeChanged, selectShortfall } from "../../../src/features/deposit/fundFromWalletView"
-import { FundingPreflightError } from "../../../src/features/deposit/fundingPreflight"
-import { InsufficientL1BalanceError } from "../../../src/features/deposit/l1DepositTokenBalance"
+} from "@obsidion/wallet-features/flows/deposit/fundFromWalletTransition"
+import {
+  selectFeeChanged,
+  selectShortfall,
+} from "@obsidion/wallet-features/deposit/fundFromWalletView"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
-import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
+import type { FundDepositParams } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
+import { createWalletPrompt } from "@obsidion/front-core"
+import type { L1WalletView } from "@obsidion/front-core"
+import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const TOKEN = `0x${"da".repeat(20)}` as Hex
@@ -96,6 +99,7 @@ function world(
   const flow = openFundFlow(
     {
       l1Wallet: { view: view.readonly, switchNetwork },
+      platform: testPlatform(),
       walletPrompt: createWalletPrompt(),
       pace,
       now: () => clock,
@@ -197,7 +201,7 @@ describe("a send that stops before any transfer", () => {
 
   it("returns to the review with the new fee flagged, and asks the caller to read it again", async () => {
     const { flow, callbacks } = world(async () => {
-      throw new FundingPreflightError("quote-changed", "fee moved")
+      throw new WalletError("deposit.feeChanged")
     })
     await flow.send()
     expect(callbacks.onFeeChanged).toHaveBeenCalledOnce()

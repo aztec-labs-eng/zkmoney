@@ -52,7 +52,7 @@ TESTNET_SKIP=1 pnpm --prefix packages/sdk test
 ```
 
 The default node URL is pinned in `packages/core/src/constants/index.ts`
-as `TESTNET_NODE_URL`. Override via `TESTNET_NODE_URL_OVERRIDE` for
+as `TESTNET_V6_NODE_URL`. Override via `TESTNET_NODE_URL_OVERRIDE` for
 forks / staging. `TESTNET_PROFILE_PATH` overrides the profile document
 (default `packages/backend/config-service/profiles/staging-v5.json`).
 

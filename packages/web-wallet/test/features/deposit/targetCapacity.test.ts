@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** A shown address's capacity: its row's terms, its eligibility, and why a fixed amount is held. */
+/** A shown address's capacity: the terms of the row a recorded SIPA settles on, as the page chain reads them. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
@@ -10,22 +10,12 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { ForwardingTableAbi, OxidePortalAbi, SipaIntent } from "@oxide/l1-contracts"
+import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  createPortalCapacityStore,
-  type CapacityEligibility,
-  type RequiredCredit,
-} from "@obsidion/front-core"
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import {
-  capacityHold,
-  targetEligibility,
-  type TargetCapacity,
-} from "../../../src/features/deposit/targetCapacity"
 import { defaultConfig, testPage } from "../../support/page"
-import { testQuery } from "../../support/query"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)
 const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
@@ -186,67 +176,5 @@ describe("the page chain's sipaPortalTerms", () => {
     await expect(page.chain.sipaPortalTerms(route, DAI).read()).resolves.toMatchObject({
       portal: PORTAL,
     })
-  })
-})
-
-const KEY = { chainId: 31337, portal: PORTAL, token: DAI } as const
-const known = (whole: bigint): RequiredCredit => ({
-  status: "known",
-  atomic: whole * 10n ** 18n,
-  token: DAI,
-  decimals: 18,
-})
-const snapshot = (availableAtomic: bigint): PortalCapacitySnapshot => ({
-  ...KEY,
-  decimals: 18,
-  blockNumber: 1n,
-  blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
-  rateAtomicPerSecond: 10n ** 18n,
-  globalLimitAtomic: 50_000n * 10n ** 18n,
-  availableAtomic,
-  txAmountCapAtomic: CAP,
-})
-const capacity = (patch: Partial<TargetCapacity>): TargetCapacity => ({
-  resolution: "resolved",
-  retry: () => {},
-  ...patch,
-})
-
-describe("targetEligibility", () => {
-  it("keeps the target's own reason while no bucket is named", () => {
-    const unknown: CapacityEligibility = { kind: "checking" }
-    expect(targetEligibility(capacity({ unknown }), known(1n))).toBe(unknown)
-  })
-
-  it("is checking until the bucket has a state", () => {
-    const store = createPortalCapacityStore(KEY, {
-      read: async () => snapshot(0n),
-      query: testQuery(),
-    })
-    expect(targetEligibility(capacity({}), known(1n))).toEqual({ kind: "checking" })
-    expect(targetEligibility(capacity({ store }), known(1n))).toEqual({ kind: "checking" })
-  })
-
-  it("evaluates the amount against the bucket's state", async () => {
-    const store = createPortalCapacityStore(KEY, {
-      read: async () => snapshot(500n * 10n ** 18n),
-      query: testQuery(),
-    })
-    await store.refresh()
-    const target = capacity({ store, state: store.getState() })
-
-    expect(targetEligibility(target, known(10n)).kind).toBe("fits")
-    expect(targetEligibility(target, known(2_000n)).kind).toBe("exceeds-available")
-  })
-})
-
-describe("capacityHold", () => {
-  it("names a hold only for an amount known capacity refuses", () => {
-    const hold = (kind: string) => capacityHold({ kind } as CapacityEligibility)
-    expect(hold("exceeds-available")).toBe("capacity")
-    expect(hold("exceeds-ceiling")).toBe("ceiling")
-    expect(hold("exceeds-operation-cap")).toBe("protocol")
-    expect(hold("fits")).toBeUndefined()
-    expect(hold("checking")).toBeUndefined()
   })
 })

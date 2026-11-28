@@ -13,8 +13,16 @@ import {
   classifyCreateFailure,
   retryChoiceFor,
   type CreateAttempt,
-} from "../../../src/features/onboarding/OnboardingScreen/createFailure"
+} from "@obsidion/wallet-features/flows/onboarding/createFailure"
+import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
+import { testAnalytics } from "../../support/analytics"
+
+const platform = {
+  ...browserHost(currentSession(), testAnalytics()),
+  now: () => Date.now(),
+}
 
 const WINDOWS: LaptopCreation = {
   local: true,
@@ -30,7 +38,7 @@ const onComputer: CreateAttempt = {
   creation: WINDOWS,
 }
 const classify = (err: unknown, attempted?: CreateAttempt, fastRefusals = 0) =>
-  classifyCreateFailure(err, { attempted, portable: false, fastRefusals })
+  classifyCreateFailure(platform, err, { attempted, portable: false, fastRefusals })
 const closed = () => new DOMException("closed", "NotAllowedError")
 /** Refused before any prompt could open: another passkey dialog held the request. */
 const refusedAtOnce = () => {
@@ -114,7 +122,7 @@ describe("a refusal card", () => {
       configurable: true,
     })
     const err = new DOMException("not supported", "NotSupportedError")
-    const portable = classifyCreateFailure(err, {
+    const portable = classifyCreateFailure(platform, err, {
       attempted: onComputer,
       portable: true,
       fastRefusals: 0,

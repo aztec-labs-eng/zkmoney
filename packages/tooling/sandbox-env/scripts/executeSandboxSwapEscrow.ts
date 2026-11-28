@@ -2,11 +2,11 @@
  * Manually complete a sandbox swap-on-withdraw. The arguments are the withdrawal record's committed
  * escrow args — the tip is whatever the wallet's simulation priced at confirm, never a constant.
  *
- * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
+ * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
  *
  * E2E_L1_PRIVATE_KEY selects the executor; without it the script falls back to the anvil deployer.
  */
-import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
+import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
@@ -38,11 +38,10 @@ const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"
 const erc20Abi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
 
 async function main(): Promise<void> {
-  const [outputArg, recipientArg, recoveryArg, tipArg, nonceArg, daiForGasArg, minEthArg] =
-    process.argv.slice(2)
+  const [outputArg, recipientArg, recoveryArg, tipArg, nonceArg] = process.argv.slice(2)
   if (!outputArg || !recipientArg || !recoveryArg || tipArg === undefined || !nonceArg) {
     throw new Error(
-      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]",
+      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>",
     )
   }
   const output = outputArg.toUpperCase() as SwapOnWithdrawOutput
@@ -56,8 +55,8 @@ async function main(): Promise<void> {
   const args = {
     route: swapRouteForOutput(output),
     recipient,
-    daiForGas: BigInt(daiForGasArg ?? 0),
-    minEthForGas: BigInt(minEthArg ?? 0),
+    daiForGas: 0n,
+    minEthForGas: 0n,
     recoveryCommitment: recoveryArg as Hex,
     relayerTip: BigInt(tipArg),
     nonce: nonceArg as Hex,

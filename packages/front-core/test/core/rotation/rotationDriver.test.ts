@@ -1,8 +1,8 @@
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { BackupRotationRecord } from "../../../src/engine/backupRotations"
-import type { RecordSet } from "../../../src/engine/persistentStore"
-import { memoryStore } from "../../../src/engine/store"
+import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
+import type { RecordSet } from "../../../src/engine/store/persistentStore"
+import { memoryStore } from "../../../src/engine/store/store"
 import { OWNER, signedRecord } from "../../__test-helpers__/backupRotation"
 
 vi.mock("../../../src/core/rotation/backupRotationFlow", async (actual) => ({

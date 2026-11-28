@@ -36,7 +36,7 @@ import { makePaylinkSpendMetadataResolver } from "./claim/paylinkSpendMetadata.j
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { type MethodOptions, ServiceBase } from "../ServiceBase.js"
 import { prepareDepositSubmit } from "./create/paylinkDepositSubmit.js"
-import { TokenService } from "../token/TokenService.js"
+import type { TokenService } from "../token/TokenService.js"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -79,18 +79,16 @@ import type {
   ClaimInput,
   ClaimService,
   ClaimSubmitContext,
-  ZkProofClaimInput,
   PaylinkWindow,
 } from "./types.js"
 import { preparePaylinkClaimSubmit } from "./claim/paylinkClaimSubmit.js"
 import {
   assertLinkChain,
-  encodePaylinkInline,
   decodePaylinkInline,
   encodePaylinkLocatorPayload,
 } from "./link/paylinkInlineCodec.js"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "../index.js"
+import { PaylinkDirectClaimService } from "../index.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../oxide/index.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
@@ -125,11 +123,6 @@ import {
 } from "./escrow/paylinkRecovery.js"
 
 export type { PaylinkNoteView } from "./escrow/paylinkNoteData.js"
-
-// Paylink claim-link domain. Prod default; override per environment via the
-// PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the
-// backend's ALLOWED_PAYLINK_DOMAINS env pattern.
-const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
 /** Client-side mirror of the contract's `assert_windows`, so a bad window fails before proving. */
 export function assertPaylinkWindow(window: PaylinkWindow): void {
@@ -281,12 +274,6 @@ export type ClaimToL1Args = {
   l1Recipient: EthAddress
   /** Deducted from the L1 payout by the portal; the token rejects `prover_tip > amount`. */
   proverTip: bigint
-  /** Email flavor only: zkJWT proof whose `caller` slot is `paylinkL1Caller(payout)`. Hex strings accepted. */
-  zkProof?: {
-    vkey: (FieldLike | string)[]
-    proof: (FieldLike | string)[]
-    public_inputs: string[]
-  }
 }
 /** What `readDepositMeta` returns: the creator (`from`) and the decoded + raw funding meta. */
 export type DepositMeta = TransferMeta & { from: string; meta: Fr[] }
@@ -305,7 +292,6 @@ export class PaylinkService extends ServiceBase {
   private sender: Account
   private tokenService: TokenService
   private contractService: ContractService
-  private registryAddress?: AztecAddress // For email and identity verification
   public txEffect?: TxEffect
 
   constructor(
@@ -313,14 +299,12 @@ export class PaylinkService extends ServiceBase {
     sender: Account,
     tokenService: TokenService,
     contractService: ContractService,
-    registryAddress?: AztecAddress,
     teeSigner?: RegisteredTeeSigner,
   ) {
     super(wallet, teeSigner)
     this.sender = sender
     this.tokenService = tokenService
     this.contractService = contractService
-    this.registryAddress = registryAddress
   }
 
   /**
@@ -512,13 +496,6 @@ export class PaylinkService extends ServiceBase {
   private getClaimService(paylinkType: ContractName): ClaimService {
     let service: ClaimService & ServiceBase
     switch (paylinkType) {
-      case DEFAULT_CONTRACTS.paylinkEmail:
-        if (!this.registryAddress) {
-          throw new Error("Registry address is required for email paylinks")
-        }
-        service = new PaylinkEmailClaimService(this.wallet, this.sender)
-        break
-
       case DEFAULT_CONTRACTS.paylinkDirect:
         service = new PaylinkDirectClaimService(this.wallet, this.sender)
         break
@@ -533,14 +510,10 @@ export class PaylinkService extends ServiceBase {
   /**
    * Claim a paylink by routing to the appropriate service based on type
    * Orchestrates the claim process by delegating to child services
-   * @param paylinkType - The type of paylink ("email", "direct")
+   * @param paylinkType - The type of paylink ("direct")
    * @param claimParams - Common claim parameters (secret, addresses, recipient)
-   * @param proof - Type-specific proof data (JWT for email)
+   * @param proof - Type-specific proof data
    * @returns Promise resolving to transaction result
-   *
-   * @example
-   * // Email claim
-   * await paylinkService.claimPaylink("paylinkEmail", parsedLink, emailJwtProof)
    */
   public async claimPaylink(
     paylinkType: ContractName,
@@ -625,7 +598,6 @@ export class PaylinkService extends ServiceBase {
         paylinkType,
         { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
         args.proverTip,
-        args.zkProof,
       )),
       ...(await this.claimTerms(escrow, claimParams)),
     )
@@ -1028,19 +1000,6 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Compute the OAuth nonce for a paylink claim.
-   * This nonce is passed to the identity provider (Google/Apple) during sign-in
-   * and must match what the Noir contract verifies.
-   *
-   * @param noncePreimage - Random bigint generated by the claimer
-   * @param address - Claimer's Aztec address as bigint
-   * @returns Decimal string of poseidon2Hash([noncePreimage, address])
-   */
-  public static computeNonce(noncePreimage: bigint, address: bigint): string {
-    return poseidon2Hash([noncePreimage, address]).toString(10)
-  }
-
-  /**
    * Check if a paylink has been claimed by looking for its nullifier in the tree.
    *
    * The paylink contract's `_get_note` pushes a custom nullifier:
@@ -1227,7 +1186,7 @@ export class PaylinkService extends ServiceBase {
     await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, token, () =>
       Promise.resolve(artifact),
     )
-    await TokenService.ensureImmutablesStored(this.wallet, this.contractService, token)
+    await this.wallet.ensureTokenImmutablesStored(this.contractService, token)
   }
 
   private async readDepositMetaOf(
@@ -1270,18 +1229,6 @@ export class PaylinkService extends ServiceBase {
         fallbackKeyHash: params.fallbackKeyHash,
       },
     })
-  }
-
-  /**
-   * Generate a self-contained payment link. The whole reconstruction payload rides inline in
-   * the URL fragment as plaintext CBOR — no server, no encryption (the link is a bearer secret).
-   * @param params - Paylink parameters to encode
-   * @returns the payment link URL
-   */
-  public async generatePaymentLink(params: PaylinkParams): Promise<string> {
-    // URL: <PAYLINK_DOMAIN>/claim#<base64url-cbor> (default paylink.zk.money). The payload rides in
-    // the fragment so it never reaches a static host's request logs or Referer headers.
-    return `${DOMAIN}/claim#${encodePaylinkInline(params)}`
   }
 
   /**
@@ -1504,8 +1451,7 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * ClaimFPC-sponsored, TEE-attested paylink claim (direct, or email when
-   * `options.zkProof` carries the claimer-bound zkJWT proof). The claim is
+   * ClaimFPC-sponsored, TEE-attested direct paylink claim. The claim is
    * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
    * the recipient's authwit over the fresh-nonce'd claim intent. Returns the
    * claim tx hash.
@@ -1524,12 +1470,6 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext,
     options?: {
       operationId?: string
-      /** Claimer-bound zkJWT proof (email flavor). Hex strings accepted — proof caches store hex. */
-      zkProof?: {
-        vkey: (FieldLike | string)[]
-        proof: (FieldLike | string)[]
-        public_inputs: string[]
-      }
       voucher?: VoucherClaimOptions
       /** Same-batch burn; set even when the claim pays on the registered rail rather than a voucher. */
       withdraw?: PaylinkClaimWithdraw
@@ -1538,10 +1478,9 @@ export class PaylinkService extends ServiceBase {
       onTxHash?: TxHashCallback
     },
   ): Promise<string> {
-    const isEmail = claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
     assert(
-      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect || isEmail,
-      `sponsored claim supports direct and email paylinks, got ${claimParams.paylinkType}`,
+      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect,
+      `sponsored claim supports direct paylinks, got ${claimParams.paylinkType}`,
     )
     if (options?.voucher && options.voucher.railId !== sponsor.railId) {
       throw new Error(
@@ -1553,7 +1492,7 @@ export class PaylinkService extends ServiceBase {
     const { escrow, user, meta, terms } = prepared
     const voucherBurn = options?.voucher?.withdraw
     const broadcasts = options?.broadcasts ?? []
-    if (!isEmail && voucherBurn && "claim_with_withdrawal" in escrow.methods) {
+    if (voucherBurn && "claim_with_withdrawal" in escrow.methods) {
       return (await this.claimWithWithdrawal(prepared, voucherBurn, sponsor, options, broadcasts))
         .txHash
     }
@@ -1563,38 +1502,7 @@ export class PaylinkService extends ServiceBase {
       )
     }
 
-    let claimInteraction
-    if (isEmail) {
-      // Validated shape (field counts) via the flavor processor; the recipient slot
-      // of the proof's public inputs must be the claiming account — the contract
-      // verifies exactly that, so catch a mismatched proof here with a clear error.
-      const { zkProof } = (await this.prepareClaimInputs(DEFAULT_CONTRACTS.paylinkEmail, {
-        zkProof: options?.zkProof,
-      } as ClaimInput)) as ZkProofClaimInput
-      const [caller, emailHash, preEmailHash, audHash, iat, jwkId, hIss] =
-        zkProof.public_inputs.map((hex: string) => Fr.fromHexString(hex))
-      assert(
-        caller!.equals(user.toField()),
-        `zkJWT proof is bound to ${caller!.toString()}, not the claiming account`,
-      )
-      const toFr = (v: FieldLike | string) => (typeof v === "string" ? Fr.fromHexString(v) : v)
-      claimInteraction = escrow.methods.claim!(
-        zkProof.vkey.map(toFr),
-        zkProof.proof.map(toFr),
-        emailHash,
-        preEmailHash,
-        audHash,
-        iat,
-        jwkId,
-        hIss,
-        user,
-        Fr.random(),
-        meta,
-        ...terms,
-      )
-    } else {
-      claimInteraction = escrow.methods.claim!(user, Fr.random(), meta, ...terms)
-    }
+    const claimInteraction = escrow.methods.claim!(user, Fr.random(), meta, ...terms)
     const sent = await this.sendSponsoredEscrowCall(prepared, claimInteraction, sponsor, options)
     return sent.txHash
   }
@@ -1628,7 +1536,7 @@ export class PaylinkService extends ServiceBase {
       claimParams.paylinkType,
       { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
       args.proverTip,
-      options?.zkProof ?? args.zkProof,
+      options?.zkProof,
     )
     const interaction = prepared.escrow.methods.claim_to_l1!(...claimArgs, ...prepared.terms)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options, {

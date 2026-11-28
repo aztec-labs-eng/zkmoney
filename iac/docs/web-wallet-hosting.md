@@ -26,7 +26,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 | Rule | Why | If it breaks |
 | --- | --- | --- |
-| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving; the X sign-in popup relies on COOP exactly | Proving fails; X sign-in breaks |
+| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving | Proving fails |
 | SPA fallback only for paths without an extension | Missing `/assets/*` or `*.wasm` must 404 | `index.html` is served as wasm and the PXE hangs at boot |
 | `/link`, `/request` and `/pay/<tag>` serve `link.html`, `request.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
 | `.wasm` served as `application/wasm` | Set as S3 metadata by the publish script | PXE hangs at boot |
@@ -50,7 +50,7 @@ Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.s
 
 The script:
 
-1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair.
+1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair, and holds no source map ([Source maps](#source-maps)).
 2. Rolls the svc proxy Lambda code from `iac/modules/app-tier/modules/web-wallet/lambda/index.mjs`.
 3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html` and `pay.html`, then `index.html` last.
 4. Removes any maintenance-page copies.
@@ -109,6 +109,44 @@ If the sqlite runtime changed between the two releases, restore `assets/sqlite3.
 
 If the CDN itself is down, users can run the desktop launcher, which serves the bundle locally.
 
+## Source maps
+
+A source map lets Sentry show the wallet's source lines in an error report, instead of positions in the built bundle. Reports reach Sentry through zkmoney-api ([services](services.md)). The browser never loads a map and never contacts Sentry.
+
+- **Build.** Every build through `deployctl web prepare`, and so every `Deploy zkMoney` run, makes source maps and moves them from `packages/web-wallet/dist` to `packages/web-wallet/dist-source-maps`, beside a `release` file that holds the build's `VITE_APP_VERSION`. The built JavaScript names no map, so `dist` holds the same bytes as a build without maps. PR previews and the desktop launcher build no maps.
+- **Publish.** No map reaches the CDN: `dist` holds none, and the publish script refuses a bundle that holds one.
+- **Upload.** After the deploy, `Deploy zkMoney` runs [`packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh`](../../packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh). It creates a Sentry release named after the build's `release` file, which a deploy run sets to its commit, and uploads the built JavaScript with its maps to it, as one bundle of about 76 MB. It runs for dev, staging and prod, and not for a playground deployment. A failed upload leaves the deploy green.
+
+Sentry finds a report's maps by two values that the report carries: its release, which is the commit of the build, and the path of each frame, such as `/assets/index-abc.js`.
+
+### Turn the upload on
+
+Set both in the tier's GitHub environment (`dev`, `staging` or `production`):
+
+| Setting | Kind | Value |
+| --- | --- | --- |
+| `SENTRY_AUTH_TOKEN` | Secret | An organization token of the Sentry organization that holds the project. Create it in Sentry under Settings > Developer Settings > Organization Tokens. Sentry limits such a token to CI tasks such as this upload. |
+| `SENTRY_PROJECT` | Variable | The slug of the project that receives the tier's error reports |
+
+With either unset, the step uploads nothing and says so in a notice. The script refuses a personal token, and a token of an organization outside sentry.io's US region, where the reports are kept.
+
+### Check an upload
+
+The step's log ends with the upload report: the release, and each script with the map it points to. In Sentry, the project's Source Maps settings list the bundle under that release. A report sent from that release then shows source files and lines in its stack trace.
+
+When the step fails, that release's reports keep their bundle positions, and the next deploy uploads its own maps. To upload the failed release's maps, dispatch `Deploy zkMoney` with only `web_wallet` on the same commit. The run builds and publishes that commit's wallet again before it uploads, so use it only while the tier still serves that commit. A prod dispatch builds `main`, so it repeats the release only while `main` is still at the release's commit.
+
+### Upload from a workstation
+
+After a deploy from a workstation, upload the maps of the bundle it built: `deployctl` does not. Build that bundle with `VITE_APP_VERSION` set to the commit: its reports carry that value as their release, and the script refuses a bundle built without it. With `sentry-cli` 3.8.2 on `PATH`, and `SENTRY_AUTH_TOKEN` and `SENTRY_PROJECT` exported:
+
+```sh
+VITE_APP_VERSION="$(git rev-parse HEAD)" pnpm deployctl web prepare --target $ENV
+packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh
+```
+
+These maps resolve reports from the bundle built with them. They resolve a CI deploy's reports only if the build reproduces that bundle's file names, which change with any baked setting.
+
 ## The svc proxy
 
 A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
@@ -122,6 +160,8 @@ A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from Clo
 
 That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
 
+The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` route from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. When a `usage` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read whether its event or report arrived. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. While the basic-auth gate is on, only `/events` and `/error-reports` reach the proxy from the app, since the page sends no credential; the gate's 401 on the other usage paths carries no CORS header.
+
 | Change | How | Takes effect |
 | --- | --- | --- |
 | Rotate the Predicate key | `iac/scripts/seed-secrets.sh $ENV --rotate web-wallet/PREDICATE_API_KEY` | Within 5 minutes (proxy cache) |
@@ -133,6 +173,8 @@ The proxy runs in the VPC, so its calls to `api.<zone>` leave through the tier's
 ## Android asset links
 
 An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex, which serves nothing else.
+
+List the app under both `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls`, as Google's credential sharing guide does. With `get_login_creds` alone, Google Play services 26.45 on a Pixel 7a refused the keyboard prototype's requests with `[50152] RP ID cannot be validated`, although Google's `assetlinks:check` reported the app linked. `android_apps` grants the first and `android_link_apps` the second. An app without link intent filters opens no links through `handle_all_urls`.
 
 The apex is served by [`iac/apex`](../apex/README.md). Its `android_apps` lists the apps per tier, and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
 
@@ -163,10 +205,10 @@ A link opens the Android app instead of the browser only when the app's intent f
 
 | Host | Answered by | App |
 | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | staging: `money.zk.mobile.staging`; prod and dev: none yet |
 | the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `android_link_apps`) | the same |
 
-Each entry carries the fingerprint of the key that signs the installed app: Google Play's app signing key for the store build (never the upload key), and the team's staging key for the staging build. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+Each entry carries the fingerprint of the key that signs the installed app: the team's staging key for the staging build. The store build, `money.zk.mobile`, joins on prod with Google Play's app signing key (not the upload key) once that key is known. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
 
 Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 
@@ -213,7 +255,6 @@ Wallet and marketing preview publication and cleanup use `github-actions-preview
 2. **Delegation.** Make the `preview` NS record in `iac/accounts/prod/dns.tf` match, apply prod, and wait until `dig NS preview.zk.money +short` answers. The certificate validates in this zone.
 3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF and the `web-wallet/prod-preview/*` facts. Note the output `web_wallet_prod_preview_auth_kvs_arn`.
 4. **GitHub.** Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`. `WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS` = `true` turns on backup passkeys in prod-backed previews (adding one from settings, plus Windows Hello and Proton Pass at sign-up). It is set on its own, not copied from `production`'s `WEB_WALLET_BACKUP_PASSKEY_SETTINGS`, which stays unset. Set it on `preview-prod` only (a repository or organization variable of that name would reach these builds too), and only once mainnet's Oxide deployment lists the add-passkey route, the prod profile pins that deployment, and adding a backup passkey takes turns with the upgrade's record update ([metadata migration](../../docs/state-migration/metadata-migration.md)).
-5. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
 
 Before the first preview, confirm prod's node gateway, L1 RPC keys and Oxide enclave accept the `*.preview.zk.money` origin.
 

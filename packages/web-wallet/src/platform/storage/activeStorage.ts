@@ -35,6 +35,7 @@ export function sessionLock(): SessionLock {
   let turn: Promise<unknown> = Promise.resolve()
   return (fn) => {
     const run = turn.then(fn)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     turn = run.catch(() => {})
     return run
   }
@@ -61,12 +62,12 @@ export function writeSessionTuple(db: Database, tuple: SessionTuple): Promise<vo
 /**
  * The tuple out of every other rollup's database, and any copy of it an older build left in
  * `localStorage` (an older-build tab may write one after this tab's boot); rejects if a copy
- * cannot be removed. This database, `rollup`'s, is the caller's.
+ * cannot be removed. This rollup's database is the caller's.
  */
-export async function clearSessionEverywhere(rollup: string): Promise<void> {
+export async function clearSessionEverywhere(): Promise<void> {
   if (!walletStoreIsPersistent()) return
   await removeFromOtherDatabases(SESSION_TUPLE_KEYS)
-  removeOldWalletKeys(rollup, SESSION_TUPLE_KEYS)
+  removeOldWalletKeys(SESSION_TUPLE_KEYS)
 }
 
 export async function storageIdFromSecret(msk: Uint8Array): Promise<string> {
@@ -104,6 +105,7 @@ function parseCachedMsk(raw: string | null): CachedMsk | null {
         msk: parsed.msk,
       }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Not JSON: no cache.
   }

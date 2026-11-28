@@ -69,11 +69,6 @@ output "web_wallet_waf_log_group_name" {
   value       = one(module.waf_web_wallet[*].log_group_name)
 }
 
-output "waf_cloudfront_acl_arn" {
-  description = "Deprecated alias for backend_waf_web_acl_arn."
-  value       = one(module.waf_cloudfront[*].web_acl_arn)
-}
-
 output "secret_path_prefixes" {
   description = "Map of service to SSM path prefix containing all of that service's parameters."
   value       = { for k, m in module.secrets : k => m.path_prefix }
@@ -208,15 +203,4 @@ output "account_service_url" {
 output "zkmoney_api_url" {
   description = "Stable zkmoney-api DNS, not the CloudFront domain. Null unless the tier runs it."
   value       = var.enable_zkmoney_api ? "https://${local.zkmoney_api_host}" : null
-}
-
-output "cloud_console_reader" {
-  description = "Reader role, parameter, key and console registry fields. Null unless cloud_console_reader is set."
-  value = one([for reader in module.cloud_console_reader : {
-    role_arn       = reader.role_arn
-    parameter_arn  = reader.parameter_arn
-    kms_key_arn    = reader.kms_key_arn
-    kms_key_alias  = reader.kms_key_alias
-    registry_entry = reader.registry_entry
-  }])
 }

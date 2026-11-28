@@ -205,7 +205,7 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../../src/db/migrations/019_acquisition_forward_index.sql", import.meta.url),
+        new URL("../../src/db/migrations/021_phone_handoff_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)
@@ -329,12 +329,18 @@ describe("forwardPasskeyEvents", () => {
         app_version: null,
         payload: { step: "claim", code: "userop_timeout", tag: "alice" },
       }),
+      row({
+        event: "wallet_opened",
+        platform: "web-signup",
+        app_version: "0123456789abcdef0123456789abcdef01234567",
+        payload: { has_account: true },
+      }),
       // Not an hourly event: never read, never sent.
       row({ event: "campaign_wallet_handoff", platform: "campaign-web" }),
       // Stored inline under a device id before the onboarding stream: never sent again.
       row({ event: "wallet_entered", platform: "web", app_version: "dev" }),
     ]
-    expect(await run()).toBe(4)
+    expect(await run()).toBe(5)
 
     const byEvent = Object.fromEntries(posts()[0].map((event) => [event.event, event]))
     expect(Object.keys(byEvent).sort()).toEqual([
@@ -342,6 +348,7 @@ describe("forwardPasskeyEvents", () => {
       "handoff_received",
       "onboarding_failed",
       "passkey_ceremony",
+      "wallet_opened",
     ])
     for (const event of Object.values(byEvent)) {
       expect(event).toMatchObject({
@@ -371,6 +378,7 @@ describe("forwardPasskeyEvents", () => {
       code: "userop_timeout",
       ...flags,
     })
+    expect(byEvent.wallet_opened.properties).toEqual({ platform: "web-signup", ...flags })
   })
 
   it.each<[string, () => Response]>([
@@ -472,6 +480,34 @@ describe("forwardPasskeyEvents", () => {
       ...flags,
     })
     expect(JSON.stringify(posts())).not.toContain(sha)
+  })
+
+  it("sends the mobile app's daily wallet ping under its platform and release, and leaves its build number behind", async () => {
+    const wallet = { event: "wallet_opened", payload: {} }
+    table = [
+      row({ ...wallet, platform: "ios", app_version: "0.0.1+202611271002" }),
+      row({ ...wallet, platform: "android", app_version: "0.0.1+29409840" }),
+      // A later release forwards too, with no change to the server.
+      row({ ...wallet, platform: "ios", app_version: "0.0.2+202612011200" }),
+      // The signup front's version stays behind, dev included.
+      row({ ...wallet, platform: "web-signup", app_version: "dev" }),
+      // A row an older API stored raw keeps no platform outside the onboarding set.
+      row({ ...wallet, platform: "mobile", app_version: "1" }),
+    ]
+    expect(await run()).toBe(5)
+
+    const sent = posts()[0].map((event) => event.properties)
+    expect(sent).toHaveLength(5)
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        { platform: "ios", app_version: "0.0.1", ...flags },
+        { platform: "android", app_version: "0.0.1", ...flags },
+        { platform: "ios", app_version: "0.0.2", ...flags },
+        { platform: "web-signup", ...flags },
+        { ...flags },
+      ]),
+    )
+    expect(JSON.stringify(posts())).not.toMatch(/202611271002|29409840|202612011200/)
   })
 
   it("stops after a day of hours per run and resumes from the cursor", async () => {

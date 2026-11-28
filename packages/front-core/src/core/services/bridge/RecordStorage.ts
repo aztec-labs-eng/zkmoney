@@ -121,6 +121,7 @@ export class RecordStorage<TRecord> {
         if (raw !== null) {
           const parsed: unknown = JSON.parse(raw)
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+            // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
             throw new Error("not a record map")
           // Every saved row is checked before any reaches memory: a rejected load leaves nothing
           // behind for the retry to mistake for a newer write.
@@ -156,6 +157,7 @@ export class RecordStorage<TRecord> {
       // `normalize` rewrites memory only. Without this write-back the stale at-rest copy — the keys
       // a normalizer exists to drop — survives until some unrelated mutation happens to rewrite it.
       // Best-effort: a store that cannot persist here still serves the normalized records.
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (rewritten) await this.persist().catch(() => {})
     })()
 
@@ -186,6 +188,7 @@ export class RecordStorage<TRecord> {
    * interleave setItem calls (which would last-write-win against each other).
    */
   private persist(strict: boolean = this.strict): Promise<void> {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     const next = this.persistChain.catch(() => {}).then(() => this.doPersist(strict))
     this.persistChain = next
     return next

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractAddress, type Address } from "viem"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { registryCandidateProbe } from "../../src/oxide/registryCandidateProbe"
 import { resolveRecoveredMsk } from "../../src/core/services/resolveRecoveredMsk"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"

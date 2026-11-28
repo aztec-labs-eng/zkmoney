@@ -1,6 +1,11 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import { fixed } from "@obsidion/front-core"
+import {
+  fixed,
+  loadRegistrationTerms,
+  peekTicketSignup,
+  stashTicketSignup,
+} from "@obsidion/front-core"
 
 import {
   createPasskeyTelemetry,
@@ -10,28 +15,26 @@ import {
 import {
   openSignupFlow,
   type SignupInputs,
-} from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
-import type { GateResult } from "../../../src/features/identity/ceremonyGate"
+} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { closeSession } from "../../../src/session/session"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import { testCore } from "../../support/page"
+import { testCore, closeTestSession } from "../../support/page"
 import {
   pageHide,
   passkeyTelemetryHarness,
   type HeldRequest,
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
-import { peekTicketSignup, stashTicketSignup } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
-import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
+import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-const LAPTOP: GateResult = {
+const LAPTOP: GateResult<BrowserPasskey> = {
   choice: "computer",
   route: "this-device",
   reach: "ok",
@@ -52,7 +55,7 @@ beforeEach(async () => {
 afterEach(() => {
   ended?.abort()
   pageHide()
-  closeSession()
+  closeTestSession()
 })
 
 /** A flow over the test session; every outside call is a spy or the test's own. */
@@ -82,6 +85,7 @@ async function open(
     drawTag,
     getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
     createAccount: vi.fn(),
+    claimTag: vi.fn(),
     reuse: vi.fn(),
     viewLink: vi.fn(async () => ({ flavor: "direct" })),
     claimLink: vi.fn(async () => {}),
@@ -101,7 +105,10 @@ async function open(
     params: new URLSearchParams(),
     ...over,
   }
-  const flow = openSignupFlow({ session, io: io as never }, () => inputs)
+  const flow = openSignupFlow(
+    { session, front: session.page.signupFront(session.page), io: io as never },
+    () => inputs,
+  )
   /** A rerender: a new inputs object, as the screen makes each render. */
   const rerender = (patch: Partial<SignupInputs>) => void (inputs = { ...inputs, ...patch })
   ended = new AbortController()
@@ -511,5 +518,39 @@ describe("the pending step's exits", () => {
     const completed = io.fireOnboarding.mock.calls.filter(([e]) => e === "onboarding_completed")
     expect(completed).toHaveLength(1)
     expect(navigate).toHaveBeenCalled()
+  })
+})
+
+describe("a completed signup's resumed flag", () => {
+  const completions = (io: { fireOnboarding: ReturnType<typeof vi.fn> }) =>
+    io.fireOnboarding.mock.calls.filter(([e]) => e === "onboarding_completed").map(([, p]) => p)
+
+  it("is false for the account this screen's own passkey created", async () => {
+    const { flow, io, session } = await open()
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.createAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockResolvedValueOnce({ kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` })
+    flow.leaveTerms(true)
+    await vi.waitFor(() => expect(completions(io)).toHaveLength(1))
+    expect(completions(io)[0]).toMatchObject({ resumed: false })
+  })
+
+  it("is true for a pending record an earlier visit left, entered with its passkey", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await seedRegistration(record)
+    const { flow, io, rerender } = await open()
+    expect(flow.state.get().step).toBe("pending")
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    const account = { getAddress: () => ({ toString: () => record.l2Address }) }
+    io.reuse.mockResolvedValueOnce({ account })
+    await flow.settlePendingPaylink()
+    expect(io.reuse).toHaveBeenCalledOnce()
+    expect(completions(io)).toEqual([expect.objectContaining({ resumed: true })])
   })
 })

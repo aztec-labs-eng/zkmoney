@@ -2,9 +2,9 @@
 /** Observation windows: a SIPA reads its history once, then rides its portal's cursor. */
 import { describe, expect, it, vi } from "vitest"
 import { erc20Abi, formatUnits, type Abi } from "viem"
-import { arrivingFunds } from "../../../src/engine/activityFeed"
-import { isUnfundedSipaDeposit } from "../../../src/engine/sipaDepositTransition"
-import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/sipaDeposits"
+import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
+import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDepositTransition"
+import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
   DAI_ROW,

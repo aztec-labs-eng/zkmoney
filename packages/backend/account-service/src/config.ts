@@ -17,7 +17,7 @@ import {
 } from "@obsidion/core/constants"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { RegistrationKind } from "@obsidion/core/types"
-import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
+import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
 import type { Address, Hex } from "viem"
 import type { GoldenTicketConfig } from "./goldenTicket/verifier.js"
 

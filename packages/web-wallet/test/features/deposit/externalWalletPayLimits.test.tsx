@@ -1,20 +1,15 @@
 /** Guards: no copy, scan or send past limit or capacity; no second payment; the right bucket. */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
-import { shortL1Addr } from "../../../src/ui/format"
-import type { LinkDeployment } from "../../../src/features/requests/accountlessRequest"
-import {
-  MAINNET_DAI,
-  MAINNET_USDC,
-  mainnetTokens,
-  mockLoadDepositFacts,
-  singleToken,
-} from "../../support/depositTokens"
-import * as copy from "../../../src/features/limits/limitsCopy"
+import { shortL1Addr } from "../../../src/ui/parts/format"
+import type { LinkDeployment } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { closeTestSession, pageRoot, openedTestSession } from "../../support/page"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}` as const
@@ -29,21 +24,22 @@ const capacity = vi.hoisted(() => ({
   rowTokens: [] as (string | undefined)[],
   mainnet: false,
 }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
 // The allowance hook is NOT mocked: the request page has no AccountProvider, so the sheet must not
 // reach useSponsoredAllowance here.
 // The sandbox's one-row table.
-vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
-  mockLoadDepositFacts(importOriginal, () =>
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
+    "../../support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
     capacity.mainnet ? mainnetTokens() : singleToken(L1_TOKEN, "TEST"),
-  ),
-)
+  )
+})
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -74,27 +70,29 @@ const l1 = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
     walletSend.props = props
     return <div data-testid="wallet-send" />
   },
 }))
 
-const { ExternalWalletPayModal } = await import(
-  "../../../src/features/requests/ExternalWalletPayModal"
-)
-const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
+const { ExternalWalletPayModal } = await import("../../../src/ui/requests/ExternalWalletPayModal")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ primed: { tuple: { token: L1_TOKEN } as never } }))
-afterEach(closeSession)
+beforeEach(
+  () =>
+    void openTestSession({
+      capacity: capacityFake,
+      primed: { tuple: { token: L1_TOKEN } as never },
+    }),
+)
+afterEach(closeTestSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
   await act(async () => {
-    await depositCapacityStore({} as never, FAKE_ACTIVE_KEY).retry()
+    await capacityFake.store(FAKE_ACTIVE_KEY).retry()
   })
   for (let i = 0; i < 3; i++) await act(async () => {})
 }
@@ -142,7 +140,7 @@ beforeEach(() => {
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
@@ -199,6 +197,8 @@ const panel = () => document.querySelector("[data-testid='funding-capacity-panel
 describe("ExternalWalletPayModal for a swapped token", () => {
   it("reads the bucket of the row the request's token swaps into", async () => {
     capacity.mainnet = true
+    // The page has read the accepted tokens before the request opens.
+    await openedTestSession()!.page.depositTokens("deposit").read()
     const p = {
       ...packet("0", false),
       tokenSymbol: "USDC",

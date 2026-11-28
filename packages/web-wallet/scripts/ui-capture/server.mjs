@@ -8,6 +8,8 @@ export const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url
 
 export const profile = captureFixtures("http://oxide.ui-capture.invalid/sandbox.json").profile
 
+const ENTRIES = ["src/boot.tsx", "src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"]
+
 export async function startCaptureServer(port) {
   // The capture process owns its environment. Never inherit network profiles or local .env files.
   for (const key of Object.keys(process.env)) {
@@ -26,18 +28,26 @@ export async function startCaptureServer(port) {
     configFile: path.join(walletDir, "vite.config.ts"),
     envDir: false,
     mode: "ui-capture",
-    cacheDir: path.join(walletDir, "node_modules/.vite-ui-capture"),
+    // A cache per port, as servers that run at once share the checkout. A cold server renames its bundle over
+    // the cache's, and two bundles of the same dependencies can differ in a chunk's name: the server whose
+    // bundle was replaced then asks for a chunk that is gone, and its page never loads.
+    cacheDir: path.join(walletDir, `node_modules/.vite-ui-capture-${port}`),
     logLevel: "warn",
-    optimizeDeps: { entries: ["src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"] },
+    // The entries start at the page's own, so the scan finds every dependency. Vite bundles them all again
+    // for one it finds later, and reloads the page when that bundle differs.
+    optimizeDeps: { entries: ENTRIES },
     server: {
       host: "127.0.0.1", port, strictPort: true, open: false,
-      warmup: { clientFiles: ["./src/main.tsx", "./src/walletBoot.tsx", "./src/dev/seedDemo.ts"] },
+      warmup: { clientFiles: ENTRIES.map((entry) => `./${entry}`) },
     },
     plugins: [flowFixturePlugin(walletDir), {
       name: "wallet-ui-capture",
       configResolved(config) {
         // Browser interception is the first guard; remove Vite's service proxies as well.
         config.server.proxy = {}
+        // No hot updates: builds and other tests write to the checkout while a page is under test. Set here, as
+        // Vite's merge with the config file drops a null.
+        config.server.watch = null
       },
       configureServer(vite) {
         vite.middlewares.use((req, res, next) => {

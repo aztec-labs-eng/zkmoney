@@ -12,25 +12,32 @@ import { sha256 } from "@noble/hashes/sha2"
 import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   AccountMetadataRegistryAbi,
-  CANONICAL_ENTRY_POINT_V08,
   EntryPointAbi,
   OxideAccountAbi,
   SIPAFactoryAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
+import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
+import {
   SipaIntent as OxideSipaIntent,
-  computeUserOpHash,
-  encodeAddAuthKey,
-  encodeAddPasskeyIntentData,
-  getAuthKeys,
-  getUserRecord,
-  hasUserRecord,
   readBlessedIntent,
   readSIPAImplementation,
-  type AddPasskeyIntent,
+  type SipaDeployArgs,
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import {
+  encodeAddAuthKey,
+  getAuthKeys,
   type AuthKeyEntry,
   type R1PublicKeyArg,
-  type SipaDeployArgs,
+} from "@obsidion/l1-contracts/account.js"
+import {
+  encodeAddPasskeyIntentData,
+  type AddPasskeyIntent,
+} from "@obsidion/l1-contracts/add_passkey_intent.js"
+import {
+  getUserRecord,
+  hasUserRecord,
   type UserRecordArg,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
@@ -38,17 +45,17 @@ import {
   buildAddPasskeyUserOp,
   passkeyMetadata,
   type AddPasskeySipa,
-} from "@oxide/oxide-client/add_passkey.js"
-import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
-import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@oxide/oxide-client/record_update.js"
+} from "@obsidion/app-client/add_passkey.js"
+import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
+import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@obsidion/app-client/record_update.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { assertPlainWithdrawalTip } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { assertPlainWithdrawalTip } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   concatHex,
   decodeAbiParameters,
