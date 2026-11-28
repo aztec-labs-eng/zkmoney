@@ -22,6 +22,7 @@ import {
   type KeptTurn,
 } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
+import { afterSignUp, OFFERED, reach, trying, type SignUp } from "../../logic/signUp/signUp"
 import {
   back,
   backAction,
@@ -48,6 +49,7 @@ import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
 import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
@@ -102,6 +104,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   /** Why Face ID or a fingerprint didn't open the kept account, until one signs in or out. */
   const [missed, setMissed] = useState<KeptMissed["kind"]>()
   const [signOut, setSignOut] = useState(SIGNED_IN)
+  /** The sign-up, from Create an account until its account opens or the person closes its sheet. */
+  const [signUp, setSignUp] = useState<SignUp>()
+  /** The @tag of the account a sign-up opened, which Add money greets until it closes. */
+  const [ready, setReady] = useState<string>()
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
   const [person, setPerson] = useState<Person>()
@@ -128,6 +134,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [consentAnswered, setConsentAnswered] = useState(false)
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
+  const reached = signUp && reach(signUp, state?.signUp?.step)
+  if (reached !== signUp) setSignUp(reached)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
   useTick(
@@ -210,6 +218,31 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     }
   }
 
+  /**
+   * Creates an account: the page draws its @tag, the phone saves a passkey for it, and the page
+   * opens the account and claims the tag. Add money opens on the new account, whose first deposit
+   * registers the tag. A try that failed goes on from where it stopped.
+   */
+  const onSignUp = async () => {
+    if (!signUp || signUp.busy) return
+    setMayAskEarly(false)
+    setKeptTurn("over")
+    setMissed(undefined)
+    setSignIn(IDLE)
+    setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
+    setSignUp(trying(signUp))
+    const reply = await engine.requestCreating("signUp", null)
+    if (!reply.ok) {
+      setSignUp((current) => current && afterSignUp(current, reply.failure))
+      return
+    }
+    setSignUp(undefined)
+    setSignOut(SIGNED_IN)
+    setTab("wallet")
+    setReady(reply.value.tag)
+    setReceiving("addFunds")
+  }
+
   useEffect(() => {
     // A page iOS or Android replaced holds no account, and the kept one opens on it again.
     if (!state && keptTurn === "over" && !signOut.leaving) setKeptTurn("due")
@@ -285,7 +318,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     screen.name === "home"
       ? backAction(where, {
           menu,
-          sheet: !!(paying || detail || scanning || receiving),
+          sheet: !!(paying || detail || scanning || receiving || signUp),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -350,13 +383,29 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   ) : account && receiving === "addFunds" ? (
     <AddFundsSheet
       engine={engine}
+      ready={ready}
       onPick={(token) => {
         setReceiving(undefined)
+        setReady(undefined)
         setDepositToken(token)
         open("deposit")
       }}
-      onBack={() => setReceiving("whom")}
-      onClose={() => setReceiving(undefined)}
+      onBack={() => {
+        setReady(undefined)
+        setReceiving("whom")
+      }}
+      onClose={() => {
+        setReady(undefined)
+        setReceiving(undefined)
+      }}
+    />
+  ) : !account && signUp ? (
+    <SignUpSheet
+      signUp={signUp}
+      reports={engine.reports}
+      canAsk={route?.kind === "prompt"}
+      onContinue={() => void onSignUp()}
+      onClose={signUp.busy ? undefined : () => setSignUp(undefined)}
     />
   ) : !account && page.sheet ? (
     <WayInSheet
@@ -368,6 +417,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       onUnlock={() => void onReopen()}
       onAnotherPasskey={() => void onSignIn()}
       onForget={() => engine.forgetRemembered()}
+      onCreate={() => setSignUp(OFFERED)}
       onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
       onCancelTag={() => {
         // The sheet stays up and turns into the way in's once the page drops the sign-in.

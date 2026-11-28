@@ -1,0 +1,48 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { afterSignUp, OFFERED, reach, troubleOf, trying } from "./signUp.ts"
+
+const DOWN = { code: "network.unreachable", unreachable: true } as const
+const REFUSED = { code: "passkey.refused", refusal: { name: "NoPrfError", message: "No PRF." } }
+
+test("a try keeps the furthest step the page posted, and ignores an older one", () => {
+  const asked = trying(OFFERED)
+  const drawing = reach(asked, "drawing")
+  assert.deepEqual(drawing, { busy: true, reached: "drawing" })
+  const opening = reach(reach(drawing, "creating"), "opening")
+  assert.equal(opening.reached, "opening")
+  // A retry starts again at waiting, and the passkey it made earlier still exists.
+  assert.equal(reach(opening, "waiting"), opening)
+})
+
+test("nothing moves the sign-up while no try runs, or when the page posts no step", () => {
+  assert.equal(reach(OFFERED, "drawing"), OFFERED)
+  const asked = trying(OFFERED)
+  assert.equal(reach(asked, undefined), asked)
+})
+
+test("a closed passkey sheet says so, and the next try clears it", () => {
+  const closed = afterSignUp(reach(trying(OFFERED), "creating"), { code: "aborted" })
+  assert.deepEqual(closed, { busy: false, reached: "creating", closed: true })
+  assert.deepEqual(troubleOf(closed), { kind: "closed" })
+  assert.deepEqual(trying(closed), { busy: true, reached: "creating" })
+  assert.equal(troubleOf(trying(closed)), undefined)
+})
+
+test("a failure before the passkey exists says the account wasn't created", () => {
+  const failed = afterSignUp(reach(trying(OFFERED), "drawing"), DOWN)
+  assert.deepEqual(troubleOf(failed), { kind: "failed", failure: DOWN })
+})
+
+test("a failure once the account opens says the passkey is saved, on every later try too", () => {
+  const claiming = reach(trying(OFFERED), "claiming")
+  const failed = afterSignUp(claiming, DOWN)
+  assert.deepEqual(troubleOf(failed), { kind: "saved", failure: DOWN })
+  // The retry fails at the claim again, before the page posts a step the app sees.
+  assert.deepEqual(troubleOf(afterSignUp(trying(failed), DOWN)), { kind: "saved", failure: DOWN })
+})
+
+test("passkey-web's refusal keeps its own words", () => {
+  const refused = afterSignUp(reach(trying(OFFERED), "creating"), REFUSED)
+  assert.deepEqual(troubleOf(refused), { kind: "refused", failure: REFUSED })
+})

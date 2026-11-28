@@ -1,0 +1,56 @@
+import type { EngineFailure, SignUpStep } from "@obsidion/mobile-engine/protocol"
+
+/** Where the app's sign-up stands, from Create an account on. Its sheet is up while it is set. */
+export interface SignUp {
+  /** A try runs: the page draws the @tag, the passkey sheet is up, or the page opens the account. */
+  busy: boolean
+  /**
+   * The furthest step the page posted, over every try: the page goes on from a failed try's last
+   * step, so from `opening` on the passkey exists and the next try reuses it.
+   */
+  reached?: SignUpStep
+  /** The last try ended with the passkey sheet closed. */
+  closed?: true
+  /** The last try failed. */
+  failure?: EngineFailure
+}
+
+/** The sheet is up, and nothing has run. */
+export const OFFERED: SignUp = { busy: false }
+
+const ORDER: readonly SignUpStep[] = ["waiting", "drawing", "creating", "opening", "claiming"]
+
+/** The sign-up once the page posts `step`. The same object when nothing moved, so a screen can set it as it draws. */
+export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
+  if (!current.busy || !step) return current
+  if (current.reached && ORDER.indexOf(current.reached) >= ORDER.indexOf(step)) return current
+  return { ...current, reached: step }
+}
+
+/** A try asked: the last try's words go, and the step it reached stays. */
+export const trying = ({ reached }: SignUp): SignUp => ({ busy: true, ...(reached && { reached }) })
+
+/** Where a failed try leaves the sheet. The page fails a closed passkey sheet as `aborted`. */
+export function afterSignUp({ reached }: SignUp, failure: EngineFailure): SignUp {
+  const kept = { busy: false, ...(reached && { reached }) }
+  return failure.code === "aborted" ? { ...kept, closed: true } : { ...kept, failure }
+}
+
+/** What the sheet says once a try ended without an account. */
+export type SignUpTrouble =
+  | { kind: "closed" }
+  /** passkey-web refused the new passkey, in its own words. */
+  | { kind: "refused"; failure: EngineFailure }
+  /** The account wasn't created, and no passkey was saved for it. */
+  | { kind: "failed"; failure: EngineFailure }
+  /** The passkey is saved, but the account didn't finish. */
+  | { kind: "saved"; failure: EngineFailure }
+
+export function troubleOf(signUp: SignUp): SignUpTrouble | undefined {
+  if (signUp.busy) return undefined
+  if (signUp.closed) return { kind: "closed" }
+  const { failure, reached } = signUp
+  if (!failure) return undefined
+  if (failure.refusal) return { kind: "refused", failure }
+  return { kind: reached === "opening" || reached === "claiming" ? "saved" : "failed", failure }
+}
