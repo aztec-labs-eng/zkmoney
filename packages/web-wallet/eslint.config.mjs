@@ -78,7 +78,6 @@ export default migrated({
     "src/ui/identity/LocalPasskeyHint.tsx",
     "src/ui/parts/LogoutBlockedModal.tsx",
     "src/ui/parts/LogoutModal.tsx",
-    "src/ui/shell/MobileMenu.tsx",
     "src/ui/parts/OnboardingLayout.tsx",
     "src/ui/shell/PxeBoot.tsx",
     "src/ui/shell/ResetScreen.tsx",
