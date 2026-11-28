@@ -71,7 +71,7 @@ function LeaveHold() {
   const leaving = useStore(useSession().leaving)
   if (leaving === "no") return <Outlet />
   // The boot screen would cover a failed shutdown's retry.
-  return leaving === "leaving" ? <BootSplash /> : null
+  return leaving === "stuck" ? null : <BootSplash />
 }
 
 export function ShellRoot({ children }: { children: ReactNode }) {
