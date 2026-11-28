@@ -426,6 +426,30 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(ceremony.asserts).toHaveLength(2)
   })
 
+  it("a root whose handle's lookup never answers keeps its second assertion once the wait runs out", async () => {
+    const { ceremony, created, wallet } = await freshBrowserWithPasskey()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      let settled = false
+      const entering = enterWithPasskey(wallet as never, page, undefined, {
+        signIn: signInDeps,
+        contractService: {} as never,
+        gate: gateFor().gate,
+        tiers: masterKeyOnly(created.secretKey),
+        chooser: true,
+        lookup: () => new Promise(() => {}),
+      }).finally(() => (settled = true))
+      while (!settled) {
+        await new Promise((resolve) => setImmediate(resolve))
+        await vi.advanceTimersByTimeAsync(1_000)
+      }
+      expect(await entering).toMatchObject({ entered: false, reason: "unclaimed" })
+      expect(ceremony.asserts).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   describe("on a laptop whose browser mislabels a cross-device answer", () => {
     /**
      * The phone's passkey, signed in from a laptop; `route` is which copy answers. Google Password

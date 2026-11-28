@@ -200,6 +200,9 @@ export class PasskeySetUnreadError extends Error {
 /** How long a sign-in waits for the L1 accounts to name the passkey's key before asking the passkey again. */
 const INSTALLED_KEY_BUDGET_MS = 5_000
 
+/** How long a sign-in waits for the account its passkey's user handle names before asking again. */
+const BACKUP_LOOKUP_BUDGET_MS = 5_000
+
 type BudgetOutcome<T> =
   | { kind: "value"; value: T }
   | { kind: "timeout" }
@@ -239,29 +242,38 @@ async function withinBudget<T>(
 }
 
 /**
+ * The backup key of the account the passkey's user handle names, settled and its envelope opened
+ * from the one assertion. Undefined when the name reads no account that installed this credential
+ * as a backup, or the read fails, times out or is cancelled: the sign-in goes on as a root's. A
+ * cancel is reported by the caller's own check.
+ */
+async function backupNamedByHandle(
+  recovered: UnsettledRecovery,
+  userHandle: string,
+  lookup: (tag: string) => Promise<PasskeyByTagLookup>,
+  cancels: readonly AbortSignal[],
+): Promise<RecoverResult | undefined> {
+  const outcome = await withinBudget(() => lookup(userHandle), BACKUP_LOOKUP_BUDGET_MS, cancels)
+  if (outcome.kind === "timeout" || outcome.kind === "read-failed") {
+    console.warn(
+      `[oxideOnboarding] backup by user handle: ${outcome.kind}; asking the passkey again`,
+    )
+  }
+  if (outcome.kind !== "value") return undefined
+  const found = outcome.value
+  if (found.kind !== "resolved") return undefined
+  if (answeringKey(found.keys, recovered.credentialId)?.by !== "hash") return undefined
+  const { account, l2Address, keys } = found
+  return recovered.adopt({ account, l2Address, keys })
+}
+
+/**
  * The key the L1 accounts of `recovered`'s master keys installed, when they name exactly one of its
  * two possible keys within the budget, with that account's whole key set; `undefined` when none
  * does, or the read times out or fails, and the passkey is asked again. Several holding accounts
  * end the attempt as ambiguous, and a holding account whose set could not be read in full ends it
  * as unread, both before any second prompt. A cancel is reported by the caller's own check.
  */
-/**
- * The backup key of the account the passkey's user handle names, settled and its envelope opened
- * from the one assertion. Undefined when the name reads no account that installed this credential
- * as a backup, or the read fails: the sign-in goes on as a root's.
- */
-async function backupNamedByHandle(
-  recovered: UnsettledRecovery,
-  userHandle: string,
-  lookup: (tag: string) => Promise<PasskeyByTagLookup>,
-): Promise<RecoverResult | undefined> {
-  const found = await bestEffort("unknown", lookup(userHandle))
-  if (found?.kind !== "resolved") return undefined
-  if (answeringKey(found.keys, recovered.credentialId)?.by !== "hash") return undefined
-  const { account, l2Address, keys } = found
-  return recovered.adopt({ account, l2Address, keys })
-}
-
 async function installedKeyFor(
   passkey: Pick<WalletPlatform["passkey"], "ambiguousPasskey">,
   recovered: UnsettledRecovery,
@@ -572,7 +584,7 @@ async function enterOnce(
     const { userHandle } = begun
     if (!installedKey && userHandle) {
       const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
-      backupKey = await backupNamedByHandle(begun, userHandle, lookup)
+      backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
   }
