@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react"
+import { useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { Modal } from "../../parts/Modal"
 import scanCopy from "@obsidion/wallet-features/scan/scan.copy"
@@ -10,6 +10,7 @@ import {
 } from "@obsidion/wallet-features/scan/scanHandoff"
 import { useQrCamera } from "../useQrCamera"
 import { useDomLayoutEffect } from "../../parts/useDomEffect"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import styles from "./ScannerModal.module.css"
 
 const copy = scanCopy.scanner
@@ -23,15 +24,11 @@ export interface ScannerModalProps {
 
 /** The parent owns phone/identity guards, navigation, origin and focus restoration. */
 export function ScannerModal(props: ScannerModalProps) {
-  const callbacks = useRef(props)
-  callbacks.current = props
-  const handoff = useRef<ReturnType<typeof createScanHandoff> | null>(null)
   const leaving = useRef(false)
   const exitRequested = useRef(false)
   const closeButton = useRef<HTMLButtonElement>(null)
   const submittedSource = useRef<"camera" | "manual">("camera")
   const acceptedSource = useRef<"camera" | "manual">("camera")
-  const mounted = useRef(false)
   const [departing, setDeparting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ code: ScanErrorCode; source: "camera" | "manual" } | null>(
@@ -43,8 +40,28 @@ export function ScannerModal(props: ScannerModalProps) {
   const messageId = useId()
   const camera = useQrCamera(!departing, (payload) => {
     submittedSource.current = "camera"
-    void handoff.current?.submit(payload)
+    void handoff.submit(payload)
   })
+  const handoff = useScreenFlow(
+    {
+      resolve: (payload: string) => {
+        acceptedSource.current = submittedSource.current
+        return props.resolvePayload(payload)
+      },
+      stopCamera: camera.stop,
+      onBusy: (value: boolean) => {
+        if (value) setError(null)
+        setBusy(value)
+      },
+      onError: (code: ScanErrorCode) => setError({ code, source: acceptedSource.current }),
+      onDestination: (destination: ScanDestination) => {
+        leaving.current = true
+        setDeparting(true)
+        props.onDestination(destination)
+      },
+    },
+    createScanHandoff,
+  )
 
   useDomLayoutEffect(() => {
     // A removed retry, torch or camera selector must not leave keyboard focus behind the dialog.
@@ -52,44 +69,16 @@ export function ScannerModal(props: ScannerModalProps) {
       closeButton.current?.focus({ preventScroll: true })
   }, [camera.state, error, busy, departing])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    mounted.current = true
-    const transfer = createScanHandoff({
-      resolve: (payload) => {
-        acceptedSource.current = submittedSource.current
-        return callbacks.current.resolvePayload(payload)
-      },
-      stopCamera: camera.stop,
-      onBusy: (value) => {
-        if (value) setError(null)
-        setBusy(value)
-      },
-      onError: (code) => setError({ code, source: acceptedSource.current }),
-      onDestination: (destination) => {
-        leaving.current = true
-        setDeparting(true)
-        callbacks.current.onDestination(destination)
-      },
-    })
-    handoff.current = transfer
-    return () => {
-      mounted.current = false
-      transfer.dispose()
-      if (handoff.current === transfer) handoff.current = null
-    }
-  }, [camera.stop])
-
   const leave = (action: () => void, allowAfterDestination = false) => {
     if (exitRequested.current || (leaving.current && !allowAfterDestination)) return
     exitRequested.current = true
     leaving.current = true
-    handoff.current?.dispose()
+    handoff.dispose()
     camera.stop()
     setDeparting(true)
     action()
   }
-  const close = () => leave(() => callbacks.current.onClose(), true)
+  const close = () => leave(props.onClose, true)
   const retry = (deviceId?: string) => {
     if (busy || leaving.current) return
     setError(null)
@@ -99,7 +88,7 @@ export function ScannerModal(props: ScannerModalProps) {
     event.preventDefault()
     if (!leaving.current) {
       submittedSource.current = "manual"
-      void handoff.current?.submit(text)
+      void handoff.submit(text)
     }
   }
   const toggleTorch = async () => {
@@ -108,7 +97,7 @@ export function ScannerModal(props: ScannerModalProps) {
     try {
       await camera.setTorch(!camera.state.torchOn)
     } finally {
-      if (mounted.current) setTorchBusy(false)
+      setTorchBusy(false)
     }
   }
 
@@ -218,7 +207,7 @@ export function ScannerModal(props: ScannerModalProps) {
               type="button"
               className={styles.shareButton}
               disabled={departing}
-              onClick={() => leave(() => callbacks.current.onShare?.())}
+              onClick={() => leave(() => props.onShare?.())}
             >
               {copy.share} <PhoneIcon name="qr-code" size={24} />
             </button>
