@@ -78,7 +78,14 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
         mark={<Disc icon="link" size={size.optionMark} />}
         onClose={onClose}
       />
-      {view?.memo && <NoteLine icon="pencil" label={view.memo} />}
+      {view?.memo && (
+        <NoteLine
+          icon="chat-bubble"
+          label={fill(copy.note, { note: view.memo })}
+          spoken={view.memo}
+          tile
+        />
+      )}
       <View style={styles.body}>
         <Body
           step={step}
