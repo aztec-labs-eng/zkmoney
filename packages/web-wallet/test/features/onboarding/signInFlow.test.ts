@@ -222,6 +222,26 @@ describe("the field", () => {
     expect(flow.submitReady()).toBe(true)
   })
 
+  it("a tag typed back to the one last read reads at once", async () => {
+    const { flow, io } = await open()
+    io.lookup.mockResolvedValue(resolved("bob"))
+    flow.tagChanged("bob")
+    await new Promise((r) => setTimeout(r, RESOLVE_DEBOUNCE_MS + 20))
+    flow.tagChanged("bobb")
+    flow.tagChanged("bob")
+    expect(io.lookup).toHaveBeenCalledTimes(2)
+    await flush()
+    expect(flow.submitReady()).toBe(true)
+  })
+
+  it("a tag the list shows names its row as it is typed", async () => {
+    await remember({ credentialId: "cred-alice", usertag: "alice" })
+    const { flow, io } = await open()
+    flow.tagChanged("alice")
+    expect(flow.state.get().notice).toEqual({ kind: "listed", tag: "alice" })
+    expect(io.lookup).not.toHaveBeenCalled()
+  })
+
   it("Login runs only once the typed tag resolved, then pins exactly once", async () => {
     const { flow, io, lastEntry } = await open()
     flow.tagChanged("bob")
