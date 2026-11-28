@@ -24,7 +24,7 @@ import { useSession, useOpenSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { useDomEffect } from "../../parts/useDomEffect"
-import { useScreenFlow } from "../../parts/useScreenFlow"
+import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
 
@@ -57,15 +57,23 @@ function BellButton({
   )
 }
 
-export function NotificationsBell({
-  openEntry,
-  place = "tab",
-  scope,
-}: {
+interface NotificationsBellProps {
   openEntry?: EntryOpener
   place?: TabPlace
   scope?: NotificationScope
-}) {
+}
+
+/**
+ * The bell over the current Session. A visitor's page stays mounted through the switch to the
+ * account's Session, so the switch builds the bell again over the account's.
+ */
+export function NotificationsBell(props: NotificationsBellProps) {
+  const { namespace } = useSession()
+  return <SessionBell key={namespace.prefix} {...props} />
+}
+
+/** The bell over the Session it mounts in, which its flow keeps. */
+function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps) {
   const byRoute = useRouteOpener()
   const opener = openEntry ?? byRoute
   const session = useSession()
@@ -111,6 +119,7 @@ export function NotificationsBell({
 
   return (
     <div className={styles.notificationsAnchor} ref={anchorRef}>
+      <Opened key={scope?.key} fire={flow.relist} />
       <BellButton
         label={
           spinning

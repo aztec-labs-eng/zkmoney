@@ -158,6 +158,7 @@ export function PaylinkVisitorScreen({
   const operationId = withdrawal?.operationId
   const scope = useMemo(
     () => ({
+      key: `${localId}:${operationId}`,
       entry: (entry: NotificationEntry) => {
         const target = entry.target as { type: string; bridgeKind?: string; sourceId?: string }
         const own =

@@ -1,7 +1,7 @@
 /**
  * A bell's flow: its toasts, one at a time on the page clock, the read marks a closing panel
  * leaves, and the list's commands. A bell for a page that is not the wallet reads its scope from
- * the latest render.
+ * the latest render, and lists again when the scope's key changes.
  */
 import {
   bestEffort,
@@ -25,6 +25,8 @@ const TOAST_MS = 8000
  * list, count and toast. Everything else in the store is left untouched by that bell.
  */
 export interface NotificationScope {
+  /** Names what the scope admits: another key is another scope. */
+  key: string
   entry: (entry: NotificationEntry) => boolean
   operation: (operationId: string) => boolean
 }
@@ -75,6 +77,11 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
   const state = memoryStore<Toasts>({ seen: null, backlog: new Map(), queue: [], open: open.get() })
   const dispatch = (event: ToastsEvent) => state.set(toastsTransition(state.get(), event))
   const list = () => selectBellList(bell.get(), latest().scope)
+  const relist = () => {
+    const { entries, state: rows, stamped } = list()
+    const hydrated = operations.view.get().loaded && stamped
+    dispatch({ type: "list", entries, state: rows, hydrated, open: open.get(), since })
+  }
   const read = (operationId: string) =>
     void bestEffort("unknown", operations.apply(operationId, { type: "read", at: clock.now() }))
   const dismiss = (id: string) => {
@@ -97,6 +104,11 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
   }
   return {
     state: state.readonly,
+    /**
+     * Lists again under the latest scope. The Stores the flow watches don't change with the scope,
+     * so a new scope reaches the toasts only through this.
+     */
+    relist,
     dismiss,
     /**
      * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
@@ -134,11 +146,6 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
           if (clock.seconds.get() >= due) dispatch({ type: "shown" })
         })
         beat = { head, stop }
-      }
-      const relist = () => {
-        const { entries, state: rows, stamped } = list()
-        const hydrated = operations.view.get().loaded && stamped
-        dispatch({ type: "list", entries, state: rows, hydrated, open: open.get(), since })
       }
       const offs = [
         state.subscribe(arm),

@@ -128,7 +128,7 @@ describe("openBellFlow", () => {
 
   it("marks only its scope's entries read", async () => {
     const own = added("0x1").id
-    const w = await world({ entry: (e) => e.id === own, operation: () => false })
+    const w = await world({ key: own, entry: (e) => e.id === own, operation: () => false })
     await w.add("0x1")
     const other = await w.add("0x2")
     await w.toggle()
