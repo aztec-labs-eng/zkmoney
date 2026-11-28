@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Page } from "@obsidion/front-core"
@@ -118,15 +118,20 @@ export function useProvingOutcome(flow: string) {
     [analytics, flow],
   )
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    const onPageHide = () => report("proving_abandoned")
-    window.addEventListener("pagehide", onPageHide)
-    return () => {
-      window.removeEventListener("pagehide", onPageHide)
-      report("proving_cancelled")
-    }
-  }, [report])
+  useScreenFlow(report, (latest) => ({
+    start(signal: AbortSignal) {
+      const onPageHide = () => latest()("proving_abandoned")
+      window.addEventListener("pagehide", onPageHide)
+      signal.addEventListener(
+        "abort",
+        () => {
+          window.removeEventListener("pagehide", onPageHide)
+          latest()("proving_cancelled")
+        },
+        { once: true },
+      )
+    },
+  }))
 
   return useMemo(
     () => ({
