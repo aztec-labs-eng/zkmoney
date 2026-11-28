@@ -300,5 +300,12 @@ describe("RequestReceiver", () => {
         fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, exact),
       ).toBe(true)
     })
+
+    it("throws on a request amount that is not whole base units, rather than comparing display amounts", () => {
+      const paid: TokenTransaction = { ...receiveTx(), amountAtomic: 1_000_000n }
+      expect(() =>
+        fulfillmentSatisfiesRequest({ amountAtomic: "1.5", tokenDecimals: 6 }, paid),
+      ).toThrow(SyntaxError)
+    })
   })
 })
