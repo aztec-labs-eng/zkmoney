@@ -168,11 +168,11 @@ export function BootHold() {
  */
 function AssetGate() {
   const ready = useBootReady()
-  const { assetsWanted } = useSession()
+  const { assetsWanted, namespace } = useSession()
   return (
     <>
       <Outlet />
-      {ready && <Opened fire={() => assetsWanted.set(true)} />}
+      {ready && <Opened key={namespace.prefix} fire={() => assetsWanted.set(true)} />}
     </>
   )
 }

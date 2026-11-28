@@ -30,7 +30,9 @@ export function ClaimRoute() {
   return (
     <>
       {ticketFunded ? <PaylinkOnboardingScreen /> : <OnboardingScreen />}
-      {ticketFunded && <Opened fire={() => session.assetsWanted.set(true)} />}
+      {ticketFunded && (
+        <Opened key={session.namespace.prefix} fire={() => session.assetsWanted.set(true)} />
+      )}
     </>
   )
 }
