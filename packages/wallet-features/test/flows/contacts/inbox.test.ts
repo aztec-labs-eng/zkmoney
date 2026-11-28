@@ -5,7 +5,6 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
-  XmtpInboxReceiverDriver,
   createContacts,
   createRequests,
   createXmtpCursors,
@@ -27,7 +26,6 @@ const BOB: WalletIdentity = { handle: "bob", address: ACCOUNT_L2, claimedAt: 0 }
 const stops: (() => void)[] = []
 afterEach(() => {
   for (const stop of stops.splice(0)) stop()
-  XmtpInboxReceiverDriver.resetInstance()
   vi.useRealTimers()
 })
 
@@ -216,15 +214,20 @@ describe("startInbox", () => {
     expect(states(client)).toEqual([])
   })
 
-  it("an abort while the driver starts reads idle, closes the client and throws", async () => {
+  it("an abort while the driver starts reads idle, stops its loops, closes the client and throws", async () => {
+    vi.useFakeTimers()
     const client = fakeClient()
     const { input } = inputFor(client)
     const controller = new AbortController()
     controller.abort()
 
     await expect(startInbox(client, controller.signal, input)).rejects.toThrow("abandoned")
+    await vi.advanceTimersByTimeAsync(0)
+    const stopped = client.timeline.length
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
 
     expect(states(client)).toEqual(["state:catching-up", "state:idle"])
+    expect(client.timeline.slice(stopped)).toEqual([])
     expect(client.closed).toBe(true)
   })
 

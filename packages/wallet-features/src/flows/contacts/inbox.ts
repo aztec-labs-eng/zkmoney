@@ -91,7 +91,7 @@ export async function startInbox(
     createRequestSenderPolicy(contacts, allowNonContactRequests),
   )
 
-  const driver = XmtpInboxReceiverDriver.getOrCreate({
+  const driver = new XmtpInboxReceiverDriver({
     xmtp: client,
     requestReceiver,
     currentAccount: async () => {
@@ -114,7 +114,7 @@ export async function startInbox(
   await driver.start()
   if (signal.aborted) {
     onState("idle")
-    XmtpInboxReceiverDriver.resetInstance()
+    driver.stop()
     // The driver's first poll is already queued; a closed client is what stops it.
     client.close()
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
@@ -142,7 +142,7 @@ export async function startInbox(
       stopPublisher?.()
       stopImporter?.()
       onState("idle")
-      XmtpInboxReceiverDriver.resetInstance()
+      driver.stop()
       client.close()
     },
   }
