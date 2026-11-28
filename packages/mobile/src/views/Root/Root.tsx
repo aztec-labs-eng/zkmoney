@@ -166,12 +166,11 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
   }, [engine])
 
-  /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
-  const onSignIn = async (credentialId?: string) => {
-    if (!route) return
-    setMayAskEarly(false)
-    const asked = asking(Date.now(), credentialId)
-    setSignIn(asked)
+  /**
+   * A sign-in or a sign-up opens its account on Wallet with nothing over it: a sign-out leaves the
+   * menu up, which would come back with the next account.
+   */
+  const toWallet = () => {
     setTab("wallet")
     setPerson(undefined)
     setDetail(undefined)
@@ -180,6 +179,15 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setReceiving(undefined)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
+  }
+
+  /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
+  const onSignIn = async (credentialId?: string) => {
+    if (!route) return
+    setMayAskEarly(false)
+    const asked = asking(Date.now(), credentialId)
+    setSignIn(asked)
+    toWallet()
     const reply =
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
@@ -234,7 +242,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     setKeptTurn("over")
     setMissed(undefined)
     setSignIn(IDLE)
-    setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
+    toWallet()
     setSignUp(trying(signUp))
     const reply = await engine.requestCreating("signUp", null)
     if (!reply.ok) {
@@ -243,7 +251,6 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     }
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
-    setTab("wallet")
     setReady(reply.value.tag)
     setReceiving("addFunds")
   }
