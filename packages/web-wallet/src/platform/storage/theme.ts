@@ -38,7 +38,11 @@ export function pageTheme(
       else root.dataset.theme = theme
       if (themeColor) themeColor.content = BAR_COLOR[theme]
       current.set(theme)
-      bestEffortSync("unknown", () => deviceStorage.setItem(THEME_KEY, theme), undefined)
+      bestEffortSync(
+        "storage.unavailable",
+        () => deviceStorage.setItem(THEME_KEY, theme),
+        undefined,
+      )
     },
   }
 }

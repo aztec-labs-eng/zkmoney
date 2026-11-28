@@ -237,6 +237,8 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** Device storage (tab stash, `localStorage`) refused a read or write. */
+  | "storage.unavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

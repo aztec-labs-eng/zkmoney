@@ -111,7 +111,7 @@ function readStored(now: number): Attribution {
 function store(value: Attribution, now: number): void {
   // Unstored attribution lasts the page.
   bestEffortSync(
-    "unknown",
+    "storage.unavailable",
     () => deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now })),
     undefined,
   )

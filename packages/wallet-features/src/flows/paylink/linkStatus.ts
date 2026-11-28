@@ -90,7 +90,7 @@ function writeRead(stash: TabStash, fragment: string, read: NoteRead | null): vo
   if (!key) return
   // A tab without storage reads the link again on the next page.
   bestEffortSync(
-    "unknown",
+    "storage.unavailable",
     () => {
       const kept = read && noteRead(read)
       if (kept) stash.set(key, JSON.stringify(kept))

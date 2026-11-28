@@ -74,7 +74,7 @@ export function createSignupStash(stash: TabStash) {
     state.set({ ...state.get(), ...next })
     // Without tab storage the page keeps the values.
     bestEffortSync(
-      "unknown",
+      "storage.unavailable",
       () => {
         for (const [key, value] of keys) put(key, value)
       },
