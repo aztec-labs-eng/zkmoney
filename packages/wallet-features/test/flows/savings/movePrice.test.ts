@@ -99,4 +99,31 @@ describe("a move in's price", () => {
     await price(flat).read()
     expect(asked).toHaveLength(2)
   })
+
+  it("prices again from the rail once a quote it reused goes stale", async () => {
+    let at = 1_000
+    const asked: bigint[] = []
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => at,
+    })
+    const moveQuote = query<[string, MoveDirection, bigint], MoveQuote>("moveQuote", {
+      load: async (_line, _direction, amount) => {
+        asked.push(amount)
+        return landing(amount)
+      },
+      stale: MOVE_QUOTE_STALE_MS,
+    })
+    const price = movePrices(query, { moveQuote, vaultSwapQuote: null })
+    const flat = { ...MOVE_IN, feeOnTop: false }
+    const again = { ...flat, requote: flat.burn }
+    await price(flat).read()
+    at += MOVE_QUOTE_STALE_MS - 1
+    await price(again).read()
+    expect(asked).toHaveLength(1)
+    at += 2
+    await price(again).read()
+    expect(asked).toHaveLength(2)
+  })
 })

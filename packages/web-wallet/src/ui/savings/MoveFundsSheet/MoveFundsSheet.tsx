@@ -443,11 +443,8 @@ export function MoveFundsSheet({
         entry?.refresh()
         if (request) {
           const again = { ...request, requote: quoted.amount }
-          const priced = session.movePrice(again)
-          priced.refresh()
-          const next = await bestEffort("unknown", priced.read())
+          const next = await bestEffort("unknown", session.movePrice(again).read())
           if (next) {
-            session.movePrice(request).refresh()
             setRequote({ request, again })
             setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
           }

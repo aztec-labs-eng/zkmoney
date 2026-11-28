@@ -1,6 +1,5 @@
 import {
   assetUsd,
-  MOVE_QUOTE_STALE_MS,
   WalletError,
   type MoveQuote,
   type MoveQuotes,
@@ -76,11 +75,14 @@ export interface MoveQuoteReads {
 
 export type MovePrices = (request: MovePriceRequest) => QueryEntry<SheetQuote>
 
-/** What a move costs and lands as the sheet shows it, priced on the rail's quotes. */
+/**
+ * What a move costs and lands as the sheet shows it, priced on the rail's quotes. Each read prices
+ * it again, so a price is never older than the rail quotes it reads, which keep their own bound.
+ */
 export function movePrices(query: QueryFactory, quotes: MoveQuoteReads): MovePrices {
   return query<[MovePriceRequest], SheetQuote>("savingsMovePrice", {
     load: (request, signal) => priceMove(quotes, request, signal),
-    stale: MOVE_QUOTE_STALE_MS,
+    stale: 0,
   })
 }
 
