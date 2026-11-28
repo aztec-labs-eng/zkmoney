@@ -23,6 +23,16 @@ describe("page prefs", () => {
     expect(pagePrefs(kept).read()).toEqual({ hideBalances: true, biometricUnlock: false })
   })
 
+  it("reads the person's answer to sharing usage data", () => {
+    const kept = storage()
+    pagePrefs(kept).write({ hideBalances: false, biometricUnlock: true, analyticsConsent: false })
+    expect(pagePrefs(kept).read()).toEqual({
+      hideBalances: false,
+      biometricUnlock: true,
+      analyticsConsent: false,
+    })
+  })
+
   it("reads a setting saved before Face ID's switch as Face ID on", () => {
     expect(pagePrefs(storage('{"hideBalances":true}')).read()).toEqual({
       hideBalances: true,
@@ -30,13 +40,16 @@ describe("page prefs", () => {
     })
   })
 
-  it.each([undefined, "{", "null", '{"hideBalances":"yes","biometricUnlock":1}'])(
-    "reads %s as nothing set",
-    (saved) => {
-      expect(pagePrefs(storage(saved)).read()).toEqual({
-        hideBalances: false,
-        biometricUnlock: true,
-      })
-    },
-  )
+  it.each([
+    undefined,
+    "{",
+    "null",
+    '{"hideBalances":"yes","biometricUnlock":1}',
+    '{"analyticsConsent":"yes"}',
+  ])("reads %s as nothing set", (saved) => {
+    expect(pagePrefs(storage(saved)).read()).toEqual({
+      hideBalances: false,
+      biometricUnlock: true,
+    })
+  })
 })

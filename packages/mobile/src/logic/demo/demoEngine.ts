@@ -16,6 +16,7 @@ import type {
   WalletState,
 } from "../engineClient/engineClient.ts"
 import type { EnginePayment } from "../payment/payment.ts"
+import { createReports } from "../report/report.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -303,6 +304,9 @@ export function createDemoEngineClient(
     }),
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
+    // The demo's failures are no faults to report: it sends nothing, and Report reads Sent, as the
+    // web wallet's demo mode has it.
+    sendReport: async () => true,
   }
 
   async function answer<M extends EngineMethod>(
@@ -333,6 +337,7 @@ export function createDemoEngineClient(
     // ponytail: the demo serves no Store: its screens read WalletState and `payment`.
     store: () => ({ get: () => undefined, subscribe: () => () => {} }),
     payment: paymentStore,
+    reports: createReports((params) => answer("sendReport", params)),
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
     // The demo's sample wallet opens without one, and Settings shows the phone's own switch.
     keepsAccount: () => false,

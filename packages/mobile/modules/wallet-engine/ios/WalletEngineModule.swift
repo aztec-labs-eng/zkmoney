@@ -151,11 +151,7 @@ public final class WalletEngineModule: Module {
 
     /// The app's version and build number, from its bundle.
     Function("appVersion") { () -> [String: String] in
-      let info = Bundle.main.infoDictionary ?? [:]
-      return [
-        "version": info["CFBundleShortVersionString"] as? String ?? "",
-        "build": info["CFBundleVersion"] as? String ?? "",
-      ]
+      AppVersion.bundled.fields
     }
 
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user

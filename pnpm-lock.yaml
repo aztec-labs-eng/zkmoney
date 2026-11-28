@@ -1276,6 +1276,9 @@ importers:
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config
+      '@obsidion/metrics-policy':
+        specifier: workspace:*
+        version: link:../metrics-policy
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0

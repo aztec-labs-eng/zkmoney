@@ -100,6 +100,8 @@ export async function bootWallet(
       pace: page.pace,
       now: page.now,
       linkOrigin,
+      usage: page.usage,
+      origin: page.origin,
     }),
     {
       network,

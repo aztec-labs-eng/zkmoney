@@ -52,8 +52,10 @@ import {
   type SheetBeat,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
@@ -239,7 +241,12 @@ export function PaySheet({
     if (confirmation === "failed" || failure) {
       return (
         <Sheet onClose={onClose}>
-          <Unsent onRetry={retry} onClose={onClose} />
+          <Unsent
+            failure={ours?.step === "failed" ? ours.failure : failure}
+            reports={engine.reports}
+            onRetry={retry}
+            onClose={onClose}
+          />
         </Sheet>
       )
     }
@@ -333,7 +340,7 @@ export function PaySheet({
         onChangeText={setNote}
         autoCorrect
       />
-      {failure && <FailureMessage failure={failure} />}
+      {failure && <FailureMessage failure={failure} reports={engine.reports} />}
       <View style={styles.submit}>
         <Button
           title={
@@ -495,7 +502,17 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
  * it holds nothing, and the money stayed in the balance. Wallet's notice says the same once the
  * sheet closes.
  */
-function Unsent({ onRetry, onClose }: { onRetry(): void; onClose(): void }) {
+function Unsent({
+  failure,
+  reports,
+  onRetry,
+  onClose,
+}: {
+  failure?: EngineFailure
+  reports: Reports
+  onRetry(): void
+  onClose(): void
+}) {
   const styles = useStyles()
   const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
   // VoiceOver's focus was on the link, which is gone.
@@ -522,6 +539,11 @@ function Unsent({ onRetry, onClose }: { onRetry(): void; onClose(): void }) {
           {body}
         </Text>
       </View>
+      {failure && (
+        <View style={styles.report}>
+          <ReportAction failure={failure} title={title} reports={reports} />
+        </View>
+      )}
       <View style={styles.submit}>
         <Button title={tryAgain} onPress={onRetry} />
       </View>
@@ -618,6 +640,7 @@ const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
   close: { alignItems: "flex-end" },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
+  report: { alignItems: "center" },
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },

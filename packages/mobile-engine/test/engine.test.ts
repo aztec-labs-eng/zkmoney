@@ -27,6 +27,7 @@ import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { openQueued } from "../src/app/queued"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
+import { pageUsage } from "../src/platform/usage"
 import type { BridgedSession } from "../src/app/bridged"
 import type {
   AppEvent,
@@ -166,6 +167,11 @@ const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
 const posted = { protocol: 7, ...facts, prefs: NONE_SET } as const
 
+/** The usage proxy of the tier the build reports to. */
+const USAGE_URL = "https://usage.test/svc/usage"
+/** What the iOS app answers the page. */
+const RELEASE = { platform: "ios", version: "1.0.0", build: "202611271200" } as const
+
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
   ceremony: undefined,
@@ -193,6 +199,20 @@ function running(
   let reloads = 0
   /** Each batch of Store values the page posted to the app. */
   const stored: unknown[] = []
+  /** Each body the page posted to the usage proxy, with its path. */
+  const sent: { path: string; body: Record<string, unknown> }[] = []
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    sent.push({
+      path: new URL(url).pathname,
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+    })
+    return Promise.resolve(new Response(null, { status: 201 }))
+  })
+  const kept = new Map<string, string>()
+  const usage = pageUsage(USAGE_URL, RELEASE, {
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+  })
   const engine = createEngine({
     ...facts,
     boot,
@@ -211,6 +231,8 @@ function running(
       },
     },
     payment,
+    usage,
+    origin: "zkm-engine://app",
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -242,6 +264,8 @@ function running(
     written,
     payment,
     stored,
+    usage,
+    sent,
   }
 }
 
@@ -251,6 +275,7 @@ afterEach(() => {
   open?.engine.close()
   open = undefined
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe("engine state", () => {
@@ -274,7 +299,7 @@ describe("engine state", () => {
     expect(page.states.at(-1)).toEqual({
       ...posted,
       wallet: "failed",
-      failure: { code: "config.invalid" },
+      failure: { code: "config.invalid", report: expect.any(String) },
     })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(page.states.at(-1)?.wallet).toBe("ready")
@@ -295,7 +320,10 @@ describe("engine state", () => {
       unreachable: true,
     })
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(page.states.at(-1)?.failure).toEqual({ code: "config.invalid" })
+    expect(page.states.at(-1)?.failure).toEqual({
+      code: "config.invalid",
+      report: expect.any(String),
+    })
   })
 
   it("tells the app the phone's settings, and keeps those the app changes", async () => {
@@ -843,7 +871,10 @@ describe("engine sign-in with a passkey that carries no tag", () => {
 
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
-  const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
+  const IN_FLIGHT = {
+    ok: false,
+    failure: { code: "operation.running", report: expect.any(String) },
+  }
   type Page = ReturnType<typeof running>
   const run = (page: Page) => page.payment.run.get()
   /** A step the test lets the fake flow pass. */
@@ -1069,7 +1100,10 @@ describe("engine payments", () => {
     page = open = running(holding(account({ bridged: bridged({ send: () => sends.shift()!() }) })))
     await page.settled()
     await page.request("signIn", SIGN_IN)
-    expect(await page.request("send", PAYMENT)).toEqual({ ok: false, failure: { code: c.code } })
+    expect(await page.request("send", PAYMENT)).toEqual({
+      ok: false,
+      failure: { code: c.code, report: expect.any(String) },
+    })
     expect(run(page)).toMatchObject({ step: c.step, failure: { code: c.code } })
     // The refused payment gave its background time back.
     expect(page.holds).toEqual([true, false])
@@ -1142,7 +1176,10 @@ describe("engine lifecycle", () => {
 
 describe("engine requests", () => {
   const ready = () => Promise.resolve(booted())
-  const unknown = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+  const unknown = {
+    ok: false,
+    failure: { code: "invariant", detail: expect.any(String), report: expect.any(String) },
+  }
 
   it.each([
     { method: "blockNumber", params: "null", boot: ready, reply: { ok: true, value: BLOCK } },
@@ -1150,7 +1187,7 @@ describe("engine requests", () => {
       method: "blockNumber",
       params: "null",
       boot: () => Promise.reject(new WalletError("wallet.notReady")),
-      reply: { ok: false, failure: { code: "wallet.notReady" } },
+      reply: { ok: false, failure: { code: "wallet.notReady", report: expect.any(String) } },
     },
     { method: "constructor", params: "null", boot: ready, reply: unknown },
     { method: "blockNumber", params: "{", boot: ready, reply: unknown },
@@ -1165,7 +1202,10 @@ describe("engine passkey creation", () => {
   const recording = (userHandle: string) =>
     JSON.stringify({ userHandle, created: registration(), read })
   const ADA = bytesToHex(encodeUserHandle("ada"))
-  const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+  const refused = {
+    ok: false,
+    failure: { code: "invariant", detail: expect.any(String), report: expect.any(String) },
+  }
 
   it.each([
     {
@@ -1198,7 +1238,12 @@ describe("engine passkey creation", () => {
     const noRead = JSON.stringify({ userHandle: ADA, created: registration() })
     expect(await page.request("createPasskeyFromRecord", noRead)).toEqual({
       ok: false,
-      failure: { code: "invariant", detail: expect.any(String), passkeyWritten: true },
+      failure: {
+        code: "invariant",
+        detail: expect.any(String),
+        passkeyWritten: true,
+        report: expect.any(String),
+      },
     })
   })
 
@@ -1207,5 +1252,67 @@ describe("engine passkey creation", () => {
     await page.settled()
     await page.request("signIn", SIGN_IN)
     expect(await page.request("createPasskeyFromRecord", recording(ADA))).toEqual(refused)
+  })
+})
+
+describe("engine usage and reports", () => {
+  it("sends usage only while the person agrees to share it", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(page.usage.enabled()).toBe(false)
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    expect(page.usage.enabled()).toBe(true)
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: false }))
+    expect(page.usage.enabled()).toBe(false)
+  })
+
+  it("keeps the agreement the phone saved", async () => {
+    const saved = { hideBalances: false, biometricUnlock: true, analyticsConsent: true }
+    const page = (open = running(() => Promise.resolve(booted()), undefined, saved))
+    await page.settled()
+    expect(page.usage.enabled()).toBe(true)
+  })
+
+  it("names a failed boot for the app's Report, and sends it with the app's release", async () => {
+    vi.useFakeTimers()
+    const page = (open = running(() => Promise.reject(new Error("disk full"))))
+    await vi.advanceTimersByTimeAsync(0)
+    const report = page.states.at(-1)?.failure?.report
+    expect(report).toMatch(/^[0-9a-f-]{36}$/)
+    await page.request("savePrefs", JSON.stringify({ hideBalances: true }))
+    expect(page.states.at(-1)?.failure?.report).toBe(report)
+    const sent = page.request("sendReport", JSON.stringify({ failure: report, title: "Boot" }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await sent).toEqual({ ok: true, value: true })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/error-reports",
+        body: expect.objectContaining({
+          title: "Boot",
+          context: "boot",
+          platform: "ios",
+          app_version: "1.0.0+202611271200",
+        }),
+      },
+    ])
+  })
+
+  it("refuses to report a failure it does not hold, and sends nothing", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const reply = await page.request("sendReport", JSON.stringify({ failure: "gone", title: "t" }))
+    expect(reply).toMatchObject({ ok: false, failure: { code: "invariant" } })
+    expect(page.sent).toEqual([])
+  })
+
+  it("gives a sign-out's failure no id, since the page reloads", async () => {
+    const page = (open = running(
+      () => Promise.resolve(booted()),
+      () => Promise.reject(new Error("locked")),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const reply = (await page.request("signOut")) as { failure: object }
+    expect(reply.failure).not.toHaveProperty("report")
   })
 })
