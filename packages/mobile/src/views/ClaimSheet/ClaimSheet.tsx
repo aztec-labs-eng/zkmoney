@@ -42,10 +42,16 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
   const read = useSyncExternalStore(claims.subscribe, claims.get)
   const view = read?.id === request.id ? read : undefined
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
-  const [asking, setAsking] = useState(false)
-  const [refusal, setRefusal] = useState<EngineFailure>()
+  /** The sheet's last Claim, for the link it asked about: a reply for another link changes nothing. */
+  const [asked, setAsked] = useState<{ id: string; asking: boolean; refusal?: EngineFailure }>()
+  const mine = asked?.id === request.id ? asked : undefined
   const [now, tick] = useReducer(() => Date.now(), Date.now())
-  const step = claimStep(view, { payment, remembered: !!remembered, asking, refusal })
+  const step = claimStep(view, {
+    payment,
+    remembered: !!remembered,
+    asking: !!mine?.asking,
+    ...(mine?.refusal && { refusal: mine.refusal }),
+  })
   const waiting = step.kind === "waiting"
   useEffect(() => {
     if (!waiting) return
@@ -56,11 +62,12 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
   const amount = view?.amount && exactDollars(view.amount.atomic, view.amount.decimals)
 
   const claim = async () => {
-    setRefusal(undefined)
-    setAsking(true)
-    const reply = await engine.requestSigned("claimPaylink", { id: request.id })
-    setAsking(false)
-    if (!reply.ok) setRefusal(reply.failure)
+    const { id } = request
+    setAsked({ id, asking: true })
+    const reply = await engine.requestSigned("claimPaylink", { id })
+    setAsked((now) =>
+      now?.id === id ? { id, asking: false, ...(!reply.ok && { refusal: reply.failure }) } : now,
+    )
   }
 
   return (
@@ -157,7 +164,8 @@ function Body({
       return (
         <>
           {step.windowUnread && <NoteLine icon="info" label={copy.windowUnread} />}
-          <Button title={claimTitle} onPress={onClaim} />
+          {step.waitsForLast && <NoteLine icon="clock" label={copy.beat.landing} />}
+          <Button title={claimTitle} isDisabled={step.waitsForLast} onPress={onClaim} />
         </>
       )
     case "logIn":
