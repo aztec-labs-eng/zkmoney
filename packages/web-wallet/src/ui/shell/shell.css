@@ -757,22 +757,6 @@
   transform: translateY(-50%);
   z-index: 1;
 }
-/* A spinner beside the title, in the column the step list's icons take above. */
-.ww-shell .ww-banner--activate .ww-banner__lead {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
-.ww-shell .ww-banner--activate .ww-banner__loader {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-}
 /* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
@@ -1566,9 +1550,6 @@
 @container (max-width: 420px) {
   .ww-shell .ww-activation .ww-banner--activate .ww-banner__title {
     font-size: 18px;
-  }
-  .ww-shell .ww-activation .ww-banner--activate .ww-banner__loader {
-    height: 22px;
   }
   .ww-shell .ww-activation .ww-banner--activate .ww-banner__body {
     font-size: 13px;

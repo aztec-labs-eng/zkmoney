@@ -6,7 +6,7 @@ import {
 import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
-import { BackupPlaceChoices } from "../../../identity/BackupPlaceChoices"
+import { BackupPlaceChoices } from "../../../identity/BackupPlaceChoices/BackupPlaceChoices"
 import { KeyWarningLine, StepsNote } from "../../../identity/PhoneSteps"
 import { reportPlaceChosen } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"

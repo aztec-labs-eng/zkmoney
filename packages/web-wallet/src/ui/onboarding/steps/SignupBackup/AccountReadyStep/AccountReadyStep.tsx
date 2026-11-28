@@ -3,7 +3,6 @@ import { KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
 import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
-import protectionCopy from "../../../../backupPasskey/AccountProtection/AccountProtection.copy"
 import { protectionSentence } from "../../../../identity/protectionSentence"
 import { OnboardingCard } from "../../../OnboardingCard"
 import styles from "../passkeyList.module.css"
@@ -44,7 +43,7 @@ export function AccountReadyStep({
         <div className={styles.list}>
           <ProtectionCard
             level={level}
-            title={protectionCopy.title}
+            title={copy.protection}
             levelLabel={levels[level]}
             pill
             flush

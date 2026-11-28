@@ -1,5 +1,6 @@
 /** The capture server's index page: a link to every sign-up mock and backup passkey fixture. */
-import { onboardingMockLinks } from "../../../src/dev/mockOnboarding"
+import { onboardingMockLinks } from "../../../src/app/onboardingMockLinks"
+import { ONBOARDING_MOCK_NAMES } from "../../../src/dev/mockOnboarding"
 import { BACKUP_FIXTURES } from "./backup-passkey"
 
 interface Plan {
@@ -15,7 +16,10 @@ interface Group {
 
 const signup: Group = {
   title: "Sign-up",
-  rows: Object.entries(onboardingMockLinks()).map(([name, links]) => ({ name, links })),
+  rows: Object.entries(onboardingMockLinks(ONBOARDING_MOCK_NAMES)).map(([name, links]) => ({
+    name,
+    links,
+  })),
 }
 
 const byScreen = new Map<string, string[]>()

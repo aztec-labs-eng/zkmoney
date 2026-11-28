@@ -1,4 +1,6 @@
 export default {
+  /** The protection card's title in the ready steps' list. */
+  protection: "Account protection",
   ready: {
     title: "Your passkey is ready",
     signup: "Sign-up passkey",

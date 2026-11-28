@@ -4,7 +4,6 @@ import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { fmt } from "../../../../../lib/fmt"
-import protectionCopy from "../../../../backupPasskey/AccountProtection/AccountProtection.copy"
 import { protectionSentence } from "../../../../identity/protectionSentence"
 import { OnboardingCard } from "../../../OnboardingCard"
 import styles from "../passkeyList.module.css"
@@ -62,7 +61,7 @@ export function PasskeyReadyStep({
         <div className={styles.list} data-testid="signup-passkey-ready" data-level={level}>
           <ProtectionCard
             level={level}
-            title={protectionCopy.title}
+            title={copy.protection}
             levelLabel={levels[level]}
             defaultOpen={level === "poor"}
             pill

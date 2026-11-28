@@ -5,9 +5,9 @@ import {
   type BackupAddOption,
 } from "@obsidion/passkey-web"
 import { SheetLink } from "@obsidion/web-ds"
-import { PASSKEYS_DOCS_URL } from "../../lib/links"
-import { SIGN_UP_ICONS } from "./PhoneSteps"
-import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
+import { PASSKEYS_DOCS_URL } from "../../../lib/links"
+import { SIGN_UP_ICONS } from "../PhoneSteps"
+import { SignUpChoiceSelect } from "../SignUpChoiceSelect"
 import styles from "./BackupPlaceChoices.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY

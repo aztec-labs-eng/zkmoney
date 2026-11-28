@@ -18,7 +18,7 @@ import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/Withdr
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
 import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { onboardingMockLinks, type OnboardingMockName } from "../dev/mockOnboarding"
+import { onboardingMockLinks } from "./onboardingMockLinks"
 import { askRules } from "./askRules"
 import copy from "./devRoutes.copy"
 
@@ -259,7 +259,9 @@ const ONBOARDING_MOCKS = {
   "deposit-free": { group: CLAIM, about: "The same for an earned tag" },
   "deposit-expired": { group: CLAIM, about: "Past the reservation deadline with no deposit" },
   "funded": { group: CLAIM, about: "The deposit arrived" },
-} satisfies Record<OnboardingMockName, MockListing>
+} satisfies Record<string, MockListing>
+
+export type OnboardingMockName = keyof typeof ONBOARDING_MOCKS
 
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
@@ -327,7 +329,7 @@ function MockList({ area }: { area: MockArea }) {
  * outside that demo has no seed, so those load afresh.
  */
 export function OnboardingMockList() {
-  const links = onboardingMockLinks()
+  const links = onboardingMockLinks(Object.keys(ONBOARDING_MOCKS) as OnboardingMockName[])
   const seeded = useDemoMode().scenario() === "onboarding"
   const style = { color: "var(--accent-gold)", marginRight: 10 }
   return (

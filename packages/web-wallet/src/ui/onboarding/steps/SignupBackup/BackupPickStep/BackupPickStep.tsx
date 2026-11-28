@@ -12,7 +12,7 @@ import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/Signup
 import { fmt } from "../../../../../lib/fmt"
 import { useSession } from "../../../../../session/session"
 import { backupAddSheetOptions } from "../../../../../platform/auth/backupAddOptions"
-import { BackupPlaceChoices } from "../../../../identity/BackupPlaceChoices"
+import { BackupPlaceChoices } from "../../../../identity/BackupPlaceChoices/BackupPlaceChoices"
 import { PasskeyRefusal, type RouteRefusal } from "../../../../identity/PasskeyRefusal"
 import { OnboardingCard } from "../../../OnboardingCard"
 import { signupPasskeyManager } from "../signupPasskeyRow"

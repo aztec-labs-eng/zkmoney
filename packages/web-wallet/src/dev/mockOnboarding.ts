@@ -6,12 +6,17 @@ import {
   laptopCreationFor,
   NoPrfError,
   type LaptopCreation,
-  type PhoneReach,
-  type SheetReopen,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { OnboardingMock as SignupMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../platform/browserPlatform"
+import {
+  MOCK_BROWSERS,
+  MOCK_REACHES,
+  MOCK_REOPENS,
+  type MockBrowser,
+} from "../app/onboardingMockLinks"
+import type { OnboardingMockName } from "../app/devRoutes"
 import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
 
 type OnboardingMock = SignupMock<BrowserPasskey>
@@ -119,10 +124,13 @@ const MOCKS = {
     busy: false,
     state: { rootPasskey: ON_KEY, backupPasskey: SYNCED },
   },
-} as const
+} as const satisfies Record<OnboardingMockName, unknown>
+
+/** Every sign-up mock's name, for the pages that link to them. */
+export const ONBOARDING_MOCK_NAMES = Object.keys(MOCKS) as OnboardingMockName[]
 
 /** The browsers `&browser=` stands in, as their user-agent and Client Hints claim them. */
-const BROWSERS: Record<string, UserAgentInfo> = {
+const BROWSERS: Record<MockBrowser, UserAgentInfo> = {
   "mac-chrome": {
     osFamily: "macos",
     osVersionReported: "15.5",
@@ -155,14 +163,13 @@ const BROWSERS: Record<string, UserAgentInfo> = {
   },
 }
 const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: false }
-const REACHES: readonly PhoneReach[] = ["ok", "no-hybrid", "below-floor"]
-const REOPENS: readonly SheetReopen[] = ["unfinished", "blocked", "blocked-again"]
 
 /** The sheet `passkey` shows: this browser's probes, unless the query names others. */
 function mockSheet(q: URLSearchParams): NonNullable<OnboardingMock["sheet"]> {
   const browser = q.get("browser")
-  const reach = REACHES.find((r) => r === q.get("reach"))
-  const reopened = REOPENS.find((r) => r === q.get("reopened"))
+  const named = MOCK_BROWSERS.find((b) => b === browser)
+  const reach = MOCK_REACHES.find((r) => r === q.get("reach"))
+  const reopened = MOCK_REOPENS.find((r) => r === q.get("reopened"))
   const probes =
     browser || reach
       ? {
@@ -170,7 +177,7 @@ function mockSheet(q: URLSearchParams): NonNullable<OnboardingMock["sheet"]> {
           creation:
             browser === "phone"
               ? PHONE_ONLY
-              : laptopCreationFor(BROWSERS[browser ?? ""] ?? currentUserAgentInfoSync()),
+              : laptopCreationFor(named ? BROWSERS[named] : currentUserAgentInfoSync()),
         }
       : {}
   return { ...probes, ...(reopened && { reopened }) }
@@ -183,40 +190,6 @@ export const DEMO_PAST_USER: PastUserVerified = {
   account: "0x1111111111111111111111111111111111111111",
   proof: "0x",
   publicInputs: ["0x", "0x", "0x", "0x"],
-}
-
-export type OnboardingMockName = keyof typeof MOCKS
-export interface OnboardingMockLink {
-  label: string
-  href: string
-}
-
-/** Each mock's URLs: its own, and for `passkey` one per value of the queries it reads. */
-export function onboardingMockLinks(): Record<OnboardingMockName, OnboardingMockLink[]> {
-  const href = (mock: string, extra = "") =>
-    `${mock.startsWith("draft") ? "/" : "/claim"}?demo=onboarding&handle=demo&mock=${mock}${extra}`
-  const sheet = [
-    ...[...Object.keys(BROWSERS), "phone"].map((browser) => ({
-      label: browser,
-      href: href("passkey", `&browser=${browser}`),
-    })),
-    ...REACHES.map((reach) => ({
-      label: `reach ${reach}`,
-      href: href("passkey", `&browser=mac-chrome&reach=${reach}`),
-    })),
-    ...REOPENS.map((reopened) => ({
-      label: `reopened ${reopened}`,
-      href: href("passkey", `&browser=mac-chrome&reopened=${reopened}`),
-    })),
-  ]
-  const links = (mock: string) => [
-    { label: mock === "passkey" ? "this browser" : mock, href: href(mock) },
-    ...(mock === "passkey" ? sheet : []),
-  ]
-  return Object.fromEntries(Object.keys(MOCKS).map((mock) => [mock, links(mock)])) as Record<
-    OnboardingMockName,
-    OnboardingMockLink[]
-  >
 }
 
 export function mockOnboarding(): OnboardingMock | null {

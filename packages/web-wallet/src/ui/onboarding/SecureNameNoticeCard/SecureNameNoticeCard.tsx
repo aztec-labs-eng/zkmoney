@@ -25,6 +25,7 @@ import {
   type RailStage,
 } from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import styles from "./SecureNameNoticeCard.module.css"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
@@ -142,7 +143,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
 /** A banner at work leads with its spinner, where the eye starts reading. */
 function BannerLoader({ testId }: { testId?: string }) {
   return (
-    <span className="ww-banner__loader" data-testid={testId}>
+    <span className={styles.loader} data-testid={testId}>
       <Spinner size={20} color="#fff" />
     </span>
   )
@@ -273,7 +274,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.activateLabel, { tag })}
         onClick={() => openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)}
       >
-        <span className="ww-banner__lead">
+        <span className={styles.lead}>
           {submitted && <BannerLoader />}
           <span className="ww-banner__text">
             <span className="ww-banner__title">{title}</span>
@@ -305,7 +306,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.recovery.label, { tag: record.tag })}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
-        <span className="ww-banner__lead">
+        <span className={styles.lead}>
           {!needsRefund && <BannerLoader testId="deposit-detected" />}
           <span className="ww-banner__text">
             <span className="ww-banner__title">
@@ -345,7 +346,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
               : navigate(`/claim/${record.tag}`))
           }
         >
-          <span className="ww-banner__lead">
+          <span className={styles.lead}>
             <BannerLoader testId="deposit-detected" />
             <span className="ww-banner__text">
               <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
@@ -404,7 +405,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         disabled={checking}
         onClick={() => session.claims.request(linkFunding.fragment)}
       >
-        <span className="ww-banner__lead">
+        <span className={styles.lead}>
           {checking && <BannerLoader />}
           <span className="ww-banner__text">
             <span className="ww-banner__title">
