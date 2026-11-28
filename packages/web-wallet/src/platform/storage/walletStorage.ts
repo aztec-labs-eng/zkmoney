@@ -655,11 +655,10 @@ const testHook =
     ? installTestHook()
     : undefined
 
-async function withOther<T>(version: string, use: (db: WalletDb) => Promise<T>): Promise<T> {
+async function withOther<T>(version: string, run: (db: WalletDb) => Promise<T>): Promise<T> {
   const db = await store.backend.open(version, true)
   try {
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1945
-    return await use(db)
+    return await run(db)
   } finally {
     await db.close()
   }

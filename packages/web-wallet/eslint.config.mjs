@@ -80,7 +80,6 @@ export default migrated({
     "src/ui/parts/LogoutModal.tsx",
     "src/ui/shell/MobileMenu.tsx",
     "src/ui/parts/OnboardingLayout.tsx",
-    "src/ui/shell/PxeBoot.tsx",
     "src/ui/shell/ResetScreen.tsx",
     "src/ui/shell/UnsupportedBrowser.tsx",
     "src/ui/parts/Warning.tsx",

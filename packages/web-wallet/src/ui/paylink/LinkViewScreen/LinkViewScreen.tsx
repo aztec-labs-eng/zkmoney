@@ -12,7 +12,7 @@ import {
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { enteredIdentity } from "../../../session/account"
 import { OnboardingLayout } from "../../parts/OnboardingLayout"
-import { BootSplash } from "../../shell/PxeBoot"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { PaylinkVisitorScreen } from "../PaylinkVisitorScreen/PaylinkVisitorScreen"
 import { openLinkPageFlow } from "@obsidion/wallet-features/flows/paylink/linkPageFlow"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"

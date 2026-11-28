@@ -5,7 +5,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { leavePage, reloadPage } from "../../platform/storage/walletStorage"
 import { EndpointsModal, PreWalletEndpointsModal } from "../parts/EndpointsModal"
 import type { OpenSession } from "@obsidion/wallet-features/flows/operations/useOperations"
-import type { BootError } from "./PxeBoot"
+import type { BootError } from "../../app/pxeBoot"
 import { RESET_PATH } from "./ResetScreen"
 import { PreviewDraftRecovery } from "../../dev/PreviewDraftRecovery"
 

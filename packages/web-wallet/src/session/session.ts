@@ -11,6 +11,7 @@ import {
   memoryStore,
   openSession,
   type AccountRecord,
+  type IdentityView,
   type Namespace,
   type ReadonlyStore,
   type Session,
@@ -170,6 +171,12 @@ const useOpened = () => useContext(CurrentSessionContext)?.open ?? NO_OPEN_SESSI
  * it.
  */
 export const useOpenSession = (): Session | null => useStore(useOpened())
+
+const NO_IDENTITY = memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly
+
+/** The open session's identity; none before the active tab opens one. */
+export const useOpenIdentity = (): ReadonlyStore<IdentityView> =>
+  useOpenSession()?.identity ?? NO_IDENTITY
 
 /** The open session; a view renders only once boot opens one. */
 export const useSession = (): Session => useSessionOf(useOpened())

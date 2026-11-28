@@ -122,7 +122,7 @@ export function flowFixturePlugin(walletDir) {
       if (
         owner ===
           path.join(walletDir, "src/ui/requests/RequestLandingScreen/RequestLandingScreen.tsx") &&
-        resolved?.id === path.join(walletDir, "src/ui/shell/PxeBoot.tsx")
+        resolved?.id === path.join(walletDir, "src/session/chainIdentity.ts")
       ) {
         return path.join(fixtures, "request-identity.ts")
       }

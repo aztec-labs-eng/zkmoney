@@ -7,7 +7,7 @@ import type { PageBoot } from "./app/sessionDeps"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { BOOT_ERROR_LAYOUT } from "./ui/shell/BootErrorScreen"
 import { PreBootLayer } from "./ui/shell/PreBootLayer"
-import { BootSplash } from "./ui/shell/PxeBoot"
+import { BootSplash } from "./ui/shell/PxeBoot/PxeBoot"
 import { PreviewDraftRecovery } from "./dev/PreviewDraftRecovery"
 import { CurrentSessionContext } from "./session/currentSession"
 
