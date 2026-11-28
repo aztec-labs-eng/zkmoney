@@ -1042,6 +1042,7 @@ export function OnboardingScreen({
           tag={handle}
           refused={s.backupRefused === true}
           refusal={s.backupRefusal}
+          error={modalError}
           busy={s.backupBusy === true}
           onAdd={flow.addBackup}
           onBack={flow.backFromBackup}

@@ -27,12 +27,14 @@ function lead(root: SignupPasskey, manager: string | undefined): string {
  * A3: where the backup lives, before the account derives. A laptop picks another device; a phone,
  * with nothing to pick, names the tag and goes on to its own prompt. A backup in the sign-up passkey's own manager comes back here,
  * refused; any other refused backup shows the refusal card, whose one way on is the picker again.
+ * Any other failed add shows its `error` here, and Add tries again.
  */
 export function BackupPickStep({
   root,
   tag,
   refused,
   refusal,
+  error,
   busy,
   onAdd,
   onBack,
@@ -44,6 +46,8 @@ export function BackupPickStep({
   tag: string
   refused: boolean
   refusal?: RouteRefusal
+  /** Why the last add failed, as words. */
+  error?: string
   busy: boolean
   onAdd: (choice?: BackupAddChoice) => void
   onBack: () => void
@@ -113,6 +117,13 @@ export function BackupPickStep({
             }
           >
             <span data-testid="signup-backup-refused">{copy.backup.refusedBody}</span>
+          </InfoBox>
+        )}
+        {error && (
+          <InfoBox tone="alert">
+            <span role="alert" data-testid="signup-backup-error">
+              {error}
+            </span>
           </InfoBox>
         )}
         {place && selected && (
