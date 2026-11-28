@@ -229,7 +229,7 @@ export function DepositFromWalletModal({
   const account = phase === "depositing" && s.sendingFrom !== undefined ? s.sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
   const balance = useL1TokenBalance(session, { account, token: token.address })
-  const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
+  const { verdict, cleared, rescreen } = useScreenedAddress(account)
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
 
   // A fixed amount was checked where it was set; otherwise at least one whole coin.
@@ -527,6 +527,7 @@ export function DepositFromWalletModal({
           />
           {account && !cleared && (
             <ScreeningNotice
+              flow="deposit"
               verdict={verdict}
               checkingCopy={copy.checkingWallet}
               blockedFallback={copy.walletBlocked}

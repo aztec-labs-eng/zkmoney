@@ -145,7 +145,7 @@ export function SwapExitModal({
   const typedValid = isAddress(destination)
   const target = typedValid ? (destination as Address) : null
   // The recovered-to address is screened like the recipient was at withdraw time.
-  const { verdict, cleared, rescreen } = useScreenedAddress(target, "withdraw")
+  const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const amount = swap
     ? `${swap.amount} ${displayTokenSymbol(swap.tokenSymbol)}`
     : moveValue !== undefined
@@ -353,6 +353,7 @@ export function SwapExitModal({
             </span>
             {target && !cleared && (
               <ScreeningNotice
+                flow="withdraw"
                 verdict={verdict}
                 checkingCopy={exitCopy.checkingAddress}
                 blockedFallback={exitCopy.addressBlocked}
