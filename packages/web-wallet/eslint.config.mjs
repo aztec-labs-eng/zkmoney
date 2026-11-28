@@ -1,6 +1,6 @@
 import { migrated } from "@obsidion/lint-config"
 
-export default migrated({
+const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
   domEffects: ["src/ui/parts/useDomEffect.ts"],
@@ -199,3 +199,10 @@ export default migrated({
     "test/dev/captureSavings.test.ts",
   ],
 })
+
+export default [
+  ...lint,
+  // viewportSettled waits for the visual viewport to stop resizing, and no event marks that end, so
+  // its quiet window and its cap stay timers. The file says why beside them.
+  { files: ["src/ui/parts/viewportSettled.ts"], rules: { "local/timer-in-view": "off" } },
+]
