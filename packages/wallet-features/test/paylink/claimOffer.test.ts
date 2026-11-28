@@ -49,7 +49,6 @@ describe("selectClaimOffer", () => {
         claimWait: 0,
         offeredWait: 0,
         offerRetry: false,
-        unreadable: false,
         tapOnly: false,
         running: false,
         failure: undefined,
@@ -87,6 +86,11 @@ describe("selectClaimOffer", () => {
       { loading: true, offerRetry: false },
     ],
     [
+      "is not loading once the reads stop without the note or an amount",
+      read({ noteMissed: true }, { amount: undefined }),
+      { loading: false, offerRetry: true },
+    ],
+    [
       "shows an amount the reads already have while they are still out",
       read({ readSettled: false }),
       { loading: false },
@@ -99,7 +103,12 @@ describe("selectClaimOffer", () => {
     [
       "leaves only the tap once the reads stop without the window",
       read({}, { claimableFrom: undefined }),
-      { unreadable: true, tapOnly: true, claimWait: undefined, windowStatus: "checking" },
+      { tapOnly: true, claimWait: undefined, windowStatus: "checking" },
+    ],
+    [
+      "keeps the automatic claim while the reads are still out with no window",
+      read({ readSettled: false }, { claimableFrom: undefined }),
+      { tapOnly: false, claimWait: undefined, windowStatus: "checking" },
     ],
     ["leaves an email link to the tap", read({}, { flavor: "email" }), { tapOnly: true }],
     [
@@ -125,8 +134,14 @@ describe("selectClaimOffer", () => {
     ],
     [
       "leaves the link untried by another link's claims",
-      { claims: claims({ running: new Set(["other"]), declined: new Set(["other"]) }) },
-      { running: false, tried: false },
+      {
+        claims: claims({
+          running: new Set(["other"]),
+          declined: new Set(["other"]),
+          reasons: new Map([["other", "refused"]]),
+        }),
+      },
+      { running: false, failure: undefined, tried: false },
     ],
     [
       "has no link and offers nothing before the sheet is seeded",

@@ -19,8 +19,6 @@ export interface ClaimOffer {
   loading: boolean
   /** Seconds until the claim window opens, its proving margin included; undefined while unknown. */
   claimWait: number | undefined
-  /** The reads stopped without the window: only the claim itself can tell. */
-  unreadable: boolean
   /** The reads stopped without the note: the sheet offers to read again. */
   offerRetry: boolean
   /** `claimWait` as the sheet offers the claim: none off this tab's earlier read or a missed note. */
@@ -62,7 +60,6 @@ export function selectClaimOffer(i: {
     link,
     loading,
     claimWait,
-    unreadable,
     offerRetry,
     offeredWait,
     tapOnly:
