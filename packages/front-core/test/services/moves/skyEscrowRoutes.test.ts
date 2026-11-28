@@ -286,6 +286,8 @@ describe("skyEscrowRoutes", () => {
   it("reads only a recovery of DAI as the move's, after one of stray sUSDS", async () => {
     const { l1, routes, route } = await open()
     const { built, move } = await unstake(routes, route)
+    const release = { ...(await l1.fund(built.escrow.address, FUNDED)), logIndex: 0 }
+    const released = { ...move, release }
     const stray = l1.recoveryCall({
       escrow: built.escrow.address,
       to: OTHER,
@@ -293,11 +295,11 @@ describe("skyEscrowRoutes", () => {
     })
     const first = await l1.send(stray)
     const strayOnly = { from: first.blockNumber, to: first.blockNumber }
-    expect(await routes.outcome(route, move, strayOnly)).toBeUndefined()
+    expect(await routes.outcome(route, released, strayOnly)).toBeUndefined()
     await l1.fund(built.escrow.address, FUNDED)
     const sent = await l1.send(await routes.recover!(route, move, RECOVERY_KEYS, OTHER, noRelease))
     const both = { from: first.blockNumber, to: sent.blockNumber }
-    expect(await routes.outcome(route, move, both)).toMatchObject({
+    expect(await routes.outcome(route, released, both)).toMatchObject({
       kind: "recovered",
       txHash: sent.txHash,
       token: getAddress(DAI),
@@ -307,7 +309,7 @@ describe("skyEscrowRoutes", () => {
   it("recovers an unrun escrow's DAI after deploying it, in one Multicall3 call", async () => {
     const { l1, routes, route } = await open()
     const { built, move } = await unstake(routes, route)
-    await l1.fund(built.escrow.address, FUNDED)
+    const release = { ...(await l1.fund(built.escrow.address, FUNDED)), logIndex: 0 }
     const head = await l1.client.getBlock()
     const call = await routes.recover!(route, move, RECOVERY_KEYS, OTHER, noRelease)
     expect(call.to).toBe(MULTICALL3_ADDRESS)
@@ -328,7 +330,7 @@ describe("skyEscrowRoutes", () => {
     })
     const sent = await l1.send(call)
     const at = { from: sent.blockNumber, to: sent.blockNumber }
-    expect(await routes.outcome(route, move, at)).toMatchObject({
+    expect(await routes.outcome(route, { ...move, release }, at)).toMatchObject({
       kind: "recovered",
       txHash: sent.txHash,
       to: getAddress(OTHER),
