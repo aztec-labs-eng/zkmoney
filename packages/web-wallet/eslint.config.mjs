@@ -197,6 +197,8 @@ const lint = migrated({
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
+    "test/ui/mobileMenu.test.tsx",
+    "test/app/bootScreen.test.ts",
   ],
 })
 
