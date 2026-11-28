@@ -1,12 +1,33 @@
+/** The account's protection, as Settings' Passkeys row and the Passkeys sheet's card show it. */
+import type { QueryState } from "@obsidion/front-core/headless"
+import type { AccountKeys } from "../flows/backupPasskey/accountKeys"
+
 import {
   protectionLevel,
-  providerNameFor,
-  recordProtection,
+  type ProtectionFacts,
   type ProtectionLevel,
-} from "@obsidion/passkey-web"
-import type { QueryState } from "@obsidion/front-core"
-import type { AccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
-import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
+} from "../identity/protectionLevel"
+
+/** What a browser's record of a passkey keeps of its account's protection. */
+export type ProtectionRecord = {
+  backupEligible?: boolean
+  securityKey?: boolean
+  passkeySet?: readonly string[]
+  backup?: unknown
+}
+
+/**
+ * The facts a browser's record of a passkey gives: the passkeys the account had when the browser
+ * last wrote it, and whether the passkey lives on one device. A record written before the
+ * backup-eligible flag was kept counts as one device only when its creation was judged a security
+ * key.
+ */
+export function recordProtection(record: ProtectionRecord): ProtectionFacts {
+  const deviceBound =
+    record.backupEligible === undefined ? record.securityKey === true : !record.backupEligible
+  const passkeys = Math.max(record.passkeySet?.length ?? 1, record.backup === undefined ? 1 : 2)
+  return { passkeys, deviceBound }
+}
 
 type Facts = {
   level: ProtectionLevel
@@ -43,11 +64,13 @@ export function selectSecondKey(
 /**
  * The session account's protection, from this browser's record of its passkey and from the chain:
  * `passkeys` is the chain's count where the caller read it, `secondKey` whether the chain lists a
- * second key, undefined while it has not told. Undefined while the chain does not tell.
+ * second key, undefined while it has not told. `manager` is the session passkey's manager where
+ * this browser recorded it. Undefined while the chain does not tell.
  */
 export function selectProtection(
-  record: BackupRecord | undefined,
+  record: ProtectionRecord | undefined,
   chain: { passkeys?: number; secondKey: boolean | undefined },
+  manager: string | undefined,
 ): Protection | undefined {
   const facts = record && recordProtection(record)
   const recorded =
@@ -60,7 +83,6 @@ export function selectProtection(
   if (passkeys === undefined || (!facts && passkeys < 2)) return undefined
   const level = protectionLevel({ passkeys, deviceBound: facts?.deviceBound ?? false })
   const shown: Facts = { level, passkeys, securityKey: record?.securityKey === true }
-  const manager = providerNameFor(record?.prfAaguid)
   if (level === "good" && manager) return { ...shown, row: "manager", manager }
   return { ...shown, row: "level", ...(manager && { manager }) }
 }

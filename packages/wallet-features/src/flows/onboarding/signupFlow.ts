@@ -65,6 +65,7 @@ import {
   type WalletPlatform,
   within,
   type RouteRefusal,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -1381,12 +1382,16 @@ export function openSignupFlow<P extends CreateTypes>(
     const funding = live && fundNext && !fromPaylink && !confirmed
     if (funding) session.page.depositSheet.set(true)
     try {
-      await platform.session.saveIdentity(session.page, {
-        handle: tag,
-        address,
-        claimedAt: session.page.now(),
-        ...(rec && !confirmed ? { pending: true } : {}),
-      })
+      await platform.session.saveIdentity(
+        session.page,
+        {
+          handle: tag,
+          address,
+          claimedAt: session.page.now(),
+          ...(rec && !confirmed ? { pending: true } : {}),
+        },
+        STAGE_NOTHING,
+      )
     } catch (e) {
       if (funding) session.page.depositSheet.set(false)
       failedEntry = () => enter(tag, live)

@@ -18,8 +18,11 @@ import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasske
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
 import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { upgradeRunUnfinished } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
-import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
+import type { ReadonlyStore } from "@obsidion/front-core"
+import {
+  upgradeRunUnfinished,
+  type UpgradeStatus,
+} from "@obsidion/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../ui/parts/activityView"
 
 /** Whether the user closed the passkey prompt or let it time out. */
@@ -76,8 +79,8 @@ export async function buildBackupAddDeps(input: {
   choice?: BackupAddChoice
   /** The add's try in this sheet, from 1; the add's report carries it. */
   attempt?: number
-  /** Where the account's upgrade stood when the add was tapped. */
-  upgrade: UpgradeState
+  /** Where the account's upgrade stands, read when the add starts. */
+  upgrade: Pick<ReadonlyStore<UpgradeStatus>, "get">
 }): Promise<BackupAddDeps> {
   const { identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
@@ -97,7 +100,7 @@ export async function buildBackupAddDeps(input: {
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
       const lock = upgradeLockNow(input.session, account).state
-      return upgradeRunUnfinished(input.upgrade, lock)
+      return upgradeRunUnfinished(input.upgrade.get().state, lock)
     },
     now: input.session.page.now,
   }

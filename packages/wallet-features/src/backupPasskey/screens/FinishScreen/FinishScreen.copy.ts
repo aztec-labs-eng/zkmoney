@@ -20,7 +20,7 @@ export default {
   // Step 4 while the wallet works on its own.
   working: {
     title: "Finishing your backup",
-    lead: "Almost there. Keep zk.money open until it's done. If you close it, we'll carry on next time you open it.",
+    lead: "Almost there. The move continues while zk.money is open.",
     detail: "Getting the last step ready",
     linkExpiring: "A paylink is about to expire. Its funds come back to you once it does.",
     // Proposed copy, pending review.
@@ -32,8 +32,8 @@ export default {
   },
   // B10: the move runs on the approval given with the pay.
   automatic: {
-    title: "Moving your money",
-    lead: "Your backup is confirmed. We're moving your money now, and there's nothing else to approve. Keep zk.money open until it's done. If you close it, we'll carry on next time you open it.",
+    title: "Backup confirmed",
+    lead: "We're moving your money now, and there's nothing else to approve. The move continues while zk.money is open.",
     link: "1 paylink",
     links: "{count} paylinks",
     main: "Main Account",

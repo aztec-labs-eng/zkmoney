@@ -1,5 +1,6 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { PHONE_STEPS_COPY, protectionLevel } from "@obsidion/passkey-web"
+import { PHONE_STEPS_COPY } from "@obsidion/passkey-web"
+import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"

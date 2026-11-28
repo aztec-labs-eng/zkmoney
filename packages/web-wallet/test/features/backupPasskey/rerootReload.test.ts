@@ -4,7 +4,7 @@
  * in one write once the two-key account is built. A sign-out during it saves nothing.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createAccountRecord, loadRecords, type Session } from "@obsidion/front-core"
+import { createAccountRecord, loadRecords, STAGE_NOTHING, type Session } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { afterEach, describe, expect, it } from "vitest"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
@@ -69,7 +69,7 @@ async function signedIn() {
     completeAddress: ONE_KEY,
     signer: { credentialId: CRED, pubkey: ROOT },
   })
-  await saveIdentity(page, { handle: "alice", address: ONE_KEY, claimedAt: 1 })
+  await saveIdentity(page, { handle: "alice", address: ONE_KEY, claimedAt: 1 }, STAGE_NOTHING)
   return { auth, session }
 }
 

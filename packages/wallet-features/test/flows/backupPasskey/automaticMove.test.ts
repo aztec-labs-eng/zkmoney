@@ -92,6 +92,20 @@ describe("a move the pay's approval authorized", () => {
     expect(promptsLeft(progress(moving))).toBe(1)
   })
 
+  it("keeps Close back while a partly approved plan's covered refunds go out before its run", () => {
+    const record = signedRecord("rerooted", {
+      preauth: {
+        ...PARTIAL,
+        sends: [{ link: "link-1", nonce: word(6), batch: 0 }, ...PARTIAL.sends],
+      },
+      ...sent("swept"),
+      refunds: { links: [{ link: "link-1", state: "submitted", preauth: 0 }] },
+    })
+    const screen = screenOf(record)
+    expect(promptsLeft(progress(screen))).toBe("several")
+    expect(offersClose(screen)).toBe(false)
+  })
+
   it("offers Close while every send left rides the approval", () => {
     const record = signedRecord("moved", {
       preauth: PREAUTH,

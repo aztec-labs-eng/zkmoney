@@ -2,7 +2,11 @@
 /** Home's count of the one-key balance from a backup add's switch until its move plans a run. */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { describe, expect, it, vi } from "vitest"
-import { rerootRotation, resumeRotation } from "../../../src/core/rotation/backupRotationFlow"
+import {
+  readOneKeyBalances,
+  rerootRotation,
+  resumeRotation,
+} from "../../../src/core/rotation/backupRotationFlow"
 import { balanceToMove } from "../../../src/engine/backup/backupRotations"
 import { OWNER, TWO_KEY, signedRecord } from "../../__test-helpers__/backupRotation"
 import { DAI, harness, receipt } from "./rotationFlowHarness"
@@ -22,9 +26,16 @@ describe("the balance a backup add still has to move, before its first run", () 
     expect(await owed()).toBe(3n * DAI)
   })
 
-  it("counts a paylink refund once it lands, while the first run waits on its checkpoint", async () => {
+  it("counts a paylink refund once Home reads it, while the first run waits on its checkpoint", async () => {
     const { deps, store, world } = harness({ links: ["link-1"] })
-    const owed = async () => balanceToMove([(await store.get(OWNER))!], TWO_KEY, "tok", undefined)
+    const owed = async () =>
+      balanceToMove(
+        [(await store.get(OWNER))!],
+        TWO_KEY,
+        "tok",
+        undefined,
+        await readOneKeyBalances(deps.move),
+      )
     await store.put(signedRecord("swept"))
     await rerootRotation(deps, (await store.get(OWNER))!)
     expect(await owed()).toBe(3n * DAI)
@@ -42,7 +53,7 @@ describe("the balance a backup add still has to move, before its first run", () 
     expect(await owed()).toBe(4n * DAI)
   })
 
-  it("reads the one-key balance on the move's next step when the read at the switch failed", async () => {
+  it("counts Home's read of the one-key balance when the read at the switch failed", async () => {
     const { deps, store, world } = harness({ links: ["link-1"] })
     const shape = deps.move.shape
     deps.move.shape = vi.fn(async () => {
@@ -55,9 +66,10 @@ describe("the balance a backup add still has to move, before its first run", () 
     deps.move.shape = shape
     const waiting = await resumeRotation(deps, rerooted)
     expect(waiting.wait).toBe("approval")
-    expect(waiting.record.reroot?.oneKeyBalances).toEqual([
-      { token: "tok", amount: `${world.shape.balance}` },
-    ])
+    const read = await readOneKeyBalances(deps.move)
+    expect(balanceToMove([waiting.record], TWO_KEY, "tok", undefined, read)).toBe(
+      world.shape.balance,
+    )
   })
 
   describe("with a token whose read fails", () => {
@@ -77,17 +89,19 @@ describe("the balance a backup add still has to move, before its first run", () 
       return { ...run, fails }
     }
 
-    it("keeps the others at the switch and reads it before the first run", async () => {
+    it("keeps the others at the switch, and Home's read counts it before the first run", async () => {
       const { deps, store, fails } = twoTokens()
       await store.put(signedRecord("swept"))
       fails.shares = true
       const rerooted = await rerootRotation(deps, (await store.get(OWNER))!)
       expect(rerooted.reroot?.oneKeyBalances).toEqual([both[0]])
+      expect(await readOneKeyBalances(deps.move)).toEqual([both[0]])
 
       fails.shares = false
       const waiting = await resumeRotation(deps, rerooted)
       expect(waiting.wait).toBe("approval")
-      expect(waiting.record.reroot?.oneKeyBalances).toEqual(both)
+      const read = await readOneKeyBalances(deps.move)
+      expect(balanceToMove([waiting.record], TWO_KEY, "shares", undefined, read)).toBe(3n * DAI)
     })
 
     it("keeps its earlier figure when a retry before the switch fails to read it", async () => {

@@ -8,6 +8,7 @@ import {
   type RegistrationRoute,
   type Session,
   type OnboardingKeys,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
@@ -63,11 +64,11 @@ export async function chooseOwnName(
   }
   const keys = await collectOnboardingKeys(session, account)
   await claim(tag, keys, open.record)
-  await session.page.platform.session.saveIdentity(session.page, {
-    ...identity,
-    handle: tag,
-    pending: true,
-  })
+  await session.page.platform.session.saveIdentity(
+    session.page,
+    { ...identity, handle: tag, pending: true },
+    STAGE_NOTHING,
+  )
   await labelSessionPasskey(session, tag)
 }
 

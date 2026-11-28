@@ -12,39 +12,35 @@ import type {
 import copy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 
 /** The fee and its breakdown. */
-function costFacts({ funding, fixed }: IntroCost): Fact[] {
+function costFact({ funding, fixed }: IntroCost): Fact {
   const { fee } = addCost(funding)
   // The network part carries Faster's tip.
   const [network, fixedCents] = feeSplit(fee, fixed)
-  return [
-    {
-      label: copy.cost,
-      value: fmt(copy.costValue, { amount: usdFromCents(fee) }),
-      hint: {
-        label: copy.costHint.title,
-        title: copy.costHint.title,
-        rows: [
-          { label: copy.costHint.fixed, value: usdFromCents(fixedCents) },
-          { label: copy.costHint.network, value: usdFromCents(network) },
-        ],
-        note: copy.costHint.note,
-        // Below, it would cover the Time row and the first step.
-        above: true,
-      },
+  return {
+    label: copy.cost,
+    value: fmt(copy.costValue, { amount: usdFromCents(fee) }),
+    hint: {
+      label: copy.costHint.title,
+      title: copy.costHint.title,
+      rows: [
+        { label: copy.costHint.fixed, value: usdFromCents(fixedCents) },
+        { label: copy.costHint.network, value: usdFromCents(network) },
+      ],
+      note: copy.costHint.note,
+      // Below, it would cover the Time row and the first step.
+      above: true,
     },
-  ]
+  }
 }
 
 /** A2: what the add costs and takes, before the first passkey prompt. */
 export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
   const { cost, eta, picker, links, busy } = screen
   const { telemetry } = useSession().page.platform
-  const minutes = eta === undefined ? undefined : Math.ceil(eta / 60)
+  const minutes = Math.ceil(eta / 60)
   const facts: Fact[] = [
-    ...(cost ? costFacts(cost) : []),
-    ...(minutes === undefined
-      ? []
-      : [{ label: copy.time, value: fmt(copy.timeValue, { minutes }) }]),
+    ...(cost ? [costFact(cost)] : []),
+    { label: copy.time, value: fmt(copy.timeValue, { minutes }) },
   ]
   return (
     <>
@@ -69,6 +65,7 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
           label: picker ? copy.choose : copy.continue,
           onClick: () => {
             reportIntroAnswered(telemetry, "continue", screen)
+            actions.addReady?.()
             if (picker) actions.start("place")
             else actions.add()
           },
@@ -76,24 +73,22 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
           testId: "backup-continue",
         }}
       >
-        {facts.length > 0 && <FactBox facts={facts} />}
-        {/* Above the steps, so it shows without scrolling. */}
-        {links > 0 && (
-          <InfoBox title={links === 1 ? copy.links.one : fmt(copy.links.many, { count: links })}>
-            {links === 1 ? copy.links.oneDetail : copy.links.manyDetail}
-          </InfoBox>
-        )}
+        <FactBox facts={facts} />
         <NextSteps
           title={copy.next}
           steps={[
             { label: copy.steps.save },
             { label: copy.steps.approve },
             { label: copy.steps.move },
-            {
-              label: minutes === undefined ? copy.steps.done : fmt(copy.steps.doneIn, { minutes }),
-            },
+            { label: fmt(copy.steps.doneIn, { minutes }) },
           ]}
         />
+        <InfoBox title={copy.requestLinks.title}>{copy.requestLinks.body}</InfoBox>
+        {links > 0 && (
+          <InfoBox title={links === 1 ? copy.links.one : copy.links.many}>
+            {copy.links.detail}
+          </InfoBox>
+        )}
       </SheetShell>
     </>
   )

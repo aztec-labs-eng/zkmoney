@@ -24,9 +24,8 @@ const { telemetry } = (await import("../../../src/app/browserHost")).browserHost
   analytics,
   testDemo(),
 )
-const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded } = await import(
-  "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-)
+const { backupTransitions, reportAddChecked, reportAddTapped, reportDelayed, reportMoveEnded } =
+  await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
 
 /** Each event sent, as `[event, props]`, without the viewport every event carries. */
 const sent = () =>
@@ -156,6 +155,13 @@ const savings = open({ id: "savings", done: false, action: "savings" })
 const withdrawal = open({ id: "withdrawal", done: false, action: "activity" })
 
 describe("reportAddTapped", () => {
+  it("reports the tap alone, with nothing about the add", () => {
+    reportAddTapped(telemetry)
+    expect(sent()).toEqual([["backup_add_tapped", {}]])
+  })
+})
+
+describe("reportAddChecked", () => {
   it.each<[string, BackupAddState, Record<string, string> | undefined]>([
     ["checking", { kind: "checking" }, undefined],
     ["ready", { kind: "ready", links: 3 }, { entry: "ready", links: "2+" }],
@@ -180,8 +186,8 @@ describe("reportAddTapped", () => {
       { entry: "unavailable", block: "route", blocks: "2" },
     ],
   ])("%s", (_, add, props) => {
-    reportAddTapped(telemetry, add)
-    expect(sent()).toEqual(props ? [["backup_add_tapped", props]] : [])
+    reportAddChecked(telemetry, add)
+    expect(sent()).toEqual(props ? [["backup_add_checked", props]] : [])
   })
 })
 

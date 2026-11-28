@@ -55,6 +55,8 @@ export type MoveSendEvent =
   | { type: "rejected"; send: RefundAt; txHash: Hex; refused?: Failure; skipped: true }
   /** A planned refund whose link was spent another way. */
   | { type: "skipped"; send: RefundAt }
+  /** A planned chunk no approval covers, taken out of the run so its amount is cut again. */
+  | { type: "trimmed"; send: { chunk: number } }
   /** A claim from a life of the wallet other than `session`: no send is behind it. */
   | { type: "released"; send: MoveSendAt; session: string }
   /** Seen in a block; `checkpointed` once an L1 checkpoint holds it. */
@@ -91,6 +93,7 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
   const heard = (read: HashRead) => send.txHash === read.txHash && send.state !== "mined"
   switch (event.type) {
     case "planned":
+    case "trimmed":
       return undefined
     case "claimed":
       return send.state === "planned"
@@ -173,6 +176,11 @@ export function moveSendTransition(
     const latest = runs.at(-1)
     if (!latest) return undefined
     const chunk = latest.chunks[at]
+    if (event.type === "trimmed") {
+      if (chunk?.state !== "planned" || chunk.preauth !== undefined) return undefined
+      const chunks = latest.chunks.filter((_, i) => i !== at)
+      return { ...record, move: { runs: [...runs.slice(0, -1), { ...latest, chunks }] } }
+    }
     const next =
       event.type === "planned" && "token" in event.plan
         ? at === latest.chunks.length

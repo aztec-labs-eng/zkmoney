@@ -30,6 +30,7 @@ import {
   frozenSourceSummary,
   migrationRouteFor,
   readSipaDepositsConsumed,
+  type AlphaAuthService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -173,7 +174,8 @@ export interface ResidualDestination {
  * opens a retired rollup under.
  */
 export type ProbeSession = LinkSession & {
-  auth: SourceChainKeys
+  /** The source chains' keys, and the session's secret key for the probe's own derivations. */
+  auth: SourceChainKeys & Pick<AlphaAuthService, "getSecretKey">
   rotationMarks: UpgradeLockSession["rotationMarks"]
   page: Page &
     UpgradeLockPage & {
