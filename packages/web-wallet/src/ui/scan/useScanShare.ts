@@ -31,12 +31,15 @@ export function useScanShare(options: Options) {
   }, [])
 
   // A lapsed opening is dropped while rendering, so it can't show again when its inputs return.
-  if (session && !visible) {
-    focusAfterClose.current = { opener: session.opener, routeKey: session.routeKey }
-    publish(null)
-  }
+  if (session && !visible) setSession(null)
   useDomEffect(() => {
-    if (visible || !focusAfterClose.current) return
+    if (visible) return
+    const lapsed = current.current
+    if (lapsed) {
+      current.current = null
+      focusAfterClose.current = { opener: lapsed.opener, routeKey: lapsed.routeKey }
+    }
+    if (!focusAfterClose.current) return
     const request = focusAfterClose.current
     focusAfterClose.current = null
     if (request.routeKey !== latest.current.routeKey || document.querySelector("dialog[open]"))

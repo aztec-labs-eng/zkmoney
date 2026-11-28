@@ -22,7 +22,7 @@ export interface ScannerModalProps {
   onDestination: (destination: ScanDestination) => void
 }
 
-/** The parent owns phone/identity guards, navigation, origin and focus restoration. */
+/** The parent owns phone/identity guards, navigation, the opener and focus restoration. */
 export function ScannerModal(props: ScannerModalProps) {
   const leaving = useRef(false)
   const exitRequested = useRef(false)

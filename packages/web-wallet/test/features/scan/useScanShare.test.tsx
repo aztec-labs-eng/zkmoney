@@ -88,6 +88,13 @@ describe("scanner opening", () => {
       expect(options.onDestination).not.toHaveBeenCalled()
     },
   )
+  it("returns focus to the opener when its opening lapses", () => {
+    run(() => flow.open(opener))
+    options = { ...options, identityKey: "changed" }
+    render()
+    expect(flow.session).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
   it.each(["scanAvailable", "identityKey", "routeKey"] as const)(
     "keeps a lapsed opening closed when its %s returns",
     (key) => {
