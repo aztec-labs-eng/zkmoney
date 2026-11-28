@@ -4,6 +4,7 @@ import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
+import type { OpenedLinks } from "../../logic/links/opened"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -40,6 +41,7 @@ import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
+import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
@@ -58,6 +60,8 @@ interface Props {
   engine: EngineClient
   /** The paylink whose claim sheet shows, over whatever shows. */
   links: Links
+  /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
+  openedLinks: OpenedLinks
   /** The look Settings picked. */
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
@@ -88,11 +92,12 @@ function useTick(on: boolean) {
  * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
  * the wallet boots, and the app's own sheet shows only when the way in waits on the person.
  */
-export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
+export function Root({ engine, openedLinks, appearance, app, testPasskey, demo, askEarly }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
+  const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
@@ -302,6 +307,20 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     return () => handler.remove()
   })
 
+  // A link the phone opened the app with comes to the front, over the scanner and the menu.
+  useEffect(() => {
+    if (!link) return
+    setScanning(false)
+    setMenu(false)
+  }, [link])
+
+  // A pay link opens Send on its @tag, as a scanned one does, once an account is signed in.
+  useEffect(() => {
+    if (link?.kind !== "send" || screen.name !== "home") return
+    openSend(link.tag)
+    openedLinks.done()
+  })
+
   if (screen.name === "outdated") {
     const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
     return <BootScreen notHosted={protocols} />
@@ -338,6 +357,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       paused={paused}
       onClose={closePay}
       onWallet={payOnWallet}
+    />
+  ) : link?.kind === "missing" ? (
+    <LinkSheet
+      feature={link.feature}
+      onOpenInBrowser={openedLinks.openInBrowser}
+      onClose={openedLinks.done}
     />
   ) : opened ? (
     <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
