@@ -234,9 +234,9 @@ describe("moveTransition: a move to rebind", () => {
     expect(rebound(ran(DEPOSIT))).toEqual(held)
   })
 
-  it("keeps what it held when the read never reached its release", () => {
-    expect(rebound([{ type: "scanned", to: 50n }])).toEqual(held)
-    expect(rebound([])).toEqual(held)
+  it("stays flagged, as it was, when the read never reached its release", () => {
+    expect(rebound([{ type: "scanned", to: 50n }])).toBeUndefined()
+    expect(rebound([])).toBeUndefined()
   })
 
   it("opens again, burned past its release, when its route has not run since", () => {

@@ -358,6 +358,43 @@ describe("replayPass: a move an older build bound to no release", () => {
     expect(await world.read(move.id)).toMatchObject({ phase: "claimed", deposit: made.deposit })
   })
 
+  it("stays flagged through a read that misses its release, and claims its run's on a later pass", async () => {
+    const { backend, first, move } = await device()
+    const dust = await strangerRun(first, move, 1n)
+    await releaseMove(first, move)
+    const { made } = await runRoute(first, move, { assets: 97n, deposit: 90n })
+    const closed = { ...closedOn(move, dust, 1n), rebind: true as const }
+    const world = await upgraded(backend, first, [closed])
+    world.l1.unspentReads = 1
+
+    await world.replay()
+    await world.settle()
+    expect(await world.read(move.id)).toEqual(closed)
+    await world.replay()
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "claimed", deposit: made.deposit })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+  })
+
+  it("claims nothing of a stranger's deposit before its release, and claims its run's after", async () => {
+    const { backend, first, move } = await device()
+    const portal = SKY_HOLDING.held.portal as Address
+    const bare = await first.l1.deposit(portal, move.recipientCommitment, 5n)
+    const { endTime: _end, ...seen } = closedOn(move, bare, 5n)
+    const world = await upgraded(backend, first, [{ ...seen, phase: "depositSeen" }])
+
+    await world.replay()
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", rebind: true })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
+    await releaseMove(world, move)
+    const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await world.replay()
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "claimed", deposit: made.deposit })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+  })
+
   it("claims nothing of a stranger's deposit an older build saw, and claims its run's once rebound", async () => {
     const { backend, first, move } = await device()
     await releaseMove(first, move)

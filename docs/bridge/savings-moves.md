@@ -23,7 +23,7 @@ Anyone can fund and run a move's Sky escrow, any number of times, deposit to the
 
 A reorg can move the release. While the search range still covers the release's block, the pass reads it again, and until the route runs a release seen at a new place replaces the old one.
 
-Builds whose moves store is at version 2 or earlier took the first run and deposit L1 showed. The store's version 3 migration (`storageMigrations/unboundMoves.ts`) sends a move that was still searching back to its burn, and flags a move with a deposit to `rebind`. The replay pass reads each flagged move again from its burn. The move takes what L1 shows only when the read reaches its release and binds a different deposit; otherwise it keeps what it held, its end time included. The settle pass claims nothing for a flagged move until then.
+Builds whose moves store is at version 2 or earlier took the first run and deposit L1 showed. The store's version 3 migration (`storageMigrations/unboundMoves.ts`) sends a move that was still searching back to its burn, and flags a move with a deposit to `rebind`. The replay pass reads each flagged move again from its burn. A read that falls short of the release, as a lagging node's can, leaves the move flagged for the next replay. Once a read reaches the release, the move takes what L1 shows if it binds a different deposit, and otherwise keeps what it held, its end time included. The settle pass claims nothing for a flagged move until then.
 
 ## What a move pays
 

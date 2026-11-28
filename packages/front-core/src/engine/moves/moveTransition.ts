@@ -233,12 +233,13 @@ export const applyMoveEvents = (record: MoveRecord, events: readonly MoveEvent[]
  * `migrated` alone create one, and never over one. A migrated record keeps a terminal phase and
  * takes `migrated` over any other, since nothing on this rollup can finish it; it then takes only
  * `recovered`. Terminal phases take nothing, but a move to rebind takes `rebound` once in any
- * phase: it becomes what the events show once they reach its release and show another deposit than
- * the one it holds, and otherwise keeps what it held. Only a move not yet released can fail or be
- * recovered: after the release its funds sit in the destination portal, and only their claim
- * remains. Limits apply in the order they were read. Only a move still burning can be dropped. The
- * search cursor only moves forward, and stops once the deposit is seen. A release is seen before
- * the route runs, and again only where a reorg moved it.
+ * phase, when the events reach its release: it becomes what they show when they show another
+ * deposit than the one it holds, and otherwise keeps what it held. Events short of the release
+ * leave it flagged. Only a move not yet released can fail or be recovered: after the release its
+ * funds sit in the destination portal, and only their claim remains. Limits apply in the order
+ * they were read. Only a move still burning can be dropped. The search cursor only moves forward,
+ * and stops once the deposit is seen. A release is seen before the route runs, and again only
+ * where a reorg moved it.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -252,9 +253,10 @@ export function moveTransition(
   if (event.type === "rebound") {
     if (!record?.rebind) return undefined
     const read = applyMoveEvents(unboundMove(record), event.events)
+    // A read short of the release, as a lagging node's can be, shows nothing of the move yet.
+    if (!read.releasedIn) return undefined
     const { rebind, ...held } = record
-    const rebound = read.releasedIn && read.deposit?.inboxIndex !== held.deposit?.inboxIndex
-    return rebound ? read : held
+    return read.deposit?.inboxIndex === held.deposit?.inboxIndex ? held : read
   }
   if (event.type === "migrated") {
     if (record) return undefined

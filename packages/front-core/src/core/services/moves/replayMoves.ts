@@ -143,9 +143,9 @@ async function readFromBurn<H extends RouteHolding, R extends MoveRoute, Q exten
  * Reads each of the rail's moves an older build flagged to rebind again from its burn on, and
  * applies what L1 shows of it: a deposit it rebinds is the settle pass's to claim, and a route that
  * has not run since the release is searched for again. A move whose holding or swap destination
- * the rail no longer serves, or whose burn's withdrawal does not read, stays flagged for a later
- * pass. One move's failed read never holds back another's; the first fails the pass once every
- * move is read.
+ * the rail no longer serves, whose burn's withdrawal does not read, or whose read falls short of
+ * its release stays flagged for a later pass. One move's failed read never holds back another's;
+ * the first fails the pass once every move is read.
  */
 async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,

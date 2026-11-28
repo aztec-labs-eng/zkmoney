@@ -389,6 +389,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     routeGas: 400_000n,
     /** How many of the next portal deposit reads leave their logs out, as a lagging node can. */
     shortDepositReads: 0,
+    /** How many of the next withdrawal reads answer unspent, as a lagging node can. */
+    unspentReads: 0,
     tokens: new Map<string, { symbol: string; decimals: number }>([
       [DAI.toLowerCase(), { symbol: "DAI", decimals: 18 }],
       [SUSDS.toLowerCase(), { symbol: "sUSDS", decimals: 18 }],
@@ -744,8 +746,16 @@ interface FakeContracts {
   runGas: bigint
   routeGas: bigint
   shortDepositReads: number
+  unspentReads: number
   tokens: Map<string, { symbol: string; decimals: number }>
   spentOn(portal: Address, withdrawalId: Hex): boolean
+}
+
+/** Whether a read finds `withdrawalId` spent on `portal`; a lagging node's read finds it unspent. */
+function readSpent(l1: FakeContracts, portal: Address, withdrawalId: Hex): boolean {
+  if (l1.unspentReads === 0) return l1.spentOn(portal, withdrawalId)
+  l1.unspentReads--
+  return false
 }
 
 interface Read {
@@ -854,7 +864,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "previewDeposit":
         return ((args[0] as bigint) * l1.price.shares) / l1.price.assets
       case "$isWithdrawalSpent":
-        return l1.spentOn(address, args[0] as Hex)
+        return readSpent(l1, address, args[0] as Hex)
       case "symbol":
       case "decimals":
         return l1.tokens.get(address.toLowerCase())?.[functionName]
@@ -1068,7 +1078,7 @@ export function fakeEscrowRoutes(
     },
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
     withdrawalSpent: async (route, direction, withdrawalId) =>
-      l1.spentOn(sides(route, direction).source.portal, withdrawalId),
+      readSpent(l1, sides(route, direction).source.portal, withdrawalId),
     release: async (route, direction, withdrawalId, range) =>
       l1.releaseIn(sides(route, direction).source.portal, withdrawalId, range),
     outcome: async (route, move, range, signal) => {
