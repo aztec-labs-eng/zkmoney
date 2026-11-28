@@ -72,6 +72,25 @@ test("subscribes again when another account opens, or a new page posts its accou
   assert.equal(asked.filter((a) => a.startsWith('storeSubscribe {"id":"operations"')).length, 2)
 })
 
+test("follows the page's own Store before any sign-in, and keeps it through one", () => {
+  const { native, asked, post } = fakeNative()
+  const client = createEngineClient(native)
+  const claim = client.store("linkClaim")
+  const heard: unknown[] = []
+  claim.subscribe(() => heard.push(claim.get()))
+  assert.equal(asked.length, 0)
+  const signedOut = { ...signedIn("0x1"), account: undefined }
+  post("onState", { state: JSON.stringify(signedOut) })
+  post("onStores", { values: JSON.stringify({ linkClaim: { id: "l1" } }) })
+  post("onState", { state: JSON.stringify(signedIn("0x1")) })
+  post("onState", { state: null })
+  assert.deepEqual(heard, [{ id: "l1" }, undefined])
+  assert.deepEqual(
+    asked.filter((a) => a.startsWith('storeSubscribe {"id":"linkClaim"')),
+    ['storeSubscribe {"id":"linkClaim","store":"linkClaim"}'],
+  )
+})
+
 test("shows the account with the activity and contacts the page posts for it", () => {
   const { native, asked, post } = fakeNative()
   const client = createEngineClient(native)
