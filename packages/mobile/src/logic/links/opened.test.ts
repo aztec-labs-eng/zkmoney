@@ -214,7 +214,7 @@ test("a page that can't answer leaves the link held for its next load", async ()
   assert.equal(links.get()?.id, "2:https://staging.zk.money/p#a")
 })
 
-test("closing the claim sheet, or the browser taking a paylink, has the phone forget it", async () => {
+test("closing the claim sheet, or the browser taking a paylink, has the phone forget it and the sheet close", async () => {
   const app = phone({ loaded: true })
   const { links } = claims()
   followOpenedLinks(app.engine, links, app.native)
@@ -229,6 +229,7 @@ test("closing the claim sheet, or the browser taking a paylink, has the phone fo
   await settle()
   assert.deepEqual(app.browser, ["https://staging.zk.money/p#b"])
   assert.equal(app.held(), undefined)
+  assert.equal(links.get(), undefined)
 })
 
 test("a newer paylink's sheet keeps the link the older one closed over", async () => {

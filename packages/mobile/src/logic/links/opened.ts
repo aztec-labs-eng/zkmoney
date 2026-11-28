@@ -62,7 +62,9 @@ export function followOpenedLinks(
         links.claim({
           id: link.id,
           openInBrowser: () => {
-            if (last()) void native.openInBrowser()
+            if (!last()) return
+            // The phone forgets the link the browser takes, so its claim sheet goes with it.
+            void native.openInBrowser().finally(() => links.close(link.id))
           },
           onClose: () => {
             if (last()) void native.done()
