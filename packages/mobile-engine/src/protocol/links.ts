@@ -31,6 +31,11 @@ export interface LinkAmount {
 export type LinkClaimRun =
   /** It runs: `paymentRun` says which step. */
   | { state: "running" }
+  /**
+   * Its transaction may have reached the node, so the chain decides: the payment's Operation says
+   * whether it lands. Claiming again could spend the link twice.
+   */
+  | { state: "sent" }
   /** It landed in a block: the money is the account's. */
   | { state: "claimed"; txHash: string }
   /** It failed, and the money stayed in the link. */

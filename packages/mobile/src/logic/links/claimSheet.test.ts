@@ -30,8 +30,8 @@ test("places the paylink the page shows at the claim sheet's step", () => {
     [{ ...OPEN, signedIn: false }, {}, { kind: "logIn" }],
     [{ ...OPEN, signedIn: false }, { remembered: false }, { kind: "noAccount" }],
     [{ ...SHUT, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
-    [OPEN, {}, { kind: "ready", windowUnread: false }],
-    [{ ...SHUT, noteMissed: true }, {}, { kind: "ready", windowUnread: true }],
+    [OPEN, {}, { kind: "ready", windowUnread: false, waitsForLast: false }],
+    [{ ...SHUT, noteMissed: true }, {}, { kind: "ready", windowUnread: true, waitsForLast: false }],
     [{ ...OPEN, claim: { state: "running" } }, {}, { kind: "claiming", beat: "preparing" }],
     [
       { ...OPEN, claim: { state: "running" } },
@@ -45,7 +45,11 @@ test("places the paylink the page shows at the claim sheet's step", () => {
       { kind: "failed", failure: FAILURE },
     ],
     [OPEN, { refusal: FAILURE }, { kind: "failed", failure: FAILURE }],
-    [OPEN, { refusal: { code: "aborted" } }, { kind: "ready", windowUnread: false }],
+    [
+      OPEN,
+      { refusal: { code: "aborted" } },
+      { kind: "ready", windowUnread: false, waitsForLast: false },
+    ],
     [
       { ...OPEN, claim: { state: "failed", failure: FAILURE } },
       { asking: true },
@@ -63,5 +67,46 @@ test("keeps Claim off until the chain's time opens the window, past the countdow
   assert.deepEqual(claimStep({ ...late, open: true }, context), {
     kind: "ready",
     windowUnread: false,
+    waitsForLast: false,
+  })
+})
+
+test("follows a claim the node may hold to how its Operation ends, whatever the page replied", () => {
+  const sent: LinkClaim = { ...OPEN, claim: { state: "sent" } }
+  const DROPPED = { code: "tx.dropped" } as const
+  const at = (payment: EnginePayment | undefined) =>
+    claimStep(sent, { ...context, payment, refusal: FAILURE })
+  const cases: [EnginePayment | undefined, object][] = [
+    [undefined, { kind: "claiming", beat: "sending" }],
+    [
+      { ...PROVING, step: "sent", txHash: "0x1" },
+      { kind: "claiming", beat: "sending" },
+    ],
+    [
+      { ...PROVING, step: "settled", txHash: "0x1", inBlock: false },
+      { kind: "claiming", beat: "sending" },
+    ],
+    [{ ...PROVING, step: "settled", txHash: "0x1", inBlock: true }, { kind: "received" }],
+    [
+      { ...PROVING, step: "failed", during: "sent", failure: DROPPED, txHash: "0x1" },
+      { kind: "failed", failure: DROPPED },
+    ],
+  ]
+  for (const [payment, step] of cases) assert.deepEqual(at(payment), step, JSON.stringify(payment))
+})
+
+test("keeps Claim off while the last payment has yet to land", () => {
+  const send = { kind: "send", amount: "5", tag: "alex", since: NOW } as const
+  const landing: EnginePayment = { ...send, step: "sent", txHash: "0x2" }
+  const landed: EnginePayment = { ...send, step: "settled", txHash: "0x2", inBlock: true }
+  assert.deepEqual(claimStep(OPEN, { ...context, payment: landing }), {
+    kind: "ready",
+    windowUnread: false,
+    waitsForLast: true,
+  })
+  assert.deepEqual(claimStep(OPEN, { ...context, payment: landed }), {
+    kind: "ready",
+    windowUnread: false,
+    waitsForLast: false,
   })
 })

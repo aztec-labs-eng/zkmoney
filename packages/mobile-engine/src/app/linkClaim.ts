@@ -9,6 +9,7 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
   memoryStore,
+  TxInFlightError,
   type ArrivalGrid,
   type ChainTime,
   type ReadonlyStore,
@@ -194,6 +195,20 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
     if (r?.held.id === id) read.set({ ...r, ...patch })
   }
 
+  /** Reads the shown link `id` again through `claiming`, until the read settles or the link goes. */
+  const readAgain = (claiming: NonNullable<typeof flow>, id: string) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        const r = read.get()
+        if (r?.held.id === id && !r.settled) return false
+        resolve()
+        return true
+      }
+      claiming.retryRead()
+      const off = read.subscribe(() => done() && off())
+      if (done()) off()
+    })
+
   const readLink = async (
     held: HeldLink,
     page: MobilePage,
@@ -316,8 +331,11 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       if (held?.id !== id)
         throw new WalletError("invariant", "the page shows no paylink by that id")
       if (!flow) throw new WalletError("invariant", "no account is signed in to claim to")
+      // The claim flow refuses a link whose escrow read missed until a read finds its note.
+      if (read.get()?.noteMissed) await readAgain(flow, id)
       started = undefined
-      const claiming = flow.claim(false, Promise.resolve()) ? started : undefined
+      const claiming =
+        read.get()?.held.id === id && flow?.claim(false, Promise.resolve()) ? started : undefined
       if (!claiming) throw new WalletError("invariant", "the paylink can't be claimed now")
       update(id, { claim: { state: "running" } })
       try {
@@ -325,7 +343,13 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         update(id, { claim: { state: "claimed", txHash } })
         return { txHash }
       } catch (e) {
-        update(id, { claim: { state: "failed", failure: deps.failed(e) } })
+        // The node may hold the claim, so the chain decides, and its Operation says how it ends.
+        update(id, {
+          claim:
+            e instanceof TxInFlightError
+              ? { state: "sent" }
+              : { state: "failed", failure: deps.failed(e) },
+        })
         throw e
       }
     },
