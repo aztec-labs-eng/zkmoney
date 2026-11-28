@@ -94,6 +94,14 @@ describe("the copy flow", () => {
     expect(w.flow.state.get()).toMatchObject({ failed: false, copied: { key: "one" } })
   })
 
+  it("clears a refusal once a new copy begins, before it lands", async () => {
+    const w = world()
+    await w.copy("one")(false)
+    expect(w.flow.state.get().failed).toBe(true)
+    w.copy("one")
+    expect(w.flow.state.get().failed).toBe(false)
+  })
+
   it("keeps the shown copy when a later one is refused", async () => {
     const w = world()
     await w.copy("row-1")(true)
