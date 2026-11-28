@@ -63,15 +63,10 @@ export interface SwapEscrowRecoveryDeps extends SwapEscrowExitDeps {
   chainNow: () => Promise<bigint>
 }
 
-/** The record's escrow leg, or a user-facing error when the record cannot rebuild it. */
+/** The record's escrow leg; a record that cannot rebuild it is refused. */
 function requireLeg(record: WithdrawalRecord) {
   const leg = escrowLeg(record)
-  if (!leg) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
-    )
-  }
+  if (!leg) throw new WalletError("withdraw.escrowUnstored", recordKey(record))
   return leg
 }
 

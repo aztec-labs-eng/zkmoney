@@ -32,6 +32,7 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
+  "request.invalidAmount": "Enter a valid amount",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
@@ -44,6 +45,9 @@ export default {
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
   "deposit.addressRetired": "This address is no longer in use",
+  // Proposed copy, pending review.
+  "deposit.addressesPublishing":
+    "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
@@ -160,6 +164,9 @@ export default {
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
+  "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimLoading": "The wallet is still loading — try again in a moment",
+  "paylink.recoverLoading": "The wallet is still loading. Try again in a moment.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   // Proposed copy for the bridge refusals, pending review.
   "bridge.belowFee": "This amount is too small to cover the bridge fee.",
@@ -171,6 +178,8 @@ export default {
     "This address is a contract, which can't take ETH for gas. Withdraw without gas.",
   "withdraw.detailsUnstored":
     "This withdrawal's details weren't stored, so this wallet can't act on it.",
+  "withdraw.escrowUnstored":
+    "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount": "This amount does not cover the L1 fees. Try a larger amount.",
