@@ -3184,14 +3184,10 @@ from (
       {
         name: "Backup add, step by step",
         description:
-          "From Add found ready (its Continue tapped on Before you start) to the change done, within 14 days, by where the passkey is saved (the add step's choice): the intro passed, the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
+          "From Add found ready (its Continue tapped on Before you start) to the change done, within 14 days, by where the passkey is saved (the add step's choice): the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
         query: funnel(
           [
             ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
-            ev("backup_intro_answered", {
-              label: "Intro passed",
-              filters: [where("action", "continue")],
-            }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
@@ -3205,7 +3201,7 @@ from (
             }),
             ev("backup_rotation_phase", { label: "Done", filters: [where("phase", "done")] }),
           ],
-          { breakdown: "choice", breakdownStep: 2 },
+          { breakdown: "choice", breakdownStep: 1 },
         ),
       },
       {
