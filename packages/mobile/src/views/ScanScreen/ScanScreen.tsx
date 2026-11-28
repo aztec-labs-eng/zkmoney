@@ -1,4 +1,4 @@
-import type { EngineContact } from "@obsidion/mobile-engine/protocol"
+import type { EngineContact, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { CameraView, useCameraPermissions } from "expo-camera"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -25,13 +25,15 @@ import {
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { afterScan, cameraStep, type Missing } from "../../logic/scan/scan"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ScanScreen.copy"
 
 /** What covers the camera: nothing while it scans, else the code being read or what came of it. */
 type Shown =
   | { kind: "scanning" }
   | { kind: "reading" }
-  | { kind: "problem"; message: string }
+  /** `failure`: the page gave no reading. */
+  | { kind: "problem"; message: string; failure?: EngineFailure }
   | { kind: "missing"; feature: Missing }
 
 /**
@@ -83,7 +85,7 @@ export function ScanScreen({
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onContact(next.contact)
     else if (next.kind === "missing") setShown(next)
-    else setShown({ kind: "problem", message: copy.problem[next.problem] })
+    else setShown({ kind: "problem", message: copy.problem[next.problem], failure: next.failure })
   }
   const submit = (value: string) => {
     if (value.trim()) void read(value)
@@ -103,6 +105,9 @@ export function ScanScreen({
         <Text align="center" accessibilityRole="alert">
           {shown.message}
         </Text>
+        {shown.failure && (
+          <ReportAction failure={shown.failure} title={shown.message} reports={engine.reports} />
+        )}
         <Button buttonStyle="secondary" title={copy.again} onPress={again} />
       </>
     ) : shown.kind === "missing" ? (

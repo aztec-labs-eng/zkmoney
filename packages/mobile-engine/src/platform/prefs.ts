@@ -13,12 +13,14 @@ export function pagePrefs(storage?: Storage) {
   return {
     read(): EnginePrefs {
       try {
-        const saved = JSON.parse(
-          (storage ?? localStorage).getItem(KEY) ?? "{}",
-        ) as Partial<EnginePrefs>
+        const saved = (JSON.parse((storage ?? localStorage).getItem(KEY) ?? "{}") ??
+          {}) as Partial<EnginePrefs>
         return {
           hideBalances: saved.hideBalances === true,
           biometricUnlock: saved.biometricUnlock !== false,
+          ...(typeof saved.analyticsConsent === "boolean" && {
+            analyticsConsent: saved.analyticsConsent,
+          }),
         }
       } catch {
         return NONE_SET

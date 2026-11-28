@@ -22,13 +22,17 @@ import { debugText, failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { SignInRoute } from "../../logic/passkey/passkey"
+import type { Reports } from "../../logic/report/report"
 import type { WalletSheet } from "../../logic/walletFirst/walletFirst"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./WayInSheet.copy"
 
 interface Props {
   sheet: WalletSheet
+  /** The failures the person reported, for Report under a failure the sheet shows. */
+  reports: Reports
   /** Absent when this build cannot sign in. */
   route?: SignInRoute["kind"]
   /** The last sign-out could not delete the account's data. */
@@ -99,6 +103,7 @@ function TagForm({
  */
 export function WayInSheet({
   sheet,
+  reports,
   route,
   dataStayed,
   onLogIn,
@@ -181,6 +186,15 @@ export function WayInSheet({
             ),
           )}
           <Debug text={debugText(sheet.failure)} />
+          {sheet.failure.report && (
+            <View style={styles.centered}>
+              <ReportAction
+                failure={sheet.failure}
+                title={failureWords(sheet.failure, failureCopy)}
+                reports={reports}
+              />
+            </View>
+          )}
         </>
       )
       break
@@ -269,7 +283,7 @@ export function WayInSheet({
           </Text>
         )}
         {failure ? (
-          <FailureMessage failure={failure} style={styles.centered} />
+          <FailureMessage failure={failure} reports={reports} style={styles.centered} />
         ) : (
           dataStayed && (
             <View style={styles.centered}>
@@ -277,6 +291,7 @@ export function WayInSheet({
                 {copy.dataStayed}
               </Announced>
               <Debug text={debugText(dataStayed)} />
+              <ReportAction failure={dataStayed} title={copy.dataStayed} reports={reports} />
             </View>
           )
         )}
@@ -301,5 +316,5 @@ export function WayInSheet({
 const styles = StyleSheet.create({
   actions: { gap: space[12] },
   links: { flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: space[12] },
-  centered: { alignItems: "center" },
+  centered: { alignItems: "center", gap: space[4] },
 })

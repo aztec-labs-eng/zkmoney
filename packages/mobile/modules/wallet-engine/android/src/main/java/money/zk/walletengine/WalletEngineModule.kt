@@ -203,8 +203,7 @@ class WalletEngineModule : Module() {
 
     /** The app's version and build number, from its package. */
     Function("appVersion") {
-      val info = context.packageManager.getPackageInfo(context.packageName, 0)
-      mapOf("version" to (info.versionName ?: ""), "build" to info.longVersionCode.toString())
+      AppVersion.of(context).fields
     }
 
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user

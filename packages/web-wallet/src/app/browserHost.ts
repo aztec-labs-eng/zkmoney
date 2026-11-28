@@ -38,7 +38,6 @@ import { registrationAsks } from "./askRules"
 import {
   backupPasskeySettingsEnabled,
   e2ePaylinkGraceSeconds,
-  emailLockedLinksEnabled,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
@@ -68,8 +67,7 @@ import {
   xmtpUnavailableCode,
 } from "../platform/xmtp/xmtpLifecycle"
 import { leavePage } from "../platform/storage/walletStorage"
-import { failureCode, lapTimer, type Analytics } from "../lib/analytics"
-import type { DemoMode } from "../dev/demoFlag"
+import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"
 import {
@@ -94,7 +92,6 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
 export function browserHost(
   current: CurrentSession,
   analytics: Analytics,
-  demo: Pick<DemoMode, "active">,
 ): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   return {
     registrationAsks,
@@ -166,7 +163,7 @@ export function browserHost(
       report: (error, context, options) => showReportableError(error, context, options),
       notice: (notice) => showErrorModal(notice),
       send: (report) =>
-        sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics, demo),
+        sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics),
       message: (error) => errorMessage(error),
       words: (error) => errorCopy(error),
     },
@@ -187,10 +184,8 @@ export function browserHost(
       paylinkEvent: (event) => analytics.firePaylinkEvent(event),
       landing: (...args: Parameters<Analytics["reportLanding"]>) =>
         analytics.reportLanding(...args),
-      failureCode: (error) => failureCode(error),
       firstInTab: (name) => analytics.firstInTab(name),
       firstInPage: (key) => analytics.firstInPage(key),
-      lapTimer: () => lapTimer(),
       signingFlow: (flow) => analytics.passkeys.holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(analytics, outcome, facts),
     },
@@ -204,7 +199,6 @@ export function browserHost(
         return location.origin
       },
       linkHost: zkMoneyLinkHostEnabled,
-      emailLocked: emailLockedLinksEnabled,
       ...(e2ePaylinkGraceSeconds ? { claimGraceSeconds: BigInt(e2ePaylinkGraceSeconds) } : {}),
       requestOrigin: (network) => requestLinkOrigin(location.origin, network),
     },

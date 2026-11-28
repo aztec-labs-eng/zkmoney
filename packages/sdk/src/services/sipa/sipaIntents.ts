@@ -16,14 +16,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  encodeDepositIntentData,
-  encodeRegistrationIntentData,
-  encodeRegistrationProofs,
-  type R1InstallArg,
-  type RegistrationIntent,
-  type SignedTermsArg,
-} from "@obsidion/l1-contracts/intent.js"
+import { encodeDepositIntentData, type RegistrationIntent } from "@obsidion/l1-contracts/intent.js"
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -59,7 +52,6 @@ import {
   InternalRpcError,
   erc20Abi,
   keccak256,
-  toHex,
   type Address,
   type Hex,
   type PublicClient,
@@ -365,44 +357,10 @@ export function buildDepositIntent(params: {
   }
 }
 
-/**
- * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is the factory's `implementationFor(Registration)`.
- */
-export function buildRegistrationIntent(params: {
-  implementation: Address
-  intent: RegistrationIntent
-  consentSig: Hex
-  bootstrap: Address
-  domainAuth: DomainAuthArg
-  signedTerms: SignedTermsArg
-  r1Install: R1InstallArg
-}): SipaIntent {
-  const intentData = encodeRegistrationIntentData(params.intent)
-  const proofs = encodeRegistrationProofs({
-    consentSig: params.consentSig,
-    bootstrap: params.bootstrap,
-    domainAuth: params.domainAuth,
-    signedTerms: params.signedTerms,
-    r1Install: params.r1Install,
-  })
-  return {
-    implementation: params.implementation,
-    intentHash: keccak256(intentData),
-    intentData,
-    proofs,
-  }
-}
-
 /** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPA` event carries. */
 export function splitIntentHash(intentHash: Hex): { hi: bigint; lo: bigint } {
   const value = BigInt(intentHash)
   return { hi: value >> 128n, lo: value & ((1n << 128n) - 1n) }
-}
-
-/** Recombine the event's two big-endian u128 limbs back into the `bytes32` intentHash. */
-export function joinIntentHash(hi: bigint, lo: bigint): Hex {
-  return toHex((hi << 128n) | lo, { size: 32 })
 }
 
 /** What the recipient of a SIPA learns from its `SIPA` event. */

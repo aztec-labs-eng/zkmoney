@@ -9,7 +9,6 @@ export default {
     later: "Later",
     action: "Reload",
   },
-  utc: "{time} UTC",
   residuals: {
     title: "Funds on an old version",
     checking: "Still checking your funds on an old version.",

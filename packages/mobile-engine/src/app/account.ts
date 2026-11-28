@@ -12,6 +12,7 @@ import {
   accountContacts,
   within,
   type ReadonlyStore,
+  type Usage,
 } from "@obsidion/front-core/headless"
 import {
   TokenService,
@@ -64,6 +65,10 @@ export interface PageDeps {
   sign?: NativeSign
   /** Hears the account's signer, which moves the payment's stage. */
   payment: Pick<PaymentStage, "hear">
+  /** Where the page's events and the reports a flow sends go. */
+  usage: Usage
+  /** The page's own origin, whose scripts' frames a report keeps. */
+  origin: string
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
@@ -77,19 +82,40 @@ const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K)
   return value
 }
 
+/**
+ * Whether the PXE holds an account other than `found`'s. The one-key accounts its own keys derive
+ * are its own: a rotated account pays its sponsored batches through the one that holds its ClaimFPC
+ * note, which the PXE then holds.
+ */
+export async function holdsOtherAccount(
+  held: readonly string[],
+  found: Pick<SignedIn, "msk" | "address" | "passkeys">,
+  deriveAddress: SignInChain["deriveAddress"],
+): Promise<boolean> {
+  const others = held.filter((other) => !same(other, found.address))
+  if (others.length === 0) return false
+  const own =
+    found.passkeys.length < 2
+      ? []
+      : await Promise.all(found.passkeys.map((key) => deriveAddress(found.msk, [key])))
+  return others.some((other) => !own.some((address) => same(address, other)))
+}
+
 /** Signs accounts in on `ctx`'s wallet. */
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, network, l1ChainId } = ctx
   const contracts = wallet.contractService
   const { chain } = ctx.page
 
+  const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
+    (await wallet.deriveAccountAddress(msk, passkeys)).toString()
+
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
     const { rollupVersion } = ctx
     const bindings = await readClaimFpcIdentityCatalog(wallet, contracts)
     return {
-      deriveAddress: async (msk, passkeys) =>
-        (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
+      deriveAddress,
       identity: {
         reader: createOxideL1Reader(l1),
         registry: required(tuple, "registry") as Address,
@@ -116,12 +142,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     credentialId: string,
   ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
-    const provider = new WebAuthnAlphaAuthProvider(
-      key.subarray(0, 32),
-      key.subarray(32),
-      passkeySigner(page.sign, key, page.payment.hear),
-      found.passkeys,
-    )
+    const signerOver = (passkeys: readonly string[]) =>
+      new WebAuthnAlphaAuthProvider(
+        key.subarray(0, 32),
+        key.subarray(32),
+        passkeySigner(page.sign, key, page.payment.hear),
+        passkeys,
+      )
+    const provider = signerOver(found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)
     const recipient = account.getAddress()
 
@@ -152,6 +180,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         resolveTag,
         linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
       },
+      passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
+      signerOver,
     })
     const { teeSigner } = session
     // A sign-in and a balance need none of these, so each exists once a payment asks for it.
@@ -233,7 +263,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const found = await signIn(await signInChain(tuple), assertion)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
-        stale: held.some((other) => !same(other.address.toString(), found.address)),
+        stale: await holdsOtherAccount(
+          held.map((other) => other.address.toString()),
+          found,
+          deriveAddress,
+        ),
         ...(found.tag && { tag: found.tag }),
         name: found.name,
         open: (tag) => open(tuple, found, tag, assertion.credentialId),
@@ -243,13 +277,17 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     async reopen(kept: KeptAccount): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
       const msk = Fr.fromHexString(kept.msk)
-      const derived = (await wallet.deriveAccountAddress(msk, kept.passkeys)).toString()
+      const derived = await deriveAddress(msk, kept.passkeys)
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
       const held = await wallet.pxe.getRegisteredAccounts()
       const { pubkeyHex, passkeys, tag, credentialId } = kept
       return {
-        stale: held.some((other) => !same(other.address.toString(), derived)),
+        stale: await holdsOtherAccount(
+          held.map((other) => other.address.toString()),
+          { msk, address: derived, passkeys },
+          deriveAddress,
+        ),
         tag,
         name: () => undefined,
         open: (named) => open(tuple, { msk, pubkeyHex, passkeys }, named, credentialId),
