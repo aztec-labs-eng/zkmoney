@@ -103,6 +103,7 @@ import {
   savingsLine,
   registrationAsk,
   type Page,
+  type QueryEntry,
   type SessionCore,
   type Claims,
   type FundingPage,
@@ -184,6 +185,7 @@ import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
+import { sessionInvite, type Invite } from "./invite/loadInvite"
 import { readLinkStatus, type LinkStatus, type LinkStatuses } from "./paylink/linkStatus"
 import {
   voucherAvailable,
@@ -1241,6 +1243,8 @@ export function sessionFront(
       ),
       /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
       voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),
+      /** The account's invite code, and whether a referral is credited. */
+      invite: sessionInvite(page.query, session),
       /** The holdings each holding can swap into. */
       vaultSwapTargets: work?.rails.vaultSwaps ?? NO_VAULT_SWAPS,
       /** The rails whose moves the account can recover itself. */
@@ -1307,6 +1311,7 @@ declare module "@obsidion/front-core/headless" {
     linkStatus: LinkStatuses
     linkVouchers: ReturnType<typeof linkVouchers>
     voucherAvailable: ReturnType<typeof newLinkVouchers>
+    invite: QueryEntry<Invite>
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
     onboardingMock: (() => OnboardingMock | null) | undefined
     registrationPayloads: RegistrationPayloads
