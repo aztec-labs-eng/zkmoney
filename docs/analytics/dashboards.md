@@ -514,7 +514,7 @@ The seeded Backup passkey dashboard reads them. Its funnels follow one device, s
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Backup sheet to protected | Funnel, 30-day window: the Passkeys sheet opening on its keys screen (`screen = keys`), Add tapped, Add found ready (`entry = ready`), passkey added (`outcome = succeeded`), paid, done (`phase = done`) | `backup_sheet_opened`, `backup_add_tapped`, `backup_add_checked`, `backup_passkey_add`, `backup_pay_submitted`, `backup_rotation_phase` |
-| Backup add, step by step | Funnel, 14-day window, breakdown `choice` taken from the passkey-added step: Add found ready (`entry = ready`), intro passed (`action = continue`), passkey added, `signed`, paid, `funded`, `rerooted`, `done` | `backup_add_checked`, `backup_intro_answered`, `backup_passkey_add`, `backup_rotation_phase`, `backup_pay_submitted` |
+| Backup add, step by step | Funnel, 14-day window, breakdown `choice` taken from the passkey-added step: Add found ready (`entry = ready`, sent on the same tap as the intro's Continue), passkey added, `signed`, paid, `funded`, `rerooted`, `done` | `backup_add_checked`, `backup_passkey_add`, `backup_rotation_phase`, `backup_pay_submitted` |
 | Backup unblocking | Funnel, 7-day window, breakdown `block`: an add found `blocked` or `low_balance`, a way out taken, an add found `ready`, passkey added | `backup_add_checked`, `backup_block_action`, `backup_passkey_add` |
 | Where backups are saved | Trends, breakdown `choice` and `default` | `backup_place_chosen` |
 | Backup add outcome by place | HogQL, a bar per `choice` stacked to 100% by `outcome`; adds without `choice` are left out | `backup_passkey_add` |
