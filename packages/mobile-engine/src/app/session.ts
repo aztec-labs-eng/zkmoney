@@ -37,19 +37,22 @@ import {
   type DepositTokensConfig,
   type FeePayerEntry,
   type Page,
+  type QueryEntry,
   type ReadonlyStore,
   type Requests,
   type RecordSet,
   type RegistryTagResolution,
   type Session,
+  type SignupStash,
   type SipaProcessingState,
   type SponsorSession,
   type SubscriptionChecks,
   type TeeSignerSource,
   type TrackerRails,
+  type TicketDeviceKeys,
   type Transaction,
 } from "@obsidion/front-core/headless"
-import { accountPrefix, refuse } from "../platform/mobilePlatform"
+import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
@@ -59,7 +62,10 @@ import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExe
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import { registrationWork } from "@obsidion/wallet-features/flows/registrationWork"
+import {
+  registrationWork,
+  type RegistrationParts,
+} from "@obsidion/wallet-features/flows/registrationWork"
 import {
   activityReads,
   contactActivity,
@@ -67,6 +73,7 @@ import {
   feedSources,
 } from "@obsidion/wallet-features/flows/feedSources"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
@@ -74,6 +81,7 @@ import {
   type AlphaAuthProvider,
   type ObsidionAccount,
   type ObsidionWallet,
+  type WithdrawalExecutor,
   type RecoveredPaylinkParams,
   type RecoveryMetadata,
   type TokenService,
@@ -88,9 +96,15 @@ declare module "@obsidion/front-core/headless" {
     page: MobilePage
     auth: MobileAuth
     subscriptionChecks: SubscriptionChecks
-    device: ReadonlyStore<PendingDepositsDevice>
+    device: ReadonlyStore<MobileDevice>
     accountSync: AccountSync
     requests: Requests
+    signup: SignupStash
+    registrationPayloads: RegistrationPayloads
+    registrationRecovery: RegistrationParts["registrationRecovery"]
+    confirmTag: RegistrationParts["confirmTag"]
+    registrationAsk: RegistrationParts["registrationAsk"]
+    owedRegistration: RegistrationParts["owedRegistration"]
   }
 }
 
@@ -150,10 +164,14 @@ export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "asse
       holdings: reads.holdings,
       savingsPrices: reads.savingsPrices,
       withdrawalRails: () => noRails(),
+      // Read only to price a paylink ticket, which the app redeems none of.
+      activeWithdrawalExecutor: absent<QueryEntry<WithdrawalExecutor>>("withdrawal executor"),
     },
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
+    // The app redeems no paylink ticket at sign-up.
+    preparedTicket: absent<PreparedTicket>("paylink ticket"),
     fpcRefuel: pageFpcRefuel(wallet, {
       publicClient: page.chain.l1Client,
       threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
@@ -199,8 +217,22 @@ export function depositsSettled(
 /** The app adds no backup passkey, so it owes no rotation broadcast. */
 const OWES_NONE = { landed: async () => false, send: refuse("rotation broadcast") }
 
-/** The page keeps no passkey map: the app remembers the account's tag itself. */
-const NO_PASSKEY_MAP = memoryStore({ credentialId: null }).readonly
+/** What a Session reads of the device, which the page keeps none of. */
+type MobileDevice = PendingDepositsDevice &
+  TicketDeviceKeys & { passkeyMap: string | null; credentialId: string | null }
+
+/**
+ * The page keeps no passkey map, as the app remembers the account's tag itself, redeems no paylink
+ * ticket, and parks no deposit, which only the web's e2e funding does.
+ */
+const NO_DEVICE = memoryStore<MobileDevice>({
+  pendingDeposits: null,
+  ticketSignups: new Map(),
+  ticketSpent: null,
+  loaded: true,
+  passkeyMap: null,
+  credentialId: null,
+}).readonly
 
 /** The page's part of each Session. */
 const mobileFront =
@@ -325,15 +357,15 @@ const mobileFront =
       wakeBroadcasts,
       wake: core.wake,
     })
+    const signup = createSignupStash(page.platform.storage.tabStash)
     const registration = registrationWork(
       {
         ...sponsored,
         registrationPayloads: new Map() satisfies RegistrationPayloads,
-        accountRecord: null,
         namespace: core.deps.namespace,
         database: core.deps.database,
-        device: NO_PASSKEY_MAP,
-        signup: createSignupStash(page.platform.storage.tabStash),
+        device: NO_DEVICE,
+        signup,
       },
       {
         wallet: core.wallet,
@@ -392,10 +424,10 @@ const mobileFront =
       named: registration.named,
       parts: {
         ...registration.parts,
+        signup,
         auth,
         subscriptionChecks,
-        // Only the web's e2e funding parks deposits.
-        device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
+        device: NO_DEVICE,
         requests,
         reads,
         feedBase: base,
@@ -556,7 +588,7 @@ export async function openAccountSession(
     passkey,
     signerOver,
   })
-  return openSession({
+  const session = await openSession({
     namespace: { id: address, prefix },
     database: page.database,
     leaving: page.leaving,
@@ -595,4 +627,11 @@ export async function openAccountSession(
     ),
     page,
   })
+  // What a registration's claim and its rebuilds read: the passkey that signs for the account.
+  await session.accountRecord?.apply({
+    type: "saved",
+    completeAddress: account.getCompleteAddress().toString(),
+    signer: { credentialId: passkey.credentialId, pubkey: passkey.pubkeyHex },
+  })
+  return session
 }

@@ -19,6 +19,7 @@ import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ReportRequests } from "./protocol/reports"
 import type { ScanRequests } from "./protocol/scan"
+import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
@@ -32,6 +33,7 @@ export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
 export type * from "./protocol/scan"
+export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
 
 /**
@@ -43,9 +45,9 @@ export type * from "./protocol/stores"
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
- * the `deposits` Store.
+ * the `deposits` Store. Version 8 adds the sign-up, which an app built before it never asks for.
  */
-export type ProtocolVersion = 7
+export type ProtocolVersion = 8
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -97,6 +99,8 @@ export interface EngineState {
   identity?: "l1" | "node"
   /** The sign-in that runs, until its account opens. */
   signIn?: EngineSignIn
+  /** The sign-up that runs, until its account opens. */
+  signUp?: EngineSignUp
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
   /** Absent while nothing runs that iOS would pause with the app. */
@@ -115,6 +119,7 @@ export interface EngineRequests
     PrefsRequests,
     ReportRequests,
     ScanRequests,
+    SignUpRequests,
     StoreRequests,
     BridgedActions {}
 
@@ -134,7 +139,7 @@ export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends str
   : EngineRequests[M]["params"]
 
 /** The requests that ask the app to create a passkey. */
-export type CreatingMethod = "createPasskey"
+export type CreatingMethod = "createPasskey" | "signUp"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }

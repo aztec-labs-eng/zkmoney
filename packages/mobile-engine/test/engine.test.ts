@@ -9,7 +9,13 @@ import {
   type OperationRecord,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
-import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
+import {
+  NoWalletForPasskeyError,
+  bytesToHex,
+  encodeUserHandle,
+  type PasskeyCeremony,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
 import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -58,6 +64,11 @@ const ASSERTION: PasskeyAssertion = {
   signature: "30",
 }
 const SIGN_IN = JSON.stringify(ASSERTION)
+/** The tag a sign-up draws, and the grant its claim spends. */
+const DRAWN = "brave-otter-42"
+const GRANT = "grant"
+/** A new passkey, as the app's sheet makes it. The fake wallet reads none of it. */
+const CREATION = { created: { credentialId: "new" } } as PasskeyCreation
 /** What the app kept of the account a passkey opened. */
 const KEPT: KeptAccount = {
   version: 1,
@@ -131,6 +142,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     forget: () => Promise.resolve(),
     asked: () => Promise.resolve(),
   },
+  claimTag: () => Promise.resolve(),
   close: () => {},
   ...over,
 })
@@ -149,6 +161,8 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   blockNumber: () => Promise.resolve(BLOCK),
   find: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
+  drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+  created: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
 })
@@ -165,7 +179,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 7, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 8, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -187,6 +201,7 @@ function running(
   /** The phone's storage refuses every write. */
   unwritable = false,
   keeper?: AccountKeeper,
+  creator: Pick<EngineDeps, "ceremony" | "createPasskey"> = BROWSER,
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -221,7 +236,7 @@ function running(
     removeData,
     reload: () => void reloads++,
     postStores: (values) => stored.push(JSON.parse(values)),
-    ...BROWSER,
+    ...creator,
     keeper,
     prefs: {
       read: () => saved,
@@ -866,6 +881,152 @@ describe("engine sign-in with a passkey that carries no tag", () => {
     })
     expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
     expect(page.states.flatMap((state) => state.signIn?.step ?? [])).not.toContain("needsTag")
+  })
+})
+
+describe("engine sign-up", () => {
+  /** The app's passkey sheet, which makes `made`'s next answer for each name it is asked. */
+  const sheet = (names: string[], made: (() => Promise<PasskeyCreation>)[] = []) => ({
+    ceremony: {} as PasskeyCeremony,
+    createPasskey: (_ceremony: PasskeyCeremony, name: string) => {
+      names.push(name)
+      return made.shift()?.() ?? Promise.resolve(CREATION)
+    },
+  })
+  /** Each step a sign-up posted, once per step. */
+  const stepsOf = (states: EngineState[]) =>
+    states
+      .flatMap((state) => (state.signUp ? [state.signUp.step] : []))
+      .filter((step, i, steps) => step !== steps[i - 1])
+  const closed = () => Promise.reject(new WalletError("aborted", "the sheet closed"))
+
+  it("draws a tag, creates its passkey, opens the account and claims the tag", async () => {
+    const names: string[] = []
+    const grants: string[] = []
+    const held = account({
+      tag: DRAWN,
+      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+    })
+    const wallet = booted({ created: () => Promise.resolve(found(held)) })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toEqual({
+      ok: true,
+      value: { address: ADDRESS, tag: DRAWN },
+    })
+    expect(names).toEqual([DRAWN])
+    expect(grants).toEqual([GRANT])
+    expect(stepsOf(page.states)).toEqual(["drawing", "creating", "opening", "claiming"])
+    expect(page.states.find((state) => state.signUp?.step === "creating")?.signUp?.tag).toBe(DRAWN)
+    expect(page.states.at(-1)).not.toHaveProperty("signUp")
+    expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: DRAWN })
+  })
+
+  it("goes on from the claim after the claim failed, with the same tag and passkey", async () => {
+    const names: string[] = []
+    let draws = 0
+    let opens = 0
+    const claims = [
+      () => Promise.reject(new WalletError("registration.claimConflict")),
+      () => Promise.resolve(),
+    ]
+    const held = account({ tag: DRAWN, claimTag: () => claims.shift()!() })
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () =>
+        Promise.resolve({ ...found(held), open: () => (opens++, Promise.resolve(held)) }),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "registration.claimConflict" },
+    })
+    expect(page.states.at(-1)).not.toHaveProperty("account")
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(await page.request("signUp")).toEqual({
+      ok: true,
+      value: { address: ADDRESS, tag: DRAWN },
+    })
+    expect({ draws, names, opens }).toEqual({ draws: 1, names: [DRAWN], opens: 1 })
+  })
+
+  it("asks for the passkey again under the same tag when the person tries again", async () => {
+    const names: string[] = []
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(account({ tag: DRAWN }))),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names, [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  it("leaves the way in to a sign-in after the person closed the passkey sheet", async () => {
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true, value: { tag: "ada" } })
+  })
+
+  it("is refused once an account has signed in", async () => {
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it("is refused in a page with no app to ask for a passkey", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
   })
 })
 

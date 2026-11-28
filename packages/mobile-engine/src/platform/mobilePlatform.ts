@@ -30,7 +30,7 @@ export const accountPrefix = (address: string) => `activity/${address}/`
 /** A capability of the web's host that no flow the page runs asks for: each member refuses. */
 // ponytail: one refusal for a whole capability; give a member its own entry once a mobile flow
 // needs it.
-function absent<T extends object>(capability: string, present: Partial<NoInfer<T>> = {}): T {
+export function absent<T extends object>(capability: string, present: Partial<NoInfer<T>> = {}): T {
   return new Proxy(present, {
     get(held, member) {
       if (member in held) return held[member as keyof typeof held]
