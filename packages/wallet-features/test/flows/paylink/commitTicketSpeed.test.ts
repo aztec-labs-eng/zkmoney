@@ -85,7 +85,7 @@ describe("commitTicketSpeed", () => {
     expect(record()?.terms).toMatchObject({ proverTip: "9", speed: "faster", withdrawalFee: "3" })
   })
 
-  it("keeps the tap on the marker alone until a registration exists", async () => {
+  it("keeps the tap on the marker alone when the caller has no record yet", async () => {
     const { registrations, record } = await world()
     await commitTicketSpeed(tabStash, registrations, null, decided)
     expect(peekTicketSignup(tabStash)).toMatchObject({ proverTip: "9", speed: "faster" })

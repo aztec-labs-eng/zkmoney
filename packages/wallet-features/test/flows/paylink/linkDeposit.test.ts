@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { TicketSignupStash } from "@obsidion/front-core/headless"
 import { linkDeposit } from "../../../src/flows/paylink/ticketContinuation"
-import type { LinkDeposit } from "../../../src/flows/onboarding/tagClaim"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 
 const marker = (over: Partial<TicketSignupStash> = {}): TicketSignupStash => ({
@@ -30,10 +29,11 @@ describe("linkDeposit", () => {
   })
 
   it("carries the tip, speed, fee and sender the split committed, for the claim to take", () => {
-    const deposit: LinkDeposit | undefined = linkDeposit(
-      marker({ proverTip: "7", speed: "faster", withdrawalFee: "0", senderTag: "alice" }),
-    )
-    expect(deposit).toStrictEqual({
+    expect(
+      linkDeposit(
+        marker({ proverTip: "7", speed: "faster", withdrawalFee: "0", senderTag: "alice" }),
+      ),
+    ).toStrictEqual({
       fragment: PAYLINK_FRAGMENT,
       amount: 100n,
       proverTip: 7n,
