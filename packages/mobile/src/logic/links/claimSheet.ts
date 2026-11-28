@@ -11,7 +11,7 @@ export type ClaimStep =
   | { kind: "taken" }
   /** Its window closed, or it was made before an upgrade. */
   | { kind: "gone"; reason: "expired" | "retired" }
-  /** It can be claimed once `opensAt`, by the phone's clock. */
+  /** It can be claimed once the chain opens its window, in the block due at `opensAt`. */
   | { kind: "waiting"; opensAt: number }
   /** Claim, to the account signed in. `windowUnread`: the reads missed when it opens. */
   | { kind: "ready"; windowUnread: boolean }
@@ -33,7 +33,6 @@ export interface ClaimContext {
   asking: boolean
   /** The reply to the sheet's last Claim, when the page refused it before it ran. */
   refusal?: EngineFailure
-  now: number
 }
 
 /** A closed passkey sheet claims nothing, and is no failure. */
@@ -59,7 +58,7 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (view.status === "claimed") return { kind: "taken" }
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
   if (!view.signedIn) return { kind: context.remembered ? "logIn" : "noAccount" }
-  if (view.opensAt !== undefined && view.opensAt > context.now)
-    return { kind: "waiting", opensAt: view.opensAt }
-  return { kind: "ready", windowUnread: view.opensAt === undefined }
+  if (view.open) return { kind: "ready", windowUnread: false }
+  if (view.opensAt !== undefined) return { kind: "waiting", opensAt: view.opensAt }
+  return { kind: "ready", windowUnread: true }
 }

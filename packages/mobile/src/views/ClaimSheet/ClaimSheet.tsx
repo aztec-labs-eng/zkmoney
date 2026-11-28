@@ -45,13 +45,14 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
   const [asking, setAsking] = useState(false)
   const [refusal, setRefusal] = useState<EngineFailure>()
   const [now, tick] = useReducer(() => Date.now(), Date.now())
-  const opensAt = view?.opensAt
+  const step = claimStep(view, { payment, remembered: !!remembered, asking, refusal })
+  const waiting = step.kind === "waiting"
   useEffect(() => {
-    if (opensAt === undefined || opensAt <= Date.now()) return
+    if (!waiting) return
+    tick()
     const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
-  }, [opensAt])
-  const step = claimStep(view, { payment, remembered: !!remembered, asking, refusal, now })
+  }, [waiting])
   const amount = view?.amount && exactDollars(view.amount.atomic, view.amount.decimals)
 
   const claim = async () => {
@@ -148,6 +149,7 @@ function Body({
             title={copy.waiting.title}
             body={fill(copy.waiting.body, { time: elapsed(step.opensAt - now) })}
           />
+          <NoteLine icon="info" label={copy.waiting.reason} />
           <Button title={claimTitle} isDisabled onPress={onClaim} />
         </>
       )

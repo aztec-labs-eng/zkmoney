@@ -5,16 +5,17 @@ import type { EnginePayment } from "../payment/payment.ts"
 import { claimStep, type ClaimContext } from "./claimSheet.ts"
 
 const NOW = 1_000_000
-const OPEN: LinkClaim = {
+/** A link whose window the chain's time has not opened, or has not been read. */
+const SHUT: LinkClaim = {
   id: "l1",
   reading: false,
   status: "unclaimed",
   amount: { atomic: "25000000000000000000", symbol: "DAI", decimals: 18 },
   senderTag: "leo",
-  opensAt: NOW - 1,
   signedIn: true,
 }
-const context: ClaimContext = { payment: undefined, remembered: true, asking: false, now: NOW }
+const OPEN: LinkClaim = { ...SHUT, open: true }
+const context: ClaimContext = { payment: undefined, remembered: true, asking: false }
 const FAILURE = { code: "unknown" } as const
 const PROVING: EnginePayment = { kind: "claimPaylink", amount: "25", since: NOW, step: "proving" }
 
@@ -28,9 +29,9 @@ test("places the paylink the page shows at the claim sheet's step", () => {
     [{ ...OPEN, status: "retired" }, {}, { kind: "gone", reason: "retired" }],
     [{ ...OPEN, signedIn: false }, {}, { kind: "logIn" }],
     [{ ...OPEN, signedIn: false }, { remembered: false }, { kind: "noAccount" }],
-    [{ ...OPEN, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
+    [{ ...SHUT, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
     [OPEN, {}, { kind: "ready", windowUnread: false }],
-    [{ ...OPEN, opensAt: undefined, noteMissed: true }, {}, { kind: "ready", windowUnread: true }],
+    [{ ...SHUT, noteMissed: true }, {}, { kind: "ready", windowUnread: true }],
     [{ ...OPEN, claim: { state: "running" } }, {}, { kind: "claiming", beat: "preparing" }],
     [
       { ...OPEN, claim: { state: "running" } },
@@ -54,4 +55,13 @@ test("places the paylink the page shows at the claim sheet's step", () => {
   for (const [view, over, step] of cases) {
     assert.deepEqual(claimStep(view, { ...context, ...over }), step, JSON.stringify([view, over]))
   }
+})
+
+test("keeps Claim off until the chain's time opens the window, past the countdown's end", () => {
+  const late = { ...SHUT, opensAt: NOW - 5_000 }
+  assert.deepEqual(claimStep(late, context), { kind: "waiting", opensAt: NOW - 5_000 })
+  assert.deepEqual(claimStep({ ...late, open: true }, context), {
+    kind: "ready",
+    windowUnread: false,
+  })
 })

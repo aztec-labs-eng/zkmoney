@@ -59,8 +59,13 @@ export interface LinkClaim {
   /** By chain time. `claimed` covers a link the sender cancelled; `retired`, one made before an upgrade. */
   status: "unclaimed" | "claimed" | "expired" | "retired"
   /**
-   * When a claim can be made, in ms since the epoch by the phone's clock: past once the window is
-   * open. Absent while the window or the chain's time is unknown.
+   * By the chain's time the window is open, so the page claims the link. Absent while it is shut or
+   * the window or the chain's time is unknown.
+   */
+  open?: true
+  /**
+   * While the window is shut by the chain's time: when the block that opens it lands, in ms since the
+   * epoch by the phone's clock. A countdown only, since the page claims nothing before `open`.
    */
   opensAt?: number
   /** When the window closes, by the phone's clock. */
