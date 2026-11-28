@@ -24,7 +24,6 @@ import {
   reportHistoryChecked,
   reportMoveEnded,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
@@ -37,7 +36,7 @@ import styles from "./AccountHistorySheet.module.css"
 export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const history = useStore(session.accountHistory)
-  const watcher = getPreviousAccountWatcher()
+  const watcher = session.previousAccount
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useRef<AbortController | undefined>(undefined)
@@ -48,25 +47,26 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
     return () => controller.abort()
   }, [])
   // A check's failure is its outcome, published in the watcher's state.
-  const check = walletBuilt
-    ? () =>
-        void bestEffort(
-          "unknown",
-          session.wallet
-            .ready()
-            .then((wallet) => watcher.check(wallet))
-            .then(() =>
-              reportHistoryChecked(session.page.platform.telemetry, session.accountHistory.get()),
-            ),
-        )
-    : undefined
+  const check =
+    walletBuilt && watcher
+      ? () =>
+          void bestEffort(
+            "unknown",
+            session.wallet
+              .ready()
+              .then((wallet) => watcher.check(wallet))
+              .then(() =>
+                reportHistoryChecked(session.page.platform.telemetry, session.accountHistory.get()),
+              ),
+          )
+      : undefined
   const move = () => {
     const planned =
       history.kind === "rotation" && history.status.kind === "found"
         ? history.status.forecast?.approvals
         : undefined
     void watcher
-      .move({ signal: leave.current?.signal })
+      ?.move({ signal: leave.current?.signal })
       .then((outcome) =>
         reportMoveEnded(
           session.page.platform.telemetry,

@@ -1,5 +1,5 @@
 /**
- * The page's one owner of a rotated wallet's previous one-key account: it finds the account from
+ * A session's owner of its rotated wallet's previous one-key account: it finds the account from
  * the session's record, registers it, runs the check and the move Settings → Account history asks
  * for, and publishes one state for that sheet.
  */
@@ -8,6 +8,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   bestEffort,
+  chunkSettled,
   deriveBootstrapKey,
   isDust,
   memoryStore,
@@ -28,6 +29,9 @@ import {
   type SponsorParts,
   unlockedSessionKeys,
   getOxideToken,
+  within,
+  type Query,
+  type QueryEntry,
 } from "@obsidion/front-core/headless"
 import {
   normalizePubkeyHex,
@@ -45,7 +49,7 @@ import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from
 
 /** What the watcher reads of the page beside a sponsored send's: the tokens it moves and its clock. */
 type WatcherPage = SponsoredSendPage &
-  Pick<Page, "oxideGenerations" | "pace" | "now"> & { chain: MoveReads }
+  Pick<Page, "oxideGenerations" | "query" | "now"> & { chain: MoveReads }
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
@@ -121,12 +125,6 @@ interface MoveWatch {
   settled(txHash: string, outcome: TxOutcome): void
 }
 
-/** Checkpointed or final, moved or not: the wait for this transfer is over. */
-const resolved = (outcome: TxOutcome) =>
-  outcome.kind === "included"
-    ? outcome.checkpointed
-    : outcome.kind === "mined" || outcome.kind === "reverted" || outcome.kind === "dead"
-
 const movedFunds = (outcome: TxOutcome) =>
   outcome.kind === "mined" || (outcome.kind === "included" && outcome.effect === "success")
 
@@ -184,6 +182,9 @@ const NONE: PreviousAccountState = { signs: false, moving: false, checking: fals
 /** How long a move that ended waits for its holdings read before it shows as over. */
 const REFRESH_WAIT_MS = 15_000
 
+/** How often the chunk in flight is read again while a move waits on it. */
+const PREVIOUS_MOVE_POLL_MS = 15_000
+
 /** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
   const zero = usdAtomicFloor(0n, decimals)
@@ -205,6 +206,8 @@ interface Previous {
   registered?: Promise<ObsidionAccount>
   tokens?: Promise<HeldToken[]>
   dust: Map<string, Promise<bigint>>
+  /** Where each chunk sent from it stands, by hash and expiry. */
+  outcomes: Query<[string, number], TxOutcome>
 }
 
 /**
@@ -220,7 +223,6 @@ interface HeldToken {
 interface Life {
   wallet: ObsidionWallet
   signer?: AlphaAuthProvider
-  parts: PreviousAccountParts
   found: Promise<Previous | undefined>
 }
 
@@ -237,39 +239,28 @@ export interface PreviousAccountReads {
 const READS: PreviousAccountReads = { resolveOxideIdentity, getOxideToken }
 
 export class PreviousAccountWatcher {
-  constructor(private readonly reads: PreviousAccountReads = READS) {}
+  constructor(
+    private readonly parts: PreviousAccountParts,
+    private readonly reads: PreviousAccountReads = READS,
+  ) {}
 
   private readonly store = memoryStore(NONE)
   /** What Settings → Account history shows. */
   readonly state = this.store.readonly
   private life?: Life
-  /** The streak at the last stop, so a lock doesn't undo the stop after three refusals. */
-  private kept?: Streak & { address: string }
-  private parts?: PreviousAccountParts
   /** The check running, joined by a second call; dropped when the session ends. */
   private checkRun?: Promise<void>
-  /** The move run, held until all its work settled, across a stop and the next session. */
+  /** The move run, held until all its work settled, across a new signer. */
   private running?: Promise<PreviousMoveOutcome>
-  /** The running move once its session ended: waited out, never joined or shown. */
+  /** The running move once its signer changed: waited out, never joined or shown. */
   private stale?: Promise<PreviousMoveOutcome>
   private abortRun?: AbortController
 
-  /** Serves the session whose parts these are. The answer lets go of it. */
-  serve(parts: PreviousAccountParts): () => void {
-    this.parts = parts
-    return () => {
-      if (this.parts === parts) this.parts = undefined
-      this.stop()
-    }
-  }
-
-  /** Lets go of the session: a running move stops before its next prompt. */
+  /** Ends with the session: a running move stops before its next prompt. */
   stop(): void {
     this.life = undefined
     this.checkRun = undefined
     this.endRun()
-    const { address, refusals, cap } = this.store.get()
-    if (address) this.kept = { address, refusals, cap }
     this.store.set(NONE)
   }
 
@@ -300,7 +291,7 @@ export class PreviousAccountWatcher {
     const previous = await life.found
     if (!previous) return true
     await this.registered(previous)
-    const history = await life.parts.pipeline?.historyFor(previous.address)
+    const history = await this.parts.pipeline?.historyFor(previous.address)
     return !!history?.completed
   }
 
@@ -326,7 +317,7 @@ export class PreviousAccountWatcher {
 
   /**
    * Moves what the previous account holds to the session's account, Main's token first. A move
-   * already running is joined, so a second call never starts another; one an earlier session
+   * already running is joined, so a second call never starts another; one an earlier signer
    * started is waited out, then this one starts. `signal` stops it before its next prompt. After a
    * spend refusal each chunk stays under the state's `cap`.
    */
@@ -386,23 +377,21 @@ export class PreviousAccountWatcher {
     const previous = await life.found
     if (!previous) return true
     const account = await this.registered(previous)
-    const claims = await life.parts.pipeline?.passFor(previous.address, (l2Token) =>
-      l2TokenService(life.parts.session.page, account, l2Token),
+    const claims = await this.parts.pipeline?.passFor(previous.address, (l2Token) =>
+      l2TokenService(this.parts.session.page, account, l2Token),
     )
     await this.read(life, previous, account)
     if (life === this.life) this.patch({ claimsIncomplete: !claims?.completed })
     return true
   }
 
-  /** The life of the session signed in on `wallet`; a new signer or session starts a new one. */
+  /** The life of the session signed in on `wallet`; a new signer or wallet starts a new one. */
   private async current(wallet: ObsidionWallet): Promise<Life> {
-    const parts = this.parts
-    if (!parts) throw new WalletError("invariant", "the previous-account watcher serves no session")
-    const signer = (await parts.session.auth.sessionKeys())?.authProvider
+    const signer = (await this.parts.session.auth.sessionKeys())?.authProvider
     const life = this.life
-    if (life?.wallet === wallet && life.signer === signer && life.parts === parts) return life
+    if (life?.wallet === wallet && life.signer === signer) return life
     if (life) this.endRun()
-    const next: Life = { wallet, signer, parts, found: Promise.resolve(undefined) }
+    const next: Life = { wallet, signer, found: Promise.resolve(undefined) }
     this.life = next
     // An earlier lifetime's run and count are not this one's, even at the same address.
     this.forecasts++
@@ -423,13 +412,13 @@ export class PreviousAccountWatcher {
 
   /** Clears the state and the saved address: the session's record names no previous account. */
   private async forget(life: Life): Promise<void> {
-    await life.parts.saved.save(undefined)
+    await this.parts.saved.save(undefined)
     if (life === this.life && this.state.get() !== NONE) this.store.set(NONE)
   }
 
   /** The previous account of the session's record. */
   private async find(life: Life): Promise<Previous | undefined> {
-    const { session } = life.parts
+    const { session } = this.parts
     const keys = await unlockedSessionKeys(session, life.wallet)
     if (!keys) {
       if (life === this.life && this.state.get() !== NONE) this.store.set(NONE)
@@ -456,14 +445,13 @@ export class PreviousAccountWatcher {
       address,
       signs: normalizePubkeyHex(keys.pubkeyHex) === root,
       dust: new Map(),
+      outcomes: chunkOutcomes(session.page, life.wallet),
     }
     const key = address.toString()
-    await life.parts.saved.save(key)
+    await this.parts.saved.save(key)
     if (life === this.life) {
       const state = this.state.get()
-      const same = state.address === key
-      const { refusals, cap }: Streak = same ? state : this.kept?.address === key ? this.kept : NONE
-      const { holdings, claimsIncomplete } = same ? state : NONE
+      const { holdings, claimsIncomplete, refusals, cap } = state.address === key ? state : NONE
       this.patch({ holdings, claimsIncomplete, address: key, signs: previous.signs, refusals, cap })
     }
     return previous
@@ -506,7 +494,7 @@ export class PreviousAccountWatcher {
         ])
         const value =
           token.kind === "savings"
-            ? await savingsValue(life.parts, token.l2Token, amount)
+            ? await savingsValue(this.parts, token.l2Token, amount)
             : undefined
         return {
           kind: token.kind,
@@ -529,20 +517,9 @@ export class PreviousAccountWatcher {
 
   /** Whether the holdings were read again within {@link REFRESH_WAIT_MS}. */
   private async refreshed(): Promise<boolean> {
-    const read = bestEffort(
-      "balance.unread",
-      this.refresh().then(() => true),
-    )
-    const pace = this.parts?.session.page.pace
-    if (!pace) return (await read) === true
-    const done = new AbortController()
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    const late = pace.wait(REFRESH_WAIT_MS, done.signal).then(() => undefined)
-    try {
-      return (await Promise.race([read, late])) === true
-    } finally {
-      done.abort()
-    }
+    const read = this.refresh().then(() => true)
+    const bounded = within(read, "previous account refresh", { ms: REFRESH_WAIT_MS })
+    return (await bestEffort("balance.unread", bounded)) === true
   }
 
   private async runMove(
@@ -591,7 +568,7 @@ export class PreviousAccountWatcher {
         // Counted once per hash, from what the chain says of it: a reverted or expired transfer
         // ends the wait and moves nothing.
         settled: (txHash, outcome) => {
-          if (!resolved(outcome) || counted.has(txHash)) return
+          if (counted.has(txHash)) return
           counted.add(txHash)
           if (!ours.has(txHash)) return publish({ ...run, earlier: false })
           const more = movedFunds(outcome) ? 1 : 0
@@ -601,16 +578,7 @@ export class PreviousAccountWatcher {
           })
         },
       }
-      const deps = await moveDeps(
-        this.reads,
-        life.parts,
-        previous,
-        account,
-        token,
-        cap,
-        signal,
-        watch,
-      )
+      const deps = await moveDeps(this.reads, this.parts, previous, account, token, cap, watch)
       const result = await movePreviousBalance(deps, signal)
       if (result.kind !== "done") return result
       publish({
@@ -641,7 +609,7 @@ export class PreviousAccountWatcher {
     const previous = await life?.found
     // The shape is read only while no spend of the account is in flight.
     if (!life || !previous || !previous.signs || this.running) return undefined
-    if (await life.parts.saved.move(previous.address.toString())) return undefined
+    if (await this.parts.saved.move(previous.address.toString())) return undefined
     const { holdings, cap } = this.state.get()
     const worth = (holdings ?? []).filter(({ amount, dust }) => !isDust(amount, dust))
     const tokens = (await tokensOf(previous)).filter(({ l2Token }) =>
@@ -739,7 +707,6 @@ async function moveDeps(
   account: ObsidionAccount,
   token: HeldToken,
   cap: bigint | undefined,
-  signal: AbortSignal,
   watch: MoveWatch,
 ): Promise<PreviousMoveDeps> {
   const { wallet, session } = previous
@@ -749,7 +716,6 @@ async function moveDeps(
     throw new WalletError("aborted", "a new session took over")
   const destination = keys.account.getAddress()
   const contractService = await session.contractService.ready()
-  const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
   return {
     saved,
@@ -785,10 +751,10 @@ async function moveDeps(
       session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
     // Asked only of a transfer already out, this run's or one an earlier run left in flight.
-    outcome: async (txHash, expiresAtMs) => {
+    settled: async (txHash, expiresAtMs, signal) => {
       watch.asked(txHash)
-      const outcome = await txOutcome(node, txHash, expiresAtMs)
-      watch.settled(txHash, outcome)
+      const outcome = await settledOutcome(previous.outcomes(txHash, expiresAtMs), signal)
+      if (outcome) watch.settled(txHash, outcome)
       return outcome
     },
     destinationOk: async () => {
@@ -799,10 +765,52 @@ async function moveDeps(
       named ??= namedOnL1(reads, previous, keys.secretKey, destination.toString())
       return named
     },
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    sleep: (ms) => page.pace.wait(ms, signal),
     now: () => page.now(),
   }
+}
+
+/** Where each chunk sent from the account stands, read again while a move waits on it. */
+function chunkOutcomes(
+  page: WatcherPage,
+  wallet: ObsidionWallet,
+): Query<[string, number], TxOutcome> {
+  const node = walletOutcomeNode(wallet)
+  return page.query<[string, number], TxOutcome>("previousMoveOutcome", {
+    load: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),
+    poll: PREVIOUS_MOVE_POLL_MS,
+    final: chunkSettled,
+  })
+}
+
+/**
+ * The chunk's outcome once it settled, polled while waited on. A stop reads it once more, so a
+ * transfer that settled as the move stopped still counts; undefined when it still hasn't.
+ */
+function settledOutcome(
+  entry: QueryEntry<TxOutcome>,
+  signal: AbortSignal,
+): Promise<TxOutcome | undefined> {
+  return new Promise((resolve, reject) => {
+    const finish = (settle: () => void) => {
+      off()
+      signal.removeEventListener("abort", stopped)
+      settle()
+    }
+    const end = (outcome: TxOutcome) =>
+      finish(() => resolve(chunkSettled(outcome) ? outcome : undefined))
+    const stopped = () => {
+      entry.refresh()
+      entry.read().then(end, (err: unknown) => finish(() => reject(err)))
+    }
+    const check = () => {
+      const state = entry.get()
+      if (state.status === "ready" && chunkSettled(state.value)) end(state.value)
+    }
+    const off = entry.subscribe(check)
+    if (signal.aborted) return stopped()
+    signal.addEventListener("abort", stopped)
+    check()
+  })
 }
 
 /** Whether the L1 user record of the MSK's bootstrap owner names `l2Address` on this rollup. */
