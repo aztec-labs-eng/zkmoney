@@ -45,9 +45,10 @@ export type * from "./protocol/stores"
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
- * the `deposits` Store.
+ * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
+ * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
  */
-export type ProtocolVersion = 7
+export type ProtocolVersion = 8
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

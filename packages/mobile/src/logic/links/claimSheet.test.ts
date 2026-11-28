@@ -1,0 +1,57 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { LinkClaim } from "@obsidion/mobile-engine/protocol"
+import type { EnginePayment } from "../payment/payment.ts"
+import { claimStep, type ClaimContext } from "./claimSheet.ts"
+
+const NOW = 1_000_000
+const OPEN: LinkClaim = {
+  id: "l1",
+  reading: false,
+  status: "unclaimed",
+  amount: { atomic: "25000000000000000000", symbol: "DAI", decimals: 18 },
+  senderTag: "leo",
+  opensAt: NOW - 1,
+  signedIn: true,
+}
+const context: ClaimContext = { payment: undefined, remembered: true, asking: false, now: NOW }
+const FAILURE = { code: "unknown" } as const
+const PROVING: EnginePayment = { kind: "claimPaylink", amount: "25", since: NOW, step: "proving" }
+
+test("places the paylink the page shows at the claim sheet's step", () => {
+  const cases: [LinkClaim | undefined, Partial<ClaimContext>, object][] = [
+    [undefined, {}, { kind: "reading" }],
+    [{ ...OPEN, reading: true }, {}, { kind: "reading" }],
+    [{ ...OPEN, refused: "emailLocked" }, {}, { kind: "refused", reason: "emailLocked" }],
+    [{ ...OPEN, status: "claimed" }, {}, { kind: "taken" }],
+    [{ ...OPEN, status: "expired" }, {}, { kind: "gone", reason: "expired" }],
+    [{ ...OPEN, status: "retired" }, {}, { kind: "gone", reason: "retired" }],
+    [{ ...OPEN, signedIn: false }, {}, { kind: "logIn" }],
+    [{ ...OPEN, signedIn: false }, { remembered: false }, { kind: "noAccount" }],
+    [{ ...OPEN, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
+    [OPEN, {}, { kind: "ready", windowUnread: false }],
+    [{ ...OPEN, opensAt: undefined, noteMissed: true }, {}, { kind: "ready", windowUnread: true }],
+    [{ ...OPEN, claim: { state: "running" } }, {}, { kind: "claiming", beat: "preparing" }],
+    [
+      { ...OPEN, claim: { state: "running" } },
+      { payment: PROVING },
+      { kind: "claiming", beat: "proving" },
+    ],
+    [{ ...OPEN, claim: { state: "claimed", txHash: "0x1" } }, {}, { kind: "received" }],
+    [
+      { ...OPEN, claim: { state: "failed", failure: FAILURE } },
+      {},
+      { kind: "failed", failure: FAILURE },
+    ],
+    [OPEN, { refusal: FAILURE }, { kind: "failed", failure: FAILURE }],
+    [OPEN, { refusal: { code: "aborted" } }, { kind: "ready", windowUnread: false }],
+    [
+      { ...OPEN, claim: { state: "failed", failure: FAILURE } },
+      { asking: true },
+      { kind: "claiming", beat: "preparing" },
+    ],
+  ]
+  for (const [view, over, step] of cases) {
+    assert.deepEqual(claimStep(view, { ...context, ...over }), step, JSON.stringify([view, over]))
+  }
+})
