@@ -26,7 +26,9 @@ class WalletEngineModule : Module() {
     private var host: EngineHost? = null
 
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
-    private val creating = setOf("createPasskey")
+    private val creating = setOf("createPasskey", "signUp")
+    /** The passkey a sign-up created whose account the page has not opened yet. */
+    private var signUpPasskey: ByteArray? = null
     /**
      * The page's requests that take a recorded passkey answer, or the key the phone kept, which a
      * release build refuses from JavaScript.
@@ -112,9 +114,17 @@ class WalletEngineModule : Module() {
         val host = started()
         if (method !in creating) throw EngineException("WalletEngineRefused", "$method creates no passkey.")
         val (reply, created) = host.creator.approving { host.request(method, params) }
+        // A sign-up that failed after its passkey tries again with that passkey, which the page
+        // doesn't create again.
+        val signingUp = method == "signUp"
+        val credential = created ?: if (signingUp) signUpPasskey else null
+        if (signingUp) signUpPasskey = if (accepted(reply)) null else credential
         // The page creates a passkey only while no account is signed in, and the account that
-        // follows opens with it.
-        if (accepted(reply) && created != null) host.signer.credential = created
+        // follows opens with it. A sign-up's account is the one the phone remembers.
+        if (accepted(reply) && credential != null) {
+          host.signer.credential = credential
+          if (signingUp) remember(reply, credential.base64url())
+        }
         reply
       }
     }
