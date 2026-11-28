@@ -1,6 +1,6 @@
-import type { ProtectionLevel } from "@obsidion/passkey-web"
-import { fmt } from "../../lib/fmt"
-import copy from "@obsidion/wallet-features/identity/protectionSentence.copy"
+import type { ProtectionLevel } from "./protectionLevel"
+import { fmt } from "../fmt"
+import copy from "./protectionSentence.copy"
 
 /**
  * What the level means for this account, in one sentence: Settings' Account protection card and the

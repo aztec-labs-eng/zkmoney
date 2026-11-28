@@ -466,7 +466,7 @@ Every backup passkey event is a consent-gated wallet usage event, on the `web` c
 | `provider` | the `passkey_ceremony` provider slugs | both |
 | `device_bound` | boolean: no other device can read the passkey; absent when its backup flag was not read | both |
 | `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
-| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
+| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential`, `same-manager` (saved in the password manager that holds the sign-up passkey) | refused adds |
 | `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
 | `windows_release` | `10` or `11`, from Client Hints; absent where the browser sends none, such as Firefox or any other OS | adds |
 | `choice` | where the passkey is saved: `phone`, `phone-or-key`, `key`, `1password`, `proton`, `computer`, or `none` without a picker | adds |
@@ -476,6 +476,7 @@ Every backup passkey event is a consent-gated wallet usage event, on the `web` c
 Caveats:
 
 - **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
+- **On an add, `choice = computer` is the picker's password manager option**: whichever manager answers on this computer, unless 1Password's extension answers the page, which reads `1password`.
 - **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
 - **A sign-in on /enter reports from the moment the backup's envelope opens.** A prompt closed before that sends nothing, since nothing yet says a backup answered; unlock knows its key up front and reports the prompt too. A key that opens an account other than the tag's is `refused`.
 - **`windows_release` is the release only.** Client Hints' Windows `platformVersion` is 13 or more on Windows 11; the build number and the raw version never leave the browser.
@@ -490,16 +491,17 @@ The funnel's fifteen events follow an account from the add to the account protec
 | Event | Props | Sent on |
 | --- | --- | --- |
 | `backup_sheet_opened` | `from` (`home_card`, `settings_row`, `activity`; older builds also `settings_card`), `screen` (`keys`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `approve`, `adding`, `finish`, `done`, `recovery`, `failed`, `unreadable`) | The Passkeys sheet opened, on its first screen |
-| `backup_add_tapped` | `entry` (`ready`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `unreadable`); on a blocked entry `block` (`first_passkey`, `registered`, `route`, `savings`, `withdrawal`, `link`, `upgrade`, `migration`, `balance`, `pieces`, `synced`, `uses`) and `blocks` (`1`, `2`, `3+`); on `ready` `links` (`0`, `1`, `2+`), the open payment links | Add tapped |
+| `backup_add_tapped` | none | A1's Add tapped, every tap, the sheet closed while it loads included |
+| `backup_add_checked` | `entry` (`ready`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `unreadable`); on a blocked entry `block` (`first_passkey`, `registered`, `route`, `savings`, `withdrawal`, `link`, `upgrade`, `migration`, `balance`, `pieces`, `synced`, `uses`) and `blocks` (`1`, `2`, `3+`); on `ready` `links` (`0`, `1`, `2+`), the open paylinks | What an Add tap found, at most once per tap: `ready` as Before you start's Continue is tapped, any other entry as the sheet that holds the add opens (`unreadable` also covers a failed time read). A tap that leaves Before you start without Continue sends none |
 | `backup_intro_answered` | `action` (`continue`, `back`), `picker` (boolean), `eta` (`<5m`, `<15m`, `<30m`, `>=30m`: the most the add takes from paying; absent until read) | The intro answered |
 | `backup_place_chosen` | `choice` and `default` (`phone`, `phone-or-key`, `key`, `1password`, `proton`, `computer`: the pick, and the option the picker opened on), `options` (how many were offered), `windows10_warning` (boolean) | A place picked |
 | `backup_pay_submitted` | `speed` (`standard`, `faster`), `faster` (`offered`, `blocked`, `none`), `amount_bucket` (the fee in USD, in the send ranges), `approvals` (`1`, `2-3`, `4+`: the prompts paying takes, one per four intents it signs, the burn's and the moves' it authorizes ahead) | The payment sent |
 | `backup_rotation_phase` | `phase` (`signed`, `published`, `funded`, `swept`, `installed`, `rerooted`, `moved`, `done`, `conflict`, `recovered`, `attention`), `attention` (`stranded`, `route`, `corrupt`, `move`, with `phase = attention`), `since_start_ms` (since the attempt's creation) and `prev_phase_ms` (since the phase before it on the path, through any attention between them), both only on the phase the record stands at, and `prev_phase_ms` only when a page saw the phase before it | Each phase reached, once per attempt |
 | `backup_step_failed` | `step` (`add`, `approve`, `fund`, `move`, `cancel`, `recover`, `finish`), `kind` (`declined`, `refused`, `credential-too-long`, `changed`, `first-passkey`, `route-not-live`, `route`, `corrupt`, `funding-open`, `not-cancellable`, `deposit-read`, `unknown`), `charged` (`nothing`, `funding`: whether the attempt had taken the funding), `leftover` (boolean: a passkey saved on the device that the account never lists), `phase` | A step failed |
 | `backup_cancelled` | `phase`, `from` (`cancel`, `failure_sheet`, `check_passkeys`), `charged` | An attempt cancelled |
-| `backup_failure_answered` | `sheet` (`closed`, `refused`, `changed`, `failed`, `fees`, `damaged`, `mismatch`), `control` (`retry`, `phone`, `back`, `cancel`, `keys`, `check`, `report`) | A failure sheet's control tapped |
+| `backup_failure_answered` | `sheet` (`closed`, `refused`, `changed`, `failed`, `fees`, `damaged`, `mismatch`), `control` (`retry`, `phone`, `back`, `cancel`, `keys`, `check`, `report`, `close`) | A failure sheet's control tapped |
 | `backup_leave_prompted` | `kind` (`leave`, `cancel`), `answer` (`stay`, `confirm`), `phase` | A leave or cancel prompt answered |
-| `backup_block_action` | `block` (as on `backup_add_tapped`), `action` (`deposit`, `activity`, `savings`, `migration`, `sign_out`) | A blocked screen's way out tapped |
+| `backup_block_action` | `block` (as on `backup_add_checked`), `action` (`deposit`, `activity`, `savings`, `migration`, `sign_out`) | A blocked screen's way out tapped |
 | `backup_delayed` | `delay` (`route`, `uses`, `late`), `phase` | A paid add held by the route, by the sponsor's uses, or past its time |
 | `backup_recovery` | `state` (`held`, `sent`, `recovered`, `empty`), `extra` (boolean: the funding arrived after the backup was added) | The funding held at an attempt's deposit address |
 | `account_history_checked` | `result` (`empty`, `found`, `unclaimed`, `incomplete`), `holdings` (`main`, `savings`, `both`, on `found` only) | A check of the account's earlier address for funds |
@@ -511,13 +513,13 @@ The seeded Backup passkey dashboard reads them. Its funnels follow one device, s
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Backup sheet to protected | Funnel, 30-day window: the Passkeys sheet opening on its keys screen (`screen = keys`), Add tapped (`entry = ready`), passkey added (`outcome = succeeded`), paid, done (`phase = done`) | `backup_sheet_opened`, `backup_add_tapped`, `backup_passkey_add`, `backup_pay_submitted`, `backup_rotation_phase` |
-| Backup add, step by step | Funnel, 14-day window, breakdown `choice` taken from the passkey-added step: Add tapped (`entry = ready`), intro passed (`action = continue`), passkey added, `signed`, paid, `funded`, `rerooted`, `done` | `backup_add_tapped`, `backup_intro_answered`, `backup_passkey_add`, `backup_rotation_phase`, `backup_pay_submitted` |
-| Backup unblocking | Funnel, 7-day window, breakdown `block`: Add tapped on `blocked` or `low_balance`, a way out taken, Add tapped on `ready`, passkey added | `backup_add_tapped`, `backup_block_action`, `backup_passkey_add` |
+| Backup sheet to protected | Funnel, 30-day window: the Passkeys sheet opening on its keys screen (`screen = keys`), Add tapped, Add found ready (`entry = ready`), passkey added (`outcome = succeeded`), paid, done (`phase = done`) | `backup_sheet_opened`, `backup_add_tapped`, `backup_add_checked`, `backup_passkey_add`, `backup_pay_submitted`, `backup_rotation_phase` |
+| Backup add, step by step | Funnel, 14-day window, breakdown `choice` taken from the passkey-added step: Add found ready (`entry = ready`), intro passed (`action = continue`), passkey added, `signed`, paid, `funded`, `rerooted`, `done` | `backup_add_checked`, `backup_intro_answered`, `backup_passkey_add`, `backup_rotation_phase`, `backup_pay_submitted` |
+| Backup unblocking | Funnel, 7-day window, breakdown `block`: an add found `blocked` or `low_balance`, a way out taken, an add found `ready`, passkey added | `backup_add_checked`, `backup_block_action`, `backup_passkey_add` |
 | Where backups are saved | Trends, breakdown `choice` and `default` | `backup_place_chosen` |
 | Backup add outcome by place | HogQL, a bar per `choice` stacked to 100% by `outcome`; adds without `choice` are left out | `backup_passkey_add` |
 | Backup speed | Trends, breakdown `speed` and `faster` | `backup_pay_submitted` |
-| Backup entry blocks | Trends, breakdown `entry` and `block` | `backup_add_tapped` |
+| Backup entry blocks | Trends, breakdown `entry` and `block`: what each Add tap found | `backup_add_checked` |
 | Backup failures | Trends, breakdown `step`, `kind` and `control` | `backup_step_failed`, `backup_failure_answered` |
 | Backup abandonment | Trends, breakdown `kind`, `answer` and `phase` | `backup_leave_prompted`, `backup_cancelled` |
 | Backup approval prompts | HogQL, daily wallet `approve_tx` results with `flow = backup`, stacked by `outcome` | `passkey_ceremony` |

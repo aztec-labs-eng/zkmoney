@@ -2,6 +2,7 @@
 /** The bell's sources: loaded only once every record they list is read, the backup adds included. */
 import { describe, expect, it } from "vitest"
 import {
+  deriveNotifications,
   memoryStore,
   type FeedBase,
   type Milestones,
@@ -14,10 +15,15 @@ const EARLIER = `0x${"aa".repeat(32)}`
 const MOVING: PreviousMove = { address: EARLIER, state: "moving" }
 const read = <T>(records: T[]) => ({ records, loaded: true, failed: false })
 
-async function sourcesOf(rotations: FeedBase["rotations"], previousMove: PreviousMove | "unread") {
+async function sourcesOf(
+  rotations: FeedBase["rotations"],
+  previousMove: PreviousMove | "unread",
+  rotationsFailed = false,
+) {
   const feed = {
     oldVersionWithdrawals: [],
     rotations,
+    rotationsFailed,
     deposits: read([]),
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },
@@ -63,5 +69,13 @@ describe("the bell's sources", () => {
     expect(sources.loaded).toBe(false)
     expect(sources.rotations).toEqual(rotations)
     expect(sources.previousMove).toEqual(move === "unread" ? undefined : move)
+  })
+
+  it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {
+    const sources = await sourcesOf("unread", MOVING, true)
+    expect(sources.loaded).toBe(true)
+    expect(sources.rotations).toBe("unread")
+    const entries = deriveNotifications(sources, new Map(), Date.now())
+    expect(entries.filter((entry) => entry.about.kind === "backupAdd")).toEqual([])
   })
 })

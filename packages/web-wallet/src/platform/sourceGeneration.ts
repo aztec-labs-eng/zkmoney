@@ -8,7 +8,9 @@ import { aztecMajorOf, type NodeGenerations } from "@obsidion/front-core"
 import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./barretenberg"
-import { rootSigner, type RootSignerAuth } from "./rootSigner"
+import type { SourceChainKeys } from "@obsidion/front-core"
+import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
+import { SESSION_ERRORS } from "./auth/sessionErrors"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */
 const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.js" }
@@ -84,9 +86,9 @@ export function withSourceSigner<T>(
 /** The identity's keys on an older network, in the plain form a source generation takes. */
 export async function sourceAccountKeys(
   account: ObsidionAccount,
-  auth: RootSignerAuth,
+  auth: SourceChainKeys,
 ): Promise<SourceAccountKeys> {
-  const { secretKey, root, provider } = await rootSigner(account, auth)
+  const { secretKey, root, provider } = await rootSigner(account, auth, SESSION_ERRORS)
   if (!(provider instanceof WebAuthnAlphaAuthProvider))
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("The old network is read with the account's passkey")
@@ -112,7 +114,7 @@ export async function openSourceGenerationSession(
   page: SourcePage,
   nodeUrl: string,
   account: ObsidionAccount,
-  auth: RootSignerAuth,
+  auth: SourceChainKeys,
   load = loadSourceGeneration,
 ): Promise<SourceGenerationSession> {
   const keys = await sourceAccountKeys(account, auth)

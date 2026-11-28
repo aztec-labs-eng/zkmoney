@@ -107,6 +107,7 @@ export type AnalyticsEvent =
   // saved attempt, so a step reached with the sheet closed still reports.
   | "backup_sheet_opened"
   | "backup_add_tapped"
+  | "backup_add_checked"
   | "backup_intro_answered"
   | "backup_place_chosen"
   | "backup_pay_submitted"

@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** The Passkeys sheet's backup options, from the page's own reads of its browser. */
-import { KEPT_PASSKEY_API_KEY } from "@obsidion/passkey-web"
+import { ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
+import { KEPT_PASSKEY_API_KEY, providerNameFor } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { backupAddSheetOptions } from "../../../src/platform/auth/backupAddOptions"
 import { nativeCreate, onePasswordCreate } from "../../support/passkeyExtensionStubs"
@@ -32,14 +33,14 @@ describe("backupAddSheetOptions", () => {
 
   it("lists another password manager last, carrying the sign-up passkey's manager", () => {
     browser(MAC_CHROME_UA)
-    const manager = "iCloud Keychain"
-    const { options, selected, signUpManager } = backupAddSheetOptions({
+    const { options, selected, signUpManager, signUpProvider } = backupAddSheetOptions({
       reach: "unknown",
-      signUpManager: manager,
+      signUpAaguid: ONEPASSWORD_AAGUID,
     })
     expect(selected).toBe("phone")
     expect(options.at(-1)?.id).toBe("computer")
-    expect(signUpManager).toBe(manager)
+    expect(signUpManager).toBe(providerNameFor(ONEPASSWORD_AAGUID))
+    expect(signUpProvider).toBe("1password")
   })
 
   it("merges phone and key where the browser ignores hints, as every browser on Windows does", () => {

@@ -1,6 +1,5 @@
 // @vitest-environment node
 /** The error table: each failure's kind, where it shows, and what it had charged. */
-import { WalletError } from "@obsidion/core/errors"
 import {
   RootPasskeyRequiredError,
   RotationFlowError,
@@ -57,8 +56,6 @@ describe("backupFailure", () => {
       ],
       [new BackupSetConflictError("nonce", [], []), "changed"],
       [new RootPasskeyRequiredError(), "first-passkey"],
-      [new WalletError("backupPasskey.firstPasskeyRequired"), "first-passkey"],
-      [new WalletError("backupPasskey.upgradeUnfinished"), "upgrade"],
       [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
       [new RotationFlowError("funding-open", "open"), "funding-open"],
       [new RotationFlowError("not-cancellable", "landed"), "not-cancellable"],
