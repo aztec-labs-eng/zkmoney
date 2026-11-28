@@ -1,5 +1,6 @@
 import { deriveBootstrapKey, stageTicketSignupAccount, WalletError } from "@obsidion/front-core"
-import { BackupPasskeyRefusedError, recordProtection } from "@obsidion/passkey-web"
+import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
 import { predictAccountAddressLocally } from "@obsidion/sdk"
 import { sealBackup } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { passkeySetRecords } from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"

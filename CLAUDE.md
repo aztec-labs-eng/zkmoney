@@ -85,7 +85,10 @@ forms. The wallet's rendered copy is already US; the docs were the drift. ("canc
 l's is the one accepted exception, because the codebase's identifiers and analytics event names
 are built on it.)
 
-**User-facing copy follows the zk.money Content System.** Its word list wins over any older rule in this repo: copy says "money", never "funds", and "paylink", never "payment link", so buttons, sheet titles and status copy read "Add money", "Moving your money" and "1 paylink". The US spelling rule above still holds, and "cancelled" stays its one accepted exception.
+**"Funds", not "money", for anything the product acts on.** Buttons, sheet titles and status copy
+say "Deposit funds", "Request funds", "Send or request funds". "Money" is reserved for the brand
+`zk.money` and for marketing voice, where it is the warmer word — the marketing site's "Your money,
+private by default" is deliberate and stays.
 
 Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the
 editor handles soft-wrap. Preserve that style on edits.

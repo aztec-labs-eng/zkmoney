@@ -1,9 +1,5 @@
 import { useId } from "react"
-import {
-  BACKUP_ADD_SHEET_COPY,
-  windowsHelloBackupWarning,
-  type BackupAddOption,
-} from "@obsidion/passkey-web"
+import { BACKUP_ADD_SHEET_COPY, windowsHelloBackupWarning } from "@obsidion/passkey-web"
 import { ChoiceCard, SheetLink, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { PASSKEYS_DOCS_URL } from "../../../../lib/links"
@@ -16,35 +12,21 @@ import styles from "./PlaceScreen.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY
 
-/** In an option's card, if it has any: the managers on the help page, and what a key keeps. */
-function optionHelp({ managersLink, keyWarning }: BackupAddOption) {
-  if (!managersLink && !keyWarning) return null
-  return (
-    <>
-      {managersLink && (
-        <SheetLink
-          label={managersLink.label}
-          href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`}
-        />
-      )}
-      {keyWarning && <KeyWarningLine warning={keyWarning} testId="backup-add-key-warning" link />}
-    </>
-  )
-}
-
 /** A3: where the backup lives, another device first, and the button that creates it there. */
 export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
   const { place, device, busy } = screen
-  const { signUpManager: manager } = place
+  const { signUpManager: manager, signUpProvider } = place
   const group = useId()
   const { telemetry } = useSession().page.platform
   const option = place.options.find((o) => o.id === place.selected)
+  // The option that names the help page's managers; its link sits under all the options.
+  const managersLink = place.options.find((o) => o.managersLink)?.managersLink
   // Windows Hello on Windows 10 gives no key, so this computer can't hold the backup there.
   const windows10 = option?.id === "computer" && device && windowsHelloBackupWarning(device)
   const advice = [...(option?.advice ?? []), ...(windows10 ? [windows10] : [])]
   const managerLine = !manager
     ? picker.manager.unnamed
-    : manager === "1Password"
+    : signUpProvider === "1password"
     ? fmt(picker.manager.notNamed, { manager })
     : fmt(picker.manager.named, { manager })
   return (
@@ -79,16 +61,30 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
             description={o.description ?? managerLine}
             {...(o.badge && { badge: picker[o.badge] })}
             disabled={busy}
-          >
-            {optionHelp(o)}
-          </ChoiceCard>
+          />
         ))}
       </div>
-      {advice.length > 0 && (
-        <div className="ww-phone-steps__advice" data-testid="backup-add-advice">
-          {advice.map((text) => (
-            <StepsNote key={text}>{text}</StepsNote>
-          ))}
+      {managersLink && (
+        <SheetLink
+          label={managersLink.label}
+          href={`${PASSKEYS_DOCS_URL}#${managersLink.anchor}`}
+        />
+      )}
+      {(advice.length > 0 || option?.keyWarning) && (
+        <div className="ww-phone-steps__advice">
+          {/* The key warning sits outside, so opening its tip is not read as new advice. */}
+          <div
+            className="ww-phone-steps__advice"
+            aria-live="polite"
+            data-testid="backup-add-advice"
+          >
+            {advice.map((text) => (
+              <StepsNote key={text}>{text}</StepsNote>
+            ))}
+          </div>
+          {option?.keyWarning && (
+            <KeyWarningLine warning={option.keyWarning} testId="backup-add-key-warning" />
+          )}
         </div>
       )}
     </SheetShell>

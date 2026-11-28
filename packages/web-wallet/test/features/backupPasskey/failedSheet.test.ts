@@ -73,6 +73,8 @@ describe("failedSheet", () => {
       primary: "back",
       secondary: "close",
     })
+    // With no picker under it, the only way on leaves the flow.
+    expect(sheet(same)).toEqual({ kind: "refused", secondary: "close" })
   })
 
   it("offers no retry for a credential id the account cannot store, only dropping the attempt", () => {

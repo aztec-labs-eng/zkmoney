@@ -178,7 +178,7 @@ export function notificationSources(
         feed.withdrawals.hydrated &&
         feed.bridgeIns.hydrated &&
         feed.upgrades.loaded &&
-        feed.rotations !== "unread" &&
+        (feed.rotations !== "unread" || feed.rotationsFailed === true) &&
         previousMove !== "unread" &&
         registrations.loaded &&
         !registrations.failed &&

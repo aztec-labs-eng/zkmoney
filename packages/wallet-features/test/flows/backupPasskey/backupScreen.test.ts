@@ -1,5 +1,8 @@
 // @vitest-environment node
-/** Which screen each saved rotation, driver answer, entry read and failure picks, and its props. */
+/**
+ * Which screen each saved rotation, driver answer, entry read and failure picks, and its props;
+ * the Passkeys sheet's key list; and its screen for an add the wallet refused before any prompt.
+ */
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -11,12 +14,11 @@ import {
   type BackupRotationRecord,
   type ResumeAnswer,
   type FasterWithdrawal,
-} from "@obsidion/front-core"
-import { providerNameFor, type BackupAddOptions, type UserAgentInfo } from "@obsidion/passkey-web"
+} from "@obsidion/front-core/headless"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import type { BackupStep } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
+import type { BackupStep } from "../../../src/flows/backupPasskey/backupFailure"
+import type { EntryFacts } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
 import {
   pendingRecord,
   promptsLine,
@@ -24,25 +26,28 @@ import {
   selectAddBadge,
   selectBackupScreen,
   selectSheetClose,
+  timeShows,
   type BackupScreen,
   type BackupScreenInput,
   type EntryInput,
   type KeysRead,
   type MoveTokens,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+} from "../../../src/flows/backupPasskey/backupScreen"
+import type { BackupAddOptions, BackupDevice } from "../../../src/flows/identity/backupPasskeyTerms"
 import {
+  BACKUP_PASSKEY,
+  BITWARDEN,
+  ClosedPrompt,
   createdRecord,
   PLAN,
   sent,
   signedRecord,
   SIPA,
   word,
-  BACKUP_PASSKEY,
-} from "../../support/backupAdd"
+} from "../../fixtures/backupAdd"
 
 const DAI = 10n ** 18n
 const MIN = 60_000
-const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
 const PROVIDER = "iCloud Keychain"
 const KEYS: KeysRead = {
   keys: [{ pubkeyHex: "aa", role: "sign-up", signsHere: true, provider: PROVIDER }],
@@ -74,17 +79,14 @@ const FACTS: EntryFacts = {
   historicBalance: false,
   upgradeUnfinished: false,
 }
-const DEVICE: UserAgentInfo = {
+const DEVICE: BackupDevice = {
   osFamily: "macos",
   osVersionReported: "15",
   browserFamily: "chrome",
   browserVersionReported: "140",
 }
 const PLACE: BackupAddOptions = {
-  options: [
-    { id: "phone", label: "phone", description: "", advice: [] },
-    { id: "key", label: "key", description: "", advice: [] },
-  ],
+  options: [{ id: "phone" }, { id: "key" }],
   selected: "phone",
 }
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
@@ -122,7 +124,7 @@ const tapped = (error: unknown, step: BackupStep, record?: BackupRotationRecord)
   ...(record && { attemptId: record.attemptId }),
 })
 
-const declined = () => new DOMException("closed", "NotAllowedError")
+const declined = () => new ClosedPrompt("closed")
 const landing = sent()
 /** The release read for a funding: 2 min to land, a 10 min release, 3 min with a tip. */
 const RELEASE: BackupAddRelease = {
@@ -302,8 +304,10 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(at(createdRecord(), null)).not.toHaveProperty("paid")
     const key = createdRecord({ backup: { ...createdRecord().backup, securityKey: true } })
     expect(at(key, null)).toMatchObject({ savedIn: { securityKey: true } })
-    const manager = createdRecord({ backup: { ...createdRecord().backup, prfAaguid: BITWARDEN } })
-    expect(at(manager, null)).toMatchObject({ savedIn: { manager: providerNameFor(BITWARDEN) } })
+    const manager = createdRecord({
+      backup: { ...createdRecord().backup, prfAaguid: BITWARDEN.aaguid },
+    })
+    expect(at(manager, null)).toMatchObject({ savedIn: { manager: BITWARDEN.name } })
     expect(at(signedRecord({ phase: "funded", ...landing }))).toMatchObject({
       paid: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
     })
@@ -685,7 +689,7 @@ describe("selectSheetClose", () => {
       "finish",
       "asks",
     ],
-    [signedRecord({ phase: "done" }), {}, "done", "closes"],
+    [signedRecord({ phase: "done" }), {}, "done", "finishes"],
     [signedRecord({ phase: "conflict" }), {}, "failed", "closes"],
     [parked("route", { suspended: "signed" }), {}, "failed", "closes"],
     [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", "closes"],
@@ -693,7 +697,7 @@ describe("selectSheetClose", () => {
       signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
       {},
       "recovery",
-      "closes",
+      "finishes",
     ],
   ]
 
@@ -906,29 +910,43 @@ describe("selectBackupScreen, the add", () => {
   })
 
   it("walks the start screens, a phone going from A2 straight to the add", () => {
-    expect(select({ entry: entry(), start: "intro" })).toEqual({
+    expect(select({ entry: entry(), start: "intro", release: RELEASE })).toEqual({
       id: "intro",
       links: 1,
+      eta: 120 + 600 + TAIL,
       picker: false,
       device: DEVICE,
       busy: false,
     })
-    expect(select({ entry: entry(), start: "place" })).toMatchObject({ id: "intro" })
-    expect(select({ laptop: true, entry: entry({ place: PLACE }), start: "intro" })).toMatchObject({
+    expect(select({ entry: entry(), start: "place", release: RELEASE })).toMatchObject({
       id: "intro",
-      picker: true,
     })
+    expect(
+      select({ laptop: true, entry: entry({ place: PLACE }), start: "intro", release: RELEASE }),
+    ).toMatchObject({ id: "intro", picker: true })
   })
 
-  it("quotes the add's cost and time on A1 and A2 at the speed the pay step opens on", () => {
+  it("reads the add's time only once Add is tapped", () => {
+    const input = { addable: true, keys: { keys: [], count: 1 }, saved: null }
+    expect(timeShows(input)).toBe(false)
+    expect(timeShows({ ...input, start: "intro" })).toBe(true)
+  })
+
+  it("quotes the add's cost and time on A2 at the speed the pay step opens on, and not on A1", () => {
     const quote = { total: (6n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 10n }
     const funding = { sent: 2n * DAI, credited: (14n * DAI) / 10n }
     const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
       select({ entry: entry({ facts: { ...FACTS, quote, ...facts } }), start: "intro", ...over })
     const cost = { funding, fixed: quote.fixed }
-    expect(intro()).toMatchObject({ id: "intro", cost })
-    expect(intro()).not.toHaveProperty("eta")
-    expect(intro({ release: RELEASE })).toMatchObject({ eta: 120 + 600 + TAIL })
+    // A2 opens on its figures: Add stays busy while the time or the offer is out.
+    expect(intro()).toMatchObject({ id: "keys", starting: true })
+    expect(intro({ release: RELEASE, offerLoading: true })).toMatchObject({
+      id: "keys",
+      starting: true,
+    })
+    expect(intro({ release: RELEASE })).toMatchObject({ id: "intro", cost, eta: 120 + 600 + TAIL })
+    // A time read that failed takes the add's own read failure.
+    expect(intro({ releaseFailed: true })).toEqual({ id: "unreadable", read: "entry" })
     // Faster where the offer's tip is worth it, its tip in the cost.
     const tip = DAI / 10n
     const offer: FasterWithdrawal = {
@@ -942,11 +960,11 @@ describe("selectBackupScreen, the add", () => {
       eta: 120 + 180 + TAIL,
       cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
     })
-    expect(intro({ release: RELEASE, offer, start: undefined })).toMatchObject({
-      id: "keys",
-      eta: 120 + 180 + TAIL,
-      cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
-    })
+    const keys = intro({ release: RELEASE, offer, start: undefined })
+    expect(keys).toMatchObject({ id: "keys" })
+    expect(keys).not.toHaveProperty("eta")
+    expect(keys).not.toHaveProperty("cost")
+    expect(keys).not.toHaveProperty("starting")
     const standard = { eta: 120 + 600 + TAIL, cost }
     expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
       standard,
@@ -988,13 +1006,29 @@ describe("selectBackupScreen, the add", () => {
     expect(open).toMatchObject({ id: "failed", failure: { kind: "funding-open" } })
     expect(select({ entry: entry(), cancelled: true })).toMatchObject({ cancelled: true })
   })
+})
 
-  it("shows the entry's upgrade row for an add refused on an unfinished upgrade", () => {
-    const facts = { ...FACTS, upgradeUnfinished: true }
-    const refused = tapped(new WalletError("backupPasskey.upgradeUnfinished"), "add")
-    expect(select({ entry: entry({ facts }), start: "intro", failure: refused })).toEqual({
+describe("an add refused on an unfinished upgrade", () => {
+  it("shows the entry's upgrade row", () => {
+    const screen = select({
+      keys: { keys: [{ pubkeyHex: "aa", role: "sign-up", signsHere: true }], count: 1 },
+      entry: entry({ facts: { ...FACTS, upgradeUnfinished: true } }),
+      start: "intro",
+      failure: { error: new WalletError("backupPasskey.upgradeUnfinished"), step: "add" },
+    })
+    expect(screen).toEqual({
       id: "blocked",
       blocks: expect.arrayContaining([{ id: "upgrade", done: false, action: "migration" }]),
     })
+  })
+})
+
+describe("the key list", () => {
+  it("counts every key the chain lists, a row that did not decode included", () => {
+    const keys: KeysRead = {
+      keys: [{ pubkeyHex: "aa", role: "sign-up", signsHere: true }],
+      count: 2,
+    }
+    expect(select({ keys })).toMatchObject({ id: "keys", count: 2 })
   })
 })

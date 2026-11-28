@@ -6,6 +6,7 @@ import {
   SIGN_UP_SHEET_COPY,
 } from "../refusals/refusalCopy.js"
 import type { OsFamily } from "../browser/userAgentInfo.js"
+import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
 
 /** Where the user says the backup passkey will live. */
 export type BackupAddChoice = "1password" | "proton" | "computer" | "phone" | "phone-or-key" | "key"
@@ -39,6 +40,8 @@ export type BackupAddOptionsInput = {
   os: OsFamily
   /** The sign-up passkey's manager, where this browser recorded it: the backup belongs elsewhere. */
   signUpManager?: string
+  /** That manager's provider (`providerSlugFor`), beside its name. */
+  signUpProvider?: PasskeyProvider
 }
 
 export type BackupAddOptions = {
@@ -46,6 +49,8 @@ export type BackupAddOptions = {
   selected: BackupAddChoice
   /** Where the sign-up passkey lives, where this browser recorded it: the lead names it. */
   signUpManager?: string
+  /** That manager's provider, which the view branches on instead of its name. */
+  signUpProvider?: PasskeyProvider
 }
 
 const lines = (...xs: (string | false | undefined)[]): string[] =>
@@ -58,7 +63,7 @@ const lines = (...xs: (string | false | undefined)[]): string[] =>
  * the extension answers it.
  */
 export function backupAddOptionsFor(input: BackupAddOptionsInput): BackupAddOptions {
-  const { reach, extension, protonKept, ignoresHints, os, signUpManager } = input
+  const { reach, extension, protonKept, ignoresHints, os, signUpManager, signUpProvider } = input
   const copy = SIGN_UP_SHEET_COPY
   const own = BACKUP_ADD_SHEET_COPY
   const script = extension !== "none"
@@ -113,5 +118,6 @@ export function backupAddOptionsFor(input: BackupAddOptionsInput): BackupAddOpti
     options,
     selected: phone ?? "key",
     ...(signUpManager && { signUpManager }),
+    ...(signUpProvider && { signUpProvider }),
   }
 }

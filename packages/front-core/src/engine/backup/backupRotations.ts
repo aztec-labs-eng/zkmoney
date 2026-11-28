@@ -468,11 +468,9 @@ export interface BackupRotationRecord {
     rebound?: boolean
     receiveCode?: boolean
     /**
-     * What the one-key account held per move token: read just before the switch, and read again
-     * while a paylink refund holds the first run, since a refund that lands pays the one-key
-     * account. A token whose read fails keeps its earlier figure. Home counts it until the first
-     * run names what is left to move: the session then runs on the two-key account, whose balance
-     * leaves it out.
+     * What the one-key account held per move token, read just before the switch. Home counts it
+     * until its live read of the one-key account lands, and that until the first run names what is
+     * left to move: the session then runs on the two-key account, whose balance leaves it out.
      */
     oneKeyBalances?: TokenAmount[]
   }
@@ -761,6 +759,14 @@ export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome 
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
 
+/** Whether the add's pay is sent and may still land: a funding with its hash out that may land. */
+export const rotationLanding = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
+
+/** Whether the add's pay is still being made: a funding that may land, its prompt or proof out. */
+export const rotationPaying = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash === undefined && fundingLanding(f))
+
 /**
  * The add's row on its four-step tracker at `phase`: 2 approves and pays, 3 waits on the network
  * once a sent funding may land, 4 moves the funds. An attention state stays on the step it stopped.
@@ -774,7 +780,7 @@ export function rotationStep(
     case "signed":
       return 2
     case "published":
-      return record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f)) ? 3 : 2
+      return rotationLanding(record) ? 3 : 2
     case "funded":
     case "swept":
     case "installed":
@@ -948,36 +954,64 @@ const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean 
   (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
   (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
 
+/** The add moving into the two-key account at `address`, a move paused for the user's retry included. */
+const movingInto = (records: readonly BackupRotationRecord[], address: string) =>
+  records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === address.toLowerCase() &&
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+
+/**
+ * The one-key account whose balance Home counts for the two-key account at `address`: an add's,
+ * until it plans its first run. Undefined when none is to be read.
+ */
+export function oneKeyToRead(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+): string | undefined {
+  const record = address ? movingInto(records, address) : undefined
+  return record?.move?.runs.length ? undefined : record?.rotation?.builtOver.l2Address
+}
+
 /**
  * What a backup passkey add still has to move into the two-key account at `address` in `token`,
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
  * planned only once the one before is checkpointed, so only the latest counts. Before the first,
- * `reroot.oneKeyBalances` counts.
+ * `reroot.oneKeyBalances` counts, with `oneKey`, the live read of the account
+ * {@link oneKeyToRead} names, over it by {@link withReadBalances}.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
   address: string | undefined,
   token: string | null | undefined,
   anchor: number | undefined,
+  oneKey?: readonly TokenAmount[],
 ): bigint {
   if (!address || !token) return 0n
-  const key = address.toLowerCase()
   const unit = token.toLowerCase()
-  const record = records.find(
-    (r) =>
-      r.plan?.address.toLowerCase() === key &&
-      // A move paused for the user's retry still owes its balance.
-      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
-  )
+  const record = movingInto(records, address)
   const run = record?.move?.runs.at(-1)
   const owed = run
     ? run.chunks.filter((c) => !chunkHeld(c, anchor))
-    : record?.reroot?.oneKeyBalances ?? []
+    : withReadBalances(record?.reroot?.oneKeyBalances ?? [], oneKey ?? [])
   return owed
     .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)
 }
+
+/**
+ * `read` over `saved`, token by token: a token read takes its read figure, a zero included, and
+ * one whose read failed keeps its saved figure.
+ */
+export const withReadBalances = (
+  saved: readonly TokenAmount[],
+  read: readonly TokenAmount[],
+): TokenAmount[] => [
+  ...saved.filter((b) => !read.some((r) => r.token.toLowerCase() === b.token.toLowerCase())),
+  ...read,
+]
 
 /**
  * {@link balanceMoving} once the records have loaded, for callers outside React that defer while it

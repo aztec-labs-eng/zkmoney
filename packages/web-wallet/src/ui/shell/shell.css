@@ -5546,13 +5546,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__tiprow .ww-tiprow__tip p + p {
   margin-top: 6px;
 }
-/* Beside a sheet link in a picker card: the row spans the card so the tip, padding and all, can. */
-.ww-phone-steps__tiprow--link {
-  align-self: stretch;
-}
-.ww-phone-steps__tiprow--link .ww-tiprow__tip {
-  box-sizing: border-box;
-}
 /* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {
   margin: 0;
