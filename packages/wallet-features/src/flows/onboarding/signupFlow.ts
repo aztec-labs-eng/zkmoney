@@ -14,12 +14,10 @@ import {
   clearTicketSignup,
   closeRegistration,
   collectOnboardingKeys,
-  commitRegistrationProverTip,
   completeTicketSignupAccount,
   createAccount,
   currentRegistration as latestOpenRegistration,
   drawTag,
-  feeField,
   isTicketSignupCreating,
   latestRegistration,
   loadedRegistrations,
@@ -51,9 +49,7 @@ import {
   type Task,
   type TelemetryProps,
   type TicketDeviceKeys,
-  type TicketSignupStash,
   TxInFlightError,
-  updateTicketSignup,
   valueOf,
   WalletError,
   type WalletPlatform,
@@ -88,7 +84,12 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
-import { ticketActivation, ticketSignupRegistration } from "../paylink/ticketContinuation"
+import {
+  commitTicketSpeed as commitSpeed,
+  linkDeposit,
+  ticketActivation,
+  ticketSignupRegistration,
+} from "../paylink/ticketContinuation"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
 import { runDetectionTick, type DetectionDeps } from "../registration/registrationDetection"
@@ -103,7 +104,6 @@ import {
   isRegistrationStage,
   NameTakenError,
   type ClaimTagOutcome,
-  type LinkDeposit,
 } from "./tagClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
 import { classifyCreateFailure, type CreateAttempt, type CreateTypes } from "./createFailure"
@@ -247,19 +247,6 @@ export interface SignupInputs<P extends CreateTypes = CreateTypes> {
   /** The owner `/enter` checked a bound grant for. */
   boundGrantOwner?: string
   next?: string
-}
-
-/** A `paid` marker's link, with the tip its split committed: it pays the deposit it covers. */
-function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined {
-  if (!marker?.paid || marker.amount === undefined) return undefined
-  return {
-    fragment: marker.fragment,
-    amount: BigInt(marker.amount),
-    proverTip: BigInt(marker.proverTip ?? 0),
-    ...(marker.speed ? { speed: marker.speed } : {}),
-    ...(marker.withdrawalFee !== undefined ? { withdrawalFee: marker.withdrawalFee } : {}),
-    ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
-  }
 }
 
 /** Dev preview only: a claim and record the deposit panel renders, never written anywhere. */
@@ -847,19 +834,8 @@ export function openSignupFlow<P extends CreateTypes>(
       tapped = latest().ticketSpeed?.decision
       return command(...args)
     }
-  /** A tap's speed: the stash keeps it until the terms take it, then the terms. */
-  const commitTicketSpeed = async (decided: SpeedDecision | undefined) => {
-    if (!decided) return
-    const { tip, speed, withdrawalFee } = decided
-    updateTicketSignup(platform.storage.tabStash, {
-      proverTip: tip.toString(),
-      speed,
-      ...feeField(withdrawalFee),
-    })
-    const rec = record()
-    if (rec)
-      await commitRegistrationProverTip(session.registrations, rec, tip, speed, withdrawalFee)
-  }
+  const commitTicketSpeed = async (decided: SpeedDecision | undefined) =>
+    commitSpeed(platform.storage.tabStash, session.registrations, record(), decided)
 
   /**
    * A new ticket signup creates a passkey; an interrupted one recovers only its bound account.
