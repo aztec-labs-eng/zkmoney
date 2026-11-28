@@ -107,7 +107,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person closes its sheet. */
   const [signUp, setSignUp] = useState<SignUp>()
-  /** The @tag of the account a sign-up opened, which Add money greets until it closes. */
+  /**
+   * The @tag of the account a sign-up opened, which Add money greets until it closes. The usage-data
+   * ask waits for it, so it never covers the new account's first deposit address.
+   */
   const [ready, setReady] = useState<string>()
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
@@ -481,6 +484,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     />
   ) : (
     !consentAnswered &&
+    !ready &&
     asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
   )
   return (
