@@ -38,7 +38,7 @@ export interface OpenedLinks {
  */
 export function followOpenedLinks(
   engine: Pick<EngineClient, "getState" | "subscribe">,
-  links: Pick<Links, "claim">,
+  links: Pick<Links, "claim" | "get" | "close">,
   native: LinksNative,
 ): OpenedLinks {
   let next: OpenedNext | undefined
@@ -53,6 +53,9 @@ export function followOpenedLinks(
   const route = (link: OpenedLink) => {
     const mine = ++turn
     const last = () => mine === turn
+    // The phone holds only the newest link, so it replaces the claim sheet, as a newer paylink does.
+    const shown = links.get()
+    if (shown && link.kind !== "paylink") links.close(shown.id)
     switch (link.kind) {
       case "paylink":
         show(undefined)
@@ -100,7 +103,8 @@ export function followOpenedLinks(
     } finally {
       opening = false
     }
-    if (reply?.ok) route(reply.value)
+    // A link the demo started over waits on the phone, which hands it over again once released.
+    if (reply?.ok && !held) route(reply.value)
     if (again) {
       again = false
       void open()

@@ -16,14 +16,15 @@ public final class WalletLinksModule: Module {
     }
 
     /// Hands the link that arrived last, else the one the page answered last, to the page's
-    /// `openLink`, and resolves with the page's reply. Nil when no link is held. Rejects when the
-    /// page cannot answer, and the link stays held.
+    /// `openLink`, and resolves with the page's reply. Nil when no link is held, or when a newer
+    /// link arrived while the page read this one, which the app then asks for. Rejects when the page
+    /// cannot answer, and the link stays held.
     AsyncFunction("open") { @MainActor () async throws -> String? in
       guard let url = UniversalLinks.inbox.next() else { return nil }
       let params = try JSONSerialization.data(withJSONObject: ["url": url.absoluteString])
       let reply = try await WalletEngineModule.started().request(
         method: "openLink", params: String(decoding: params, as: UTF8.self))
-      if WalletEngineModule.accepted(reply) { UniversalLinks.inbox.answered(url) }
+      if WalletEngineModule.accepted(reply), !UniversalLinks.inbox.answered(url) { return nil }
       return reply
     }
 

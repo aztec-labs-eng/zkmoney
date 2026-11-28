@@ -20,7 +20,7 @@ class LinkInboxTest {
   }
 
   /** The page takes the link the app hands it, and answers it. */
-  private fun open(): String? = inbox.next()?.also(inbox::answered)
+  private fun open(): String? = inbox.next()?.also { assertTrue(inbox.answered(it)) }
 
   @Test
   fun keepsHttpsLinksOnZkMoneyAndItsSubdomains() {
@@ -88,7 +88,7 @@ class LinkInboxTest {
     receive("https://zk.money/p#a")
     val reading = inbox.next()!!
     receive("https://zk.money/r#b")
-    inbox.answered(reading)
+    assertFalse(inbox.answered(reading))
     assertEquals("https://zk.money/r#b", inbox.next())
   }
 
@@ -99,7 +99,7 @@ class LinkInboxTest {
     receive("https://zk.money/r#b")
     val reading = inbox.next()!!
     inbox.done()
-    inbox.answered(reading)
+    assertTrue(inbox.answered(reading))
     assertEquals("https://zk.money/r#b", inbox.next())
   }
 

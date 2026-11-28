@@ -25,16 +25,16 @@ class WalletLinksModule : Module() {
 
     /**
      * Hands the link that arrived last, else the one the page answered last, to the page's
-     * `openLink`, and resolves with the page's reply. Null when no link is held. Rejects when the
-     * page cannot answer, and the link stays held.
+     * `openLink`, and resolves with the page's reply. Null when no link is held, or when a newer
+     * link arrived while the page read this one, which the app then asks for. Rejects when the page
+     * cannot answer, and the link stays held.
      */
     AsyncFunction("open") Coroutine { ->
       withContext(Dispatchers.Main) {
         val url = AppLinks.inbox.next() ?: return@withContext null
         val reply = WalletEngineModule.started()
           .request("openLink", JSONObject().put("url", url).toString())
-        if (WalletEngineModule.accepted(reply)) AppLinks.inbox.answered(url)
-        reply
+        if (WalletEngineModule.accepted(reply) && !AppLinks.inbox.answered(url)) null else reply
       }
     }
 

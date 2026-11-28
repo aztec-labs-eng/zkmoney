@@ -318,12 +318,13 @@ export function Root({
     return () => handler.remove()
   })
 
-  // A link the phone opened the app with comes to the front, over the scanner and the menu.
+  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner
+  // and the menu.
   useEffect(() => {
-    if (!link) return
+    if (!link && !claiming) return
     setScanning(false)
     setMenu(false)
-  }, [link])
+  }, [link, claiming])
 
   // A pay link opens Send on its @tag, as a scanned one does, once an account is signed in.
   useEffect(() => {
@@ -525,6 +526,7 @@ export function Root({
               )}
               {holds === "send" && account && (
                 <SendScreen
+                  key={sendQuery}
                   engine={engine}
                   account={account}
                   onBack={() => open("wallet")}

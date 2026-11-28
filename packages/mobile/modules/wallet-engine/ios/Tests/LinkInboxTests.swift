@@ -20,7 +20,7 @@ final class LinkInboxTests: XCTestCase {
   /// The page takes the link the app hands it, and answers it.
   private func open() -> String? {
     guard let url = inbox.next() else { return nil }
-    inbox.answered(url)
+    XCTAssertTrue(inbox.answered(url))
     return url.absoluteString
   }
 
@@ -84,7 +84,7 @@ final class LinkInboxTests: XCTestCase {
     _ = receive("https://zk.money/p#a")
     let reading = inbox.next()!
     _ = receive("https://zk.money/r#b")
-    inbox.answered(reading)
+    XCTAssertFalse(inbox.answered(reading))
     XCTAssertEqual(inbox.next()?.absoluteString, "https://zk.money/r#b")
   }
 
@@ -94,7 +94,7 @@ final class LinkInboxTests: XCTestCase {
     _ = receive("https://zk.money/r#b")
     let reading = inbox.next()!
     inbox.done()
-    inbox.answered(reading)
+    XCTAssertTrue(inbox.answered(reading))
     XCTAssertEqual(inbox.next()?.absoluteString, "https://zk.money/r#b")
   }
 

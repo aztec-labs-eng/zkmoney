@@ -38,11 +38,17 @@ internal class LinkInbox(
   /** The link to hand the page: the one that arrived last, else the one it answered. Null when none. */
   fun next(): String? = pending ?: current
 
-  /** The page answered `url`, which is now the current link, unless a newer one arrived since. */
-  fun answered(url: String) {
-    if (pending != url) return
-    pending = null
-    current = url
+  /**
+   * The page answered `url`, which is now the current link. False when a newer link arrived while
+   * the page read it, or the app was done with it since: the answer is out of date.
+   */
+  fun answered(url: String): Boolean {
+    if (pending == url) {
+      pending = null
+      current = url
+      return true
+    }
+    return pending == null && current == url
   }
 
   /** The app is done with the current link: the person closed it, or its claim settled. */

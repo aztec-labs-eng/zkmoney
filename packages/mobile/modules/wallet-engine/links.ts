@@ -13,8 +13,9 @@ type Events = {
 declare class WalletLinksModule extends NativeModule<Events> {
   /**
    * Hands the link that arrived last, else the one the page answered last, to the page's
-   * `openLink`, and resolves with the page's reply. Null when no link is held. Rejects when the
-   * page cannot answer, and the link stays held.
+   * `openLink`, and resolves with the page's reply. Null when no link is held, or when a newer
+   * link arrived while the page read this one, which the app then asks for. Rejects when the page
+   * cannot answer, and the link stays held.
    */
   open(): Promise<string | null>
   /** Forgets the link the page answered last: the person closed what it opened, or its claim settled. */

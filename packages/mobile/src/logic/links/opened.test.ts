@@ -38,11 +38,13 @@ function phone({ loaded = false } = {}) {
       const url = pending ?? current
       if (url === undefined) return null
       asked.push(url)
+      // The page reads the link, and a newer one can arrive meanwhile.
+      await Promise.resolve()
       if (!state || !answers) throw new Error("the wallet page has not loaded")
       if (pending === url) {
         pending = undefined
         current = url
-      }
+      } else if (pending !== undefined || current !== url) return null
       return JSON.stringify({ ok: true, value: answer(url, life) })
     },
     async done() {
@@ -150,6 +152,35 @@ test("a link that arrives while the page reads another opens after it", async ()
   assert.equal(app.held(), "https://staging.zk.money/pay/leo")
 })
 
+test("a reply for a link that a newer one replaced opens nothing, not even the browser", async () => {
+  const app = phone({ loaded: true })
+  const { links } = claims()
+  const opened = followOpenedLinks(app.engine, links, app.native)
+  app.link("https://staging.zk.money/r#a")
+  await settle()
+  app.link("https://staging.zk.money/somewhere#b")
+  app.link("https://staging.zk.money/connect#c")
+  await settle()
+  await settle()
+  assert.deepEqual(app.browser, [])
+  assert.deepEqual(opened.get(), { kind: "missing", feature: "connect" })
+  assert.equal(app.held(), "https://staging.zk.money/connect#c")
+})
+
+test("a newer link of another kind closes the claim sheet, and the phone keeps the newer link", async () => {
+  const app = phone({ loaded: true })
+  const { links, dropped } = claims()
+  const opened = followOpenedLinks(app.engine, links, app.native)
+  app.link("https://staging.zk.money/p#a")
+  await settle()
+  app.link("https://staging.zk.money/r#b")
+  await settle()
+  assert.equal(links.get(), undefined)
+  assert.deepEqual(dropped, ["1:https://staging.zk.money/p#a"])
+  assert.deepEqual(opened.get(), { kind: "missing", feature: "request" })
+  assert.equal(app.held(), "https://staging.zk.money/r#b")
+})
+
 test("a reloaded page gets the open paylink again, and the phone keeps holding it", async () => {
   const app = phone({ loaded: true })
   const { links, dropped } = claims()
@@ -239,6 +270,22 @@ test("while held, as in the demo, a link waits on the phone and opens once relea
   app.link("https://staging.zk.money/p#a")
   await settle()
   assert.deepEqual(app.asked, [])
+  opened.hold(false)
+  await settle()
+  assert.equal(links.get()?.id, "1:https://staging.zk.money/p#a")
+})
+
+test("a reply that comes back once the demo started waits for the demo to end", async () => {
+  const app = phone({ loaded: true })
+  const { links } = claims()
+  const opened = followOpenedLinks(app.engine, links, app.native)
+  await settle()
+  app.link("https://staging.zk.money/p#a")
+  opened.hold(true)
+  await settle()
+  assert.deepEqual(app.asked, ["https://staging.zk.money/p#a"])
+  assert.equal(links.get(), undefined)
+  assert.equal(app.held(), "https://staging.zk.money/p#a")
   opened.hold(false)
   await settle()
   assert.equal(links.get()?.id, "1:https://staging.zk.money/p#a")
