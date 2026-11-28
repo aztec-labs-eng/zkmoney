@@ -206,6 +206,14 @@ describe("an account session's tasks", () => {
     expect(second).not.toBe(first)
   })
 
+  it("stop the session's previous-account watcher when the session closes", () => {
+    const stop = vi.spyOn(PreviousAccountWatcher.prototype, "stop")
+    const { session } = open([])
+    expect(stop).not.toHaveBeenCalled()
+    session.close()
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
   it("end the operations interrupted before the tab became active, as of that time", async () => {
     const { activeSince } = open(["interruptedSweep"])
     activeSince.mockClear()

@@ -776,7 +776,7 @@ function chunkOutcomes(
 ): Query<[string, number], TxOutcome> {
   const node = walletOutcomeNode(wallet)
   return page.query<[string, number], TxOutcome>("previousMoveOutcome", {
-    load: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),
+    load: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs, page.now()),
     poll: PREVIOUS_MOVE_POLL_MS,
     final: chunkSettled,
   })

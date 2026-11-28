@@ -27,6 +27,8 @@ import type {
 const h = vi.hoisted(() => {
   return {
     now: 0,
+    /** The page's clock, apart from `Date.now`; the page's own while unset. */
+    pageNow: undefined as number | undefined,
     auth: {} as Record<string, unknown>,
     providerFor: vi.fn(),
     unlocked: undefined as unknown,
@@ -200,6 +202,7 @@ const idle = async () => {
 
 beforeEach(() => {
   h.now = T0
+  h.pageNow = undefined
   vi.spyOn(Date, "now").mockImplementation(() => h.now)
   saved = createSavedPreviousAccount(openDatabase(memoryBackend()))
   offSaved = saved.address.subscribe(() => {})
@@ -238,7 +241,9 @@ beforeEach(() => {
     oxideGenerations: async () =>
       ({ rollupVersion: "7", admissibleRollupVersions: new Set(["6", "7"]) } as never),
   })
+  const pageNow = session.page.now
   Object.assign(session.page, {
+    now: () => h.pageNow ?? pageNow(),
     tokenServices: (account: unknown, l2Token: string) => ({
       ready: () => h.l2TokenService(session.page, account, l2Token),
     }),
@@ -683,6 +688,81 @@ describe("moving", () => {
       await vi.advanceTimersByTimeAsync(15_000)
       expect(await run).toEqual({ kind: "done" })
       expect(h.tokenService.sendTokenSponsored).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("waits on a chunk the node does not hold yet, until it settles", async () => {
+    h.balance = 5n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    h.tokenService.sendTokenSponsored!.mockImplementation(
+      async (
+        _to: unknown,
+        amount: string,
+        _sponsor: unknown,
+        opts: { onTxHash: TxHashCallback },
+      ) => {
+        await opts.onTxHash(HASH, { expiresAtMs: Date.now() + 60_000 })
+        h.balance -= BigInt(amount)
+      },
+    )
+    h.caps = { [h.feeTuple.portal]: 3n * ONE }
+    h.txStatus = TxStatus.DROPPED
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    try {
+      const run = watcher.move()
+      await vi.waitFor(() => expect(pxe.receipts).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(h.tokenService.sendTokenSponsored).toHaveBeenCalledTimes(1)
+
+      h.txStatus = TxStatus.FINALIZED
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await run).toEqual({ kind: "done" })
+      expect(h.tokenService.sendTokenSponsored).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("reads a chunk the node does not hold as dead only once the page's clock passes its expiry", async () => {
+    h.balance = 5n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    let sends = 0
+    h.tokenService.sendTokenSponsored!.mockImplementation(
+      async (
+        _to: unknown,
+        amount: string,
+        _sponsor: unknown,
+        opts: { onTxHash: TxHashCallback },
+      ) => {
+        await opts.onTxHash(`0x${String(++sends).padStart(64, "0")}`, {
+          expiresAtMs: h.now + 60_000,
+        })
+        h.balance -= BigInt(amount)
+      },
+    )
+    h.caps = { [h.feeTuple.portal]: 3n * ONE }
+    h.txStatus = TxStatus.DROPPED
+    h.pageNow = h.now
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    try {
+      const run = watcher.move()
+      await vi.waitFor(() => expect(pxe.receipts).toHaveBeenCalled())
+      h.now += 120_000
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(h.tokenService.sendTokenSponsored).toHaveBeenCalledTimes(1)
+
+      h.pageNow = h.now
+      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.waitFor(() => expect(h.tokenService.sendTokenSponsored).toHaveBeenCalledTimes(2))
+      h.txStatus = TxStatus.FINALIZED
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await run).toEqual({ kind: "done" })
     } finally {
       vi.useRealTimers()
     }
