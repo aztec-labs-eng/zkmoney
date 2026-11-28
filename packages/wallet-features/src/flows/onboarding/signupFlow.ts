@@ -84,9 +84,9 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
+import { linkDeposit } from "../../paylink/linkDeposit"
 import {
   commitTicketSpeed as commitSpeed,
-  linkDeposit,
   ticketActivation,
   ticketSignupRegistration,
 } from "../paylink/ticketContinuation"

@@ -185,19 +185,6 @@ export function bindLinkDeposit(
   })
 }
 
-/** A `paid` marker's link, with the tip its split committed: it pays the deposit it covers. */
-export function linkDeposit(marker: TicketSignupStash | null) {
-  if (!marker?.paid || marker.amount === undefined) return undefined
-  return {
-    fragment: marker.fragment,
-    amount: BigInt(marker.amount),
-    proverTip: BigInt(marker.proverTip ?? 0),
-    ...(marker.speed ? { speed: marker.speed } : {}),
-    ...(marker.withdrawalFee !== undefined ? { withdrawalFee: marker.withdrawalFee } : {}),
-    ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
-  }
-}
-
 /** A tap's speed: the stash keeps it until the terms take it, then the terms. */
 export async function commitTicketSpeed(
   tabStash: TabStash,
