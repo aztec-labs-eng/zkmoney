@@ -147,7 +147,9 @@ describe("AcrossBridgeIn", () => {
     const missing = respond(404, { error: "DepositNotFoundException" })
     expect(await new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, missing).statusById(56, "1")).toBeUndefined()
     const bare = respond(200, { status: "pending" })
-    await expect(new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, bare).statusById(56, "1")).rejects.toThrow()
+    await expect(new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, bare).statusById(56, "1")).rejects.toMatchObject({
+      code: "bridge.statusMalformed",
+    })
   })
 
   it("fails a fill Across reports with no transaction", async () => {
