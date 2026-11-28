@@ -1,6 +1,6 @@
 # Backup passkey plans
 
-One plan per screen id that `selectBackupScreen` (`src/features/backupPasskey/backupScreen.ts`) picks, each at 402×879 and 1280×832. A plan opens Settings › Passkeys once per state of its screen and names each screenshot after its Figma frame (Web Wallet › Settings › Passkeys): A1–A7 the add, B1–B4 why it can't start, C1–C8 its errors, and B8–B10 the pay that also approves the move (Settings › Passkeys page p-5-1 in Paper).
+One plan per screen id that `selectBackupScreen` (`packages/wallet-features/src/flows/backupPasskey/backupScreen.ts`) picks, each at 402×879 and 1280×832. A plan opens Settings › Passkeys once per state of its screen and names each screenshot after its Figma frame (Web Wallet › Settings › Passkeys): A1–A7 the add, B1–B4 why it can't start, C1–C8 its errors, and L3 the pay step from the page's Live UI section.
 
 ```sh
 for plan in scripts/ui-capture/plans/backup-passkey/*.json; do

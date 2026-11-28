@@ -21,6 +21,7 @@ import {
   readOxideTokenImmutables,
   sendEmptyTxs,
   type ObsidionAccount,
+  type OxideTokenImmutablesSource,
 } from "@obsidion/sdk"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
@@ -67,10 +68,19 @@ export const portalContract = (l1: PublicClient, portal: string) =>
     portal as Address,
   )
 
-/** The account's wallet on its PXE store, reading its contracts as the profile names them. */
-function openWallet({ stateDir, served }: AccountEnv, alias: string, node?: AztecNode) {
+/**
+ * The account's wallet on its PXE store, reading its contracts as the profile names them and its
+ * tokens' immutables from `tokenImmutables`.
+ */
+function openWallet(
+  { stateDir, served }: AccountEnv,
+  alias: string,
+  node?: AztecNode,
+  tokenImmutables?: OxideTokenImmutablesSource,
+) {
   return createAztecDeploymentWallet(node ?? served.nodeUrl, {
     dataDirectory: accountPaths(stateDir, alias).pxe,
+    tokenImmutables,
     contractService: (node, pxe) =>
       new ContractService(
         new NodeContractServiceStorage(Network.SANDBOX),
@@ -147,12 +157,11 @@ export async function openAccount(
   const l1 = createPublicClient({ chain: foundry, transport: fallback([http(l1RpcUrl)]) })
   // A token's private functions read its immutables from the PXE, which takes them from L1.
   const portals = new Map(deployment.bridges.map((b) => [b.l2Token.toLowerCase(), b.portal]))
-  TokenService.setImmutablesSource(async (token) => {
+  const { wallet, from, paymentMethod } = await openWallet(env, alias, node, async (token) => {
     const portal = portals.get(token.toString().toLowerCase())
     if (!portal) throw new WalletError("config.invalid", `no bridge holds token ${token}`)
     return readOxideTokenImmutables(portalContract(l1, portal))
   })
-  const { wallet, from, paymentMethod } = await openWallet(env, alias, node)
   try {
     const account = await obsidionAccount(wallet, stored)
     if (!account.getAddress().equals(AztecAddress.fromStringUnsafe(stored.address)))

@@ -21,7 +21,7 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-// Mirrors app.ts: text/plain parses as JSON for the paylink-web landing ping.
+// Mirrors app.ts: text/plain parses as JSON for the marketing-web page pings.
 app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
@@ -69,19 +69,19 @@ describe("POST /events", () => {
     expect(query).not.toHaveBeenCalled()
   })
 
-  it("accepts the text/plain body the landing ping arrives as", async () => {
+  it("accepts the text/plain body a marketing page ping arrives as", async () => {
     const res = await fetch(`${baseUrl}/events`, {
       method: "POST",
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({
-        event: "paylink_landing_view",
-        platform: "paylink-web",
-        props: { path: "/claim" },
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        props: { source: "direct" },
       }),
     })
     expect(res.status).toBe(204)
     const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
-    expect(params[0]).toBe("paylink_landing_view")
+    expect(params[0]).toBe("marketing_landing_view")
     expect(params[1]).toBeNull() // no session id, by design
   })
 
@@ -205,7 +205,7 @@ describe("POST /events", () => {
       }
 
       // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
-      // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
+      // A 0x address is not a UUID; "marketing-web/1"-style versions and free-text platforms drop.
       capture.mockClear()
       await post2({
         event: "send_submitted",
@@ -1420,8 +1420,8 @@ describe("POST /events", () => {
         forwarded: { platform: "web", app_version: "dev" },
       },
       {
-        name: "the paylink-web platform",
-        body: { platform: "paylink-web", session_id: sid, app_version: "1" },
+        name: "the marketing-web platform",
+        body: { platform: "marketing-web", session_id: sid, app_version: "1" },
         stored: [null, null, null],
         forwarded: null,
       },
@@ -1615,10 +1615,22 @@ describe("POST /events", () => {
         ["the campaign platform", { platform: "campaign-web" }],
         ["a wallet session id", { platform: "web", session_id: sid }],
         ["a non-string session id", { session_id: 7, app_version: 3 }],
+        ["the iOS app", { platform: "ios", session_id: sid }],
+        ["the Android app", { platform: "android" }],
+        ["a platform outside the set", { platform: "iOS" }],
       ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
-        for (const [event, props] of [
-          ["handoff_received", received],
-          ["handoff_adopted", adopted],
+        for (const [event, props, stored] of [
+          ["handoff_received", received, received],
+          ["handoff_adopted", adopted, adopted],
+          // The daily wallet ping keeps nothing but its name and envelope.
+          ["wallet_opened", { has_account: true, viewport: "sm" }, {}],
+          // The phone hand-off keeps the computer's OS and the control, never the link it showed.
+          ["onboarding_phone_handoff_shown", { os: "linux" }, { os: "linux" }],
+          [
+            "onboarding_phone_handoff_exit",
+            { os: "windows", control: "copy_link", url: "https://zk.money/link#secret" },
+            { os: "windows", control: "copy_link" },
+          ],
         ] as const) {
           query.mockClear()
           const res = await postHandoff({ event, app_version: sha, ...envelope, props })
@@ -1628,14 +1640,14 @@ describe("POST /events", () => {
             "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
           )
           const platform = (envelope as { platform?: unknown }).platform
-          const kept = platform === "web-signup"
+          const kept = ["web-signup", "ios", "android"].includes(platform as string)
           expect(params).toEqual([
             event,
             null,
-            kept ? "web-signup" : null,
+            kept ? platform : null,
             kept ? sha : null,
             null,
-            JSON.stringify(props),
+            JSON.stringify(stored),
             clock,
           ])
         }
@@ -1666,6 +1678,32 @@ describe("POST /events", () => {
           JSON.stringify(received),
           clock,
         ])
+        expect(capture).not.toHaveBeenCalled()
+      })
+
+      it("keeps the mobile app's platform and its semver build version on the daily wallet ping", async () => {
+        for (const [platform, app_version, stored] of [
+          ["ios", "0.0.1", ["ios", "0.0.1"]],
+          ["ios", "0.0.1+202611271002", ["ios", "0.0.1+202611271002"]],
+          ["android", "0.0.1+29409840", ["android", "0.0.1+29409840"]],
+          ["android", "1.2.3-beta.4", ["android", "1.2.3-beta.4"]],
+          ["ios", "v0.0.1", ["ios", null]],
+          ["android", "0.0.1+abc", ["android", null]],
+          ["ios", "0.0.1+", ["ios", null]],
+          ["mobile", "0.0.1", [null, null]],
+        ] as const) {
+          query.mockClear()
+          const res = await postHandoff({ event: "wallet_opened", platform, app_version })
+          expect(res.status).toBe(204)
+          expect(insertParams()[0]).toEqual([
+            "wallet_opened",
+            null,
+            ...stored,
+            null,
+            JSON.stringify({}),
+            clock,
+          ])
+        }
         expect(capture).not.toHaveBeenCalled()
       })
 
@@ -1729,6 +1767,22 @@ describe("POST /events", () => {
           { step: "draw", code: "tag_taken" },
           { mode: "create", duration_ms: 1235, route: "paid" },
           { shuffle: true },
+        ])
+      })
+
+      it("keeps whether a completed signup resumed an earlier visit's passkey, as a boolean only", async () => {
+        for (const resumed of [true, false, "yes"]) {
+          const res = await postHandoff({
+            event: "onboarding_completed",
+            platform: "web-signup",
+            props: { total_duration_ms: 1200, named: true, resumed },
+          })
+          expect(res.status).toBe(204)
+        }
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { total_duration_ms: 1200, named: true, resumed: true },
+          { total_duration_ms: 1200, named: true, resumed: false },
+          { total_duration_ms: 1200, named: true },
         ])
       })
 

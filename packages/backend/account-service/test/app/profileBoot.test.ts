@@ -172,7 +172,7 @@ describe("resolveProfileConfig", () => {
 })
 
 describe("resolveProfileConfig — withdrawal fee", () => {
-  it("reads the pinned deployment executor's fee on the version's L1", async () => {
+  it("reads the pinned deployment's stablecoin executor fee on the version's L1", async () => {
     const readWithdrawalFee = vi.fn(async () => WITHDRAWAL_FEE)
     const config = await resolveProfileConfig(env(), {
       fetchImpl: bothDocuments(),
@@ -181,7 +181,7 @@ describe("resolveProfileConfig — withdrawal fee", () => {
 
     expect(config.withdrawalFee).toBe(WITHDRAWAL_FEE)
     expect(readWithdrawalFee).toHaveBeenCalledWith(
-      MANIFEST_ENTRY.plainWithdrawalExecutor,
+      MANIFEST_ENTRY.stablecoinWithdrawalExecutor,
       "https://sepolia.staging.example/rpc",
       11155111n,
     )
@@ -198,7 +198,7 @@ describe("resolveProfileConfig — withdrawal fee", () => {
     const none = await resolveProfileConfig(env(), {
       fetchImpl: bothDocuments(
         configProfile(),
-        oxideManifest({ entry: { plainWithdrawalExecutor: undefined } }),
+        oxideManifest({ entry: { stablecoinWithdrawalExecutor: undefined } }),
       ),
       readWithdrawalFee,
     })

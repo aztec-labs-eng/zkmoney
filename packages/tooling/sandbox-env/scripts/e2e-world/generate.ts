@@ -90,6 +90,9 @@ const env = {
   CI: "true",
   // The world deploys no vault holding, nor the executor they move through.
   OXIDE_SANDBOX_VAULTS: "0",
+  // The world's L1 is the in-process L1 sim, which the roots' CLIs cannot deploy on yet: Oxide's run_local_bridges
+  // forks the L1 with anvil to measure its pins, and `cast codehash` reads eth_getProof. The world keeps the old path.
+  OXIDE_SANDBOX_OLD_PATH: "1",
   OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
   OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
   OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,
@@ -115,10 +118,20 @@ try {
   const version =
     process.env.CONTRACT_VERSION ??
     (await import("@obsidion/core/constants")).CONTRACT_SERVICE_VERSION
+  // Not `pnpm deploy:contracts`, which first rebuilds service-runtime's dist in place: CI3's unit tests run beside
+  // this build and import that dist, absent while it is rebuilt. bootstrap.sh's web-deps built it.
   await run(
     "deploy:contracts",
     "pnpm",
-    ["deploy:contracts", "--version", String(version), "--l1RpcUrl", http.l1Url],
+    [
+      "exec",
+      "tsx",
+      "scripts/deployContracts.ts",
+      "--version",
+      String(version),
+      "--l1RpcUrl",
+      http.l1Url,
+    ],
     {
       ...env,
       OXIDE_MANIFEST_URL: manifestPath,
@@ -134,7 +147,8 @@ try {
     const { registerLiveEnclave } = await import("../lib/oxideTeeRegistration.js")
     const { createAztecNodeClient } = await import("@aztec-labs/aztec.js/node")
     const { createExtendedL1Client } = await import("@aztec-labs/ethereum/client")
-    const { OxidePortalContract, TeeRegistryContract } = await import("@oxide/l1-contracts")
+    const { OxidePortalContract } = await import("@oxide/l1-contracts/oxide_portal.js")
+    const { TeeRegistryContract } = await import("@oxide/l1-contracts/tee_registry.js")
     const { foundry } = await import("viem/chains")
     const { readSandboxManifest, sandboxPortal, sandboxTuple } = await import(
       "../sandboxManifest.js"
@@ -168,7 +182,7 @@ try {
       l1RpcUrl: PLACEHOLDERS.l1,
       accountServiceUrl: PLACEHOLDERS.account,
       zkmoneyApiUrl: "http://analytics.e2e.invalid",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://wallet.e2e.invalid",
       oxideManifestUrl: `${PLACEHOLDERS.config}/oxide/sandbox.json`,
     },
     readSymbol: (token: string) =>

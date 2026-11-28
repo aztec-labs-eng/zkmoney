@@ -1,19 +1,18 @@
 /** Guards: the shell shows no route from a sign-out's commit until the page reloads. */
 import { act } from "react"
-import { createRoot } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it } from "vitest"
-import { closeSession } from "../../../src/session/session"
-import { AppShell } from "../../../src/ui/AppShell/AppShell"
+import { AppShell } from "../../../src/ui/shell/AppShell/AppShell"
+import { closeTestSession, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const host = document.createElement("div")
-const root = createRoot(host)
+const root = pageRoot(host)
 const shown = () => host.querySelector('[data-testid="route"]') !== null
 
 afterEach(() => {
   act(() => root.unmount())
-  closeSession()
+  closeTestSession()
 })
 
 it("shows no route while the page is leaving or stuck leaving", async () => {

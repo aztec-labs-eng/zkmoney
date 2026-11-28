@@ -5,8 +5,9 @@ import {
   type QueryEntry,
   type ReadonlyStore,
 } from "@obsidion/front-core"
-import type { PageBoot } from "../app/sessionDeps"
+import type { Page, PageBoot } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
+import { stopSession } from "../session/currentSession"
 
 /** Whether a move from pathname `from` to `to` opens another mock, which needs its own page. */
 export function opensMock(from: string, to: string): boolean {
@@ -20,17 +21,25 @@ interface MockBoot {
   boot: QueryEntry<PageBoot>
 }
 
-/** Settles once `boot` stops loading, with the page it built marked as leaving: its journeys stop. */
+/**
+ * Settles once `boot` stops loading, with the page it built marked as leaving: its journeys stop,
+ * and its session stops before the next seed replaces the storage under it.
+ */
 function leave(boot: QueryEntry<PageBoot>): Promise<void> {
   const held = boot.get()
   if (held.status === "failed") return Promise.resolve()
   if (held.status === "ready") {
-    held.value.page.leaving.set("leaving")
+    stopPage(held.value.page)
     return Promise.resolve()
   }
   return Promise.allSettled([boot.read()]).then(([read]) => {
-    if (read.status === "fulfilled") read.value.page.leaving.set("leaving")
+    if (read.status === "fulfilled") stopPage(read.value.page)
   })
+}
+
+function stopPage(page: Page): void {
+  page.leaving.set("leaving")
+  stopSession(page.current)
 }
 
 /**

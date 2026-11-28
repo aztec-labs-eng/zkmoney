@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { PaylinkActionEnum, encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
@@ -19,7 +19,7 @@ import {
   type Transfers,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -31,7 +31,7 @@ import {
   savePreparedLink,
   saveRefundSubmitted,
   type LinkDraft,
-} from "../../../src/features/paylink/sponsoredPaylink"
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
@@ -63,7 +63,11 @@ let nextOp = 0
 /** A create's operation, begun as `runOperation` begins it. */
 async function createOp(): Promise<string> {
   const operationId = `op-create-${++nextOp}`
-  await openTestSession().operations.begin({ operationId, flow: "paylink-create", summary: "$25 paylink" })
+  await openTestSession().operations.begin({
+    operationId,
+    flow: "paylink-create",
+    summary: "$25 paylink",
+  })
   return operationId
 }
 
@@ -132,7 +136,7 @@ let store: Transfers
 beforeEach(() => {
   store = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).transfers
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("paylink activity rows", () => {
   it("create: its prepared link, funded as its operation says, and no activity row", async () => {
@@ -175,7 +179,8 @@ describe("paylink activity rows", () => {
 
     const rows = await savedRows()
     expect(rows.some((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)).toBe(false)
-    const [back] = operationRows(openTestSession().operations.view.get()).records as PaylinkTransaction[]
+    const [back] = operationRows(openTestSession().operations.view.get())
+      .records as PaylinkTransaction[]
     const create = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
     expect(back).toMatchObject({
       operationId: backId,
@@ -264,7 +269,9 @@ describe("paylink activity rows", () => {
   it("never takes the slot of a link that was sent", async () => {
     await sentLink()
     const operationId = await createOp()
-    await expect(savePreparedLink(openTestSession(), draft(operationId), FIELDS)).rejects.toMatchObject({
+    await expect(
+      savePreparedLink(openTestSession(), draft(operationId), FIELDS),
+    ).rejects.toMatchObject({
       code: "invariant",
     })
   })

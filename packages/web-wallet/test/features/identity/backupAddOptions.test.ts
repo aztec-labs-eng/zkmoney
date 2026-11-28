@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The Passkeys sheet's backup options, from the page's own reads of its browser. */
-import { BACKUP_ADD_SHEET_COPY, KEPT_PASSKEY_API_KEY } from "@obsidion/passkey-web"
+import { KEPT_PASSKEY_API_KEY } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { backupAddSheetOptions } from "../../../src/features/identity/backupAddOptions"
+import { backupAddSheetOptions } from "../../../src/platform/auth/backupAddOptions"
 import { nativeCreate, onePasswordCreate } from "../../support/passkeyExtensionStubs"
 
 const MAC_CHROME_UA =
@@ -30,20 +30,16 @@ describe("backupAddSheetOptions", () => {
     expect(ids()).toEqual(["phone", "key", "computer", "proton"])
   })
 
-  it("lists another password manager last, naming the sign-up passkey's manager", () => {
+  it("lists another password manager last, carrying the sign-up passkey's manager", () => {
     browser(MAC_CHROME_UA)
-    const { options, selected, lead } = backupAddSheetOptions({
+    const manager = "iCloud Keychain"
+    const { options, selected, signUpManager } = backupAddSheetOptions({
       reach: "unknown",
-      signUpManager: "iCloud Keychain",
+      signUpManager: manager,
     })
     expect(selected).toBe("phone")
-    expect(options.at(-1)?.description).toBe(
-      BACKUP_ADD_SHEET_COPY.manager.named.replace("{manager}", "iCloud Keychain"),
-    )
-    expect(lead).toBe(
-      BACKUP_ADD_SHEET_COPY.pickerLead.named.replace("{manager}", "iCloud Keychain"),
-    )
-    expect(options.map((o) => o.id)).not.toContain("1password")
+    expect(options.at(-1)?.id).toBe("computer")
+    expect(signUpManager).toBe(manager)
   })
 
   it("merges phone and key where the browser ignores hints, as every browser on Windows does", () => {

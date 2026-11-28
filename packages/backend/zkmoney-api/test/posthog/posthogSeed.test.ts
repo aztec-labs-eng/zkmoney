@@ -170,6 +170,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "onboarding_tag_custody",
         "no current build sends it; listed only to match the hourly index",
       ],
+      [
+        "wallet_opened",
+        "the all-user daily wallet count; read ad hoc until a dashboard adds a panel for it",
+      ],
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {

@@ -1,21 +1,21 @@
 /** A rotation sweep priced as the relayer prices it, over a fake executor and subsidy. */
 import { describe, expect, it, vi } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { OperationExecutorAbi } from "@oxide/l1-contracts"
-import { LegacyOperationExecutorAbi } from "@oxide/l1-contracts/legacy_operation_executor.js"
+import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { LegacyOperationExecutorAbi } from "@obsidion/l1-contracts/legacy_operation_executor.js"
 import {
   ETH_USD_FEED_DECIMALS,
   ETH_USD_MAX_PRICE_AGE_SECONDS,
   weiToUSD,
-} from "@oxide/oxide-client/eth_usd_price_feed.js"
+} from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   GAS_COST_ARGS_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
   gasCostInToken,
-} from "@oxide/oxide-client/l1_operation_quote.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   encodeFunctionResult,
   getAbiItem,
@@ -34,6 +34,7 @@ import {
   quoteBackupSweep,
 } from "../../../src/oxide/tip/l1OperationQuote.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const EXECUTOR = addr("e0")
@@ -80,7 +81,7 @@ function fakeClient(opts: {
   const { payout, legacy = false, feedUpdatedAt = NOW, reverts } = opts
   const abi = legacy ? LegacyOperationExecutorAbi : OperationExecutorAbi
   const selector = toFunctionSelector(getAbiItem({ abi, name: "execute" }))
-  return {
+  return withMulticall({
     getCode: vi.fn(async () => `0x6080${selector.slice(2)}` as Hex),
     readContract: vi.fn(
       async ({
@@ -97,6 +98,8 @@ function fakeClient(opts: {
             return FEED
           case "latestRoundData":
             return [0n, ETH_USD, 0n, feedUpdatedAt, 0n]
+          case "decimals":
+            return 8
           case "balanceOf": {
             const wanted = mappingSlot(args![0] as Address, TOKEN_SLOT)
             const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -147,7 +150,7 @@ function fakeClient(opts: {
         ]
       },
     ),
-  }
+  })
 }
 
 const quote = (client: ReturnType<typeof fakeClient>) =>

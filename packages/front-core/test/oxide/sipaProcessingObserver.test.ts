@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { PortalCapacitySnapshot, SipaPortalTerms } from "@obsidion/sdk"
 
-import type { RecordSet } from "../../src/engine/persistentStore"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import { memoryStore } from "../../src/engine/store"
+import type { RecordSet } from "../../src/engine/store/persistentStore"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import { memoryStore } from "../../src/engine/store/store"
 import { sipaSweepAllowed } from "../../src/core/services/deposits/sipaProcessing"
 import { createPace } from "@obsidion/core/cadence"
 import {
   createPortalCapacityRegistry,
   type PortalCapacityKey,
 } from "../../src/oxide/portalCapacityStore"
-import { queries } from "../../src/engine/query"
+import { queries } from "../../src/engine/runtime/query"
 import { createSipaProcessingObserver } from "../../src/oxide/sipaProcessingObserver"
 import type { SipaRecordRoute } from "../../src/oxide/sipaRoute"
-import { SipaIntent } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 
 const E18 = 10n ** 18n
 const CHAIN = 11155111
@@ -38,6 +38,7 @@ const TERMS: Record<string, SipaPortalTerms> = {
 const route = (forwardingTable: Address): SipaRecordRoute => ({
   forwardingTable,
   intent: SipaIntent.Deposit,
+  rowKey: SipaIntent.Deposit,
 })
 
 function snapshot(portal: Address, availableAtomic: bigint): PortalCapacitySnapshot {
@@ -508,10 +509,12 @@ describe("createSipaProcessingObserver", () => {
   })
 
   it("stops hearing terms whose subscribe notifies at once when the last subscriber leaves", async () => {
-    // Stale at once: subscribing to terms read before starts a read, which notifies as it begins.
-    const { observer, readTerms, terms, upsert } = setup({ stale: 0, poll: 1_000 })
+    // Stale after a poll: subscribing to terms read a poll ago starts a read, which notifies as it
+    // begins.
+    const { observer, readTerms, terms, upsert } = setup({ poll: 1_000 })
     await upsert()
     await terms(route(OLD_TABLE), DAI).read()
+    await vi.advanceTimersByTimeAsync(1_000)
     const stop = observer.states.subscribe(() => {})
     await vi.advanceTimersByTimeAsync(0)
     stop()

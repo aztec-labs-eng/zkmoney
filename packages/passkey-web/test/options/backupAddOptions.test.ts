@@ -42,23 +42,15 @@ describe("backupAddOptionsFor", () => {
     expect(s.options.filter((o) => o.badge).map((o) => o.id)).toEqual(["phone"])
     expect(option(s, "phone").description).toBe(B.phone.description)
     expect(option(s, "key").description).toBe(B.key.description)
-    expect(option(s, "computer")).toMatchObject({
-      label: B.manager.label,
-      description: B.manager.unnamed,
-      advice: [],
-    })
-    expect(s.lead).toBe(B.pickerLead.unnamed)
+    expect(option(s, "computer")).toMatchObject({ label: B.manager.label, advice: [] })
+    expect(s.signUpManager).toBeUndefined()
   })
 
-  it("names the sign-up passkey's manager in the lead and the password manager option", () => {
-    const s = sheet({ signUpManager: "iCloud Keychain" })
-    expect(s.lead).toBe(B.pickerLead.named.replace("{manager}", "iCloud Keychain"))
-    expect(option(s, "computer").description).toBe(
-      B.manager.named.replace("{manager}", "iCloud Keychain"),
-    )
-    expect(option(sheet({ signUpManager: "1Password" }), "computer").description).toBe(
-      B.manager.notNamed.replace("{manager}", "1Password"),
-    )
+  it("carries the sign-up passkey's manager as a fact, leaving the manager option's words to the view", () => {
+    const manager = "iCloud Keychain"
+    const s = sheet({ signUpManager: manager })
+    expect(s.signUpManager).toBe(manager)
+    expect(option(s, "computer").description).toBeUndefined()
   })
 
   it("lets 1Password's extension answer the password manager option, and lists Proton Pass after it", () => {

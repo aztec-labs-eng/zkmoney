@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DepositSubsidyAbi, SipaIntent } from "@oxide/l1-contracts"
+import { DepositSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { IntentDepositSubsidyAbi, SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import {
   decodeL1OperationCalldata,
   L1_OPERATION_BROADCAST_TIERS,
   L1OperationConditionKind,
   type L1OperationCondition,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { decodeFunctionData, keccak256, type Address, type Hex, type PublicClient } from "viem"
 import {
   assertSubsidySweepsSipa,
@@ -135,7 +136,7 @@ describe("SIPA sweep broadcasts", () => {
         expect(condition.recipient.toString()).toBe(params.sipa)
 
         const decoded = decodeFunctionData({
-          abi: DepositSubsidyAbi,
+          abi: IntentDepositSubsidyAbi,
           data: calldata(bytesLen, fields),
         })
         expect(decoded.functionName).toBe("deployAndSweepForSubsidy")
@@ -209,7 +210,7 @@ describe("SIPA sweep broadcasts", () => {
       expect(payoutToken.toString()).toBe(rows[index]!.token)
       expect(condition.token.toString()).toBe(rows[index]!.token)
       const decoded = decodeFunctionData({
-        abi: DepositSubsidyAbi,
+        abi: IntentDepositSubsidyAbi,
         data: calldata(bytesLen, fields),
       })
       expect(String(decoded.args?.[4]).toLowerCase()).toBe(rows[index]!.token)
@@ -327,5 +328,27 @@ describe("assertSubsidySweepsSipa", () => {
     await expect(
       assertSubsidySweepsSipa(l1().client, { ...target, intentData: "0x1234" }),
     ).rejects.toThrow("hashes to")
+  })
+
+  describe("on a per-type factory", () => {
+    const { rollupVersion: _, forwardingTable: __, ...typedArgs } = target.deployArgs
+    const typed = { ...target, deployArgs: typedArgs }
+    const typedL1 = (chain: Partial<Record<string, unknown>> = {}) =>
+      l1({
+        $sweepGasCeilings: [true, 278_000n],
+        IMPLEMENTATION: typedArgs.implementation,
+        ...chain,
+      })
+
+    it("accepts a subsidy that lists the factory whose implementation the SIPA clones", async () => {
+      await expect(assertSubsidySweepsSipa(typedL1().client, typed)).resolves.toBeUndefined()
+    })
+
+    it.each([
+      ["does not list the factory", { $sweepGasCeilings: [false, 0n] }, "does not list factory"],
+      ["names another implementation", { IMPLEMENTATION: address("dd") }, "clones"],
+    ])("refuses a subsidy that %s", async (_, chain, reason) => {
+      await expect(assertSubsidySweepsSipa(typedL1(chain).client, typed)).rejects.toThrow(reason)
+    })
   })
 })

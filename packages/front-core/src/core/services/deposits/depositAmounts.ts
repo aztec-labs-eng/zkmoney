@@ -1,7 +1,7 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { parseEscrowAmount } from "../../../utils/escrowAmount"
-import type { SipaDeposit } from "../../../engine/sipaDeposits"
+import type { SipaDeposit } from "../../../engine/deposits/sipaDeposits"
 
 /**
  * Gross / net / fee for a SIPA deposit, in exact base units plus 2dp-safe

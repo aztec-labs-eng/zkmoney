@@ -2,16 +2,17 @@
 import { afterEach, describe, expect, it } from "vitest"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { adoptRecoveredAccount } from "../../../src/features/identity/passkeyAccount"
+import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {
   activeNamespace,
-  closeSession,
+  commitSecret,
+  handOffAccount,
   namespaceOf,
-  openedSession,
   switchSession,
 } from "../../../src/session/session"
-import { testPage } from "../../support/page"
+import type { WebSignIn } from "../../../src/app/signInDeps"
+import { testPage, closeTestSession, openedTestSession } from "../../support/page"
 import { sessionPage } from "../../support/session"
 
 const deviceDb = testPage().database
@@ -28,7 +29,7 @@ const auth = {
 }
 const recovered = { credentialId: "c", pubkey: "p", authProvider: {}, passkeys: ["p"] }
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("adoptRecoveredAccount", () => {
   it.each([
@@ -42,9 +43,15 @@ describe("adoptRecoveredAccount", () => {
     const open = switchSession(activeNamespace(page.device), pageSessionDeps(page))
     await Promise.allSettled([open.accountRecord!.get()])
 
+    const signIn: WebSignIn = {
+      session: open,
+      accounts: () => openedTestSession()!.accountRecord!,
+      commit: commitSecret,
+      handOff: handOffAccount,
+    }
     const { session } = await adoptRecoveredAccount(
       wallet,
-      { session: open, accounts: () => openedSession.get()!.accountRecord! },
+      signIn,
       recovered as never,
       {} as never,
       "first",
@@ -53,7 +60,7 @@ describe("adoptRecoveredAccount", () => {
     )
 
     expect(session !== open).toBe(replaced)
-    expect(openedSession.get()).toBe(session)
+    expect(openedTestSession()).toBe(session)
     expect(await session.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
   })
 })

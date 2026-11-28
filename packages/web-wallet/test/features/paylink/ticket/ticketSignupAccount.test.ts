@@ -3,19 +3,23 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { memoryBackend, openDatabase } from "@obsidion/front-core"
-import { encodePaylinkInline } from "@obsidion/sdk"
-import { deviceState } from "../../../../src/platform/storage/deviceKeys"
 import {
   beginTicketSignupAccount,
   boundToTicketSignup,
   completeTicketSignupAccount,
   loadTicketSignupAccount,
   loadTicketSignupAttempt,
+  memoryBackend,
+  openDatabase,
   restartTicketSignupAccount,
   saveTicketSignupAccount,
-} from "../../../../src/features/paylink/ticketSignupAccount"
-import { rememberTicketSpent, ticketKnownSpent } from "../../../../src/features/paylink/ticketSpent"
+} from "@obsidion/front-core"
+import { encodePaylinkInline } from "@obsidion/sdk"
+import { deviceState } from "../../../../src/platform/storage/deviceKeys"
+import {
+  rememberTicketSpent,
+  ticketKnownSpent,
+} from "@obsidion/wallet-features/flows/paylink/ticketSpent"
 
 const account = { credentialId: "created-passkey", l2Address: `0x${"ab".repeat(32)}` }
 

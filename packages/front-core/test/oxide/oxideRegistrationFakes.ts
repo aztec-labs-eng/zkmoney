@@ -2,13 +2,13 @@
 import { createPace } from "@obsidion/core/cadence"
 import { vi } from "vitest"
 import { type Address, type Hex, zeroAddress } from "viem"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
-import { createRegistrations, registrationAt } from "../../src/engine/registrations"
-import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
-import { createSipaDeposits } from "../../src/engine/sipaDeposits"
-import { createTurn } from "../../src/engine/turns"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
+import { createRegistrations, registrationAt } from "../../src/engine/registration/registrations"
+import type { PendingRegistrationRecord } from "../../src/engine/registration/registrationRecord"
+import { createSipaDeposits } from "../../src/engine/deposits/sipaDeposits"
+import { createTurn } from "../../src/engine/store/turns"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -32,6 +32,7 @@ export const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
 export const OWNER = "0x00000000000000000000000000000000000000a1" as Address
 export const SIPA = "0x00000000000000000000000000000000000000b2" as Address
 export const BENEFICIARY = "0x00000000000000000000000000000000000000b5" as Address
+export const REGISTRATION_SIPA = "0x00000000000000000000000000000000000000c5" as Address
 export const L2 = `0x${"cd".repeat(32)}` as Hex
 export const NO_NAME = `0x${"00".repeat(32)}` as Hex
 
@@ -71,27 +72,31 @@ export const BACKUP = {
   credentialId: `0x${"c3".repeat(20)}` as Hex,
   envelope: `0x01${"e4".repeat(61)}` as Hex,
 }
-/** A controller deployed before oxide raised the R1 install limits. */
-export const EARLIER_R1_GAS = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n }
+/** A registration SIPA implementation built before oxide raised the R1 install limits. */
+export const EARLIER_R1_GAS = {
+  verification: 50_000n,
+  callBase: 85_000n,
+  callPerWord: 30_000n,
+  batchCall: 20_000n,
+}
 
 export const DERIVATION: RegistrationDerivation = {
   sipaAddress: SIPA,
   sipaArgs: {
-    implementation: zeroAddress,
+    implementation: REGISTRATION_SIPA,
     intentHash: registrationCommitment(RECORD),
     recoveryCommitment: `0x${"00".repeat(32)}`,
-    rollupVersion: ENV.rollupVersion,
     resweepable: false,
   },
   origin: {
-    protocol: "account",
+    protocol: "factory",
     sipaFactory: zeroAddress,
-    implementation: zeroAddress,
+    implementation: REGISTRATION_SIPA,
     intentHash: registrationCommitment(RECORD),
     recoveryCommitment: `0x${"00".repeat(32)}`,
+    forwardingTable: zeroAddress,
     recoveryAccount: OWNER,
     accountFactory: ENV.factory,
-    rollupVersion: String(ENV.rollupVersion),
     resweepable: false,
   },
   recipient: L2,

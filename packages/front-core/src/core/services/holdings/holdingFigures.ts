@@ -6,18 +6,18 @@ import { bestEffort } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
-import type { BalanceEntry } from "../../../engine/balances"
+import type { BalanceEntry } from "../../../engine/balances/balances"
 import {
   holdingEarned,
   holdingEarnedPending,
   holdingLedger,
   lineMoves,
-} from "../../../engine/holdingLedger"
-import type { LedgerBurn, LedgerMove } from "../../../engine/holdingLedger"
-import { heldShares } from "../../../engine/holdings"
-import type { HoldingLine } from "../../../engine/holdings"
-import type { RecordSet } from "../../../engine/persistentStore"
-import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/query"
+} from "../../../engine/balances/holdingLedger"
+import type { LedgerBurn, LedgerMove } from "../../../engine/balances/holdingLedger"
+import { heldShares } from "../../../engine/balances/holdings"
+import type { HoldingLine } from "../../../engine/balances/holdings"
+import type { RecordSet } from "../../../engine/store/persistentStore"
+import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/runtime/query"
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { rescale } from "../../../utils/rescale"
 
@@ -68,27 +68,6 @@ export const holdingUsd = (shares: bigint, price: HoldingPrice): bigint =>
 /** An amount of the vault's asset, at `DEFAULT_DECIMALS`. */
 export const assetUsd = (assets: bigint, price: Pick<HoldingPrice, "assetDecimals">): bigint =>
   rescale(assets, price.assetDecimals, DEFAULT_DECIMALS)
-
-/** What a position's assets are worth, at `DEFAULT_DECIMALS`. */
-const positionUsd = (position: { value: bigint } & Pick<HoldingPrice, "assetDecimals">) =>
-  assetUsd(position.value, position)
-
-/**
- * What Savings is worth, at `DEFAULT_DECIMALS`: every line's shares at their own vault's price,
- * each valued by `usdOf`. Undefined until every line's shares are read and one line is priced, and
- * while a line with shares is unpriced, since its shares must never count as nothing.
- */
-export function savingsTotal<P extends { value: bigint } & Pick<HoldingPrice, "assetDecimals">>(
-  savings: { lines: readonly { shares?: bigint; position: P | null }[] },
-  usdOf: (position: P) => bigint = positionUsd,
-): bigint | undefined {
-  let total: bigint | undefined
-  for (const { shares, position } of savings.lines) {
-    if (position) total = (total ?? 0n) + usdOf(position)
-    else if (shares !== 0n) return undefined
-  }
-  return total
-}
 
 /** A vault with no code at the block read: it is younger than the window. */
 const unborn = (err: unknown) =>
@@ -171,7 +150,6 @@ export function holdingPrices(
         }
       }),
     poll: HOLDING_PRICE_EVERY_MS,
-    stale: HOLDING_PRICE_EVERY_MS,
   })
   return (holding) => price(holding.held.underlying)
 }

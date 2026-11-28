@@ -7,13 +7,13 @@ import {
   type BridgeOutAsk,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "../../../../src/features/withdraw/bridgeOutQuote"
-import { openClaimRouteFlow } from "../../../../src/features/paylink/claimRouteFlow"
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "@obsidion/wallet-features/flows/paylink/claimRouteFlow"
 import {
   claimBridgeChoice,
   claimBridgeCovers,
   selectClaimBridge,
-} from "../../../../src/features/paylink/claimBridgeView"
+} from "@obsidion/wallet-features/flows/paylink/claimBridgeView"
 import { defaultConfig } from "../../../support/page"
 import { testQuery } from "../../../support/query"
 

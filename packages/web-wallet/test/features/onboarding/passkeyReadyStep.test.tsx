@@ -1,9 +1,10 @@
 // The passkey-ready card's ways on: every level goes on to the wallet, and the backup row's Add
 // starts the backup.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PasskeyReadyStep } from "../../../src/features/onboarding/steps/SignupBackup/PasskeyReadyStep"
+import { PasskeyReadyStep } from "../../../src/ui/onboarding/steps/SignupBackup/PasskeyReadyStep/PasskeyReadyStep"
+import { uiRoot } from "../../support/uiRoot"
 
 let host: HTMLDivElement
 let root: Root
@@ -11,7 +12,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = uiRoot(host)
 })
 afterEach(() => {
   act(() => root.unmount())

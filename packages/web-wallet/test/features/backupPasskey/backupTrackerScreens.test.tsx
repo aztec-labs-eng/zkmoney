@@ -1,25 +1,29 @@
 /** Which button each tracker screen offers for its props, what it runs, and what it announces. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { failureLine, type BackupFailure } from "../../../src/features/backupPasskey/backupFailure"
-import { relandingCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import {
+  failureLine,
+  type BackupFailure,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   BackupScreen,
   Tracked,
-} from "../../../src/features/backupPasskey/backupScreen"
-import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import { AddingScreen } from "../../../src/features/backupPasskey/screens/AddingScreen/AddingScreen"
-import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"
-import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScreen/DoneScreen"
-import { FinishScreen } from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen"
-import finishCopy from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import addingCopy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
+import { AddingScreen } from "../../../src/ui/backupPasskey/screens/AddingScreen/AddingScreen"
+import { ApproveScreen } from "../../../src/ui/backupPasskey/screens/ApproveScreen/ApproveScreen"
+import { DoneScreen } from "../../../src/ui/backupPasskey/screens/DoneScreen/DoneScreen"
+import { FinishScreen } from "../../../src/ui/backupPasskey/screens/FinishScreen/FinishScreen"
+import finishCopy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { closeSession } from "../../../src/session/session"
-import stepsCopy from "../../../src/ui/MoveSteps/MoveSteps.copy"
+import stepsCopy from "../../../src/ui/parts/MoveSteps/MoveSteps.copy"
 import { PLAN } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const DAI = 10n ** 18n
 const at = (step: 2 | 3 | 4, stage: Tracked["progress"]["stage"]): Tracked => ({
@@ -82,7 +86,7 @@ function unmount() {
   act(() => root!.unmount())
   container.remove()
   root = undefined
-  closeSession()
+  closeTestSession()
 }
 
 function render(screen: BackupScreen) {
@@ -94,7 +98,7 @@ function render(screen: BackupScreen) {
   }) as unknown as BackupActions
   container = document.createElement("div")
   document.body.appendChild(container)
-  const at = createRoot(container)
+  const at = pageRoot(container)
   root = at
   act(() => {
     switch (screen.id) {
@@ -201,7 +205,7 @@ describe("the tracker screens", () => {
     ] as const
     const moved = { included: 1, total: 2 }
     render({ id: "finish", ...moving({ rows, moved }), ...finish, ask: "approve" })
-    expect(steps()).toEqual(["4"])
+    expect(steps()).toEqual([])
     expect(texts(".zkm-step-tracker__progress")).toEqual([""])
     expect(labels()).toEqual([finishCopy.rows.link, finishCopy.rows.main, finishCopy.rows.savings])
     expect(details()).toEqual([stepsCopy.confirming])
@@ -299,10 +303,10 @@ describe("the tracker screens", () => {
     expect(container.textContent).toContain(relandingCopy.line)
   })
 
-  it("names step 2 above the approval, then tracks it as the current row until it is done", () => {
+  it("shows no counter on the approval, then tracks step 2 as the current row until it is done", () => {
     render({ id: "approve", ...at(2, "sign") })
     expect(labels()).toHaveLength(0)
-    expect(steps()).toEqual(["2"])
+    expect(steps()).toEqual([])
     render({ id: "approve", ...at(2, "publish") })
     expect(currentRow()).toBe(1)
     render({ id: "adding", ...at(3, "funded") })
@@ -318,6 +322,19 @@ describe("the tracker screens", () => {
       progress: { step: 3, stage: "funded", automatic: true },
     })
     expect(details()).toHaveLength(plain + 1)
+  })
+
+  it("adds no such line where the pay's approval covers only part of the move", () => {
+    render({ id: "adding", ...at(3, "funded") })
+    const plain = details().length
+    render({
+      id: "adding",
+      ...at(3, "funded"),
+      progress: { step: 3, stage: "funded" },
+    })
+    expect(details()).toHaveLength(plain)
+    expect(container.textContent).not.toContain(trackerCopy.automatic)
+    expect(container.textContent).not.toContain(addingCopy.automatic)
   })
 
   it("moves the funds with nothing to approve once the backup is confirmed", () => {
@@ -379,10 +396,12 @@ describe("the tracker screens", () => {
     ["a resume finishing on this device", { id: "adding", ...at(3, "final") }],
     ["the move's rows", { id: "finish", ...moving({ rows: [row] }), ...finish, ask: "approve" }],
     ["B10", { id: "finish", ...moving({ rows: [row], automatic: true, asks: 0 }), ...finish }],
-  ])("%s shows one counter, the tracker's for its step", (_, screen) => {
+  ])("%s counts its step on the tracker only", (_, screen) => {
     render(screen)
     const { step } = (screen as Tracked).progress
-    expect(steps()).toEqual([String(step)])
+    const tracked = texts(".zkm-step-tracker__progress").filter((progress) => progress !== "")
+    expect(counters()).toEqual(tracked)
+    expect(steps()).toEqual(tracked.map(() => String(step)))
   })
 
   it("shows B8 while the payment is readied: the tracker's step its one indicator, the button idle", () => {

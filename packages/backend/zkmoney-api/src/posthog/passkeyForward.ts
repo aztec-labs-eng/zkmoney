@@ -19,6 +19,7 @@ import type { Pool } from "../db/pool.js"
 import {
   FORWARDED_EVENTS,
   ONBOARDING_EVENT_PROPS,
+  ONBOARDING_PLATFORMS,
   PASSKEY_CEREMONY_EVENT,
   PASSKEY_SIGNUP_PLATFORM,
   forwardedEnvelope,
@@ -71,7 +72,7 @@ const READ_TIMEOUT = "60s"
 /** Rows that arrive after their hour was sent; a window, because scanning all of history is not. */
 const BEHIND_WINDOW = "6 hours"
 
-/** The job's rows, as the partial index events_in_app_card_forward_idx defines them. */
+/** The job's rows, as the partial index events_phone_handoff_forward_idx defines them. */
 export const PASSKEY_ROWS = `event IN (${[PASSKEY_CEREMONY_EVENT, ...ONBOARDING_EVENT_PROPS.keys()]
   .map((event) => `'${event}'`)
   .join(", ")}) AND platform IS DISTINCT FROM 'web'`
@@ -133,8 +134,9 @@ function toPosthogEvent(row: PasskeyRow, hour: Date, key: string): PosthogEvent 
     timestamp: hour.toISOString(),
   }
   if (ONBOARDING_EVENT_PROPS.has(row.event)) {
-    // Stored only on the signup platform or none; its build version stays in Postgres.
-    const platform = row.platform === PASSKEY_SIGNUP_PLATFORM ? row.platform : undefined
+    // Stored only on an onboarding platform or none; its build version stays in Postgres.
+    const platform =
+      row.platform !== null && ONBOARDING_PLATFORMS.has(row.platform) ? row.platform : undefined
     return {
       ...sent,
       event: row.event,

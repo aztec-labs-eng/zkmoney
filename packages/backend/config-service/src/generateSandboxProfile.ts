@@ -131,7 +131,7 @@ export function sandboxEndpoints(
     l1RpcUrl: env.L1_RPC_URL || "http://localhost:8545",
     accountServiceUrl: `http://localhost:${port ?? SANDBOX_ACCOUNT_SERVICE_PORT}`,
     zkmoneyApiUrl: "http://localhost:5090",
-    paylinkDomain: env.PAYLINK_DOMAIN || "https://paylink.zk.money",
+    paylinkDomain: "http://localhost:5173",
     oxideManifestUrl: `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
   }
 }

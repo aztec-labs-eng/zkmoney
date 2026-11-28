@@ -3,7 +3,6 @@
 
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import { R1_INSTALL_GAS } from "@oxide/l1-contracts"
 
 import { AccountServiceError } from "../../src/oxide/accountServiceClient"
 import {
@@ -236,19 +235,16 @@ describe("resumeOxideRegistration", () => {
 
 describe("rebuildRegistrationBroadcast", () => {
   it.each([
-    ["one key", {}],
-    ["a backup", { backup: BACKUP }],
+    ["one passkey", {}],
+    ["a backup passkey", { backup: BACKUP }],
   ])(
     "rebuilds exactly the broadcast the session would have sent with %s, counting the attempt",
     async (_, over) => {
       const session = sessionDeps(over)
-      session.l1.readR1InstallGas.mockResolvedValue(R1_INSTALL_GAS)
       const out = await startOxideRegistrationSession(session.deps)
       if (out.status !== "awaiting_deposit") throw new Error("unreachable")
       const { deps, at, record } = resumeDeps((await session.at(SIPA))!)
-      const sign = signDeps()
-      vi.mocked(sign.l1.readR1InstallGas).mockResolvedValue(R1_INSTALL_GAS)
-      const result = await rebuildRegistrationBroadcast(deps, record, sign)
+      const result = await rebuildRegistrationBroadcast(deps, record, signDeps())
       expect(result).toEqual({ kind: "payload", payload: out.payload })
       expect((await at(SIPA))?.retries).toBe(1)
     },

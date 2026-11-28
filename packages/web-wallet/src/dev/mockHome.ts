@@ -11,7 +11,7 @@ import {
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
-import type { Session } from "../session/session"
+import type { Session } from "@obsidion/front-core"
 import type { HomeMockName } from "../app/devRoutes"
 import { DEMO_L1_TOKEN, registerDemoSipaPrediction } from "./fakeL1Rpc"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"
@@ -54,7 +54,7 @@ export function homeMock(name: string, config: WebWalletConfig): DemoMock | unde
   return {
     loaders: {},
     connected: false,
-    async seed(session: Session) {
+    async seed(session: Session, predictions) {
       const now = Date.now()
       const { record: over, deposit } = def(now)
       const record: PendingRegistrationRecord = {
@@ -81,7 +81,7 @@ export function homeMock(name: string, config: WebWalletConfig): DemoMock | unde
         w.put(`acct/registrations/${registrationId(SIPA)}`, encodeRecord(record)),
       )
       if (deposit) {
-        registerDemoSipaPrediction(NAME_HASH, SIPA)
+        registerDemoSipaPrediction(predictions, NAME_HASH, SIPA)
         await session.sipaDeposits.adopt({
           sipaAddress: SIPA,
           networkId: DEMO_NETWORK_ID,

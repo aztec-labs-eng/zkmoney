@@ -225,8 +225,13 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
+  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment.
+   *  `sipaFactory` is the intent factory, which deploys every SIPA type; a later deployment has a factory per type
+   *  instead. */
   sipaFactory?: string
+  depositSIPAFactory?: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   sipaRecoveryProtocol?: "legacy-eoa" | "account"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
@@ -241,11 +246,17 @@ export interface OxideEnvTuple {
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   /**
-   * The factory's SIPA implementation for each intent family. Every SIPA address commits to one, and the owner can
-   * point an intent at a new one, so a SIPA records the implementation it was derived against.
+   * The resolver operator's L1 record owner: the address that called `setResolverOperator`. Absent
+   * on manifests that predate it.
+   */
+  resolverOperator?: string
+  /**
+   * The SIPA implementation of each type. Every SIPA address commits to one, and the intent factory's owner can point
+   * an intent at a new one, so a SIPA records the implementation it was derived against.
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /**
    * The ForwardingTable every SIPA of the deployment commits to. Its row for a token and intent names the portal a
    * sweep deposits into and the sweep tip and beneficiary fee it pays.
@@ -257,9 +268,15 @@ export interface OxideEnvTuple {
   /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
   withdrawalSubsidy?: string
   proverSubsidy?: string
-  /** L1 executor every wallet withdrawal settles into; it pays the relayer tip and forwards the rest to the
-   *  recipient named in the user payload. */
+  /** The Portal's default executor, which an escrow leg's burn, a refund and a backup funding pay; it pays the relayer
+   *  tip and forwards the rest to the recipient named in the user payload. */
   plainWithdrawalExecutor?: string
+  /** The Portal's second executor, which reads the packed stablecoin payload. Absent until the bridge revision
+   *  deploys it. */
+  stablecoinWithdrawalExecutor?: string
+  /** Relays a withdrawal through {@link stablecoinWithdrawalExecutor} to the Portal and pays the relayer's gas: the
+   *  executor's finalization requests target it. */
+  stablecoinWithdrawalSubsidy?: string
   /** L2 Broadcaster the wallet broadcasts L1 operations through. */
   l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
@@ -299,11 +316,16 @@ export interface OxideEnvTuple {
  * through this factory and sweeps for this subsidy, whatever the deployment serves later.
  */
 export interface SipaGeneration {
-  sipaFactory: string
+  /** The intent factory. A set of per-type factories has none. */
+  sipaFactory?: string
+  depositSIPAFactory?: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   /** Absent on a set from before the forwarding table. */
   forwardingTable?: string
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /** The entry's bridge's subsidy. */
   depositSubsidy?: string
 }
@@ -350,12 +372,67 @@ export { AUTH_TYPE } from "../constants/index.js"
 export type PrfSlot = "first" | "second"
 
 /**
+ * A created backup passkey with the PRF output the master key is sealed under: what a backup add
+ * seals and records. The creation driver's result carries more beside it.
+ */
+export type BackupKeyCreation = {
+  created: {
+    credentialId: string // base64url
+    pubkey: Uint8Array // 64 bytes, x||y
+    /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
+    aaguid?: string
+    /**
+     * The transports the client believes this authenticator supports, as it reported them. Undefined
+     * when the browser offers no answer; the policy layer decides what a given list means. Always
+     * present as a key, so a result that carries no transports at all (an assertion) is a type error
+     * where the class is decided.
+     */
+    transports: readonly string[] | undefined
+    /** The `user.id` the passkey was created under; the one key that can relabel it later. */
+    userHandle: Uint8Array
+  }
+  /** The slot the envelope must record; a later read evaluates the same salt. */
+  slot: PrfSlot
+  prfOutput: Uint8Array
+  securityKey: boolean
+}
+
+/**
  * Which device answers a laptop sign-in or unlock. The user picks one on every laptop ceremony:
  * `this-device` admits the browser's own synced passkey, `phone` scans a QR to the phone, and
  * `security-key` uses a roaming hardware key. Shared here so the recovery requests, the SDK's
  * `createPasskey` options and the web screens agree on one union without a layering break.
  */
 export type SignInRoute = "this-device" | "phone" | "security-key"
+
+/**
+ * What a browser said about reaching a phone for a passkey ceremony. The wallet's flows pass it
+ * from the probe to the passkey policy and the screen without reading it.
+ */
+export type PasskeyReach = string
+
+/**
+ * What a browser said about creating a passkey on this computer's own password manager. The
+ * wallet's flows pass it from the probe to the creation sheet without reading it.
+ */
+export type PasskeyCreation = object
+
+/** An option of the passkey creation sheet: a password manager, this computer, or a phone. */
+export type PasskeyChoice = string
+
+/** Why the passkey creation sheet re-opens after a creation made nothing. */
+export type PasskeyReopen = string
+
+/**
+ * The passkey policy's terms. A front's policy names narrower ones, which the wallet's flows hand
+ * back to its screens as they are.
+ */
+export interface PasskeyTypes {
+  reach: PasskeyReach
+  creation: PasskeyCreation
+  choice: PasskeyChoice
+  reopen: PasskeyReopen
+}
 
 // ── Cross-cutting transaction/UI enum types ──────────────────────────
 
@@ -583,7 +660,7 @@ export type WithdrawalPhase =
   | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
   | "bridging" // Bridge-out only: the escrow ran and deposited to the bridge; waiting for the fill on the other chain.
   | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
-  | "recovered" // Swap-on-withdraw only: recoverERC20 confirmed. Terminal.
+  | "recovered" // The escrow's recoverERC20, or the stablecoin executor's recover, paid the recovery target. Terminal.
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 

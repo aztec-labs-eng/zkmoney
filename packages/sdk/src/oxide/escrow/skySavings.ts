@@ -12,14 +12,14 @@ import {
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
   type SkyEscrowArgs,
-} from "@oxide/experiments/sky/sky_savings.js"
-import { buildSkyEscrowWithdrawal } from "@oxide/experiments/sky/withdraw_escrow.js"
-import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
-import type { L1OperationBroadcaster } from "@oxide/oxide-client/broadcaster_calls.js"
+} from "@obsidion/app-client/sky/sky_savings.js"
+import { buildSkyEscrowWithdrawal } from "@obsidion/app-client/sky/withdraw_escrow.js"
+import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import type { L1OperationBroadcaster } from "@obsidion/app-client/broadcaster_calls.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
-} from "@oxide/oxide-client/l1_operation_quote.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
 import {
   decodeFunctionResult,
   encodeFunctionData,
@@ -77,7 +77,7 @@ export class SkyTipExceedsFundingError extends RangeError {
 export async function quoteSkyEscrowTip(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
   >,
   deployment: SkyEscrowDeployment,
   args: {
@@ -152,7 +152,10 @@ const WITHDRAWAL_FLOW = 0
  * oxide's quote prices its measured gas.
  */
 export async function quoteSkyReleaseTip(
-  client: Pick<PublicClient, "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract">,
+  client: Pick<
+    PublicClient,
+    "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract" | "multicall"
+  >,
   /** The source deployment's withdrawal subsidy, which the release claims. */
   withdrawalSubsidy: Address,
   route: SkyRoute,

@@ -160,7 +160,7 @@ const serveStaging = (
       label: "v12",
       updatedAt: TIMESTAMP,
       rollupVersion: STAGING.shared.rollupVersion,
-      chainId: String(STAGING.shared.l1ChainId),
+      chainId: String(STAGING.l1ChainId),
     },
     [bridge("dai", PORTAL, DAI), bridge("susds", SKY_PORTAL, SUSDS)],
     features,
@@ -375,17 +375,17 @@ describe("contracts publish: the target's portals and holdings", () => {
   const SKY = "fea-sky-v6"
   const savings = (id: string) =>
     prod.portals.savings.find((entry: { id: string }) => entry.id === id)
-  const sky = savings(SKY)
-  const BRIDGES = [
-    bridge("dai", DAI_PORTAL, DAI),
-    bridge("susds", sky.portal, SUSDS),
-    // In the live manifest; the profile names it nowhere.
-    bridge(
-      "steakusdc",
-      "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
-      "0xbeef088055857739C12CD3765F20b7679Def0f51",
-    ),
-  ]
+  const vault = savings("steakhouse-usdc")
+  // The live v6-prod manifest's bridges, not the target's portals, so a mistyped target fails.
+  const LIVE = {
+    dai: { portal: "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042", token: DAI },
+    susds: { portal: "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8", token: SUSDS },
+    steakusdc: {
+      portal: "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
+      token: "0xbeef088055857739C12CD3765F20b7679Def0f51",
+    },
+  }
+  const BRIDGES = Object.entries(LIVE).map(([key, { portal, token }]) => bridge(key, portal, token))
   const FEATURES = {
     [SKY]: SKY_FEATURE,
     "fea-multistep-v6": {
@@ -451,6 +451,19 @@ describe("contracts publish: the target's portals and holdings", () => {
     expect(version.holdingCopy).toEqual(prod.holdingCopy)
   })
 
+  // The compose takes a named vault's conversion on the target's word; nothing else checks it.
+  it("routes each savings vault from the DAI portal through its token's conversion", () => {
+    expect(prod.portals.savings).toEqual([
+      { id: SKY, portal: LIVE.susds.portal, base: LIVE.dai.portal, conversion: "DaiUsds" },
+      {
+        id: "steakhouse-usdc",
+        portal: LIVE.steakusdc.portal,
+        base: LIVE.dai.portal,
+        conversion: "Psm",
+      },
+    ])
+  })
+
   it("composes a version the profile validator accepts", () => {
     serve()
     expect(composeProd().status).toBe(0)
@@ -475,11 +488,13 @@ describe("contracts publish: the target's portals and holdings", () => {
   })
 
   it("refuses a savings portal the pinned deployment lacks", () => {
-    serve({ bridges: BRIDGES.filter(({ key }) => key !== "susds") })
+    serve({ bridges: BRIDGES.filter(({ key }) => key !== "steakusdc") })
     const { status, stderr } = composeProd()
     expect(status).toBe(1)
     expect(stderr).toContain("holdings do not fit")
-    expect(stderr).toContain(`savings portal ${SKY}'s portal ${sky.portal} is no bridge of v6`)
+    expect(stderr).toContain(
+      `savings portal ${vault.id}'s portal ${vault.portal} is no bridge of v6`,
+    )
   })
 
   it("refuses a savings portal named for a manifest feature that is no holding", () => {

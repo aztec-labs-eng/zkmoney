@@ -1,0 +1,294 @@
+import { erc20Abi, type Address, type PublicClient } from "viem"
+import type { Network } from "@obsidion/core/constants"
+import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
+import {
+  bridgeOfTuple,
+  feeTokenBridge,
+  isRetiredRollupSource,
+  loadManifestBridges,
+  loadManifestDeployments,
+  loadOxideDeployment,
+  loadOxideManifestTuple,
+  loadRetiredRollupSources,
+  type OxideDeployment,
+  type OxideDeploymentTable,
+  type PinnedOxideDeployment,
+  sipaGenerations,
+} from "@obsidion/core/oxide"
+import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } from "@obsidion/sdk"
+import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
+import { withTimeout } from "../utils/withTimeout"
+import { bridgeOfToken, portalContract, readTokenImmutables, readWithRetry } from "./oxideToken"
+
+/** How long one manifest tuple fetch may take before a later read fetches again. */
+export const ASSET_TUPLE_TIMEOUT_MS = 20_000
+
+/** How long a read of the table's rows is reused. The owner can change a row at any time. */
+export const DEPLOYMENT_TABLE_TTL_MS = 30_000
+
+/** What the chain facts read: the network, the pinned manifest and the rollups a cutover left. */
+export interface ChainFactsConfig {
+  network: Network
+  oxideProfile: OxideEnvProfile
+  sourceRollups?: readonly {
+    manifestUrl: string
+    pins: readonly { portal: string; expectedGitSha?: string }[]
+  }[]
+}
+
+/** What a page's reads start from in place of the manifest: the demo's fixtures. */
+export interface PrimedReads {
+  tuple: OxideEnvTuple
+  deployment?: PinnedOxideDeployment
+}
+
+/**
+ * The page's deployment and token facts: every session of the page shares one manifest fetch, so
+ * the tuple and the table come from one republish. A member that takes arguments is a keyed read:
+ * it returns one entry per key.
+ */
+export interface ChainFacts {
+  /** The pinned bridge's tuple. */
+  oxideTuple: QueryEntry<OxideEnvTuple>
+  /** The pinned deployment with every bridge. */
+  oxideDeployment: QueryEntry<PinnedOxideDeployment>
+  /** Fetches the deployment again, revalidating with the host from then on. */
+  invalidateDeployment(): void
+  /** The fee token's bridge, where registrations and metadata updates settle. */
+  feeTokenBridgeTuple: QueryEntry<OxideEnvTuple>
+  /** The pinned table's rows. */
+  deploymentTable: QueryEntry<OxideDeploymentTable>
+  /** The table a SIPA's forwarding table commits to. */
+  sipaDeploymentTable(forwardingTable: string): QueryEntry<OxideDeploymentTable>
+  /** The retired rollups' tuples. */
+  retiredRollupSources: QueryEntry<OxideEnvTuple[]>
+  /** The manifests' other live deployments. */
+  otherManifestSources: QueryEntry<OxideEnvTuple[]>
+  /** Every bridge the manifests list. */
+  manifestBridges: QueryEntry<OxideEnvTuple[]>
+  /** Every deployment the manifest lists. */
+  manifestDeployments: QueryEntry<OxideDeployment[]>
+  /** The manifest tuple of `portal`. */
+  portalTuple(portal: string, expectedGitSha?: string): QueryEntry<OxideEnvTuple>
+  /** The immutables of the token `portal` binds. */
+  tokenImmutables(portal: Address): QueryEntry<OxideTokenImmutables>
+  /** The published immutables of `token`, checked against its portal. */
+  tokenImmutablesOf(token: string): QueryEntry<OxideTokenImmutables>
+  /** `token`'s ERC-20 symbol and decimals, both immutable. */
+  tokenMetadata(token: Address): QueryEntry<{ symbol: string; decimals: number }>
+  /** The portal's `TX_AMOUNT_CAP()`. */
+  txAmountCap(portal: Address): QueryEntry<bigint>
+  /** The pinned deployment's `TX_AMOUNT_CAP()`. */
+  currentTxAmountCap: QueryEntry<bigint>
+  /** The domain withdrawal messages of `portal` hash under. */
+  portalDomain(portal: Address): QueryEntry<PortalDomain>
+  /** The manifest bridge that lists `token`. */
+  bridgeOfToken(token: string): QueryEntry<OxideEnvTuple>
+}
+
+const lower = (address: string) => address.toLowerCase()
+
+/**
+ * The page's deployment and token facts over `config`, read through `client`, and `primed`. Each
+ * read is kept for the page unless its `stale` says otherwise, and its next read reads a failed one
+ * again. The tuple and the table come off one manifest fetch, so they always come from one
+ * republish.
+ */
+export function createChainFacts(
+  config: ChainFactsConfig,
+  { query, client }: { query: QueryFactory; client: () => PublicClient },
+  primed?: PrimedReads,
+): ChainFacts {
+  const { network } = config
+  // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
+  // a feature.
+  let revalidate = false
+  const deployment = query<[], PinnedOxideDeployment>("oxideDeployment", {
+    load: async () =>
+      !revalidate && primed?.deployment
+        ? primed.deployment
+        : loadOxideDeployment({
+            ...config.oxideProfile,
+            network,
+            ...(revalidate ? { cache: "no-cache" as const } : {}),
+          }),
+  })()
+  const tuple = query<[], OxideEnvTuple>("oxideTuple", {
+    load: async (signal) => primed?.tuple ?? (await deployment.read(signal)).pinned.tuple,
+  })()
+  const table = query<[], OxideDeploymentTable>("deploymentTable", {
+    load: async (signal) =>
+      readDeploymentTable(client(), (await deployment.read(signal)).deployment),
+    stale: DEPLOYMENT_TABLE_TTL_MS,
+  })()
+  const otherManifestSources = query<[], OxideEnvTuple[]>("otherManifestSources", {
+    load: () => {
+      const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
+        rollup.manifestUrl === config.oxideProfile.manifestUrl
+          ? []
+          : rollup.pins.map((pin) => ({ ...pin, manifestUrl: rollup.manifestUrl })),
+      )
+      return withTimeout(
+        Promise.all(pins.map((pin) => loadOxideManifestTuple({ ...pin, network }))),
+        ASSET_TUPLE_TIMEOUT_MS,
+      )
+    },
+  })()
+  // A list missing another manifest's bridges is read again on its next read.
+  const partial = new WeakSet<OxideEnvTuple[]>()
+  const bridges = query<[], OxideEnvTuple[]>("manifestBridges", {
+    load: async (signal) => {
+      let listedAll = true
+      const [listed, others] = await withTimeout(
+        Promise.all([
+          loadManifestBridges(config.oxideProfile.manifestUrl),
+          otherManifestSources.read(signal).catch(() => {
+            listedAll = false
+            return []
+          }),
+        ]),
+        ASSET_TUPLE_TIMEOUT_MS,
+      )
+      const list = [...listed, ...others]
+      if (!listedAll) partial.add(list)
+      return list
+    },
+    stale: 0,
+    final: (list) => !partial.has(list),
+  })()
+  const txAmountCap = query<[Address], bigint>("txAmountCap", {
+    load: (portal) => readWithRetry(() => portalContract(client(), portal).getTxAmountCap()),
+  })
+  const tokenImmutables = query<[Address], OxideTokenImmutables>("tokenImmutables", {
+    load: (portal) => readTokenImmutables(reads, client, portal),
+  })
+  const bridgeOf = query<[string], OxideEnvTuple>("bridgeOfToken", {
+    load: (token) => bridgeOfToken(reads, token),
+    stale: 0,
+  })
+  const tokenImmutablesOf = query<[string], OxideTokenImmutables>("tokenImmutablesOf", {
+    load: async (token, signal) => {
+      const { portal } = await bridgeOf(token).read(signal)
+      return tokenImmutables(portal as Address).read(signal)
+    },
+    stale: 0,
+  })
+  const sipaDeploymentTable = query<[string], OxideDeploymentTable>("sipaDeploymentTable", {
+    load: async (forwardingTable, signal) => {
+      const { deployment: current, pinned } = await deployment.read(signal)
+      if (current.forwardingTable?.toLowerCase() === lower(forwardingTable)) {
+        return table.read(signal)
+      }
+      // An earlier table keys its rows by its own set's factories or intents.
+      const { sipaGeneration: _, ...rest } = current
+      const sipaGeneration = sipaGenerations(pinned.tuple).find(
+        (generation) => lower(generation.forwardingTable ?? "") === lower(forwardingTable),
+      )
+      const pinnedPortals = new Set(current.bridges.map(({ portal }) => lower(portal)))
+      const others = (await bridges.read(signal))
+        .filter(({ portal }) => !pinnedPortals.has(lower(portal)))
+        .map(bridgeOfTuple)
+      return readDeploymentTable(client(), {
+        ...rest,
+        forwardingTable,
+        ...(sipaGeneration ? { sipaGeneration } : {}),
+        bridges: [...current.bridges, ...others],
+      })
+    },
+    stale: 0,
+  })
+
+  const portalTuples = query<[string, string | undefined], OxideEnvTuple>("portalTuple", {
+    load: (portal, expectedGitSha) =>
+      withTimeout(
+        loadOxideManifestTuple({
+          manifestUrl: config.oxideProfile.manifestUrl,
+          portal,
+          ...(expectedGitSha ? { expectedGitSha } : {}),
+          network,
+        }),
+        ASSET_TUPLE_TIMEOUT_MS,
+      ),
+  })
+
+  const reads: ChainFacts = {
+    oxideTuple: tuple,
+    oxideDeployment: deployment,
+    /**
+     * Fetches the manifest again, so a feature it gained, such as a migration executor, is read in
+     * place. The tuple stays: the pinned bridge does not change when a feature is added, and a
+     * repoint to another portal goes through the Reload prompt.
+     */
+    invalidateDeployment: () => {
+      revalidate = true
+      deployment.refresh()
+    },
+    /** The fee token's bridge, or the pinned one's own entry, which carries its overlay. */
+    feeTokenBridgeTuple: query<[], OxideEnvTuple>("feeTokenBridgeTuple", {
+      load: async (signal) => {
+        const [pinned, { deployment: current }] = await Promise.all([
+          tuple.read(signal),
+          deployment.read(signal),
+        ])
+        const fee = feeTokenBridge(current)
+        return !fee || lower(fee.portal) === lower(pinned.portal) ? pinned : fee.tuple
+      },
+      stale: 0,
+    })(),
+    deploymentTable: table,
+    /**
+     * The pinned table's rows, or after a repoint those of the earlier table an address committed
+     * to. That table may route a token to a bridge the pinned deployment has since replaced or
+     * dropped, so every bridge the manifests list is a candidate.
+     */
+    sipaDeploymentTable,
+    /**
+     * Other current deployments sharing the pinned one's L1 chain and name registry: sign-in
+     * accepts a passkey still bound to a rollup this profile has cut over from. A failed read stops
+     * sign-in from concluding a passkey has no account, so it waits as long as a portal tuple.
+     */
+    retiredRollupSources: query<[], OxideEnvTuple[]>("retiredRollupSources", {
+      load: (signal) =>
+        withTimeout(
+          Promise.all([
+            loadRetiredRollupSources({ ...config.oxideProfile, network }),
+            otherManifestSources.read(signal),
+          ]).then(async ([listed, others]) => {
+            if (!others.length) return listed
+            const pinned = await tuple.read(signal)
+            return [...listed, ...others.filter((source) => isRetiredRollupSource(source, pinned))]
+          }),
+          ASSET_TUPLE_TIMEOUT_MS,
+        ),
+    })(),
+    /** Each other manifest's pinned entry for its version's portal: an earlier generation's. */
+    otherManifestSources,
+    manifestBridges: bridges,
+    manifestDeployments: query<[], OxideDeployment[]>("manifestDeployments", {
+      load: () => withTimeout(loadManifestDeployments(config), ASSET_TUPLE_TIMEOUT_MS),
+    })(),
+    portalTuple: (portal, expectedGitSha) => portalTuples(portal, expectedGitSha),
+    tokenImmutables,
+    tokenImmutablesOf,
+    tokenMetadata: query<[Address], { symbol: string; decimals: number }>("tokenMetadata", {
+      load: async (token) => {
+        const publicClient = client()
+        const [symbol, decimals] = await Promise.all([
+          publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+          publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+        ])
+        return { symbol, decimals }
+      },
+    }),
+    txAmountCap,
+    currentTxAmountCap: query<[], bigint>("currentTxAmountCap", {
+      load: async (signal) =>
+        txAmountCap((await tuple.read(signal)).portal as Address).read(signal),
+    })(),
+    portalDomain: query<[Address], PortalDomain>("portalDomain", {
+      load: (portal) => portalContract(client(), portal).getPortalDomain(),
+    }),
+    bridgeOfToken: bridgeOf,
+  }
+  return reads
+}

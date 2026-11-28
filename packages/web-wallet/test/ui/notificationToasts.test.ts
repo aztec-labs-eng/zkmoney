@@ -18,7 +18,7 @@ import {
   nextToasts,
   toastKey,
   type Toasts,
-} from "../../src/ui/NotificationsPanel/NotificationsPanel"
+} from "../../src/ui/shell/NotificationsPanel/NotificationsPanel"
 
 const entry = (patch: Partial<NotificationEntry>): NotificationEntry => ({
   id: "contact:added:0x1",
@@ -152,6 +152,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     rows,
     links: [],
     oldVersionWithdrawals: [],
+    rotations: [],
     deposits: { records: [arrival], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },

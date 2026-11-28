@@ -103,6 +103,7 @@ export function withNotes(shape: SpendShape, amounts: readonly bigint[]): SpendS
  * remainder is one unproven attempt of the cap.
  */
 export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits): MovePlan {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (cap <= 0n) throw new Error("planMove: the chunk cap must be positive")
   const notes = [...shape.notes].sort(descending)
   const pool = deposits.kind === "exact" ? [...deposits.amounts].sort(ascending) : undefined

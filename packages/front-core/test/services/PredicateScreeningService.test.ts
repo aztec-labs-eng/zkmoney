@@ -7,8 +7,8 @@ import {
   screenings,
   type PredicateScreeningConfig,
 } from "../../src/core/services/screening/PredicateScreeningService"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 
 const CONFIG: PredicateScreeningConfig = {
   apiKey: "test-key",

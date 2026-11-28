@@ -13,16 +13,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { predictSIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
-  SipaIntent,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  predictSIPA,
-  type BackupR1KeyArg,
   type RegistrationIntent,
-  type SipaDeployArgs,
-} from "@oxide/l1-contracts"
-import { extractL1Operations } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/intent.js"
+import { extractL1Operations } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import { keccak256, toBytes, toHex, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {
@@ -81,7 +80,7 @@ import {
   paylinkL1Caller,
   type PaylinkL1Proof,
 } from "../../src/services/paylink/claim/paylinkL1Claim.js"
-import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
+import { stablecoinUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -98,6 +97,8 @@ import {
 import { withRecordedSends } from "../utils/claimFpc/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { readEscrowL1Claim } from "../utils/paylink/paylinkL1Claim.js"
+import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -240,7 +241,13 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   function exit(
     holder: ObsidionWalletTest,
     params: PaylinkParams,
-    opts: { flavor?: string; proverTip?: bigint; zkProof?: PaylinkL1Proof } = {},
+    opts: {
+      flavor?: string
+      proverTip?: bigint
+      zkProof?: PaylinkL1Proof
+      /** Receives the finalization requests the burn reports before the node takes it. */
+      onRequests?: (requests: readonly Hex[] | undefined) => void
+    } = {},
   ) {
     const run = () =>
       exitPaylinkWithVoucher({
@@ -254,6 +261,10 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         l1Recipient: L1_RECIPIENT,
         zkProof: opts.zkProof,
         ...(opts.proverTip !== undefined ? { proverTip: opts.proverTip } : {}),
+        ...(opts.onRequests && {
+          onTxHash: async (_hash: string, tx: { finalizationRequests?: readonly Hex[] }) =>
+            opts.onRequests!(tx.finalizationRequests),
+        }),
       })
     return opts.flavor ? withRecordedSends(holder, opts.flavor, run) : run()
   }
@@ -267,9 +278,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const holder = await linkHolder()
       expect(await usesOf(holder, params)).toBe(1)
 
+      let requests: readonly Hex[] | undefined
       const result = await exit(holder, params, {
         flavor:
           "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+        onRequests: (reported) => (requests = reported),
       })
       const published = await readEscrowL1Claim(
         sandbox,
@@ -291,6 +304,16 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       // The voucher is spent with the escrow; nothing is left to pay a second attempt.
       expect(await usesOf(holder, params)).toBe(0)
       await expect(exit(holder, params)).rejects.toThrow()
+
+      // The request the burn reported releases it, with no wallet and no link keys.
+      expect(requests).toHaveLength(1)
+      await finalizePaylinkWithdrawal(
+        sandbox,
+        result.txHash as Hex,
+        requests![0]!,
+        L1_RECIPIENT.toString() as Hex,
+        PAYLINK_AMOUNT - HARNESS_WITHDRAWAL_FEE - WITHDRAW_RELAYER_TIP,
+      )
     },
     TIMEOUT * 3,
   )
@@ -513,7 +536,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
             resolverOperator: l1Account(),
           },
           fee: 5n * 10n ** 17n,
-          beneficiary: l1Account(),
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           namePortalRecipient: toHex(fpc.fpcAddress.toBuffer(), { size: 32 }),
         }
@@ -522,24 +544,17 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           implementation: l1Deployment.registrationSIPAImplementation,
           intentHash: keccak256(intentData),
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
-          rollupVersion: sandbox.rollupVersion,
           resweepable: false,
-          forwardingTable: l1Deployment.forwardingTable,
         }
         const sipaAddress = await predictSIPA(
           publicClient,
-          l1Deployment.sipaFactory,
-          sipaArgs.implementation,
-          sipaArgs.intentHash,
-          sipaArgs.recoveryCommitment,
-          sipaArgs.rollupVersion,
-          sipaArgs.resweepable,
-          sipaArgs.forwardingTable,
+          l1Deployment.registrationSIPAFactory,
+          sipaArgs,
         )
         return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
       }
       type RegistrationSipa = Awaited<ReturnType<typeof registrationSipa>>
-      const publish = async (sipa: RegistrationSipa, backups?: BackupR1KeyArg[]) =>
+      const publish = async (sipa: RegistrationSipa, backup?: AuthKeyEntry) =>
         buildSipaSweepBroadcasts(sandbox.tokenContract, broadcaster, {
           recipient: fresh.getAddress(),
           sharedSecretSalt: sipa.messageSecret,
@@ -547,7 +562,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           intentHash: sipa.sipaArgs.intentHash,
           sipa: sipa.sipaAddress,
           deployed: false,
-          sipaFactory: l1Deployment.sipaFactory,
+          sipaFactory: l1Deployment.registrationSIPAFactory,
           intent: SipaIntent.Registration,
           deployArgs: sipa.sipaArgs,
           intentData: sipa.intentData,
@@ -563,12 +578,15 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
               signature: await sign("terms"),
             },
             r1Install: {
-              qx: keccak256(toBytes("qx")),
-              qy: keccak256(toBytes("qy")),
-              metadata: toHex("voucher-batch-credential"),
+              keys: [
+                {
+                  key: { qx: keccak256(toBytes("qx")), qy: keccak256(toBytes("qy")) },
+                  metadata: toHex("voucher-batch-credential"),
+                },
+                ...(backup ? [backup] : []),
+              ],
               signature: await sign("install"),
             },
-            ...(backups && { backups }),
           }),
           operationExecutor,
           chainId: 31337n,
@@ -641,7 +659,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         envelope: toHex(new Uint8Array(62).fill(9)),
       })
       const withBackup = await registrationSipa(4244)
-      const backupCalls = await publish(withBackup, [{ ...backup.key, metadata: backup.metadata }])
+      const backupCalls = await publish(withBackup, backup)
       const broadcastNames = await Promise.all(
         backupCalls.map(async (call) => (await call.request()).calls[0]!.name),
       )
@@ -786,8 +804,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
 
   it("gifts and redeems an email voucher, then supports an unvouchered registered email exit", async () => {
     const caller = await paylinkL1Caller({
-      executor: EthAddress.fromString(sandbox.withdrawal.tuple!.plainWithdrawalExecutor!),
-      userPayload: plainUserPayload(L1_RECIPIENT),
+      executor: EthAddress.fromString(sandbox.withdrawal.tuple!.stablecoinWithdrawalExecutor!),
+      userPayload: stablecoinUserPayload(L1_RECIPIENT),
     })
     emailFixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
     const registryServer = new OidcKeyRegistryServer(

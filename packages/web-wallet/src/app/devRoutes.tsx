@@ -9,16 +9,17 @@ import { createContext, useContext, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { Link, useLinkClickHandler, useParams } from "react-router-dom"
-import { demoScenario } from "../dev/demoFlag"
+import { useDemoMode } from "../dev/demoFlag"
 import { showReportableError } from "../errors/errorModal"
 import { useSession } from "../session/session"
-import { useOpened } from "../ui/useScreenFlow"
-import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
-import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
-import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
-import { HomeScreen } from "../ui/screens/HomeScreen/HomeScreen"
-import { claimChosenName } from "../features/onboarding/oxideOnboarding"
+import { useOpened } from "../ui/parts/useScreenFlow"
+import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
+import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
+import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
+import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { onboardingMockLinks, type OnboardingMockName } from "../dev/mockOnboarding"
+import { askRules } from "./askRules"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay" | "home"
@@ -29,6 +30,9 @@ interface MockListing {
   about: string
   error?: { context: string; text: string }
 }
+
+/** The chosen-name claim under this build's asks. */
+const claimName = claimChosenName(askRules)
 
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
@@ -299,8 +303,7 @@ export function DevMock({
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
-  if (area === "deposit")
-    return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
+  if (area === "deposit") return <DepositScreen claimName={claimName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
   if (area === "home") return <HomeScreen />
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
@@ -325,7 +328,7 @@ function MockList({ area }: { area: MockArea }) {
  */
 export function OnboardingMockList() {
   const links = onboardingMockLinks()
-  const seeded = demoScenario() === "onboarding"
+  const seeded = useDemoMode().scenario() === "onboarding"
   const style = { color: "var(--accent-gold)", marginRight: 10 }
   return (
     <div style={{ padding: 24 }}>

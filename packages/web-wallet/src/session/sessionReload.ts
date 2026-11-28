@@ -1,6 +1,7 @@
-import { bestEffort, readIdentity, stageIdentity } from "@obsidion/front-core"
+import { bestEffort, readIdentity, stageIdentity, type Session } from "@obsidion/front-core"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { activeNamespace, servesAnotherAccount, type Session } from "./session"
+import { servesAnotherAccount } from "./currentSession"
+import { activeNamespace } from "./session"
 import { stillCommitted } from "./stillCommitted"
 
 /**
@@ -12,7 +13,7 @@ import { stillCommitted } from "./stillCommitted"
  * started under.
  */
 export function reloadIfSessionSwitched(
-  session: Pick<Session, "database" | "device" | "auth" | "namespace">,
+  session: Pick<Session, "database" | "device" | "auth" | "namespace" | "page">,
   l2Address: string,
 ): boolean {
   const cleared = bestEffort(
@@ -26,7 +27,7 @@ export function reloadIfSessionSwitched(
   )
   if (
     session.auth.recordsStale() ||
-    servesAnotherAccount(session.device) ||
+    servesAnotherAccount(session.page.current, session.device) ||
     (session.namespace.id !== null && !stillCommitted(session))
   ) {
     void cleared.then(reloadPage)

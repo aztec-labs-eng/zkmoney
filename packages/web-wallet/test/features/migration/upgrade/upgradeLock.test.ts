@@ -1,29 +1,39 @@
 import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi } from "vitest"
+import {
+  createRotationMarks,
+  loadRecords,
+  memoryBackend,
+  openDatabase,
+} from "@obsidion/front-core"
 import {
   acquireUpgradeLock,
   checkUpgradeLock,
   markCreatedHere,
   markNewAccountHere,
-  markRotatedHere,
   recordRetiredSourceRead,
   releaseUpgradeLock,
   retiredSourceCandidate,
   retiredSourceSettled,
   upgradeLock,
-  useUpgradeLock,
-} from "../../../../src/features/migration/upgradeLock"
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
+import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { useSession } from "../../../../src/session/session"
+import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { sandboxConfig } from "../../../support/seedBootConfig"
+import { pageRoot } from "../../../support/page"
 
 const ACCOUNT = "0xabc"
 const SOURCE = "0x" + "05".repeat(20)
 
 const config = await sandboxConfig()
+const page = { config, platform: { storage: platformStorage } }
+/** The lock's reads, for accounts no rotation moved. */
+const lock = { page, rotationMarks: createRotationMarks({ db: openDatabase(memoryBackend()) }) }
 
 /** Fails the next save once `save` is called; reads see its writes until then. */
 function failNextSave(error: Error): { save: () => void } {
@@ -38,32 +48,32 @@ function failNextSave(error: Error): { save: () => void } {
 
 describe("the upgrade lock", () => {
   it("reads as held until its release is saved, and stays held when saving fails", async () => {
-    await acquireUpgradeLock(config, ACCOUNT, 7n)
+    await acquireUpgradeLock(page, ACCOUNT, 7n)
     const full = new Error("disk full")
     const held = failNextSave(full)
 
-    const released = releaseUpgradeLock(config, ACCOUNT)
+    const released = releaseUpgradeLock(page, ACCOUNT)
     await vi.waitFor(() => expect(testWalletDbs().onApply).toBeUndefined())
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "held", main: 7n })
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "held", main: 7n })
     held.save()
     await expect(released).rejects.toBe(full)
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "held", main: 7n })
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "held", main: 7n })
 
-    await releaseUpgradeLock(config, ACCOUNT)
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "released" })
+    await releaseUpgradeLock(page, ACCOUNT)
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "released" })
   })
 
   it("has a second take wait on the first one's save, so neither holds when it fails", async () => {
     const full = new Error("disk full")
     const held = failNextSave(full)
 
-    const first = acquireUpgradeLock(config, ACCOUNT, 7n)
-    const second = acquireUpgradeLock(config, ACCOUNT, 7n)
+    const first = acquireUpgradeLock(page, ACCOUNT, 7n)
+    const second = acquireUpgradeLock(page, ACCOUNT, 7n)
     await vi.waitFor(() => expect(testWalletDbs().onApply).toBeUndefined())
     held.save()
     await expect(first).rejects.toBe(full)
     await expect(second).rejects.toBe(full)
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "pending" })
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "pending" })
   })
 
   it("stays held while a run the account saved here is unfinished, wherever its source is", async () => {
@@ -72,39 +82,40 @@ describe("the upgrade lock", () => {
     }/${ACCOUNT}`
     await webStorage.setItem("metadata-migration/runs", JSON.stringify([RUN]))
     await webStorage.setItem(RUN, JSON.stringify({ phase: "arriving" }))
-    await acquireUpgradeLock(config, ACCOUNT, 7n)
+    await acquireUpgradeLock(page, ACCOUNT, 7n)
 
-    await expect(releaseUpgradeLock(config, ACCOUNT)).rejects.toThrow()
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "held", main: 7n })
+    await expect(releaseUpgradeLock(page, ACCOUNT)).rejects.toThrow()
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "held", main: 7n })
 
     await webStorage.setItem(RUN, JSON.stringify({ phase: "done" }))
-    await releaseUpgradeLock(config, ACCOUNT)
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "released" })
+    await releaseUpgradeLock(page, ACCOUNT)
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "released" })
   })
 
   it("keeps the figure the first start held", async () => {
-    await acquireUpgradeLock(config, ACCOUNT, 7n)
-    await acquireUpgradeLock(config, ACCOUNT, 9n)
+    await acquireUpgradeLock(page, ACCOUNT, 7n)
+    await acquireUpgradeLock(page, ACCOUNT, 9n)
 
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "held", main: 7n })
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "held", main: 7n })
   })
 
   it("stays unread until the account's runs are read", async () => {
     let read = () => false
     function Probe() {
-      const { checked } = useUpgradeLock("0xdef")
+      const { checked } = useUpgradeLock(useSession(), "0xdef", false)
       read = () => checked
       return null
     }
-    ;(await import("../../../support/session")).openTestSession({ config })
-    const root = createRoot(document.createElement("div"))
+    const session = (await import("../../../support/session")).openTestSession({ config })
+    await loadRecords(session.rotationMarks.view)
+    const root = pageRoot(document.createElement("div"))
     act(() => root.render(createElement(Probe)))
     await closeWalletStore()
 
-    await act(async () => expect(checkUpgradeLock(config, "0xdef")).rejects.toThrow())
+    await act(async () => expect(checkUpgradeLock(page, "0xdef")).rejects.toThrow())
     expect(read()).toBe(false)
     await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: false })
-    await act(async () => checkUpgradeLock(config, "0xdef"))
+    await act(async () => checkUpgradeLock(page, "0xdef"))
     expect(read()).toBe(true)
     act(() => root.unmount())
   })
@@ -119,90 +130,60 @@ describe("a source on another rollup", () => {
   })
 
   it("settles only once the account is current here", async () => {
-    await acquireUpgradeLock(config, ACCOUNT, 7n)
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(100n, false))
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(200n, true))
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(false)
+    await acquireUpgradeLock(page, ACCOUNT, 7n)
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(100n, false))
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(200n, true))
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(false)
 
-    await releaseUpgradeLock(config, ACCOUNT)
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(300n, false))
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(false)
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(400n, true))
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(true)
-    expect(retiredSourceSettled(config, ACCOUNT, "0x" + "06".repeat(20))).toBe(false)
+    await releaseUpgradeLock(page, ACCOUNT)
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(300n, false))
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(false)
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(400n, true))
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(true)
+    expect(retiredSourceSettled(lock, ACCOUNT, "0x" + "06".repeat(20))).toBe(false)
   })
 
   it("keeps the block that closed its latest empty read until that block is final", async () => {
-    await releaseUpgradeLock(config, ACCOUNT)
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(100n, false))
-    expect(retiredSourceCandidate(config, ACCOUNT, SOURCE)).toEqual(tip(100n))
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(150n, false))
-    expect(retiredSourceCandidate(config, ACCOUNT, SOURCE)).toEqual(tip(150n))
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(false)
+    await releaseUpgradeLock(page, ACCOUNT)
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(100n, false))
+    expect(retiredSourceCandidate(page, ACCOUNT, SOURCE)).toEqual(tip(100n))
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(150n, false))
+    expect(retiredSourceCandidate(page, ACCOUNT, SOURCE)).toEqual(tip(150n))
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(false)
 
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(200n, true))
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(true)
-    expect(retiredSourceCandidate(config, ACCOUNT, SOURCE)).toBeUndefined()
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(200n, true))
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(true)
+    expect(retiredSourceCandidate(page, ACCOUNT, SOURCE)).toBeUndefined()
   })
 
   it("starts over after a read that finds funds again", async () => {
-    await releaseUpgradeLock(config, ACCOUNT)
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(100n, false))
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, { empty: false })
-    expect(retiredSourceCandidate(config, ACCOUNT, SOURCE)).toBeUndefined()
+    await releaseUpgradeLock(page, ACCOUNT)
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(100n, false))
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, { empty: false })
+    expect(retiredSourceCandidate(page, ACCOUNT, SOURCE)).toBeUndefined()
 
     // No earlier empty read is held, so nothing can be final yet.
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(200n, true))
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(false)
-    expect(retiredSourceCandidate(config, ACCOUNT, SOURCE)).toEqual(tip(200n))
+    recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(200n, true))
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(false)
+    expect(retiredSourceCandidate(page, ACCOUNT, SOURCE)).toEqual(tip(200n))
   })
 
   it("is settled for a new account made here", () => {
-    markNewAccountHere(config, ACCOUNT)
+    markNewAccountHere(page, ACCOUNT)
 
-    expect(upgradeLock(config, ACCOUNT)).toEqual({ state: "released" })
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(true)
+    expect(upgradeLock(lock, ACCOUNT)).toEqual({ state: "released" })
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(true)
   })
 
   it("is not settled for an account a passkey rotation made here, which keeps its keys", () => {
-    markCreatedHere(config, ACCOUNT)
+    markCreatedHere(page, ACCOUNT)
 
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(false)
-  })
-
-  it("is settled for the account a backup add moved a new account made here to", () => {
-    markNewAccountHere(config, ACCOUNT)
-    markRotatedHere(config, ACCOUNT, "0xdef")
-
-    expect(upgradeLock(config, "0xdef")).toEqual({ state: "released" })
-    expect(retiredSourceSettled(config, "0xdef", SOURCE)).toBe(true)
-  })
-
-  it("keeps what the account a backup add moved had settled, and reads the rest", async () => {
-    await releaseUpgradeLock(config, ACCOUNT)
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(100n, false))
-    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(200n, true))
-    const other = "0x" + "06".repeat(20)
-    recordRetiredSourceRead(config, ACCOUNT, other, empty(100n, false))
-
-    markRotatedHere(config, ACCOUNT, "0xDEF")
-
-    expect(upgradeLock(config, "0xdef")).toEqual({ state: "released" })
-    expect(retiredSourceSettled(config, "0xdef", SOURCE)).toBe(true)
-    expect(retiredSourceSettled(config, "0xdef", other)).toBe(false)
-  })
-
-  it("leaves the account a backup add moved an account not yet current here to unread", async () => {
-    await acquireUpgradeLock(config, ACCOUNT, 7n)
-
-    markRotatedHere(config, ACCOUNT, "0xdef")
-
-    expect(upgradeLock(config, "0xdef")).toEqual({ state: "pending" })
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(false)
   })
 
   it("is not settled for an account that upgraded here, before any read", async () => {
-    await releaseUpgradeLock(config, ACCOUNT)
+    await releaseUpgradeLock(page, ACCOUNT)
 
-    expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(false)
+    expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(false)
   })
 })

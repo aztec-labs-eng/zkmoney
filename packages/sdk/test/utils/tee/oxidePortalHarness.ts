@@ -3,37 +3,42 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Buffer32 } from "@aztec-labs/foundation/buffer"
+import type { SipaGeneration } from "@obsidion/core/types"
 import {
-  deployNamePortal,
+  addForwardingTableRow,
+  deployAddPasskeySIPAFactory,
   deployNameRegistryStack,
-  updateDomainOwner,
-  updateRegistrationController,
-  deployFrozenDepositsRefundVerifier,
-  deployFrozenNotesRefundVerifier,
-  deployNitroValidator,
   deployPlainWithdrawalExecutor,
-  deployPortalFactory,
-  deployTeeRegistry,
+  deployStablecoinWithdrawalExecutor,
   ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  SipaIntent,
-  blessSIPAImplementation,
-  deployAddPasskeySIPA,
   deployForwardingTable,
-  deploySIPAImplementations,
   deployRegistrationController,
+  readSIPAImplementations,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import { updateRegistrationController } from "@obsidion/l1-contracts/name_registry.js"
+import { setRegistrationFactory } from "@obsidion/l1-contracts/registration_controller.js"
+import { readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
+import {
+  deployFrozenDepositsRefundVerifier,
+  deployFrozenNotesRefundVerifier,
+  deployNitroValidator,
+  deployPortalFactory,
+  deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
+} from "@oxide/l1-contracts/deploy/index.js"
+import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
   MintableTokenAbi,
   MintableTokenBytecode,
-  type OxidePortalContract,
-  type PortalFactoryContract,
-  type TeeRegistryContract,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/artifacts.js"
+import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import type { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
+import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
@@ -55,7 +60,7 @@ const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
 /** Each harness portal's default `TX_AMOUNT_CAP()`, and its token's `maxNoteAmount`. */
 export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
-/** The sweep tips the table's deposit and registration rows charge — oxide's own defaults, so a
+/** The sweep tips the table charges deposit and registration SIPAs — oxide's own defaults, so a
  *  harness sweep costs what a deployed one does. */
 export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
 export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
@@ -63,6 +68,9 @@ export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 export const HARNESS_WITHDRAWAL_FEE = ONE_ETH / 10n
 /** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the FPCFunder, with no code and no other inflow. */
 export const HARNESS_FEE_BENEFICIARY = `0x${"fee".padStart(40, "0")}` as Address
+/** The subsidy a stablecoin payout's finalization request names. No relayer watches a harness portal: a test releases
+ *  the burn at the portal, which never calls it. */
+export const HARNESS_STABLECOIN_SUBSIDY = `0x${"5b".repeat(20)}` as Address
 
 export interface AztecL1Wiring {
   registry: EthAddress
@@ -113,9 +121,10 @@ export interface TEEDraftKeys {
 
 /**
  * Registration payment policy (registration-by-deposit). Given, the harness deploys a fresh
- * `OxideAccountFactory` plus a RegistrationController with these args (feeToken = the test token,
- * `feeBeneficiary` = beneficiary id 0) and blesses it on the registry, so registration sweeps run;
+ * `OxideAccountFactory` plus a RegistrationController with these args (feeToken = the test token)
+ * that allows the registration factory, and blesses it on the registry, so registration sweeps run;
  * omitted, no controller exists and only the plain deposit + broadcast paths work.
+ * `feeBeneficiary` is the forwarding table's beneficiary, which a registration fee pays.
  */
 export type RegistrationDeployOpts = {
   domainOwner: Address
@@ -144,24 +153,27 @@ export interface DeploymentResultWithNitro {
   nameRegistry: Address
   /** Where user records live; the NameRegistry holds only the name → owner mapping. */
   accountMetadataRegistry: Address
-  /**
-   * The permanent CREATE2 deployer of every SIPA, and the registry of blessed implementations it
-   * will clone. A SIPA deployed anywhere else derives a different address, so tests must use it.
-   */
-  sipaFactory: Address
+  /** The CREATE2 deployer of each SIPA type. Each pins `forwardingTable` and one implementation. */
+  depositSIPAFactory: Address
+  registrationSIPAFactory: Address
+  addPasskeySIPAFactory: Address
+  /** The factories, table and implementations above, as a wallet reads them off a manifest. */
+  generation: SipaGeneration
   /** The CCIP resolution module blessed as the registry's `latestResolver`. */
   sipaResolver: Address
   /** The `OxideAccountFactory` register() predicts owners from + deploys — present only with `registration`. */
   accountFactory?: Address
-  /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
-  namePortal?: Address
-  /** Every withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
+  /** The NamePortal a registration SIPA notifies a claimed name through. */
+  namePortal: Address
+  /** A plain withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
    *  pays the relayer tip and forwards the rest. */
   plainWithdrawalExecutor: Address
+  /** A DAI payout to its recipient settles into it, at the plain executor's fee and beneficiary. */
+  stablecoinWithdrawalExecutor: Address
   registrationController?: Address
-  /** Routes this stack's SIPAs to `portal`; its registration row charges the heavier tip. */
+  /** Routes this stack's SIPAs to `portal`; it charges registration SIPAs the heavier tip. */
   forwardingTable: Address
-  /** Blessed on `sipaFactory` for `forwardingTable`. */
+  /** Each factory's own implementation. */
   depositSIPAImplementation: Address
   registrationSIPAImplementation: Address
   addPasskeySIPAImplementation: Address
@@ -245,14 +257,12 @@ export async function deploySandboxOxidePortalStack(
     registry: aztec.registry,
     rollupVersion: aztec.rollupVersion,
   })
-  // Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
-  // factory slots take the owner address (the constructor only rejects a zero factory) and no
-  // payment policy exists. With them, deploy a real register()-capable stack over a fresh
+  // Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier and
+  // factory slots take the owner address (the constructors only reject zero addresses) and no
+  // payment policy exists. With them, a real register()-capable stack runs over a fresh
   // OxideAccountFactory: registration sweeps resolve the payment policy live via
-  // `nameRegistry.registrationController()`, so a RegistrationController (test token as fee token,
-  // `feeBeneficiary` seeded as beneficiary id 0) is deployed and blessed. The NameRegistry is
-  // deployed with the DEPLOYER as domain owner so the bless needs no extra key, then ownership is
-  // handed to `reg.domainOwner` before any claim is signed.
+  // `nameRegistry.registrationController()`, so a RegistrationController (test token as fee token)
+  // is deployed, allows the registration factory, and is blessed.
   // Deploy through `extendedClient`, the same relayer-key client the surrounding stack deploys use;
   // a `walletClient` tx here would advance the relayer nonce out from under it (later txs revert
   // "nonce too low").
@@ -270,31 +280,49 @@ export async function deploySandboxOxidePortalStack(
     ) as Address
   }
   const reg = options.registration
-  const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } =
-    await deployNameRegistryStack(walletClient, publicClient, account.address, account.address)
-  let namePortal: Address | undefined
+  // Each SIPA factory pins the table, so the table lists its row once the factories exist.
+  const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
+    owner: account.address,
+    rollupVersion: aztec.rollupVersion,
+    beneficiary: reg?.feeBeneficiary ?? account.address,
+    rows: [],
+  })
+  const {
+    nameRegistry,
+    namePortal,
+    accountMetadataRegistry,
+    depositSIPAFactory,
+    registrationSIPAFactory,
+    sipaResolver,
+  } = await deployNameRegistryStack(walletClient, publicClient, {
+    verifier: account.address,
+    domainOwner: reg?.domainOwner ?? account.address,
+    forwardingTable,
+    accountFactory: accountFactory ?? account.address,
+    aztecRegistry: aztec.registry.toString() as Address,
+  })
+  const addPasskeySIPAFactory = await deployAddPasskeySIPAFactory(walletClient, publicClient, {
+    accountFactory: accountFactory ?? account.address,
+    nameRegistry,
+    namePortal,
+    forwardingTable,
+  })
   let registrationController: Address | undefined
   if (reg) {
-    // Bound to the NameRegistry and the Aztec Registry it resolves a rollup version's Inbox
-    // through; the controller binds it immutably, so it is deployed first.
-    namePortal = await deployNamePortal(
-      walletClient,
-      publicClient,
-      nameRegistry,
-      aztec.registry.toString() as Address,
-      accountFactory ?? account.address,
-    )
     registrationController = await deployRegistrationController(
       walletClient,
       publicClient,
       nameRegistry,
-      sipaFactory,
-      accountFactory ?? account.address,
-      namePortal,
       testToken,
       reg.registrationMin,
       reg.registrationFee,
-      reg.feeBeneficiary,
+    )
+    await setRegistrationFactory(
+      walletClient,
+      publicClient,
+      registrationController,
+      registrationSIPAFactory,
+      true, // allowed
     )
     await updateRegistrationController(
       walletClient,
@@ -302,7 +330,6 @@ export async function deploySandboxOxidePortalStack(
       nameRegistry,
       registrationController,
     )
-    await updateDomainOwner(walletClient, publicClient, nameRegistry, reg.domainOwner)
   }
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositVerifierEth = await deployFrozenDepositsRefundVerifier(extendedClient)
@@ -345,44 +372,26 @@ export async function deploySandboxOxidePortalStack(
     waitForReceipt: true,
   })
 
-  const forwardingTable = await deployForwardingTable(walletClient, publicClient, {
-    owner: account.address,
-    rollupVersion: aztec.rollupVersion,
-    beneficiary: account.address,
-    rows: [
+  await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
+    token: testToken,
+    portal: portal.address.toString() as Address,
+    factories: [
+      { sipaFactory: depositSIPAFactory, beneficiaryFee: 0n, sweepTip: HARNESS_DEPOSIT_FEE },
       {
-        token: testToken,
-        portal: portal.address.toString() as Address,
-        intents: [
-          { intent: SipaIntent.Deposit, beneficiaryFee: 0n, sweepTip: HARNESS_DEPOSIT_FEE },
-          {
-            intent: SipaIntent.Registration,
-            beneficiaryFee: 0n,
-            sweepTip: HARNESS_REGISTRATION_FEE,
-          },
-          { intent: SipaIntent.AddPasskey, beneficiaryFee: 0n, sweepTip: ADD_PASSKEY_SWEEP_FEE },
-        ],
+        sipaFactory: registrationSIPAFactory,
+        beneficiaryFee: 0n,
+        sweepTip: HARNESS_REGISTRATION_FEE,
       },
+      { sipaFactory: addPasskeySIPAFactory, beneficiaryFee: 0n, sweepTip: ADD_PASSKEY_SWEEP_FEE },
     ],
   })
-  const { depositSIPAImplementation, registrationSIPAImplementation } =
-    await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory,
-      forwardingTable,
-      nameRegistry,
-    })
-  // The implementation only refuses zero addresses: without `registration` the deployer stands in.
-  const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
-    accountFactory: accountFactory ?? account.address,
-    nameRegistry,
-    namePortal: namePortal ?? account.address,
-  })
-  await blessSIPAImplementation(
-    walletClient,
-    publicClient,
-    sipaFactory,
+  const [
+    { depositSIPAImplementation, registrationSIPAImplementation },
     addPasskeySIPAImplementation,
-  )
+  ] = await Promise.all([
+    readSIPAImplementations(publicClient, { depositSIPAFactory, registrationSIPAFactory }),
+    readSIPAImplementation(publicClient, addPasskeySIPAFactory),
+  ])
   // The executor's own subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
   const { address: priceFeed } = await deployL1Contract(
     extendedClient,
@@ -398,6 +407,13 @@ export async function deploySandboxOxidePortalStack(
     owner,
     priceFeed,
   )
+  const stablecoinWithdrawalExecutor = await deployStablecoinWithdrawalExecutor(
+    extendedClient,
+    portal.address,
+    HARNESS_WITHDRAWAL_FEE,
+    EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
+    priceFeed,
+  )
 
   return {
     tokenPortal: portal.address.toString() as Address,
@@ -405,12 +421,24 @@ export async function deploySandboxOxidePortalStack(
     registryAddress: aztec.registry.toString() as Address,
     nameRegistry,
     accountMetadataRegistry,
-    sipaFactory,
+    depositSIPAFactory,
+    registrationSIPAFactory,
+    addPasskeySIPAFactory,
+    generation: {
+      depositSIPAFactory,
+      registrationSIPAFactory,
+      addPasskeySIPAFactory,
+      forwardingTable,
+      depositSIPAImplementation,
+      registrationSIPAImplementation,
+      addPasskeySIPAImplementation,
+    },
     sipaResolver,
     accountFactory,
     namePortal,
     registrationController,
     plainWithdrawalExecutor: plainWithdrawalExecutor.toString() as Address,
+    stablecoinWithdrawalExecutor: stablecoinWithdrawalExecutor.toString() as Address,
     forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,

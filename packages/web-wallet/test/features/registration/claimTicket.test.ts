@@ -2,27 +2,24 @@
 // A claim a payment link funds: its ticket redeems after the preflight, and its link binds to the
 // checkpoint. The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { goldenTicketBurn } from "@obsidion/front-core"
+import { goldenTicketBurn, loadRegistrationTerms, stashClaimLink } from "@obsidion/front-core"
 import {
   NameTakenError,
   claimWith,
   type ClaimRequest,
-} from "../../../src/features/onboarding/oxideOnboarding"
-import { stashClaimLink } from "../../../src/features/paylink/claimStash"
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import {
   ticketSignupContinuation,
   ticketSignupRegistration,
-} from "../../../src/features/paylink/ticketContinuation"
-import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
-import { closeSession } from "../../../src/session/session"
+} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
 import { PAID, RANDOM } from "../../support/registrationPrices"
 import { HASH, L2, NEW, OWNER, claimHarness, keys } from "../../support/claimHarness"
-import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
 const tab = new Map<string, string>()
 vi.stubGlobal("sessionStorage", {
@@ -48,7 +45,7 @@ beforeEach(async () => {
     nameClaim({ terms: earnedTerms({ fee: String(PAID.fee), minDeposit: String(PAID.min) }) }),
   )
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("ticket redemption after the registration preflight", () => {
   const ticket = {

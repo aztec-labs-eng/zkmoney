@@ -8,22 +8,23 @@ import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { WalletError, stageIdentity, useStore } from "@obsidion/front-core"
+import { WalletError, stageIdentity } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
-import { isDemoMode } from "../dev/demoFlag"
+import { useDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
 import { warmSyncBackend } from "../platform/barretenberg"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
-import { accountsOfSession, activeNamespace, sessionLoaded } from "../session/session"
+import { accountsOfSession } from "../session/currentSession"
+import { activeNamespace, sessionLoaded } from "../session/session"
 import type { Page, PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
-import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
-import { originWasFresh } from "../platform/storage/freshOrigin"
+import { createPxeStore, opfsAvailable } from "@obsidion/front-core/opfs"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
 import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
 import {
@@ -32,8 +33,8 @@ import {
   openWalletStore,
   reloadPage,
 } from "../platform/storage/walletStorage"
-import { createWallet } from "../platform/wallet"
-import { BootErrorScreen } from "../ui/BootErrorScreen"
+import { createWallet, pxeBoot } from "../platform/wallet"
+import { BootErrorScreen } from "../ui/shell/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
@@ -44,7 +45,7 @@ import {
   reportBootFailure,
   verifiedIdentity,
   type PxeBootTarget,
-} from "../ui/PxeBoot"
+} from "../ui/shell/PxeBoot"
 import copy from "./ActiveTabGate.copy"
 
 interface OpenedWallet {
@@ -88,7 +89,7 @@ async function openPxeStore(
 
 function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   const { config } = page
-  const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
+  const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey), page.tabState)
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined
@@ -108,7 +109,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       reads ??= identityReads(config, node)
       if (!isPayPath(location.pathname)) warmPxe()
       // The fresh-origin check must not see this page's own database.
-      await originWasFresh()
+      await page.freshOrigin.check()
       await openWalletStore(config.profileRollupVersion, { persistent: await opfsAvailable() })
       try {
         // A retired database's preferences first: the device load carries older builds'
@@ -116,10 +117,10 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         await carryRetiredConfig(page.database)
         await page.device.load()
         // A boot failure reports under the saved consent, which the wallet database holds.
-        bindSavedConsent(page.device)
+        bindSavedConsent(page.analytics, page.device)
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
-        identity ??= verifiedIdentity(config, node, reads)
+        identity ??= verifiedIdentity(page.analytics, config, node, reads)
         l1RpcSimulates ??= assertCustomL1RpcSimulates(config)
         const [verified] = await Promise.all([identity, l1RpcSimulates])
         const store = await openPxeStore(verified, config.nodeEndpointDigest, page.activeTab)
@@ -158,8 +159,18 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover))
-      bindWalletAuth(page.auth, page.wallet, accountsOfSession)
+      page.openWallet(
+        pxeBoot(
+          opened.node,
+          opened.pxeBoot,
+          createWallet(config, page.pace, page.prover, (token) =>
+            page.chain.tokenImmutablesOf(token.toString()).read(),
+          ),
+          page.tabState,
+          page.analytics,
+        ),
+      )
+      bindWalletAuth(page.auth, page.wallet, () => accountsOfSession(page.current))
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.
@@ -168,8 +179,8 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
       page.activeSince.set(Date.now())
     },
-    activate: activateTab,
-    revoke: revokeTab,
+    activate: () => activateTab(page.tabState),
+    revoke: () => revokeTab(page.tabState),
     reload: () => void reloadPage(),
   }
 }
@@ -184,8 +195,12 @@ export function claimActiveTab(page: Page): void {
 export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
   // waits on the other-tab screen.
-  useState(() => boot.page.signup.stashInbound())
-  return isDemoMode() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
+  const demoMode = useDemoMode()
+  useState(() => {
+    const bare = boot.page.signup.stashInbound(new URL(window.location.href))
+    if (bare) window.history.replaceState(window.history.state, "", bare)
+  })
+  return demoMode.active() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
 }
 
 /**
@@ -291,14 +306,14 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 }
 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
-  const { config, activeTab } = page
+  const { config, activeTab, analytics } = page
   const shown = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (shown.current) return
     shown.current = true
-    reportBootFailure(error, config, activeTab)
-  }, [error, config, activeTab])
+    reportBootFailure(analytics, error, config, activeTab)
+  }, [error, config, activeTab, analytics])
   return (
     <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
@@ -307,6 +322,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
         onRetry={() => void reloadPage()}
         walletOpen={false}
         config={config}
+        session={null}
       />
       <ErrorModalHost network={config.network} />
     </>

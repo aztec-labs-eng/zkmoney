@@ -1,22 +1,31 @@
 /** The backup passkey funnel: each step an attempt reaches is reported once, from its saved record. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../../support/demo"
 import {
   createBackupFunnel,
   memoryBackend,
   openDatabase,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
-import type { AccountHistory } from "../../../src/features/backupPasskey/accountHistory"
-import type { OpenEntryBlock } from "../../../src/features/backupPasskey/backupPasskeyEntry"
-import type { BackupAddState } from "../../../src/features/backupPasskey/backupScreen"
-import type { PreviousMoveOutcome } from "../../../src/features/backupPasskey/previousAccountWatcher"
+import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
+import type { OpenEntryBlock } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
+import type { BackupAddState } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import type { PreviousMoveOutcome } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import { createdRecord, sent as funding } from "../../support/backupAdd"
+import { currentSession } from "../../../src/session/currentSession"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
+const { createAnalytics } = await import("../../../src/lib/analytics")
+const { captureLanding } = await import("../../../src/lib/trafficSource")
+const analytics = createAnalytics(captureLanding(), testDemo())
+const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
+  currentSession(),
+  analytics,
+  testDemo(),
+)
 const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded } = await import(
-  "../../../src/features/backupPasskey/backupFunnel"
+  "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 )
 
 /** Each event sent, as `[event, props]`, without the viewport every event carries. */
@@ -28,7 +37,7 @@ const sent = () =>
   })
 
 beforeEach(() => {
-  bindAnalyticsConsent(() => true)
+  analytics.bindConsent(() => true)
   fetchSpy.mockClear()
 })
 
@@ -130,9 +139,9 @@ describe("reportDelayed", () => {
     const entries = new Map<string, string>()
     const funnel = () => createBackupFunnel({ db: openDatabase(memoryBackend(entries)) })
     const record = at("funded", 2_000)
-    await reportDelayed(funnel(), record, "late")
-    await reportDelayed(funnel(), record, "late")
-    await reportDelayed(funnel(), record, "route")
+    await reportDelayed(telemetry, funnel(), record, "late")
+    await reportDelayed(telemetry, funnel(), record, "late")
+    await reportDelayed(telemetry, funnel(), record, "route")
     expect(sent()).toEqual([
       ["backup_delayed", { delay: "late", phase: "funded" }],
       ["backup_delayed", { delay: "route", phase: "funded" }],
@@ -171,7 +180,7 @@ describe("reportAddTapped", () => {
       { entry: "unavailable", block: "route", blocks: "2" },
     ],
   ])("%s", (_, add, props) => {
-    reportAddTapped(add)
+    reportAddTapped(telemetry, add)
     expect(sent()).toEqual(props ? [["backup_add_tapped", props]] : [])
   })
 })
@@ -194,7 +203,7 @@ describe("reportMoveEnded", () => {
     ["stuck", { kind: "refused", reason: "spend", amount: 1n }, found({ note: "stuck" })],
     ["refused", { kind: "refused", reason: "spend", amount: 1n }, found({ note: "refused" })],
   ])("%s", (ended, outcome, after) => {
-    reportMoveEnded(outcome, after, 2)
+    reportMoveEnded(telemetry, outcome, after, 2)
     expect(sent()).toEqual([["account_history_move_ended", { outcome: ended, approvals: "2-3" }]])
   })
 })

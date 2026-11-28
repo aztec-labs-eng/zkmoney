@@ -1,23 +1,19 @@
-import { WalletError, withFeePayer, type Database, type Write } from "@obsidion/front-core"
-import type { AccountKey } from "@obsidion/passkey-web"
+import {
+  WalletError,
+  withFeePayer,
+  type Database,
+  type RememberedAccount,
+  type WalletKey as KeyOfWallet,
+  type Write,
+  type StoredRecoveryMetadata,
+} from "@obsidion/front-core"
+import { base64UrlToBytes, type AccountKey } from "@obsidion/passkey-web"
+import { bytesToHex, type Hex } from "viem"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { DEVICE_KEYS } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"
 const MAP_VERSION = 1
 const MAP_KEY = DEVICE_KEYS.passkeyMap
-
-/**
- * The record as a reader sees it. `userHandle` is the passkey's `user.id`, base64url, from its
- * creation. `securityKey` is the creation driver's verdict, kept apart from `authenticatorType`,
- * which every sign-up record writes as platform. `backupEligible` is the authenticator's flag, from
- * creation or, for a passkey this browser did not create, its first prompt here; false means the
- * passkey lives on one device.
- */
-export type StoredRecoveryMetadata = RecoveryMetadata & {
-  userHandle?: string
-  securityKey?: true
-  backupEligible?: boolean
-}
 
 /** Where a synced passkey answered a laptop's prompt from: a phone over QR, or this computer. */
 export type PasskeyAnswer = "remote" | "local"
@@ -129,13 +125,23 @@ export function recordAddress(
   return (entry?.rpId === rpId && entry.l2Address) || undefined
 }
 
-/** Sync probe: this device's backup record for `l2Address` under `rpId`, if it holds one. */
-export function accountBackupFor(map: string | null, rpId: string, l2Address: string) {
+/** Sync probe: the backup passkey this device keeps for `l2Address` under `rpId`, as a registration installs it. */
+export function accountBackupFor(
+  map: string | null,
+  rpId: string,
+  l2Address: string,
+): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined {
   const wanted = l2Address.toLowerCase()
-  return Object.values(entriesOf(map)).find(
+  const entry = Object.values(entriesOf(map)).find(
     (e): e is StoredEntry & { backup: NonNullable<StoredEntry["backup"]> } =>
       e?.rpId === rpId && e.backup !== undefined && e.l2Address.toLowerCase() === wanted,
   )
+  if (!entry) return undefined
+  return {
+    pubkeyHex: entry.pubkey,
+    credentialId: bytesToHex(base64UrlToBytes(entry.credentialId)),
+    envelope: entry.backup.envelope as Hex,
+  }
 }
 
 /** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
@@ -217,22 +223,10 @@ export function authenticatorFor(
   )
 }
 
-/** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
-export type RememberedAccount = {
-  credentialId: string
-  /** Raw 64-byte `x‖y` as lowercase hex without `0x`, the candidate form a pinned sign-in takes. */
-  pubkeyHex: string
-  l2Address: string
-  usertag: string
-  /** The row's passkey opens the wallet through its envelope, so the screen can label it. */
-  backup: boolean
-}
+export type { RememberedAccount }
 
-/**
- * A key of a wallet's set, with this browser's record that opens the wallet with it, when it holds
- * one, as a sign-in names the key.
- */
-export type WalletKey = { pubkeyHex: string; record?: AccountKey }
+/** A key of a wallet's set, with this browser's record of it. */
+export type WalletKey = KeyOfWallet<AccountKey>
 
 /**
  * The keys of the set `credentialId`'s record names, in its order. Undefined unless that record

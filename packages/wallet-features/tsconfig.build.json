@@ -1,0 +1,14 @@
+{
+  "extends": ["../../tsconfig.json", "@obsidion/lint-config/tsconfig.strict.json"],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "forceConsistentCasingInFileNames": true,
+    // Typecheck reads front-core's source under these options, so they match front-core's. Lint
+    // keeps browser globals out, and the Hermes check proves the app can run what Metro bundles.
+    // No Node types.
+    "types": []
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

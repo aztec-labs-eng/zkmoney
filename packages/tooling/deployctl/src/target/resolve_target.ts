@@ -42,6 +42,7 @@ const REQUIRED_TARGET_FIELDS = [
   "network",
   "ssmPrefix",
   "l1RpcUrl",
+  "l1ChainId",
   "domain",
   "zkmoneyApi",
 ] as const
@@ -74,7 +75,7 @@ export function resolveTarget(
       walletOrigin: `https://wallet.${domain}`,
       configProfileUrl: `https://cdn.${domain}/profiles/${selectedGeneration}/current.json`,
       expectedProfileId: `${selection}-${selectedGeneration}`,
-      paylinkDomain: `https://paylink.${domain}`,
+      paylinkDomain: `https://wallet.${domain}`,
       accountServiceUrl: `https://account.${domain}`,
       zkmoneyApiUrl: base.zkmoneyApi ? `https://api.${domain}` : null,
     }
@@ -134,7 +135,8 @@ export function resolveTarget(
     listenerPriority,
     registrationMode: "test",
     l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
-    shared: { l1ChainId: 11155111, xmtpEnv: "dev" },
+    l1ChainId: 11155111,
+    shared: { xmtpEnv: "dev" },
     nodeUrl: endpoint(env.NODE_URL || env.PLYG_V6_NODE_URL, "Aztec node URL"),
     v5ArchiveNodeUrl: endpoint(
       env.V5_ARCHIVE_NODE_URL || env.PLYG_V5_ARCHIVE_NODE_URL,

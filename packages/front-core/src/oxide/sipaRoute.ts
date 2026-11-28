@@ -1,5 +1,5 @@
-import { SipaIntent } from "@oxide/l1-contracts"
-import type { SipaRoute } from "@obsidion/sdk"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { sipaRowKey, type SipaRoute, type TypedIntent } from "@obsidion/sdk"
 import {
   bridgeUnderlying,
   requireNonZeroL1Address,
@@ -8,7 +8,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import type { SipaDeposit } from "../engine/sipaDeposits"
+import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
 
 const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
   [SipaIntent.None]: undefined,
@@ -20,6 +20,7 @@ const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
 /** The row intent of a factory intent. */
 export function sipaIntentName(intent: SipaIntent): SipaIntentName {
   const name = INTENT_NAMES[intent]
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!name) throw new Error(`SIPA intent ${intent} has no forwarding-table row`)
   return name
 }
@@ -29,8 +30,18 @@ export function sipaIntentName(intent: SipaIntent): SipaIntentName {
  * token it funds, the bridge's own by default; every other intent on the fee token's row.
  */
 export function deploymentSipaRoute(
-  tuple: Pick<OxideEnvTuple, "forwardingTable" | "token" | "underlying" | "feeToken">,
-  intent: SipaIntent = SipaIntent.Deposit,
+  tuple: Pick<
+    OxideEnvTuple,
+    | "forwardingTable"
+    | "token"
+    | "underlying"
+    | "feeToken"
+    | "sipaFactory"
+    | "depositSIPAFactory"
+    | "registrationSIPAFactory"
+    | "addPasskeySIPAFactory"
+  >,
+  intent: TypedIntent = SipaIntent.Deposit,
   token: string = bridgeUnderlying(tuple),
 ): SipaRoute {
   return {
@@ -39,12 +50,12 @@ export function deploymentSipaRoute(
       sipaIntentToken(tuple, sipaIntentName(intent), token),
       "token",
     ) as Address,
-    intent,
+    rowKey: sipaRowKey(tuple, intent),
   }
 }
 
 /** A recorded SIPA's forwarding-table row, less the token: the deployment's settlement token keys every one. */
-export type SipaRecordRoute = Omit<SipaRoute, "token">
+export type SipaRecordRoute = Omit<SipaRoute, "token"> & { intent: TypedIntent }
 
 /**
  * The record intent of a factory intent; a deposit's is the record's default. Null for an intent the
@@ -58,7 +69,7 @@ export function sipaRecordIntentOf(intent: SipaIntent): SipaDeposit["intent"] | 
 }
 
 /** The factory intent a recorded SIPA commits to. */
-export function sipaRecordIntent(intent: SipaDeposit["intent"]): SipaIntent {
+export function sipaRecordIntent(intent: SipaDeposit["intent"]): TypedIntent {
   if (intent === "registration") return SipaIntent.Registration
   if (intent === "add-passkey") return SipaIntent.AddPasskey
   return SipaIntent.Deposit
@@ -69,11 +80,11 @@ export function sipaRecordRoute(
   record: Pick<SipaDeposit, "origin" | "intent">,
 ): SipaRecordRoute | undefined {
   const origin = record.origin
-  if (origin?.protocol !== "account" || !origin.forwardingTable) return undefined
-  return { forwardingTable: origin.forwardingTable, intent: sipaRecordIntent(record.intent) }
-}
-
-/** One cache key per row. */
-export function sipaRouteKey(route: SipaRecordRoute): string {
-  return `${route.forwardingTable.toLowerCase()}:${route.intent}`
+  if (!origin || origin.protocol === "legacy-eoa" || !origin.forwardingTable) return undefined
+  const intent = sipaRecordIntent(record.intent)
+  return {
+    forwardingTable: origin.forwardingTable,
+    intent,
+    rowKey: origin.protocol === "factory" ? origin.sipaFactory : intent,
+  }
 }

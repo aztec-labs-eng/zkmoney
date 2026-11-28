@@ -1,25 +1,28 @@
 /** Guards: B1, B3 and B4 show what holds the add and what clears it. */
 import { act, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
 import { fmt } from "../../../src/lib/fmt"
-import { entryBlocks } from "../../../src/features/backupPasskey/backupPasskeyEntry"
-import type { BackupActions, BackupKey } from "../../../src/features/backupPasskey/backupScreen"
-import { BlockedScreen } from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen"
-import blockedCopy from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
-import { LowBalanceScreen } from "../../../src/features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen"
-import lowCopy from "../../../src/features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
-import { FirstPasskeyScreen } from "../../../src/features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen"
-import firstCopy from "../../../src/features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
-import { UnreadableScreen } from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen"
-import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import { HIDDEN_BALANCE } from "../../../src/ui/format"
+import { entryBlocks } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
+import type {
+  BackupActions,
+  BackupKey,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import { BlockedScreen } from "../../../src/ui/backupPasskey/screens/BlockedScreen/BlockedScreen"
+import blockedCopy from "@obsidion/wallet-features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
+import { LowBalanceScreen } from "../../../src/ui/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen"
+import lowCopy from "@obsidion/wallet-features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
+import { FirstPasskeyScreen } from "../../../src/ui/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen"
+import firstCopy from "@obsidion/wallet-features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
+import { UnreadableScreen } from "../../../src/ui/backupPasskey/screens/UnreadableScreen/UnreadableScreen"
+import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
+import { HIDDEN_BALANCE } from "../../../src/ui/parts/format"
 import { ENTRY_READY } from "../../support/backupAdd"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const DAI = 10n ** 18n
@@ -49,7 +52,7 @@ let container: HTMLDivElement
 async function show(node: ReactNode) {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => root!.render(node))
 }
 
@@ -98,14 +101,6 @@ describe("B1, what holds the add", () => {
     expect(button(blockedCopy.add)?.disabled).toBe(true)
     await act(async () => button(blockedCopy.balance.action)!.click())
     expect(onAct).toHaveBeenCalledWith("deposit")
-  })
-
-  it("holds the add on an unfinished upgrade, with a way into the upgrade", async () => {
-    const blocks = entryBlocks({ ...ENTRY_READY, upgradeUnfinished: true })
-    const onAct = vi.fn()
-    await show(<BlockedScreen screen={{ id: "blocked", blocks }} actions={actions(onAct)} />)
-    await act(async () => button(blockedCopy.upgrade.action)!.click())
-    expect(onAct).toHaveBeenCalledWith("migration")
   })
 
   it("gives a short balance its own sheet: the need, Deposit, the add closed", async () => {

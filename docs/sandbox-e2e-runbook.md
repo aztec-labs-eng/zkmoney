@@ -27,7 +27,7 @@ Each step names the terminal it runs in:
 
 ## 2. Bring the stack up
 
-1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` and the relayer and resolver runtimes are already built; logs in `/tmp/webwallet-sandbox-logs/`):
+1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` is already built; logs in `/tmp/webwallet-sandbox-logs/`):
    ```shell
    pnpm sandbox:down --wipe && pnpm sandbox:up
    ```
@@ -94,7 +94,7 @@ With `SANDBOX_PUBLIC_ORIGIN` set, the dev server (`packages/web-wallet/serviceMo
 - runs a script before the app that sends each request for a loopback service to the path the dev server always serves it at on its own origin: `/svc/node` (8080), `/svc/l1` (8545), `/svc/config` (8083), `/svc/resolver` (5070), `/svc/account` and `/svc/enclave`;
 - uses the public host as the passkey RP. A local build may name any host outside zk.money; a deployed environment's RP cannot change ([browser passkey RPs](account/web-passkey-rps.md)).
 
-The profile, the Oxide manifest and the chain keep their `localhost` URLs, because the wallet compares some of them as identities: SIPA discovery matches the manifest's resolver gateway URL against the operator record on L1. So only where a request goes changes. Analytics has no mount: point `VITE_ZKMONEY_API_URL` at `/svc/usage` and `ANALYTICS_TARGET` at `http://localhost:5090`.
+The profile, the Oxide manifest and the chain keep their `localhost` URLs, because the sandbox writes the manifest's resolver gateway URL into the operator record on L1, and SIPA discovery still matches that URL for a `sandbox.json` written before the manifest named its `resolverOperator`. So only where a request goes changes. Analytics has no mount: point `VITE_ZKMONEY_API_URL` at `/svc/usage` and `ANALYTICS_TARGET` at `http://localhost:5090`.
 
 `sandbox:up --wallet` binds the dev server to 127.0.0.1, which a tunnel or port forwarder on the same machine dials. A plain `pnpm dev` binds vite's default `localhost`, which can be `::1` alone, so start it with `--host 127.0.0.1` behind a tunnel, or `--host` for a proxy in another network namespace such as a container.
 
@@ -172,7 +172,7 @@ Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, a
 **If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.acct/withdrawals/<localId>")` (the keys are listed by `__zkmWalletStorage.keys()`), then:
 
 ```shell
-pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
+pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
 ```
 
 It needs `swapEscrowLayout: "v2"` and prints `SWAP_OUTPUT_DELTA` and `RELAYER_TIP_PAID`. `ESCROW_DAI: 0` means the release has not landed or the relayer already ran it. The automated check is `e2e/bridge/withdraw-swap.spec.ts`.
@@ -324,7 +324,7 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | The wallet refuses to prove a refund (stub circuit) | refund circuits not extracted | §2b step 3 |
 | Blank page, or a `SyntaxError` / "sourcemap points to missing source files" | stale `dist` from another branch or pin | §2b |
 | Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
-| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the vendored relayer CLI | rename the flag in `run.sh`; see `runtime/yarn-project/oxide-relayer/src/cli/options.ts` |
+| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the relayer CLI | rename the flag in `run.sh`; see `packages/backend/oxide-relayer/src/cli/options.ts` |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI fee | raise `--amount`, or pass `--allowBelowFee` |
 | `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | check the handle, or pass `--sipa <address>` |
 | Withdrawal burns, nothing lands on L1; relayer logs `l1_operation_deferred` (`evaluation_error` / `unprofitable`) | stack deployed before the relayer price-feed etch | [A] §2 step 1, or run the escrow by hand (§6) |

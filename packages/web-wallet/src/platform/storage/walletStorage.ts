@@ -10,31 +10,18 @@
  * at a time: the active tab's. Without OPFS (Safari Private Browsing) and in demo mode the database
  * is in memory and nothing persistent is touched.
  */
-import { createLogger } from "@aztec-labs/foundation/log"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import {
-  AztecSQLiteOPFSStore,
-  listStores,
-  storePoolDirectory,
-} from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
-import { mapRange } from "./mapRange"
-import { openPooledStore } from "./openPooledStore"
+import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
 
 /** One write: a value, or `null` for a removal. */
 export type WalletOp = readonly [key: string, value: string | null]
 
 /** The database surface the module uses; the test suite substitutes an in-memory one. */
-export interface WalletDb {
+export interface WalletDb extends DatabaseBackend {
   readonly persistent: boolean
   load(): Promise<{ state: Map<string, string> }>
-  get(key: string): Promise<string | undefined>
-  getMany(keys: readonly string[]): Promise<(string | undefined)[]>
-  /** `DatabaseBackend.range`, read as one transaction. */
-  range(prefix: string, opts?: RangeOptions): Promise<[string, string][]>
-  /** Applies `ops` as one transaction. */
-  apply(ops: readonly WalletOp[]): Promise<void>
   close(): Promise<void>
 }
 
@@ -44,16 +31,9 @@ export interface WalletDbBackend {
   list(): Promise<string[]>
 }
 
-const DB_PREFIX = "wallet_"
-
 const opfsDatabases: WalletDbBackend = {
   async open(version, persistent) {
-    const log = createLogger("web-wallet:wallet-store")
-    const name = `${DB_PREFIX}${version}`
-    const store = persistent
-      ? await openPooledStore(log, name, storePoolDirectory(name))
-      : await AztecSQLiteOPFSStore.open(log, undefined, true)
-    const state = store.openMap<string, string>("state")
+    const { state, ...db } = await openWalletDatabase(version, persistent)
     return {
       persistent,
       async load() {
@@ -61,26 +41,10 @@ const opfsDatabases: WalletDbBackend = {
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
         return { state: entries }
       },
-      // A read outside a transaction would run inside one in flight and see its uncommitted writes.
-      get: (key) => store.transactionAsync(() => state.getAsync(key)),
-      getMany: (keys) => store.transactionAsync(() => state.getManyAsync([...keys])),
-      range: (prefix, opts) => store.transactionAsync(() => mapRange(state, prefix, opts)),
-      apply(ops) {
-        return store.transactionAsync(async () => {
-          for (const [key, value] of ops) {
-            if (value === null) await state.delete(key)
-            else await state.set(key, value)
-          }
-        })
-      },
-      close: () => store.close(),
+      ...db,
     }
   },
-  async list() {
-    return (await listStores())
-      .filter((name) => name.startsWith(DB_PREFIX))
-      .map((name) => name.slice(DB_PREFIX.length))
-  },
+  list: listWalletDatabases,
 }
 
 /** Another document holds this database. */
@@ -178,6 +142,7 @@ export function openWalletStore(
 function inLifecycle(task: () => Promise<void>): Promise<void> {
   store.lifecycleBusy++
   const run = store.lifecycle.then(task).finally(() => store.lifecycleBusy--)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   store.lifecycle = run.catch(() => {})
   return run
 }
@@ -217,6 +182,7 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
     testHook?.opened()
   } catch (e) {
     if (store.db === db) resetState()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     await db.close().catch(() => {})
     throw e
   }
@@ -328,6 +294,7 @@ function commitEntry(entry: Entry): Promise<void> {
         throw e
       },
     )
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   store.chain = settled.catch(() => {})
   return settled
 }
@@ -393,6 +360,7 @@ export const walletStorage = {
    * queued before it, to the persistent stores' keys too, is removed with the rest.
    */
   commitRemoveUnder(prefix: string): Promise<void> {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (store.batch) throw new Error("walletStorage.commitRemoveUnder runs outside a batch")
     const shown: WalletOp[] = this.keys()
       .filter((key) => key.startsWith(prefix))
@@ -424,6 +392,7 @@ export const walletStorage = {
     let settle!: { resolve: () => void; reject: (e: unknown) => void }
     const settled = new Promise<void>((resolve, reject) => (settle = { resolve, reject }))
     // A nested caller that never awaits must not surface as an unhandled rejection.
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     settled.catch(() => {})
     const entry: Entry = { ops: [], settled }
     store.pending.push(entry)
@@ -431,7 +400,9 @@ export const walletStorage = {
     try {
       const result = write() as unknown
       if (result instanceof Promise) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         result.catch(() => {})
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(
           "walletStorage.batch takes a synchronous write: writes after an await would fall outside it",
         )
@@ -478,6 +449,7 @@ let otherWork: Promise<unknown> = Promise.resolve()
 
 function onOtherDatabases<T>(work: () => Promise<T>): Promise<T> {
   const run = otherWork.then(work, work)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   otherWork = run.catch(() => {})
   return run
 }
@@ -497,6 +469,7 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
       const ops = keys.map((key): WalletOp => [key, null])
       for (const db of opened) await db.apply(ops)
     } finally {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       await Promise.all(opened.map((db) => db.close().catch(() => {})))
     }
   })
@@ -602,6 +575,7 @@ async function visitOtherDatabases<T>(
       if (!isWalletOpenElsewhere(error))
         console.warn(`[wallet-store] could not read wallet_${version}:`, error)
     } finally {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       await db?.close().catch(() => {})
     }
   }
@@ -630,6 +604,7 @@ async function flushForExit(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   let stall!: () => void
   const stalled = new Promise<never>((_, reject) => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
   })
   const arm = () => {
@@ -683,6 +658,7 @@ const testHook =
 async function withOther<T>(version: string, use: (db: WalletDb) => Promise<T>): Promise<T> {
   const db = await store.backend.open(version, true)
   try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1945
     return await use(db)
   } finally {
     await db.close()
@@ -744,6 +720,7 @@ async function applyTestSeed(): Promise<void> {
   await enqueue(Object.entries(seed))
 }
 
+// eslint-disable-next-line local/test-export -- ZKM-1625
 export function __setWalletDbBackendForTests(backend: WalletDbBackend | undefined): void {
   store.backend = backend ?? opfsDatabases
 }

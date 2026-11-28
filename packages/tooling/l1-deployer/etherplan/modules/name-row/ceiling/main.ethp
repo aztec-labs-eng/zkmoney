@@ -1,0 +1,43 @@
+# The sweep gas ceiling of one SIPA factory on the deposit subsidy of a row.
+
+variable "depositSubsidy" {
+  type = address
+}
+
+variable "factory" {
+  type = address
+}
+
+variable "gas" {
+  type = string
+}
+
+variable "previous" {
+  type = any
+  description = "Whether the subsidy listed the factory before the call, and its gas then."
+}
+
+resource "call" "setSweepGasCeiling" {
+  signer_role = "nameOwner"
+  target = var.depositSubsidy
+  method = "setSweepGasCeiling"
+  args = [var.factory, var.gas]
+  owner_only = true
+}
+
+resource "check" "setSweepGasCeilingResult" {
+  target = calls.setSweepGasCeiling
+  getter = "$sweepGasCeilings"
+  args = [var.factory]
+  before = var.previous
+  equals = [true, var.gas]
+}
+
+execution_assumptions = [
+  {
+    consumer = calls.setSweepGasCeiling
+    location = "args[0]"
+    reference = var.factory
+    reason = "DepositSubsidy.sol: setSweepGasCeiling stores the address."
+  },
+]

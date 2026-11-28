@@ -20,24 +20,24 @@ import {
   SkyRoute,
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
-} from "@oxide/experiments/sky/sky_savings.js"
-import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
-import { L1_OPERATION_BROADCAST_TIERS } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/app-client/sky/sky_savings.js"
+import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { L1_OPERATION_BROADCAST_TIERS } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import {
   ETH_USD_FEED_DECIMALS,
   ETH_USD_MAX_PRICE_AGE_SECONDS,
   weiToUSD,
-} from "@oxide/oxide-client/eth_usd_price_feed.js"
+} from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
-} from "@oxide/oxide-client/l1_operation_quote.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
 import {
   SKY_RELEASE_GAS,
   SkyTipExceedsFundingError,
@@ -49,6 +49,7 @@ import {
 } from "../../../src/oxide/escrow/skySavings.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { memoryLogsClient, type HeldLog } from "../../utils/memoryLogs.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70" as Address
 const EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
@@ -85,7 +86,7 @@ const floorFor = (gas: bigint) => {
 }
 
 function fakeClient({ feedUpdatedAt = NOW } = {}) {
-  return {
+  return withMulticall({
     readContract: vi.fn(
       async ({
         functionName,
@@ -101,6 +102,8 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
             return FEED
           case "latestRoundData":
             return [0n, ETH_USD, 0n, feedUpdatedAt, 0n]
+          case "decimals":
+            return 8
           case "balanceOf": {
             const wanted = mappingSlot(args![0] as Address, DAI_BALANCE_SLOT)
             const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -123,7 +126,7 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
         ],
       },
     ]),
-  }
+  })
 }
 
 const quote = (client: ReturnType<typeof fakeClient>, escrowFunding: bigint) =>

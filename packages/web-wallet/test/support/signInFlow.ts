@@ -1,6 +1,6 @@
 // The node sign-in suites' setup: a tab's storage, the boot config, and every flow ended after its test.
 import { afterEach, beforeEach, vi } from "vitest"
-import { closeSession } from "../../src/session/session"
+import { closeTestSession } from "./page"
 import { openSignIn } from "./signIn"
 
 /** Registers the suite's hooks; the returned `open` is `openSignIn`, ended after each test. */
@@ -17,7 +17,7 @@ export function signInSuite() {
   afterEach(() => {
     for (const { ended } of opened) ended.abort()
     opened = []
-    closeSession()
+    closeTestSession()
     vi.unstubAllGlobals()
     delete (navigator as { userAgent?: string }).userAgent
   })

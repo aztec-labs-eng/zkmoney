@@ -16,6 +16,7 @@ import {
   type RotationFundability,
   type SpendShape,
   type TxHashCallback,
+  TxRejectedError,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { WalletError } from "../../engine/errors"
@@ -36,15 +37,17 @@ import {
   type BackupRotationPlan,
   type BackupRotationRecord,
   type BackupRotations,
-  type LinkRefundRecord,
-  type LinkRefunds,
-  type MoveChunkRecord,
   type MovePreauth,
   type MoveRun,
   type MoveSend,
   type TokenAmount,
-} from "../../engine/backupRotations"
-import { bestEffort } from "../../engine/errors"
+} from "../../engine/backup/backupRotations"
+import { bestEffort, toFailure, type Failure } from "../../engine/errors"
+import {
+  moveSendTransition,
+  type MoveSendAt,
+  type MoveSendEvent,
+} from "../../engine/backup/moveSends"
 import { planMove, spentShape, type MoveDeposits } from "./planMove"
 
 export const PUBLISH_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -75,36 +78,24 @@ export interface OutcomeNode {
   finalizedTimestampMs(): Promise<number>
 }
 
-/** How long a sent transaction may go unknown to the node before it counts as never sent. */
-export const UNHEARD_MS = 10 * 60_000
-
 /**
  * `included` at a reorgable tier, with the block kept for re-reading and whether an L1 checkpoint
  * holds it; `mined` once final; `reverted`
  * only when final; a transaction the node does not hold is `pending` until both the wallet's clock
  * and the finalized tip are past its expiry (for good, with no expiry known), and `dead` once a
  * read taken after that still misses it. The expiry is capped by the wallet's clock, so a chain
- * whose clock runs ahead of the wallet's cannot kill a transaction it has yet to receive. One the
- * node still has no record of `UNHEARD_MS` after `submittedAtMs` never reached it, since only this
- * wallet holds it: `dead` too. A read that fails answers `unknown` and moves nothing.
+ * whose clock runs ahead of the wallet's cannot kill a transaction it has yet to receive. A read
+ * that fails answers `unknown` and moves nothing.
  */
 export async function txOutcome(
   node: OutcomeNode,
   txHash: string,
   expiresAtMs: number | undefined,
   nowMs: number = Date.now(),
-  submittedAtMs?: number,
 ): Promise<TxOutcome> {
   try {
-    const receipt = await node.getTxReceipt(txHash)
-    const seen = held(receipt)
+    const seen = held(await node.getTxReceipt(txHash))
     if (seen) return seen
-    if (
-      receipt.status === TxStatus.DROPPED &&
-      submittedAtMs !== undefined &&
-      nowMs - submittedAtMs > UNHEARD_MS
-    )
-      return held(await node.getTxReceipt(txHash)) ?? { kind: "dead" }
     if (expiresAtMs === undefined || nowMs <= expiresAtMs) return { kind: "pending" }
     if ((await node.finalizedTimestampMs()) <= expiresAtMs) return { kind: "pending" }
     return held(await node.getTxReceipt(txHash)) ?? { kind: "dead" }
@@ -350,11 +341,27 @@ async function save(
     const fields = patch(current)
     if (!fields) return null
     applied = true
-    return { ...current, ...fields, updatedAt: deps.now() }
+    const at = deps.now()
+    return stampHold(current, { ...current, ...fields, updatedAt: at }, at)
   })
   if (stored?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
   if (!applied) throw new RotationFlowError("phase", "the record moved on")
   return stored
+}
+
+/**
+ * `next` stamped with the time it entered its attention state: kept while the same one goes on,
+ * stamped when the record enters one or its reason changes, and dropped once it leaves.
+ */
+function stampHold(
+  current: BackupRotationRecord,
+  next: BackupRotationRecord,
+  at: number,
+): BackupRotationRecord {
+  const { heldAt: _heldAt, ...left } = next
+  if (next.phase !== "attention") return left
+  if (current.phase === "attention" && current.attention === next.attention) return next
+  return { ...next, heldAt: at }
 }
 
 /** The side state, keeping the phase it interrupts so the record can return there. */
@@ -665,13 +672,17 @@ export async function fundRotation(
     try {
       await deps.tracker.stamp(entry.localId, txHash)
     } catch (err) {
-      await save(deps, seeded, (c) =>
-        pending(c)
-          ? {
-              ...(c.phase === "funded" ? { phase: "published" } : {}),
-              fundings: withEntry(c, { outcome: "never-sent" }),
-            }
-          : null,
+      await save(
+        deps,
+        seeded,
+        (c) =>
+          pending(c)
+            ? {
+                ...(c.phase === "funded" ? { phase: "published" } : {}),
+                fundings: withEntry(c, { outcome: "never-sent" }),
+              }
+            : null,
+        // eslint-disable-next-line local/no-swallow -- ZKM-1671
       ).catch(() => undefined)
       throw new FundingCheckpointError(err)
     }
@@ -685,6 +696,7 @@ export async function fundRotation(
       if (sent && !sent.txHash && sent.outcome === "pending") {
         await patchEntry({ outcome: "never-sent" })
       }
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // The entry stays pending; a resume ends it.
     }
@@ -854,90 +866,60 @@ const sendOpen = (c: MoveSend<string>) =>
   c.state === "submitted" ||
   (c.state === "included" && c.effect === "reverted")
 
-/** The latest run with `fields` written on its chunk at `at`, and `run` on the run. */
-const runsWith = (
-  c: BackupRotationRecord,
-  at: number,
-  fields: Partial<MoveChunkRecord>,
-  run: Partial<MoveRun> = {},
-): Partial<BackupRotationRecord> => {
-  const runs = c.move?.runs ?? []
-  const latest = runs.at(-1)!
-  const chunks = latest.chunks.map((x, i) => (i === at ? { ...x, ...fields } : x))
-  return { move: { runs: [...runs.slice(0, -1), { ...latest, ...run, chunks }] } }
-}
-
 /**
- * The sends after their transactions are read again; nothing is read for a send with no hash, and
- * one saved with no expiry ends by receipt alone. A send is `mined` once an L1 checkpoint holds it;
- * one that reverted there is planned again by `replan`. A claim from another life of the wallet has
- * no send behind it and is planned again. A send saved before `submittedAt` was kept is timed from
- * its first read.
+ * What the node shows of a send's transaction now, as the send's events; nothing is read for a send
+ * with no hash, and one saved with no expiry ends by receipt alone. A claim reads as released,
+ * which plans it again when it is from another life of the wallet.
  */
-async function readSends<T extends MoveSend<string>>(
+async function sendRead(
   deps: RotationFlowDeps,
-  sends: readonly T[],
-  replan: (send: T) => T,
-): Promise<T[]> {
-  return Promise.all(
-    sends.map(async (send): Promise<T> => {
-      if (send.state === "claimed") {
-        return send.claim?.session === deps.session ? send : replan(send)
-      }
-      if (!send.txHash || send.state === "mined") return send
-      send = { ...send, submittedAt: send.submittedAt ?? deps.now() }
-      const outcome = await txOutcome(
-        deps.node,
-        send.txHash!,
-        send.expiresAtMs,
-        deps.now(),
-        send.submittedAt,
-      )
-      switch (outcome.kind) {
-        case "included": {
-          const inclusion = { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash }
-          if (outcome.checkpointed) {
-            return outcome.effect === "reverted"
-              ? replan(send)
-              : { ...send, state: "mined", inclusion, effect: undefined }
-          }
-          return {
-            ...send,
-            state: "included",
-            inclusion,
-            ...(outcome.effect === "reverted"
-              ? { effect: "reverted" as const }
-              : { effect: undefined }),
-          }
-        }
-        case "mined":
-          return { ...send, state: "mined", effect: undefined }
-        case "reverted":
-        case "dead":
-          return replan(send)
-        case "pending":
-          return send.state === "included"
-            ? { ...send, state: "submitted", inclusion: undefined, effect: undefined }
-            : send
-        default:
-          return send
-      }
-    }),
-  )
+  send: MoveSend<string>,
+  at: MoveSendAt,
+): Promise<MoveSendEvent[]> {
+  if (send.state === "claimed") return [{ type: "released", send: at, session: deps.session }]
+  if (!send.txHash || send.state === "mined") return []
+  const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now())
+  const read = { send: at, txHash: send.txHash }
+  switch (outcome.kind) {
+    case "included":
+      return [
+        {
+          ...read,
+          type: "included",
+          inclusion: { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash },
+          reverted: outcome.effect === "reverted",
+          checkpointed: outcome.checkpointed,
+        },
+      ]
+    case "mined":
+      return [{ ...read, type: "mined" }]
+    case "reverted":
+    case "dead":
+      return [{ ...read, type: "dropped" }]
+    case "pending":
+      return [{ ...read, type: "pending" }]
+    default:
+      return []
+  }
 }
 
-/** A send planned again keeps the covered send it rides: its intent was not consumed. */
-const replanChunk = (c: MoveChunkRecord): MoveChunkRecord => ({
-  token: c.token,
-  amount: c.amount,
-  state: "planned",
-  ...(c.preauth !== undefined && { preauth: c.preauth }),
-})
-const replanRefund = (r: LinkRefundRecord): LinkRefundRecord => ({
-  link: r.link,
-  state: "planned",
-  ...(r.preauth !== undefined && { preauth: r.preauth }),
-})
+/** `record` with `events` applied in order; one that does not apply leaves it as it is. */
+const applied = (record: BackupRotationRecord, events: readonly MoveSendEvent[]) =>
+  events.reduce((r, event) => moveSendTransition(r, event) ?? r, record)
+
+/** `record` with the latest run's chunks, or the paylink refunds, read again (`sendRead`). */
+async function readSends(
+  deps: RotationFlowDeps,
+  record: BackupRotationRecord,
+  sends: "chunks" | "refunds",
+): Promise<BackupRotationRecord> {
+  const list =
+    sends === "chunks" ? record.move?.runs.at(-1)?.chunks ?? [] : record.refunds?.links ?? []
+  const events = await Promise.all(
+    list.map((send, i) => sendRead(deps, send, sends === "chunks" ? { chunk: i } : { refund: i })),
+  )
+  return applied(record, events.flat())
+}
 
 type Covered = MoveSend<string> & { preauth?: number }
 
@@ -990,15 +972,24 @@ async function sendAuth(
 
 /** The node refused the transaction outright: it never entered the mempool, and never will. */
 function nodeRejected(err: unknown): boolean {
-  for (let e = err; e instanceof Error; e = e.cause) if (/Invalid tx:/.test(e.message)) return true
+  for (let e = err; e instanceof Error; e = e.cause) if (e instanceof TxRejectedError) return true
   return false
 }
 
-/** The covered transfers of `token` no chunk rides yet, in plan order. */
+/**
+ * The failure of a covered send when it means the cover is spent or wrong. Any other failure leaves
+ * the cover in place for the next try.
+ */
+function spentCover(auth: SendAuth | undefined, err: unknown): Failure | undefined {
+  const failure = auth && toFailure(err)
+  return failure?.code === "backupPasskey.coverSpent" ? failure : undefined
+}
+
+/** The covered transfers of `token` no chunk rides yet and the node has not refused, in plan order. */
 function unusedTransfers(record: BackupRotationRecord, token: string) {
   const used = new Set(coveredSends(record).map((s) => s.preauth))
   return (record.preauth?.sends ?? []).flatMap((send, index) =>
-    send.token === token && send.amount !== undefined && !used.has(index)
+    send.token === token && send.amount !== undefined && !send.failure && !used.has(index)
       ? [{ index, amount: BigInt(send.amount) }]
       : [],
   )
@@ -1010,10 +1001,10 @@ function unusedTransfers(record: BackupRotationRecord, token: string) {
  */
 async function freshChunks(deps: RotationFlowDeps, record: BackupRotationRecord, token: string) {
   let shape = await deps.move.shape(token)
-  const chunks: MoveChunkRecord[] = []
+  const chunks: { plan: TokenAmount; cover?: number }[] = []
   for (const { index, amount } of unusedTransfers(record, token)) {
     if (amount > shape.balance) break
-    chunks.push({ token, amount: amount.toString(), state: "planned", preauth: index })
+    chunks.push({ plan: { token, amount: amount.toString() }, cover: index })
     shape = spentShape(shape, amount)
   }
   if (shape.balance === 0n) return { chunks, upper: false }
@@ -1021,11 +1012,7 @@ async function freshChunks(deps: RotationFlowDeps, record: BackupRotationRecord,
   return {
     chunks: [
       ...chunks,
-      ...plan.chunks.map((c) => ({
-        token,
-        amount: c.amount.toString(),
-        state: "planned" as const,
-      })),
+      ...plan.chunks.map((c) => ({ plan: { token, amount: c.amount.toString() } })),
     ],
     upper: plan.bound === "upper",
   }
@@ -1070,15 +1057,16 @@ export async function moveRotation(
     (c) =>
       c.phase === snapshot.phase && sameRuns(c, snapshot) ? fields : null
   if (run) {
-    const chunks = await readSends(deps, run.chunks, replanChunk)
-    run = { ...run, chunks }
-    runs = [...runs.slice(0, -1), run]
-    current = await save(deps, current, write(current, { move: { runs } }))
+    const read = await readSends(deps, current, "chunks")
+    current = await save(deps, current, write(current, { move: read.move }))
+    runs = current.move!.runs
+    run = runs.at(-1)!
+    const chunks = run.chunks
     if (chunks.some(sendOpen)) return { record: current, wait: "chunk" }
     const planned = chunks.filter((c) => c.state === "planned" && c.preauth === undefined)
     if (planned.length > 0) {
       const kept = chunks.filter((c) => sendDone(c) || c.preauth !== undefined)
-      const recut: MoveChunkRecord[] = []
+      const recut: TokenAmount[] = []
       let depositBound = run.depositBound
       for (const token of new Set(planned.map((c) => c.token))) {
         const owed = planned
@@ -1086,24 +1074,29 @@ export async function moveRotation(
           .reduce((t, c) => t + BigInt(c.amount), 0n)
         const fresh = await cut(deps, token, owed)
         depositBound ||= fresh.bound === "upper"
-        recut.push(
-          ...fresh.chunks.map((c) => ({
-            token,
-            amount: c.amount.toString(),
-            state: "planned" as const,
-          })),
-        )
+        recut.push(...fresh.chunks.map((c) => ({ token, amount: c.amount.toString() })))
       }
-      run = {
+      const trimmed: MoveRun = {
         ...run,
         m: kept.length + recut.length,
         depositBound,
         // A decline holds only over a chunk still to send.
         declined: recut.length > 0 ? run.declined : undefined,
-        chunks: [...kept, ...recut],
+        chunks: kept,
       }
-      runs = [...runs.slice(0, -1), run]
-      current = await save(deps, current, write(current, { move: { runs } }))
+      const next = applied(
+        { ...current, move: { runs: [...runs.slice(0, -1), trimmed] } },
+        recut.map(
+          (plan, i): MoveSendEvent => ({
+            type: "planned",
+            send: { chunk: kept.length + i },
+            plan,
+          }),
+        ),
+      )
+      current = await save(deps, current, write(current, { move: next.move }))
+      runs = current.move!.runs
+      run = runs.at(-1)!
     }
   }
   if (!run || run.chunks.every(sendDone)) {
@@ -1116,7 +1109,7 @@ export async function moveRotation(
         wait: "chunk",
       }
     }
-    const fresh: MoveChunkRecord[] = []
+    const fresh: { plan: TokenAmount; cover?: number }[] = []
     let depositBound = false
     for (const token of await deps.move.tokens()) {
       const { chunks, upper } = await freshChunks(deps, current, token)
@@ -1124,9 +1117,23 @@ export async function moveRotation(
       fresh.push(...chunks)
     }
     if (fresh.length === 0) return { record: await finishRotation(deps, current) }
-    run = { plannedAt: deps.now(), m: fresh.length, depositBound, chunks: fresh }
-    runs = [...runs, run]
-    current = await save(deps, current, write(current, { phase: "rerooted", move: { runs } }))
+    const next = applied(
+      {
+        ...current,
+        move: {
+          runs: [...runs, { plannedAt: deps.now(), m: fresh.length, depositBound, chunks: [] }],
+        },
+      },
+      fresh.map(
+        ({ plan, cover }, i): MoveSendEvent => ({
+          type: "planned",
+          send: { chunk: i },
+          plan,
+          ...(cover !== undefined && { cover }),
+        }),
+      ),
+    )
+    current = await save(deps, current, write(current, { phase: "rerooted", move: next.move }))
   }
   return sendNextChunk(deps, current, { prompt, signal })
 }
@@ -1147,27 +1154,21 @@ async function sendNextChunk(
   if (!auth && (!prompt || signal?.aborted)) return { record, wait: "approval" }
   // The claim is the send's ownership: a second send of the same chunk finds it taken and stops here.
   const claim = { id: deps.mintAttemptId(), session: deps.session }
+  const send = { chunk: at }
   const claimed = await save(deps, record, (c) =>
-    sameRuns(c, record) ? runsWith(c, at, { state: "claimed", claim }) : null,
+    sameRuns(c, record) ? moveSendTransition(c, { type: "claimed", send, claim }) ?? null : null,
   )
-  /**
-   * Writes `fields` on the chunk, and `runFields` on its run, while this send still holds the chunk,
-   * over the rest as it reads now.
-   */
-  const patchHeld = (fields: Partial<MoveChunkRecord>, runFields?: Partial<MoveRun>) =>
-    save(deps, claimed, (c) =>
-      c.move?.runs.at(-1)?.chunks[at]?.claim?.id === claim.id
-        ? runsWith(c, at, fields, runFields)
-        : null,
-    )
+  /** Applies `event` over the record as it reads now; it declines once the send lost the chunk. */
+  const apply = (event: MoveSendEvent) =>
+    save(deps, claimed, (c) => moveSendTransition(c, event) ?? null)
   let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await patchHeld({
-      state: "submitted",
-      claim: undefined,
+    await apply({
+      type: "sent",
+      send,
+      claim: claim.id,
       txHash: txHash as Hex,
       expiresAtMs,
-      submittedAt: deps.now(),
     })
     sent = txHash as Hex
   }
@@ -1181,29 +1182,32 @@ async function sendNextChunk(
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
     rejected = sent !== undefined && nodeRejected(err)
+    const spent = spentCover(auth, err)
+    const envelope = isSpendEnvelopeRefusal(err)
     // A chunk that got its hash is past the claim; the write over it declines, unless the node
-    // refused that hash. A covered send that failed asks for an approval from then on.
-    const replanned = { state: "planned" as const, ...(auth && { preauth: undefined }) }
-    await patchHeld(
-      { ...replanned, claim: undefined },
-      declined ? { declined: true } : undefined,
-    ).catch(() => undefined)
-    if (rejected) {
-      await save(deps, record, (c) =>
-        c.move?.runs.at(-1)?.chunks[at]?.txHash === sent
-          ? runsWith(c, at, {
-              ...replanned,
-              txHash: undefined,
-              expiresAtMs: undefined,
-              submittedAt: undefined,
-            })
-          : null,
-      ).catch(() => undefined)
+    // refused that hash. A chunk whose cover the node refused asks for an approval from then on,
+    // the refusal kept on the cover's send. A covered chunk the node turned away for its envelope,
+    // such as a balance spent elsewhere since the run was planned, gives its cover up so the retry
+    // cuts it again over the live balance.
+    await apply({
+      type: "failed",
+      send,
+      claim: claim.id,
+      ...(spent && { refused: spent }),
+      ...(auth && envelope && !spent && { recut: true as const }),
+      ...(declined && { declined: true as const }),
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
+    }).catch(() => undefined)
+    if (sent && rejected) {
+      await bestEffort(
+        "unknown",
+        apply({ type: "rejected", send, txHash: sent, ...(spent && { refused: spent }) }),
+      )
     }
-    if (isSpendEnvelopeRefusal(err)) {
+    if (envelope) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth && !rejected) throw err
+    if (!declined && !withdrawn && !spent && !rejected) throw err
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
@@ -1222,28 +1226,20 @@ async function readSentChunk(deps: RotationFlowDeps, record: BackupRotationRecor
   const stored = await deps.store.get(record.owner)
   const sent = stored?.move?.runs.at(-1)?.chunks[at]
   if (!stored || sent?.state !== "submitted" || !sent.txHash) return
-  const [seen] = await readSends(deps, [sent], replanChunk)
+  const events = await sendRead(deps, sent, { chunk: at })
+  const seen = applied(stored, events).move?.runs.at(-1)?.chunks[at]
   if (!seen || !sendDone(seen)) return
-  await save(deps, stored, (c) =>
-    c.phase === stored.phase && sameRuns(c, stored) ? runsWith(c, at, seen) : null,
+  await save(
+    deps,
+    stored,
+    (c) => (c.phase === stored.phase && sameRuns(c, stored) ? applied(c, events) : null),
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
   ).catch(() => undefined)
 }
 
 /** Whether the refunds still read as the snapshot a step decided over. */
 const sameRefunds = (c: BackupRotationRecord, snapshot: BackupRotationRecord) =>
   JSON.stringify(c.refunds ?? null) === JSON.stringify(snapshot.refunds ?? null)
-
-/** The refunds with `fields` written on the link at `at`, and `extra` on the list. */
-const refundsWith = (
-  c: BackupRotationRecord,
-  at: number,
-  fields: Partial<LinkRefundRecord>,
-  extra: Partial<LinkRefunds> = {},
-): Partial<BackupRotationRecord> => {
-  const refunds = c.refunds!
-  const links = refunds.links.map((x, i) => (i === at ? { ...x, ...fields } : x))
-  return { refunds: { ...refunds, ...extra, links } }
-}
 
 /**
  * The open paylinks taken back before the first run: listed once, one sponsored refund each, sent
@@ -1264,13 +1260,21 @@ async function takeBackLinks(
   let current = record
   if (!current.refunds) {
     const sends = current.preauth?.sends ?? []
-    const links = (await deps.move.links()).map((link): LinkRefundRecord => {
-      const preauth = sends.findIndex((send) => send.link === link)
-      return { link, state: "planned", ...(preauth >= 0 && { preauth }) }
-    })
-    current = await save(deps, current, write(current, { refunds: { links } }))
+    const listed = applied(
+      { ...current, refunds: { links: [] } },
+      (await deps.move.links()).map((link, i): MoveSendEvent => {
+        const cover = sends.findIndex((send) => send.link === link)
+        return {
+          type: "planned",
+          send: { refund: i },
+          plan: { link },
+          ...(cover >= 0 && { cover }),
+        }
+      }),
+    )
+    current = await save(deps, current, write(current, { refunds: listed.refunds }))
   }
-  const links = await readSends(deps, current.refunds!.links, replanRefund)
+  const links = (await readSends(deps, current, "refunds")).refunds!.links
   const left = links.some((l) => l.state === "planned")
   // A decline holds only over a refund still to send.
   const declined = left && current.refunds!.declined
@@ -1291,7 +1295,7 @@ async function takeBackLinks(
  * The next planned refund, after a link spent another way is skipped and one too close to its
  * expiry waits for it. A refund that fails over a link spent meanwhile is skipped too. A spend no
  * checkpoint holds yet waits, since its link reopens if a reorg drops it. A refund the pay's
- * approval covers asks for nothing; one that fails asks for an approval from then on.
+ * approval covers asks for nothing; one whose cover the node refuses asks for an approval from then on.
  */
 async function sendNextRefund(
   deps: RotationFlowDeps,
@@ -1302,9 +1306,11 @@ async function sendNextRefund(
   if (record.refunds!.declined && !(await sendAuth(deps, record, next?.preauth)))
     return { record, wait: "declined" }
   let current = record
-  const skip = (snapshot: BackupRotationRecord, at: number, link: string) =>
+  const skip = (snapshot: BackupRotationRecord, at: number) =>
     save(deps, snapshot, (c) =>
-      sameRefunds(c, snapshot) ? refundsWith(c, at, { link, state: "skipped" }) : null,
+      sameRefunds(c, snapshot)
+        ? moveSendTransition(c, { type: "skipped", send: { refund: at } }) ?? null
+        : null,
     )
   let at: number
   for (;;) {
@@ -1314,29 +1320,30 @@ async function sendNextRefund(
     if (refundable === "later") return { record: current, wait: "link" }
     if (refundable === "spending") return { record: current, wait: "chunk" }
     if (refundable === "now") break
-    current = await skip(current, at, current.refunds!.links[at]!.link)
+    current = await skip(current, at)
   }
   const { link, preauth } = current.refunds!.links[at]!
   const auth = await sendAuth(deps, current, preauth)
   if (!(await deps.move.usesLeft())) return { record: current, wait: "uses" }
   if (!auth && (!prompt || signal?.aborted)) return { record: current, wait: "approval" }
   const claim = { id: deps.mintAttemptId(), session: deps.session }
+  const send = { refund: at }
   const claimed = await save(deps, current, (c) =>
-    sameRefunds(c, current) ? refundsWith(c, at, { state: "claimed", claim }) : null,
+    sameRefunds(c, current)
+      ? moveSendTransition(c, { type: "claimed", send, claim }) ?? null
+      : null,
   )
-  /** Writes `fields` on the link, and `extra` on the list, while this send still holds it. */
-  const patchHeld = (fields: Partial<LinkRefundRecord>, extra?: Partial<LinkRefunds>) =>
-    save(deps, claimed, (c) =>
-      c.refunds?.links[at]?.claim?.id === claim.id ? refundsWith(c, at, fields, extra) : null,
-    )
+  /** Applies `event` over the record as it reads now; it declines once the send lost the link. */
+  const apply = (event: MoveSendEvent) =>
+    save(deps, claimed, (c) => moveSendTransition(c, event) ?? null)
   let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await patchHeld({
-      state: "submitted",
-      claim: undefined,
+    await apply({
+      type: "sent",
+      send,
+      claim: claim.id,
       txHash: txHash as Hex,
       expiresAtMs,
-      submittedAt: deps.now(),
     })
     sent = txHash as Hex
   }
@@ -1352,29 +1359,33 @@ async function sendNextRefund(
     const refundable =
       withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
     later = refundable === "later"
-    const next =
-      refundable === "spent"
-        ? { link, state: "skipped" as const }
-        : { state: "planned" as const, ...(auth && { preauth: undefined }) }
-    await patchHeld({ ...next, claim: undefined }, declined ? { declined: true } : undefined).catch(
-      () => undefined,
-    )
-    if (rejected) {
-      await save(deps, current, (c) =>
-        c.refunds?.links[at]?.txHash === sent
-          ? refundsWith(c, at, {
-              ...next,
-              txHash: undefined,
-              expiresAtMs: undefined,
-              submittedAt: undefined,
-            })
-          : null,
-      ).catch(() => undefined)
+    const spent = spentCover(auth, err)
+    const skipped = refundable === "spent" && { skipped: true as const }
+    await apply({
+      type: "failed",
+      send,
+      claim: claim.id,
+      ...skipped,
+      ...(spent && { refused: spent }),
+      ...(declined && { declined: true as const }),
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
+    }).catch(() => undefined)
+    if (sent && rejected) {
+      await bestEffort(
+        "unknown",
+        apply({
+          type: "rejected",
+          send,
+          txHash: sent,
+          ...skipped,
+          ...(spent && { refused: spent }),
+        }),
+      )
     }
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth && !rejected && refundable === "now") throw err
+    if (!declined && !withdrawn && !spent && !rejected && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")

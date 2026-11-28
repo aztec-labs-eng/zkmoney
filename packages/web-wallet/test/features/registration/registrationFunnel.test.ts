@@ -9,9 +9,9 @@ import {
   type PendingRegistrationRecord,
   type RegistrationEvent,
   type RegistrationStart,
+  registrationFunnel,
 } from "@obsidion/front-core"
 import { ONBOARDING_EVENT_PROPS } from "../../../../backend/zkmoney-api/src/routes/events"
-import { registrationFunnel } from "../../../src/features/registration/registrationFunnel"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 
 /** A store that reports its commits to a recorded funnel. */

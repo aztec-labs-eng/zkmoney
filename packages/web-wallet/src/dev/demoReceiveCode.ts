@@ -3,8 +3,8 @@
  * and the request is minted but not stored. The token stands in too: the L2 fixture is not a field.
  */
 import { mintRequestLink, randomCodeRequestId, type ReceiveCodes } from "@obsidion/front-core"
-import { receiveCodeId, type CodeDeps } from "../features/receive/receiveCode"
-import type { CodePayment } from "../features/receive/useReceiveCode"
+import { receiveCodeId, type CodeDeps } from "@obsidion/wallet-features/receive/receiveCode"
+import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
 import { demoDepositAddress } from "./demoDeposit"
 
 export function demoCodeDeps(tag: string, codes: ReceiveCodes): CodeDeps {

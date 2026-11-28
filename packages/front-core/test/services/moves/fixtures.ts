@@ -5,15 +5,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
-import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   EscrowBaseAbi,
   MultiStepExecutorAbi,
   PlainWithdrawalSubsidyAbi,
-} from "@oxide/l1-contracts/artifacts.js"
-import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
-import { multiStepRecoveryDigest } from "@oxide/l1-contracts/multi_step/index.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/artifacts.js"
+import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
+import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   decodeFunctionData,
   encodeFunctionResult,
@@ -24,7 +24,11 @@ import {
   zeroHash,
 } from "viem"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
-import type { MoveDeposit, MoveDirection, MoveQuote } from "../../../src/engine/moveTransition"
+import type {
+  MoveDeposit,
+  MoveDirection,
+  MoveQuote,
+} from "../../../src/engine/moves/moveTransition"
 import type {
   BlockRange,
   BuiltBurn,
@@ -40,7 +44,7 @@ import type {
 } from "../../../src/core/services/moves/types"
 import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
 import { WalletError } from "../../../src/engine/errors"
-import type { Withdrawals } from "../../../src/engine/withdrawals"
+import type { Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 export const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
@@ -626,6 +630,7 @@ type FakeClientMethod =
   | "estimateMaxPriorityFeePerGas"
   | "getCode"
   | "readContract"
+  | "multicall"
   | "getContractEvents"
   | "call"
   | "simulateBlocks"
@@ -694,6 +699,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         if (same(address, FEED))
           return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
         break
+      case "getCurrentBlockTimestamp":
+        return block(chain.head()).timestamp
       case "DAI":
       case "USDS":
         if (same(address, SKY_CONVERTER_ADAPTER)) return functionName === "DAI" ? DAI : USDS
@@ -713,6 +720,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return l1.spentOn(address, args[0] as Hex)
       case "symbol":
       case "decimals":
+        if (functionName === "decimals" && same(address, FEED)) return 8
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
         const funded = stateOverride?.find((o) => same(o.address, address))?.stateDiff?.[0]
@@ -834,6 +842,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         ? "0x60"
         : undefined,
     readContract: (async (request: Read) => read(request)) as PublicClient["readContract"],
+    multicall: (async ({ contracts }: { contracts: readonly Read[] }) =>
+      contracts.map(read)) as unknown as PublicClient["multicall"],
     getContractEvents: (async (query: EventQuery) =>
       events(query)) as unknown as PublicClient["getContractEvents"],
     call: (async ({ to }: { to: Address }) => ({ data: subsidyQuote(to) })) as PublicClient["call"],

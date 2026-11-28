@@ -25,13 +25,12 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Address, type Hex } from "viem"
+import { deployContract } from "@obsidion/l1-contracts/deploy/index.js"
 import {
-  deployContract,
   deploySwapEscrowFactory,
   predictSwapEscrowAddress,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from "@obsidion/l1-contracts/artifacts.js"
 import {
   BroadcasterContract,
   DEFAULT_CONTRACTS,
@@ -109,8 +108,9 @@ import { emptyTransferMeta, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constant
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
-} from "@oxide/oxide-client/broadcaster_calls.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/app-client/broadcaster_calls.js"
+import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
 import { planWithdrawal } from "../../src/services/withdrawal/plainWithdrawal.js"
 
@@ -694,6 +694,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         op: Operation,
         gasFlavor: string,
         broadcasts: ContractFunctionInteraction[] = [],
+        withdrawalContext: PlainWithdrawalContext = plainWithdrawal(),
       ) => {
         const intentHash = await computeAuthWitMessageHash(
           { caller: fpc.fpcAddress, action: buildTokenOpCall(op, []) },
@@ -723,7 +724,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               await intentsAuthWitHash(user, [intentHash]),
             ),
             teeUnsignedInteractions: broadcasts,
-            plainWithdrawal: plainWithdrawal(),
+            plainWithdrawal: withdrawalContext,
           },
         )
         await wallet.sendTx(
@@ -770,6 +771,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         withdrawal.operation,
         "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
         withdrawal.broadcasts,
+        withdrawal.plainWithdrawal,
       )
       expect(afterTransfer - (await balance())).toBe(AMOUNT)
     },
@@ -863,7 +865,11 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           amount: PAYLINK_AMOUNT,
           proverTip: 0n,
           authwitNonce: Fr.random(),
-          finalizationRequestBroadcastParams: { broadcaster, portal, payoutToken },
+          buildFinalizationRequestCall: finalizationRequestCallFor({
+            broadcaster,
+            portal,
+            payoutToken,
+          }),
         }
         const intent = await computeAuthWitMessageHash(
           {
@@ -1028,7 +1034,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             {
               proverTip: 0n,
               withdrawal: {
-                ...sandbox.withdrawal,
                 tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactoryV2: swapEscrowFactory },
                 l1: publicClient as never,
                 swap: plan,

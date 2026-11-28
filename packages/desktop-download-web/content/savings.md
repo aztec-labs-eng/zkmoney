@@ -67,8 +67,7 @@ treasury holdings, and Sky's governance sets the rate. zk.money takes nothing fr
    direction. Enter the amount Savings should receive. zk.money quotes the L1 fee and what Main
    Account pays, which is the amount plus the fee.
 2. **Review.** The sheet shows the amount, the L1 fee, what Main Account pays, and the estimated
-   time, usually about 40 minutes. It also says how long it takes at the current rate to earn back
-   the fees of moving in and back out, and warns you when that is more than a year.
+   time, usually about 40 minutes.
 3. **Accept the terms.** Savings is governed by zk.money's [Terms of Use](/terms) and Sky's
    [Terms of Use](https://docs.sky.money/legal/skybase-international/terms-of-use) and
    [User Risks](https://docs.sky.money/legal/skybase-international/user-risks). Tick the box to
@@ -90,8 +89,8 @@ Account pays the amount plus the fee. The exception is **MAX**, which moves the 
 the fee comes off it and Savings lands a little less. A move back to Main Account takes the fee off
 what lands.
 
-Moving in and back out pays the fee twice, which is why the sheet tells you the payback time. Small
-amounts, or short stays, may never earn back their fees.
+Moving in and back out pays the fee twice. Small amounts, or short stays, may never earn back their
+fees.
 
 ## What to watch for
 

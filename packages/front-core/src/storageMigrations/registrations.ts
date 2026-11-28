@@ -5,9 +5,9 @@
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { depositOwed, registrationStage } from "../core/services/registration"
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
-import type { Reads, Write } from "../engine/database"
+import type { Reads, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
+import { encodeRecord } from "../engine/store/persistentStore"
 import {
   REGISTRATION_ROUTES,
   routeConfirmsTag,
@@ -17,8 +17,8 @@ import {
   type RegistrationRoute,
   type RegistrationTerms,
   registrationId,
-} from "../engine/registrationRecord"
-import type { SipaDeposits } from "../engine/sipaDeposits"
+} from "../engine/registration/registrationRecord"
+import type { SipaDeposits } from "../engine/deposits/sipaDeposits"
 
 /** The blob older builds kept the records in, keyed by L1 account. */
 export const PENDING_REGISTRATION_STORAGE_KEY = "@obsidion/pending-registration/records"
@@ -35,8 +35,7 @@ const SIDE = {
 const termsKey = (account: string, tag: string) =>
   `webwallet.registration.terms:${account.toLowerCase()}:${tag.toLowerCase()}`
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const PHASES = new Set<PendingRegistrationPhase>([
+const PHASES: ReadonlySet<PendingRegistrationPhase> = new Set([
   "awaiting_deposit",
   "funded",
   "confirmed",

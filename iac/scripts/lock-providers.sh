@@ -14,7 +14,7 @@ set -euo pipefail
 
 # Every root that runs `terraform init` — tf-check.sh validates all but accounts/prod, whose private
 # Sentinel module CI cannot clone; locking it here needs git read access to chainalert-sentinel.
-ROOTS=(zkmoney-app apex accounts/dev accounts/staging accounts/prod)
+ROOTS=(zkmoney-app apex static-sites accounts/dev accounts/staging accounts/prod oxide-periphery)
 
 # The zh: checksums come from the registry's signed SHA256SUMS and cover every platform, so one
 # -platform would already verify anywhere. darwin_arm64 is here only so an operator's own init
@@ -34,7 +34,7 @@ esac
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRATCH="${TMPDIR:-/tmp}/obsidion-tflock"
 
-# Five roots on one provider is ~4GB of identical downloads otherwise. Only the init below reads
+# Share provider downloads across roots. Only the init below reads
 # the cache; `providers lock` still goes to the registry, which is what makes its checksums
 # authoritative.
 export TF_PLUGIN_CACHE_DIR="${SCRATCH}/plugin-cache"

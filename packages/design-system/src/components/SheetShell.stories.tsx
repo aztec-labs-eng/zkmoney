@@ -262,8 +262,8 @@ export const MoveFunds: Story = {
   args: {
     eyebrow: "Step 2 of 4",
     hero: "key",
-    title: "Move funds to new account",
-    lead: "Your funds move once your backup is confirmed, in about 25 min.",
+    title: "Move your money to your new account",
+    lead: "Your money moves once your backup is confirmed, in about 25 min.",
     primary: { label: "Approve and pay $0.84", onClick: noop },
     secondary: { label: "Cancel", onClick: noop },
     footnote: "Once paid it can’t be cancelled.",
@@ -276,7 +276,7 @@ export const MoveFunds: Story = {
             breakdown: [
               { label: "Main Account", value: "$1,240.00" },
               { label: "Savings", value: "$560.00" },
-              { label: "1 payment link, cancelled", value: "Moves too" },
+              { label: "1 paylink, cancelled", value: "Moves too" },
             ],
           },
           {

@@ -10,8 +10,11 @@ import {
   type SheetReopen,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
-import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
-import type { PastUserVerified } from "../features/registration/pastUser"
+import type { OnboardingMock as SignupMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+import type { BrowserPasskey } from "../platform/browserPlatform"
+import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
+
+type OnboardingMock = SignupMock<BrowserPasskey>
 
 /**
  * Dev-only `?mock=<state>&handle=<tag>` on /claim: opens a signup step directly (the -ing forms hold

@@ -8,7 +8,7 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./barretenberg"
 import { rootSigner, type RootSignerAuth } from "./rootSigner"
-import { createPxeStore } from "./storage/createPxeStore"
+import { createPxeStore } from "@obsidion/front-core/opfs"
 
 export interface SourceRollupWallet {
   wallet: ObsidionWallet
@@ -79,7 +79,7 @@ async function open(
       node,
       { proverEnabled },
       { loggers: { pxe: createLogger("pxe:source") }, proverOrOptions: barretenbergWasm(), store },
-      { contractService: () => active.contractService },
+      { contractService: () => active.contractService, tokenImmutables: active.tokenImmutables },
     )
     return await signedAs(wallet, account, auth)
   } catch (error) {

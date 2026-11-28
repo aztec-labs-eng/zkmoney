@@ -1,11 +1,12 @@
-import * as actual from "../../../src/features/identity/passkeyAccount"
+import * as actual from "@obsidion/wallet-features/flows/identity/passkeyAccount"
+import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
 import { fixtureState, pause } from "./control"
-export * from "../../../src/features/identity/passkeyAccount"
+export * from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 
 export const reusePasskeyAccount: typeof actual.reusePasskeyAccount = async (...args) => {
   if (!fixtureState()) return actual.reusePasskeyAccount(...args)
   await pause(1500)
   const state = new URLSearchParams(location.search).get("registrationFixture")
-  if (state === "passkey-mismatch") throw new actual.PasskeyMismatchError()
+  if (state === "passkey-mismatch") throw new PasskeyMismatchError()
   throw new DOMException("Capture passkey is unavailable", "NotAllowedError")
 }

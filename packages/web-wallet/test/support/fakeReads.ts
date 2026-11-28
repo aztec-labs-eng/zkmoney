@@ -1,5 +1,5 @@
 import { service, type QueryEntry } from "@obsidion/front-core"
-import type { PageChain } from "../../src/session/pageChain"
+import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
 import { testQuery } from "./query"
 
 type Field = {
@@ -24,11 +24,13 @@ const FIELDS: Record<Field, true> = {
 
 /** Members that are no read: a fake for one stands as given. */
 const PLAIN = new Set([
+  "l1Client",
   "invalidateDeployment",
   "broadcasterArtifact",
   "ensClient",
   "ensName",
   "teeSignerOfToken",
+  "resolveTag",
 ])
 
 /** Members that are services: each ask builds one over its fake. */
@@ -58,3 +60,12 @@ export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) 
 /** Puts {@link fakeReads} over `fakes` in place of `reads`' own. */
 export const assignReads = (reads: PageChain, fakes: Parameters<typeof fakeReads>[0]) =>
   Object.assign(reads, fakeReads(fakes))
+
+/** The executors a tuple names, read as serving `portal` and taking `fee` from each withdrawal. */
+export const fakeExecutors = (portal: string, fee = 0n) => ({
+  tuple: {
+    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+  },
+  withdrawalExecutorAt: (address: string) => ({ address, portal, fee }),
+})

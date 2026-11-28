@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 
 import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { isZeroHash } from "./oxideIdentityGeneration"
@@ -38,6 +38,7 @@ export async function readInstalledPasskeyKey(
 ): Promise<InstalledKeyOutcome> {
   const wanted = new Set(pubkeyCandidates.map(normalized))
   const throwIfStopped = () => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (deps.stop?.aborted) throw new Error("installed passkey key read stopped")
   }
   type Holding = { matched: string[]; passkeys: string[]; incomplete: boolean }

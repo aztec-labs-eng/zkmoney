@@ -17,7 +17,7 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { loadOxideManifestTuple } from "@obsidion/front-core/dist/oxide/loadOxideManifestTuple.js"
+import { loadOxideManifestTuple } from "@obsidion/front-core/headless"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import {
@@ -155,6 +155,21 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const proverEnabled = network !== Network.SANDBOX
   const networkType: NetworkType = network as NetworkType
   const csStorage = new NodeContractServiceStorage(networkType)
+  // The token's metadata comes from its portal's immutables, so the manifest's deployment is wired
+  // before the first read.
+  const tuple = await loadOxideManifestTuple({
+    manifestUrl: opts.oxidePointer.manifestUrl,
+    portal: opts.oxidePointer.portal,
+    expectedGitSha: opts.oxidePointer.expectedGitSha,
+    network: network as Network,
+  })
+  // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and
+  // is only used to satisfy the extended-client account slot, never to sign.
+  const l1Client = createExtendedL1Client(
+    [opts.l1RpcUrl],
+    "test test test test test test test test test test test junk",
+  )
+  const portal = new OxidePortalContract(l1Client, tuple.portal as `0x${string}`)
   const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled }, undefined, {
     contractService: (node, pxe) =>
       new ContractService(csStorage, node, pxe, networkType, {
@@ -166,6 +181,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
           expectedGitSha: opts.oxidePointer.expectedGitSha,
         },
       }),
+    tokenImmutables: () => readOxideTokenImmutables(portal),
   })
   log.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
   const contractService = backend.contractService
@@ -188,22 +204,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     updatePersistedIdentity(identity, { l2Address })
   }
 
-  // The token's metadata comes from its portal's immutables, so the manifest's deployment is wired
-  // before the first read.
-  const tuple = await loadOxideManifestTuple({
-    manifestUrl: opts.oxidePointer.manifestUrl,
-    portal: opts.oxidePointer.portal,
-    expectedGitSha: opts.oxidePointer.expectedGitSha,
-    network: network as Network,
-  })
-  // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and
-  // is only used to satisfy the extended-client account slot, never to sign.
-  const l1Client = createExtendedL1Client(
-    [opts.l1RpcUrl],
-    "test test test test test test test test test test test junk",
-  )
-  const portal = new OxidePortalContract(l1Client, tuple.portal as `0x${string}`)
-  TokenService.setImmutablesSource(() => readOxideTokenImmutables(portal))
   // TokenService owns contract registration, artifact lookup, decimal
   // handling, AND the L1<->L2 bridge surface. The
   // wallet uses the same service, so the bot stays in lock-step with the

@@ -1,8 +1,9 @@
 /** Guards: the endpoints pill waits out a PXE boot and every hold, and a hold ends on unmount. */
 import { StrictMode, act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { memoryStore, type Store } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { endpointsHeld, useHoldEndpoints } from "../../../src/session/endpointsHold"
+import { useHoldEndpoints } from "../../../src/session/endpointsHold"
 
 const h = vi.hoisted(() => ({ bootStatus: "ready" as "booting" | "ready" | "error" }))
 
@@ -13,12 +14,12 @@ vi.mock("../../../src/config/env", () => ({
     ),
   }),
 }))
-vi.mock("../../../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../src/ui/PxeBoot", () => ({
+vi.mock("../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
+vi.mock("../../../src/ui/shell/PxeBoot", () => ({
   usePxeBoot: () => ({ bootStatus: h.bootStatus }),
 }))
 
-const { InvitationChrome } = await import("../../../src/features/onboarding/InvitationChrome")
+const { InvitationChrome } = await import("../../../src/ui/onboarding/InvitationChrome")
 const config = () =>
   ({
     endpoints: Object.fromEntries(
@@ -28,9 +29,11 @@ const config = () =>
 
 let root: Root
 let container: HTMLDivElement
+let holds: Store<number>
 
 beforeEach(() => {
   h.bootStatus = "ready"
+  holds = memoryStore(0)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -42,7 +45,7 @@ afterEach(async () => {
 })
 
 function Holder({ active = true }: { active?: boolean }) {
-  useHoldEndpoints(active)
+  useHoldEndpoints(holds, active)
   return null
 }
 
@@ -53,7 +56,9 @@ const mount = (holders: boolean[] = []) =>
         {holders.map((active, i) => (
           <Holder key={i} active={active} />
         ))}
-        <InvitationChrome page={{ config: config() } as never}>content</InvitationChrome>
+        <InvitationChrome page={{ config: config(), endpointHolds: holds } as never}>
+          content
+        </InvitationChrome>
       </>,
     ),
   )
@@ -87,8 +92,8 @@ describe("the endpoints hold", () => {
         <Holder />
       </StrictMode>,
     )
-    expect(endpointsHeld()).toBe(true)
+    expect(holds.get()).toBe(1)
     await render(<StrictMode />)
-    expect(endpointsHeld()).toBe(false)
+    expect(holds.get()).toBe(0)
   })
 })

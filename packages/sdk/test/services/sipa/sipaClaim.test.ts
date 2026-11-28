@@ -15,14 +15,13 @@ import {
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
+import { encodeDeploySIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
-  SipaIntent,
-  encodeDeploySIPA,
-  encodeRegistrationProofs,
-  encodeSweep,
-  type SipaDeployArgs,
-  type SweepArgs,
-} from "@oxide/l1-contracts"
+  encodeIntentDeploySIPA,
+  type IntentSipaDeployArgs,
+} from "@obsidion/l1-contracts/intent_sipa.js"
+import { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
+import { encodeSweep, type SweepArgs } from "@obsidion/l1-contracts/sipa.js"
 import {
   buildRegistrationSweepCall,
   buildSipaRecoverCall,
@@ -240,7 +239,7 @@ describe("readSipaFundingStatus", () => {
     route: {
       forwardingTable: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
       token,
-      intent: SipaIntent.Deposit,
+      rowKey: "0x00000000000000000000000000000000000d1fac" as Address,
     },
     txAmountCap: TX_AMOUNT_CAP,
   }
@@ -368,9 +367,7 @@ describe("buildSipaRecoverCall", () => {
       implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
       intentHash: `0x${"22".repeat(32)}`,
       recoveryCommitment: `0x${"44".repeat(32)}`,
-      rollupVersion: 1n,
       resweepable: false,
-      forwardingTable: "0x5a7b1e0000000000000000000000000000005a7b",
     }
     const call = buildSipaRecoverCall({
       deployed: false,
@@ -418,17 +415,18 @@ describe("readDepositFee", () => {
     const forwardingTable = "0x6f94c6c6014199ae899e086ec75b6a2245371ce3"
     const portal = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b"
     const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
+    const registrationFactory = "0x00000000000000000000000000000000000d2fac"
     const client = {
       readContract: async (params: { functionName: string; address: string; args?: unknown[] }) => {
         if (params.functionName === "TX_AMOUNT_CAP") return TX_AMOUNT_CAP
         expect(params.functionName).toBe("rowFor")
         expect(params.address).toBe(forwardingTable)
-        expect(params.args).toEqual([token, SipaIntent.Registration])
+        expect(params.args).toEqual([token, registrationFactory])
         return [portal, portal, 50_000n, 250_000n]
       },
     } as unknown as PublicClient
     expect(
-      await readDepositFee(client, { forwardingTable, token, intent: SipaIntent.Registration }),
+      await readDepositFee(client, { forwardingTable, token, rowKey: registrationFactory }),
     ).toBe(300_000n)
   })
 })
@@ -439,9 +437,7 @@ describe("buildSipaSweepCall", () => {
     implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
     intentHash: `0x${"22".repeat(32)}`,
     recoveryCommitment: `0x${"44".repeat(32)}`,
-    rollupVersion: 4127419662n,
     resweepable: false,
-    forwardingTable: "0x5a7b1e0000000000000000000000000000005a7b",
   }
   const sweepArgs: SweepArgs = {
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
@@ -469,6 +465,25 @@ describe("buildSipaSweepCall", () => {
       [SIPA, false, encodeSweep(sweepArgs)],
     ])
   })
+
+  it("deploys an intent-factory SIPA with that factory's clone args", () => {
+    const intentArgs: IntentSipaDeployArgs = {
+      ...deployArgs,
+      rollupVersion: 4127419662n,
+      forwardingTable: "0x5a7b1e0000000000000000000000000000005a7b",
+    }
+    const call = buildSipaSweepCall({
+      deployed: false,
+      sipaFactory: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+      sipa: SIPA,
+      deployArgs: intentArgs,
+      sweepArgs,
+    })
+    const [calls] = decodeFunctionData({ abi: multicall3Abi, data: call.data }).args as [
+      { target: Address; allowFailure: boolean; callData: Hex }[],
+    ]
+    expect(calls[0]!.callData).toBe(encodeIntentDeploySIPA(intentArgs))
+  })
 })
 
 describe("buildRegistrationSweepCall", () => {
@@ -477,9 +492,7 @@ describe("buildRegistrationSweepCall", () => {
     implementation: "0x9a1e3c2f5d7b8046a1c2e3f4d5b6a7089c0d1e2f",
     intentHash: `0x${"33".repeat(32)}`,
     recoveryCommitment: `0x${"44".repeat(32)}`,
-    rollupVersion: 4127419662n,
     resweepable: false,
-    forwardingTable: "0x5a7b1e0000000000000000000000000000005a7b",
   }
   const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
   const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
@@ -487,9 +500,12 @@ describe("buildRegistrationSweepCall", () => {
   const consentSig = `0x${"cd".repeat(65)}` as Hex
   const domainAuth = { nonce: 7n, deadline: 1893456000n, signature: `0x${"ee".repeat(65)}` as Hex }
   const r1Install = {
-    qx: `0x${"a1".repeat(32)}` as Hex,
-    qy: `0x${"a2".repeat(32)}` as Hex,
-    metadata: `0x${"cc".repeat(20)}` as Hex,
+    keys: [
+      {
+        key: { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex },
+        metadata: `0x${"cc".repeat(20)}` as Hex,
+      },
+    ],
     signature: `0x${"dd".repeat(65)}` as Hex,
   }
   const args = {
@@ -505,13 +521,8 @@ describe("buildRegistrationSweepCall", () => {
     token,
     relayer,
   }
-  const backup = {
-    qx: `0x${"b1".repeat(32)}` as Hex,
-    qy: `0x${"b2".repeat(32)}` as Hex,
-    metadata: `0x${"c3".repeat(40)}` as Hex,
-  }
   // The registration intent is the revealed intentData; the consent/domain/terms pack as proofs.
-  const expectedSweep = (backups: (typeof backup)[]): SweepArgs => ({
+  const expectedSweep = (): SweepArgs => ({
     token,
     relayer,
     intentData: registrationData,
@@ -521,21 +532,14 @@ describe("buildRegistrationSweepCall", () => {
       domainAuth,
       signedTerms: EMPTY_SIGNED_TERMS,
       r1Install,
-      backups,
     }),
   })
 
-  it.each([
-    ["one key", []],
-    ["a backup key", [backup]],
-  ])(
-    "sweeps a deployed registration SIPA directly, revealing the intent and its proofs with %s",
-    (_, backups) => {
-      const call = buildRegistrationSweepCall({ deployed: true, ...args, backups })
-      expect(call.to).toBe(SIPA)
-      expect(call.data).toBe(encodeSweep(expectedSweep(backups)))
-    },
-  )
+  it("sweeps a deployed registration SIPA directly, revealing the intent and its proofs", () => {
+    const call = buildRegistrationSweepCall({ deployed: true, ...args })
+    expect(call.to).toBe(SIPA)
+    expect(call.data).toBe(encodeSweep(expectedSweep()))
+  })
 })
 
 describe("fetchSipaEvents", () => {

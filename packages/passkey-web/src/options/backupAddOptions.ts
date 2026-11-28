@@ -17,7 +17,8 @@ export type BackupManagersLink = typeof BACKUP_ADD_SHEET_COPY.managersLink
 export type BackupAddOption = {
   id: BackupAddChoice
   label: string
-  description: string
+  /** Absent on the password manager option: its description names `signUpManager`. */
+  description?: string
   advice: readonly string[]
   /** On every option that can reach a key, which keeps the only copy of the backup. */
   keyWarning?: BackupKeyWarning
@@ -43,14 +44,12 @@ export type BackupAddOptionsInput = {
 export type BackupAddOptions = {
   options: readonly BackupAddOption[]
   selected: BackupAddChoice
-  /** The picker's lead, naming where the sign-up passkey lives. */
-  lead: string
+  /** Where the sign-up passkey lives, where this browser recorded it: the lead names it. */
+  signUpManager?: string
 }
 
 const lines = (...xs: (string | false | undefined)[]): string[] =>
   xs.filter((x): x is string => typeof x === "string")
-
-const named = (template: string, manager: string) => template.replace("{manager}", manager)
 
 /**
  * The Passkeys sheet's picker for a backup passkey, and the option it opens on: another device
@@ -99,12 +98,6 @@ export function backupAddOptionsFor(input: BackupAddOptionsInput): BackupAddOpti
   options.push({
     id: extension === "1password" ? "1password" : "computer",
     label: own.manager.label,
-    description: !signUpManager
-      ? own.manager.unnamed
-      : named(
-          signUpManager === "1Password" ? own.manager.notNamed : own.manager.named,
-          signUpManager,
-        ),
     advice: lines(extension !== "1password" && script && PHONE_STEPS_COPY.local.extension),
     ...(phone === undefined && { managersLink: own.managersLink }),
   })
@@ -119,6 +112,6 @@ export function backupAddOptionsFor(input: BackupAddOptionsInput): BackupAddOpti
   return {
     options,
     selected: phone ?? "key",
-    lead: signUpManager ? named(own.pickerLead.named, signUpManager) : own.pickerLead.unnamed,
+    ...(signUpManager && { signUpManager }),
   }
 }

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { zeroAddress, type Address } from "viem"
-import { broadcastJobs, nextBroadcast } from "../../../src/engine/sipaBroadcasts"
-import { isUnfundedSipaDeposit } from "../../../src/engine/sipaDeposits"
+import { broadcastJobs, nextBroadcast } from "../../../src/engine/deposits/sipaBroadcasts"
+import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import {
   createResolverWindow,
   RESOLVER_SLOTS,
@@ -30,6 +30,7 @@ const RESOLVER = secp256k1.ProjectivePoint.BASE.multiply(0x0a0b0c0dn).toAffine()
 const deployment: ResolverDeployment = {
   portal: PORTAL,
   sipaFactory: FACTORY,
+  protocol: "account",
   forwardingTable: TABLE,
   implementation: DEPOSIT_IMPL,
   rollupVersion: BigInt(TUPLE.rollupVersion),

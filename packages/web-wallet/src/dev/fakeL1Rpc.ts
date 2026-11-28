@@ -111,14 +111,18 @@ export const DEMO_L1_TOKENS: Record<string, { decimals: number; symbol: string; 
 /**
  * `recipientCommitment → SIPA address` for the seeded deposits, so `predictSIPA` reproduces each
  * fixture's own address. The self-sweep refuses to deploy anywhere but the predicted address, and
- * the commitment is the only fixture value carried in that call's arguments.
+ * the commitment is the only fixture value carried in that call's arguments. The seed fills one per
+ * page and hands it to the handler.
  */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const predictions = new Map<string, Address>()
+export type SipaPredictions = Map<string, Address>
 
 const commitmentKey = (hex: string) => hex.replace(/^0x/, "").toLowerCase().padStart(64, "0")
 
-export function registerDemoSipaPrediction(recipientCommitment: string, sipa: Address): void {
+export function registerDemoSipaPrediction(
+  predictions: SipaPredictions,
+  recipientCommitment: string,
+  sipa: Address,
+): void {
   predictions.set(commitmentKey(recipientCommitment), sipa)
 }
 
@@ -137,7 +141,7 @@ function randomHex(bytes: number): Hex {
  * SIPA balance, which is a harmless default for a bare `uint256` and wrong for anything else, so
  * every non-`uint256` return has to be dispatched explicitly.
  */
-function contractRead(data?: Hex, to?: string): Hex {
+function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): Hex {
   const selector = data?.slice(0, 10)
   const token = to ? DEMO_L1_TOKENS[to.toLowerCase()] : undefined
   if (token) {
@@ -227,13 +231,15 @@ function block(hash: Hex, number: bigint) {
 /**
  * A demo L1 whose every transaction succeeds, `DEMO_RECEIPT_DELAY_MS` after it was sent. Only the
  * transactions this handler minted are held pending — a hash it never saw (a reload mid-flow)
- * resolves at once.
+ * resolves at once. `predictSIPA` answers from `predictions`.
  */
-export function createL1RpcHandler(chainId: number): RpcHandler {
+export function createL1RpcHandler(
+  chainId: number,
+  predictions: SipaPredictions = new Map(),
+): RpcHandler {
   const blockHash = randomHex(32)
   const openedAt = Date.now()
   const sentAt = new Map<string, number>()
-  predictions.clear()
 
   const head = () => BLOCK_NUMBER + BigInt(Math.floor((Date.now() - openedAt) / BLOCK_TIME_MS))
 
@@ -299,7 +305,7 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
         return "0x"
       case "eth_call": {
         const call = params[0] as { data?: Hex; to?: string } | undefined
-        return contractRead(call?.data, call?.to)
+        return contractRead(predictions, call?.data, call?.to)
       }
       case "eth_sendTransaction":
       case "eth_sendRawTransaction": {
@@ -384,6 +390,6 @@ export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
       headers: { "Content-Type": "application/json" },
     })
   }
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+  // The demo answers every L1 client from fixtures by design, wagmi's and the ENS client included.
   globalThis.fetch = Object.assign(stub, { passthrough, routes })
 }

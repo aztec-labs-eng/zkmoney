@@ -28,12 +28,12 @@ space, never joinable to a device.
 
 The wallet's analytics have two streams.
 
-- **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
+- **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people. The [daily wallet count](#daily-wallets-every-browser) rides the same stream, whatever the consent answer.
 - **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
-The paylink-web landing beacon, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
+The marketing page pings, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
 
-So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. In particular:
+So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. The daily wallet count is the one count that covers every browser. In particular:
 
 - A first boot is invisible: `pxe_boot_completed` for a new wallet fires before its consent answer, so its first recorded session starts at a later boot.
 - A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported.
@@ -43,6 +43,27 @@ So every device panel counts consenting browsers, and a missing usage step is no
 Consented wallet events also carry the browser's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
 
 Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try.
+
+## Daily wallets (every browser)
+
+`wallet_opened` counts the browsers that opened a wallet holding an account on a UTC day, whatever their consent answer. No panel reads it yet.
+
+When it fires. Once per account session, as soon as the account opens, without waiting for the first balance. A link's visitor, a wallet with no account, a locked wallet whose account never opens, and demo mode send nothing. The wallet keeps one device key on its wallet database, the UTC date it last sent the ping, and saves the day before it sends, so a browser sends at most one a day.
+
+What it carries. Only its name, the platform and the build version, on the onboarding stream's footing: no session id, no cookie, no viewport, no user agent and no props. The API stores it at the UTC hour with the build version, which stays in Postgres, and adds no geography. The hourly job sends it from the API under `distinct_id: "anonymous"`, with GeoIP off and no person profile, so PostHog never sees the browser's IP address and adds no location.
+
+Which front sent it. The web wallet sends `platform: "web-signup"`. The mobile app's wallet page sends the same ping with `platform: "ios"` or `"android"` and its semver build version, through the same `/svc/usage` path, so filtering `platform` compares daily wallets on web and mobile. An app install counts like a browser.
+
+How to count it. A day's count is `SELECT toDate(timestamp) AS day, count(DISTINCT uuid) FROM events WHERE event = 'wallet_opened' GROUP BY day`. Count distinct `uuid`, not events, because the hourly send can repeat an hour. Unique users mean nothing here: every row has the same distinct id.
+
+Caveats:
+
+- It counts browsers, not people. One person on a phone and a laptop counts twice, and two accounts in one browser count once.
+- A browser that clears its site data, or a private window, starts over and can count twice in a day. A browser whose wallet database cannot keep the day across page loads, such as one without OPFS whose database lives in memory, or cannot save it at all, sends once per page load.
+- It cannot be joined to any other event. It holds no identifier, so it says nothing about what those browsers did.
+- A tab kept open across midnight UTC counts only for the day it loaded, until it reloads.
+- The day is the browser's own UTC date, and the timestamp is the hour the API received it, so a browser with a wrong clock can land a ping on another day.
+- Builds before this event send nothing, so counts start with the release that ships it.
 
 ## Dashboards
 
@@ -103,6 +124,8 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 | Signup passkey outcomes | HogQL stacked bar per day: signup passkey creations by `outcome` (`succeeded` \| `cancelled` \| `refused` \| `failed` \| `abandoned`) | `passkey_ceremony` (`web-signup`, `create`) |
 | Wallet in-app browser cards shown | Trends, breakdown by `in_app` (`ios_x` \| `ios_other` \| `android_x` \| `android_other`): the "open this in your browser" card's first display per page load per `when` (`up_front` before any passkey request, `after_miss` after a failed one), on the `screen` (`enter` \| `onboarding`). Displays, not people | `onboarding_in_app_shown` |
 | Wallet in-app browser card taps | Trends, breakdown by `control` (`open_link` \| `copy_link` \| `update_link`): every tap on the card's controls. Leaving through the app's own menu sends nothing, so taps are neither a floor nor a ceiling on people who left | `onboarding_in_app_exit` |
+| Wallet phone hand-off shown | Trends, breakdown by `os`: the QR code and link that "Your phone" opens on the sign-up sheet where this computer can't reach a phone (the browser reports no hybrid transport). Every showing counts, so Back and Continue again count twice. Displays, not people. A paylink's sign-up hands over the paylink itself; any other sign-up, the home page with the visit's invite | `onboarding_phone_handoff_shown` |
+| Wallet phone hand-off taps | Trends, breakdown by `control` (`copy_link` \| `back`): every tap on the panel's Copy link and Back. Scanning the code sends nothing, so taps are not a count of people who moved to the phone | `onboarding_phone_handoff_exit` |
 | Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
 | Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
 | Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
@@ -158,9 +181,9 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Resolve/publish failures | Trends                                                                                                                                                                                                | `address_resolve_failed`, `address_publish_failed`                                    |
 | Recovered and self-swept deposits  | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit, `unsweepable` = recovered because the relayer can never sweep it, `registration-quote` = refund of a registration deposit whose quote ran out, `stranded` = a token left at a deposit address that no row offers to recover)                                 | `deposit_recovered`, `deposit_self_swept`                                             |
 
-### 5. Paylink (degraded copy + landing beacon)
+### 5. Paylink (degraded copy)
 
-Two streams that are never joined. `paylink_funnel` is the delayed copy of `paylink_events`: one event per lifecycle stage under the link's second-HMAC id, exported about 24 hours after the stage, timestamped at UTC midnight of its original day, and carrying no `platform`, so a Today range or a `platform = web` filter hides it. The create and visitor events are ordinary device events. Both need the browser's consent (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)). The landing beacon is a third source: it carries no identifier and is sent without consent. Panels over `paylink_funnel` are titled (delayed).
+Two streams that are never joined. `paylink_funnel` is the delayed copy of `paylink_events`: one event per lifecycle stage under the link's second-HMAC id, exported about 24 hours after the stage, timestamped at UTC midnight of its original day, and carrying no `platform`, so a Today range or a `platform = web` filter hides it. The create and visitor events are ordinary device events. Both need the browser's consent (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)). Panels over `paylink_funnel` are titled (delayed).
 
 Lifecycle stages: `created` (the funding transaction mined), `link_opened` (the /link page or Home's claim prompt showed the link), `claimed` (the escrow was spent on L2 by this browser's claim — into an account, or to an Ethereum address by a signed-in claim or a no-account cash-out; the L1 payout is the withdraw funnel's, on the device stream) and `refunded` (the creator cancelled in the refund window or reclaimed after expiry). An Ethereum claim is saved as its burn starts and sent when the burn's withdrawal record shows it mined; the browser sends it at most once, also after a recovered burn or a reload, and like every wallet event the POST is not acknowledged, so a network failure can still lose it. `amount_bucket` is a range, or `unknown` when the browser could not read the amount: every `link_opened`, a claim whose note read failed, a refund without its create row.
 
@@ -175,7 +198,6 @@ Lifecycle stages: `created` (the funding transaction mined), `link_opened` (the 
 | Create clicks vs created links | Trends, weekly: create clicks (retries count again) beside unique created links. Two separate counts from unjoined streams, not a conversion rate; the latest days of created links arrive 24 to 48 hours late | `paylink_create_submitted`, `paylink_funnel` (stage=`created`)                           |
 | Visitor route split         | Trends, breakdown by `choice` (`account` vs `ethereum`) and `ticket` (whether the network offered to pay the registration; unset on an Ethereum choice made before that was known) | `paylink_visitor_chose`                                                                  |
 | Ticket signups paused       | Trends, weekly — ticket signups that went on without their ticket because the network paused tickets | `paylink_ticket_paused`                                                                  |
-| Landing page views (request and legacy claim links) | Trends, breakdown by `path`. `/request` is payment requests; `/claim` is only older paylinks shared through paylink-web. Current paylinks open at the wallet's own `/link`, so this is no denominator for paylink opens | `paylink_landing_view`                                                                   |
 | Paylink failures            | Trends, breakdown by `action` and `code`, `action` in (`paylink:create`, `paylink:claim`, `paylink:claim-l1`, `paylink:reclaim`, `paylink:cancel`, `paylink_settle`). A user cancellation is not a failure (it is `proving_cancelled`), and `error_reported` counts reports people submit, not failures | `action_failed`                                                                          |
 
 Precision counterpart: weekly open→claim conversion lives in Postgres
@@ -403,7 +425,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `018_in_app_card_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `021_phone_handoff_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
@@ -517,7 +539,7 @@ Consented wallet events carry two properties that zkmoney-api sets, in the Postg
 
 Nothing finer is kept. The raw IP address, city, postal code, coordinates, time zone and ASN are not stored or exported, no identifier is added, the browser is never asked for its location, and the export still sets `$geoip_disable` and turns person profiles off, so PostHog adds no location of its own.
 
-Which events carry them. An event gets them only when it arrives on the wallet's consent-gated channel: its name is one of the wallet's own events (`WALLET_USAGE_EVENTS` in `packages/backend/zkmoney-api/src/routes/events.ts`, held to the wallet's `AnalyticsEvent` list by a test), `platform` is `web`, the session id is a wallet analytics id (a UUID) and the build version is a wallet version. Wallet `passkey_ceremony` results on that channel carry them too. Campaign pings and facts, the paylink-web landing beacon, signup passkey results, the hand-off diagnostics, paylink lifecycle events and their delayed copy, error reports and feedback never carry them, whatever envelope a request claims. Client-sent `geo_country` or `geo_region` properties are dropped from every event before it is stored.
+Which events carry them. An event gets them only when it arrives on the wallet's consent-gated channel: its name is one of the wallet's own events (`WALLET_USAGE_EVENTS` in `packages/backend/zkmoney-api/src/routes/events.ts`, held to the wallet's `AnalyticsEvent` list by a test), `platform` is `web`, the session id is a wallet analytics id (a UUID) and the build version is a wallet version. Wallet `passkey_ceremony` results on that channel carry them too. Campaign pings and facts, marketing page pings, signup passkey results, the hand-off diagnostics, paylink lifecycle events and their delayed copy, error reports and feedback never carry them, whatever envelope a request claims. Client-sent `geo_country` or `geo_region` properties are dropped from every event before it is stored.
 
 The consent check itself happens in the wallet: it sends these events only after `analyticsConsent` is on, and never in demo mode. The API cannot see consent. A modified client or a hand-made request with the same envelope would get the country and region of its own connection.
 
@@ -538,7 +560,7 @@ The tables hide groups under 5 devices, except `unknown`, and the entries, depos
 
 ### 9. Upgrade (v5 to v6)
 
-Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
+Consenting browsers only (`wallet-features/src/flows/migration/useMigrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
 
 | Event | Props | Fires |
 | --- | --- | --- |
@@ -553,7 +575,7 @@ Panels: the funnel, prompt answers by `action`, median and p90 duration, median 
 
 ### 10. Marketing site
 
-The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifier-free pings with `platform = marketing-web`: no id, cookie or stored value, no consent prompt, and only closed values, the same terms as the paylink-web landing beacon. The apex `zk.money` and `www.zk.money` report to production; every other host, previews and localhost included, reports to staging. They carry no geography. The page keeps working when a ping fails or JavaScript is off; with JavaScript off it sends nothing.
+The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifier-free pings with `platform = marketing-web`: no id, cookie or stored value, no consent prompt, and only closed values. The apex `zk.money` and `www.zk.money` report to production; every other host, previews and localhost included, reports to staging. They carry no geography. The page keeps working when a ping fails or JavaScript is off; with JavaScript off it sends nothing.
 
 `marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
 
@@ -587,7 +609,7 @@ The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifie
 | Conversion by traffic source (`campaign_id`) | Landings by source (`onboarding_started · source`) and Wallet entries by source (`wallet_entered · entry`); every signup reports |
 | Volume counts by path                                | Send count by amount range, Withdraw funnel, Deposit funnel, Paylink lifecycle                                                                                       |
 | Withdrawal completion rate                           | Withdraw funnel (`withdraw_submitted` → `withdraw_finalized`)                                                                                                        |
-| Paylink landing sessions / conversion                | Lifecycle funnel (consenting browsers); precision in `paylink_open_to_claim_weekly`. Landing page views count request links and older `/claim` links only           |
+| Paylink landing sessions / conversion                | Lifecycle funnel (consenting browsers); precision in `paylink_open_to_claim_weekly`.                                                                                |
 | Retention / repeat use                               | Repeat use panel (persistent anonymous device id)                                                                                                                    |
 | Onboarding step funnel + drop-off | Signup funnel dashboard — daily step counts from every signup; counts, not people |
 | Paylink creation funnel per step                     | Paylink create funnel                                                                                                                                                |
@@ -674,7 +696,7 @@ The in-app browser notice's report has the user agent as its message, so a scrub
 
 ### Sentry
 
-With `SENTRY_DSN` set in a tier's zkmoney-api, an accepted report goes to that Sentry project and no `error_reports` row is written. If Sentry refuses the report or does not answer within 5 seconds, the route answers 502 and the wallet's Report button reads Failed. The DSN must be a US-region one, `https://<key>@o<org>.ingest.us.sentry.io/<project>`; the service refuses to start with a DSN for any other host. The browser never contacts Sentry.
+With `SENTRY_DSN` set in a tier's zkmoney-api, an accepted report goes to that Sentry project and no `error_reports` row is written. If Sentry refuses the report or does not answer within 5 seconds, the route answers 502 and the wallet's Report button reads Failed. The DSN must be a US-region one, `https://<key>@o<org>.ingest.us.sentry.io/<project>`; the deploy gate stops a tier that has a DSN for any other host, and the service refuses to start with one. The browser never contacts Sentry. [Send error reports to Sentry](../../iac/docs/services.md#send-error-reports-to-sentry) is the runbook for the Sentry settings and a tier's key.
 
 zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches Sentry that this list does not name:
 
@@ -684,9 +706,9 @@ zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches
 - the `env` values as `env.*` tags;
 - the report-scoped identifier as the user id, only when it is UUID-shaped;
 - the build version as the release, only when it is `dev`, a commit SHA or a semver;
-- the tier's environment.
+- the tier's report environment, `staging` or `production`.
 
-It sends no IP address, user agent, URL, cookie or `detail` text, and it tells Sentry not to record the address the event came from. So a report that arrives with `detail`, as the campaign's does, reaches Sentry without it. Source maps are not uploaded yet, so frames show the built bundle's names and positions.
+It sends no IP address, user agent, URL, cookie or `detail` text, and it tells Sentry not to record the address the event came from. So a report that arrives with `detail`, as the campaign's does, reaches Sentry without it. Frames show source files and lines when the deploy uploaded the build's [source maps](../../iac/docs/web-wallet-hosting.md#source-maps), and the built bundle's names and positions otherwise.
 
 ### Reading reports
 

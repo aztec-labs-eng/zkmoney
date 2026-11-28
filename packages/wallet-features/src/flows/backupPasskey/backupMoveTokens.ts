@@ -1,0 +1,62 @@
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { requireTupleField, type ChainFacts, type ChainReads } from "@obsidion/front-core/headless"
+import {
+  readSpendShape,
+  type ObsidionWallet,
+  type OxideTokenContract,
+  type SpendShape,
+} from "@obsidion/sdk"
+import type { Address } from "viem"
+
+/** The page's chain reads a backup add's move takes. */
+export type MoveReads = Pick<ChainFacts, "feeTokenBridgeTuple" | "bridgeOfToken" | "txAmountCap"> &
+  Pick<ChainReads, "holdings">
+
+/**
+ * The tokens a backup add moves to the new account: Main Account's first, then each holding's
+ * shares.
+ */
+export async function backupMoveTokens(reads: MoveReads): Promise<string[]> {
+  const [main, { holdings }] = await Promise.all([
+    reads.feeTokenBridgeTuple.read(),
+    reads.holdings.read(),
+  ])
+  const tokens = [requireTupleField(main, "l2Token"), ...holdings.map((h) => h.held.l2Token)]
+  return tokens.filter((t, i) => tokens.findIndex((o) => o.toLowerCase() === t.toLowerCase()) === i)
+}
+
+/** The most one transfer of `token` moves: its own portal's cap. */
+export async function moveCap(reads: MoveReads, token: string): Promise<bigint> {
+  const { portal } = await reads.bridgeOfToken(token).read()
+  return reads.txAmountCap(portal as Address).read()
+}
+
+/** A balance the add moves, and the most one transfer of it moves. */
+export interface MoveBalance {
+  token: string
+  shape: SpendShape
+  cap: bigint
+}
+
+/** How `owner` holds each token, read off its notes in `wallet` through the contract `tokenOf` gives. */
+export const spendShapes =
+  (
+    wallet: ObsidionWallet,
+    owner: AztecAddress,
+    tokenOf: (token: string) => Promise<OxideTokenContract>,
+  ) =>
+  (token: string): Promise<SpendShape> =>
+    tokenOf(token).then((oxide) => readSpendShape(wallet, oxide, owner))
+
+/** Each balance a backup add moves, as `shapeOf` reads it, Main Account's first. */
+export async function readMoveBalances(
+  reads: MoveReads,
+  shapeOf: (token: string) => Promise<SpendShape>,
+): Promise<MoveBalance[]> {
+  return Promise.all(
+    (await backupMoveTokens(reads)).map(async (token) => {
+      const [shape, cap] = await Promise.all([shapeOf(token), moveCap(reads, token)])
+      return { token, shape, cap }
+    }),
+  )
+}

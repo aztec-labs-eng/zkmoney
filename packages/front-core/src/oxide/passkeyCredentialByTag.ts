@@ -8,7 +8,7 @@
  */
 
 import type { Address, Hex } from "viem"
-import type { AuthKeyEntry } from "@oxide/l1-contracts"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 
 import {
   TagValidationError,

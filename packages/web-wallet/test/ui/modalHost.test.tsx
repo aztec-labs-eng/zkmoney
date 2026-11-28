@@ -1,12 +1,12 @@
 /** Guards: the page's sheet overlay is one dialog that outlives the sequences hosted on it. */
 import { act } from "react"
-import { createRoot } from "react-dom/client"
 import { afterEach, expect, it } from "vitest"
-import { HostedFrame, Modal, ModalHost, ModalSteps } from "../../src/ui/Modal"
+import { HostedFrame, Modal, ModalHost, ModalSteps } from "../../src/ui/parts/Modal"
+import { uiRoot } from "../support/uiRoot"
 
 const host = document.createElement("div")
 document.body.append(host)
-const root = createRoot(host)
+const root = uiRoot(host)
 const overlays = () => [...document.querySelectorAll("dialog.ww-modal-overlay")]
 const shown = (id: string) => overlays()[0]?.querySelector(`[data-testid="${id}"]`) != null
 

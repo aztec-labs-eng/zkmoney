@@ -14,7 +14,7 @@ import {
   selfSipaNonce,
   SipaSelfResolver,
 } from "@obsidion/sdk"
-import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import { deriveSelfSipaKey, selfSipaResolverKeys } from "../../../src/oxide/oxideAccountKeys"
 import {
   createResolverWindow,

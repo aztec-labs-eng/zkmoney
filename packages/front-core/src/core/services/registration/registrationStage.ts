@@ -13,8 +13,8 @@
  *
  * Callers combine those with the stage.
  */
-import type { SipaDeposit } from "../../../engine/sipaDeposits"
-import type { PendingRegistrationRecord } from "../../../engine/registrationRecord"
+import type { SipaDeposit } from "../../../engine/deposits/sipaDeposits"
+import type { PendingRegistrationRecord } from "../../../engine/registration/registrationRecord"
 
 export type RegistrationStage =
   | "reserved" // the deposit is owed

@@ -25,7 +25,6 @@ import {
   RotationFlowError,
   signRotation,
   txOutcome,
-  UNHEARD_MS,
   watchRotation,
   type FundingRow,
 } from "../../../src/core/rotation/backupRotationFlow"
@@ -34,7 +33,7 @@ import {
   moveProgress,
   type BackupPublish,
   type BackupRotationRecord,
-} from "../../../src/engine/backupRotations"
+} from "../../../src/engine/backup/backupRotations"
 import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
 import { WalletError } from "../../../src/engine/errors"
 import {
@@ -134,16 +133,6 @@ describe("txOutcome", () => {
     }
     expect(await txOutcome(racing, "0x1", 10)).toEqual({ kind: "mined" })
     expect(receipts).toHaveLength(0)
-  })
-
-  it("a transaction the node never heard of is dead once UNHEARD_MS passed since it was sent", async () => {
-    const far = 10 ** 12
-    const dropped = node(receipt(TxStatus.DROPPED), 0)
-    expect(await txOutcome(dropped, "0x1", far, 100 + UNHEARD_MS, 100)).toEqual({ kind: "pending" })
-    expect(await txOutcome(dropped, "0x1", far, 101 + UNHEARD_MS, 100)).toEqual({ kind: "dead" })
-    // One the node holds waits for it, however long.
-    const held = node(receipt(TxStatus.PENDING), 0)
-    expect(await txOutcome(held, "0x1", far, far - 1, 100)).toEqual({ kind: "pending" })
   })
 
   it("a read that fails is unknown", async () => {
@@ -1536,6 +1525,27 @@ describe("the watch", () => {
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
     const swept = (await resumeRotation(deps, parked)).record
     expect(swept).toMatchObject({ phase: "swept", attention: undefined, suspended: undefined })
+  })
+
+  it("keeps the time a stranded hold began while polls save it, and drops it once the hold ends", async () => {
+    const { deps, store, world } = harness()
+    world.balance = 1400n
+    await store.put(
+      signedRecord("funded", {
+        fundings: [funding()],
+        publish: { count: PUBLISH_BOUND, history: [] },
+      }),
+    )
+    world.clock.t = 1000
+    const parked = (await watchRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ attention: "stranded", heldAt: 1000 })
+    world.clock.t = 2000
+    const polled = (await resumeRotation(deps, parked)).record
+    expect(polled).toMatchObject({ attention: "stranded", heldAt: 1000, updatedAt: 2000 })
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    const swept = (await resumeRotation(deps, polled)).record
+    expect(swept.phase).toBe("swept")
+    expect(swept).not.toHaveProperty("heldAt")
   })
 
   it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {

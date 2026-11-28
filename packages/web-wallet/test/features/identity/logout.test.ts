@@ -2,15 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { openTestSession } from "../../support/session"
-import { closeSession, openedSession } from "../../../src/session/session"
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
-import { logout } from "../../../src/features/identity/logout"
+import { logout } from "@obsidion/wallet-features/flows/identity/logout"
 import { setIdentity, savedIdentity } from "../../support/identity"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { testPage, committed } from "../../support/page"
-import { createSignupStash } from "../../../src/features/registration/signupStash"
+import {
+  testPage,
+  committed,
+  closeTestSession,
+  testCore,
+  openedTestSession,
+} from "../../support/page"
+import { createSignupStash } from "@obsidion/front-core"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 
 const page = testPage(undefined, { profileRollupVersion: "r", features: {} } as never)
@@ -85,9 +90,9 @@ describe("logout", () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa" })
     const open = openTestSession()
     const reads: unknown[] = []
-    const stop = openedSession.subscribe(() => {
+    const stop = testCore().current.open.subscribe(() => {
       try {
-        reads.push(openedSession.get())
+        reads.push(openedTestSession())
       } catch (e) {
         reads.push(e)
       }
@@ -96,8 +101,8 @@ describe("logout", () => {
     stop()
     expect(assign).toHaveBeenCalledWith("/claim")
     expect(reads.every((read) => read === open)).toBe(true)
-    expect(openedSession.get()).toBe(open)
-    closeSession()
+    expect(openedTestSession()).toBe(open)
+    closeTestSession()
   })
 
   it("stops the session's work before the PXE, so no task runs against a stopped PXE", async () => {
@@ -112,7 +117,7 @@ describe("logout", () => {
     })
     await logout(page, stopPxe)
     expect(stopped).toBe(false)
-    closeSession()
+    closeTestSession()
   })
 
   it("a store that refuses the removal is reported and nothing reloads", async () => {
@@ -133,34 +138,12 @@ describe("logout", () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
-  it("tries a failed PXE shutdown again by itself, showing nothing", async () => {
-    await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
-    stopPxe.mockRejectedValueOnce(new Error("PXE did not stop"))
-    stopPxe.mockImplementationOnce(async () => void expect(page.leaving.get()).toBe("leaving"))
-
-    const left = logout(page, stopPxe)
-    await vi.waitFor(() => expect(stopPxe).toHaveBeenCalledOnce())
-    page.pace.wake()
-    await left
-
-    expect(stopPxe).toHaveBeenCalledTimes(2)
-    expect(reports).toEqual([])
-    expect(assign).toHaveBeenCalledWith("/claim")
-  })
-
-  it("holds the signed-out page once the PXE shutdown keeps failing, and its retry finishes the exit", async () => {
+  it("holds the signed-out page once the PXE shutdown fails, and its retry finishes the exit", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
     const failure = new Error("PXE did not stop")
-    stopPxe.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure)
     stopPxe.mockRejectedValueOnce(failure)
 
-    const left = logout(page, stopPxe)
-    for (const tries of [1, 2]) {
-      await vi.waitFor(() => expect(stopPxe).toHaveBeenCalledTimes(tries))
-      await Promise.resolve()
-      page.pace.wake()
-    }
-    await left
+    await logout(page, stopPxe)
 
     expect(committed().storageId).toBeNull()
     expect(page.leaving.get()).toBe("stuck")
@@ -171,7 +154,7 @@ describe("logout", () => {
 
     reports[0]!.retry!.run()
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/claim"))
-    expect(stopPxe).toHaveBeenCalledTimes(4)
+    expect(stopPxe).toHaveBeenCalledTimes(2)
     expect(page.leaving.get()).toBe("leaving")
   })
 })

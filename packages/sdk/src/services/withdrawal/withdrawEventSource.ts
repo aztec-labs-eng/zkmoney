@@ -11,11 +11,12 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
   decodeWithdrawalMemo,
@@ -50,6 +51,8 @@ export interface ScannedWithdrawEvent {
   sky?: SkyWithdrawalMemo
   /** The bridge-out the burn funds, on the same condition. */
   bridge?: BridgeWithdrawalMemo
+  /** A payout the stablecoin withdrawal executor swaps at release, with the nonce its memo names. */
+  stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
 }
 
 /**
@@ -72,7 +75,10 @@ export interface WithdrawEventSource {
 }
 
 /** `memo` when its escrow's args derive `escrow` from its factory, else no escrow. */
-export function memoForEscrow(memo: WithdrawalMemo, escrow: Address): WithdrawalMemo {
+export function memoForEscrow(
+  memo: WithdrawalMemo,
+  escrow: Address,
+): Pick<WithdrawalMemo, "swap" | "sky" | "bridge"> {
   const { swap, sky, bridge } = memo
   const named = swap ? { swap } : sky ? { sky } : bridge ? { bridge } : undefined
   return named && memoDerivesEscrow(named, escrow) ? named : {}
@@ -91,6 +97,12 @@ export async function unindexedFailures(
     if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
     else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
   return unread
+}
+
+const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT"> = {
+  [StablecoinWithdrawalRoute.DAI]: "DAI",
+  [StablecoinWithdrawalRoute.USDC]: "USDC",
+  [StablecoinWithdrawalRoute.USDT]: "USDT",
 }
 
 /**
@@ -141,8 +153,12 @@ export async function readRecoveredWithdrawals(
       unread.push(txHash.toString())
       continue
     }
-    const { recipient, relayerTip } = decodePlainWithdrawalPayload(finalizationData.userPayload)
+    const { recipient, relayerTip, stablecoin } = decodeWalletWithdrawalPayload(
+      finalizationData.userPayload,
+    )
     const l1Recipient = getAddress(recipient.toString())
+    // Only a payout with a swap carries a nonce: a DAI one without a gas share needs no recovery.
+    const nonce = decoded.stablecoin?.nonce
     scanned.push({
       txHash: txHash.toString(),
       blockNumber: Number(blockNumber),
@@ -154,6 +170,16 @@ export async function readRecoveredWithdrawals(
       proverTip: finalizationData.proverTip,
       relayerTip,
       ...memoForEscrow(decoded, l1Recipient),
+      ...(stablecoin && nonce
+        ? {
+            stablecoin: {
+              output: PAYOUT_OUTPUTS[stablecoin.route],
+              minOut: stablecoin.minOut,
+              daiForGas: stablecoin.daiForGas,
+              nonce,
+            },
+          }
+        : {}),
     })
   }
   for (const txHash of unread) deps.onSighted?.(txHash)

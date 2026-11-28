@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   spottedStage,
   type DepositSpottedProblem,
-} from "../../../src/features/deposit/DepositAddressSheet/DepositAddressSheet"
+} from "../../../src/ui/deposit/DepositAddressSheet/DepositAddressSheet"
 
 const view = (problem?: DepositSpottedProblem) => ({ amount: "500 USDC", problem })
 const html = (node: ReactNode) => renderToStaticMarkup(createElement(MemoryRouter, null, node))

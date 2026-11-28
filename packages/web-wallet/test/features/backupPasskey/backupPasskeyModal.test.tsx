@@ -1,6 +1,6 @@
 /** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -68,24 +68,20 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
-  resolveOxideIdentity: h.resolveOxideIdentity,
-  deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => GENERATIONS,
-}))
 vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
-vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
-  buildBackupAddDeps: async (input: unknown) => {
+/** The session's backup deps: the add's record their input, and the flow's fail `depsFailures` times first. */
+const backupPasskeyDeps = {
+  add: async (input: unknown) => {
     h.addInputs.push(input)
     return h.deps
   },
-  buildBackupFlowDeps: async () => {
+  flow: async () => {
     h.depsBuilt++
     if (h.depsFailures > 0) {
       h.depsFailures--
@@ -93,8 +89,8 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
     }
     return h.flowDeps
   },
-}))
-vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
+}
+vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 
@@ -111,15 +107,15 @@ import {
   type MemoryBackend,
   type QueryState,
   type Store,
+  type RegistrationPending,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
-import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
+import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { seedDeviceKeys, testCore, pageRoot } from "../../support/page"
 import {
   OWNER,
   createdRecord,
@@ -131,15 +127,14 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
-import type { Session } from "../../../src/session/session"
-import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
-import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
+import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
+import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
-const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
+const { PasskeysModal } = await import("../../../src/ui/backupPasskey/PasskeysModal")
+const { PasskeysSheet } = await import("../../../src/ui/backupPasskey/PasskeysSheet/PasskeysSheet")
 
-const BOOTSTRAP = `0x${"b0".repeat(20)}`
+const BOOTSTRAP = `0x${"b0".repeat(20)}` as const
 const L2_ADDRESS = `0x${"12".repeat(32)}`
 const GENERATIONS = { kind: "generations" }
 const SWEEP = { index: "1", blockNumber: 90, blockHash: word(0x90), credited: "1400" }
@@ -190,7 +185,7 @@ const flush = async (rounds = 1) => {
 async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction} />) {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => {
     root.render(node)
   })
@@ -279,7 +274,6 @@ const keysRetry = () => byTestId("backup-keys-retry")
 /** The read is out: neither the keys nor the failed read's sheet show. */
 const readOut = () => !start() && !keysRetry() && rows().length === 0
 
-let session: Session
 let backend: MemoryBackend
 let rotations: BackupRotations
 let rail: Store<QueryState<RegistrationPending | false>>
@@ -288,20 +282,29 @@ let release: Store<QueryState<BackupAddRelease>>
 /** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
-const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
+const chain = () => ({
+  wallet: h.obsidionWallet,
+  contractService: {},
+  oxideGenerations: async () => GENERATIONS as never,
+  keyReads: {
+    resolveOxideIdentity: h.resolveOxideIdentity,
+    deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
+  },
+})
 
 beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
-  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending" })
-  session = openTestSession({
+  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending", refreshing: false })
+  openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
     backupAddRelease: () => release.readonly,
+    backupPasskeyDeps,
   })
   localStorage.clear()
   page.extension = "none"
@@ -474,7 +477,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
     await act(async () => root.unmount())
     container.remove()
-    rail.set({ status: "pending" })
+    rail.set({ status: "pending", refreshing: false })
     await mount()
     // Idle until tapped, then held until the rollup answers.
     expect(start()?.disabled).toBe(false)
@@ -614,7 +617,7 @@ describe("the Passkeys modal's add entry", () => {
       JSON.stringify({ owner: OWNER, phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
     h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)
@@ -805,31 +808,6 @@ describe("the Passkeys modal's key read", () => {
     expect(readOut()).toBe(true)
     await land(1)
     expect(start()?.disabled).toBe(false)
-  })
-
-  it("marks the backup seen on chain from a landed read, not the last one shown", async () => {
-    listKeys(2)
-    await mount()
-    const seen = session.page.backupOnChain
-    expect(seen.get()).toBe(true)
-    seen.set(false)
-    const land = holdRead()
-    await reopen()
-    expect(rows()).toHaveLength(2)
-    expect(seen.get()).toBe(false)
-    await land(1)
-    expect(seen.get()).toBe(false)
-  })
-
-  it("leaves the backup unmarked when the read behind the last one fails", async () => {
-    listKeys(2)
-    await mount()
-    const seen = session.page.backupOnChain
-    seen.set(false)
-    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
-    await reopen()
-    expect(keysRetry()).not.toBeNull()
-    expect(seen.get()).toBe(false)
   })
 })
 

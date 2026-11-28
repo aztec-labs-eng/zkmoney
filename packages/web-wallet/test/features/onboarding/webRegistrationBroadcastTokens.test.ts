@@ -6,12 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import type { Address } from "viem"
-import {
-  MAINNET_DAI,
-  MAINNET_USDC,
-  MAINNET_USDT,
-  decodeRegistrationProofs,
-} from "@oxide/l1-contracts"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { Network } from "@obsidion/core/constants"
 import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -73,19 +68,17 @@ const {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
   sendTx,
-  readSipaDeployed,
+  getCode,
   broadcasterArtifact,
   sipaDeploymentTable,
 } = vi.hoisted(() => ({
   assertSubsidySweepsSipa: vi.fn(),
   buildSipaSweepBroadcasts: vi.fn(),
   sendTx: vi.fn(),
-  readSipaDeployed: vi.fn(),
+  getCode: vi.fn(),
   broadcasterArtifact: vi.fn(async (..._args: unknown[]) => ({})),
   sipaDeploymentTable: vi.fn(),
 }))
-
-vi.mock("../../../src/features/sipa/sipaSweep", () => ({ readSipaDeployed }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -93,35 +86,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   buildSipaSweepBroadcasts,
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
+  encodeRegistrationProofs: () => "0x",
   BroadcasterContract: { at: () => ({}) },
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  composeWireNameHash: () => `0x${"aa".repeat(32)}`,
-}))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => ({}),
-}))
-vi.mock("../../../src/config/classArtifacts", () => ({
-  webBroadcasterArtifact: () => broadcasterArtifact,
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
-}))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({
-    fpcAddress: AztecAddress.ZERO,
-    fpcArtifact: {},
-    railId: 0,
-    policy: {},
-    subscribe: undefined,
-  }),
+  OxideTokenContract: { at: (address: AztecAddress) => ({ l2Token: address.toString() }) },
+  ensureContractRegisteredInPXE: async () => {},
 }))
 
 import { OxideSipaIntent } from "@obsidion/sdk"
-import { createWebRegistrationBroadcaster } from "../../../src/features/registration/webRegistrationBroadcast"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
+import { createRegistrationBroadcaster } from "@obsidion/front-core"
 
 const PAYLOAD = {
   sipaAddress: `0x${"9f".repeat(20)}`,
@@ -137,35 +111,45 @@ const PAYLOAD = {
   bootstrap: `0x${"44".repeat(20)}`,
   domainAuth: { nonce: 1n, deadline: 2n, signature: "0x" },
   signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: "0x" },
-  r1Install: {
-    qx: `0x${"a1".repeat(32)}`,
-    qy: `0x${"a2".repeat(32)}`,
-    metadata: `0x${"c1".repeat(16)}`,
-    signature: "0x",
-  },
-  backups: [
-    { qx: `0x${"b1".repeat(32)}`, qy: `0x${"b2".repeat(32)}`, metadata: `0x${"c3".repeat(40)}` },
-  ],
+  r1Install: {},
 }
 
 const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
+/** The L1 the broadcast reads the SIPA's code on. */
+const L1 = { getCode }
+/** The page's sponsors, riding the broadcast rail with no subscribe leg. */
+const sponsors = {
+  context: async () => ({
+    fpcAddress: AztecAddress.ZERO,
+    fpcArtifact: {},
+    railId: 0,
+    policy: {},
+    subscribe: undefined,
+  }),
+}
 const session = (config: object) =>
   ({
     nameClaims: { put: async () => {} },
-    page: { config, chain: fakeReads({ sipaDeploymentTable, broadcasterArtifact, ...tuples }) },
+    page: {
+      config,
+      chain: {
+        ...fakeReads({ sipaDeploymentTable, broadcasterArtifact, ...tuples }),
+        l1Client: () => L1,
+      },
+      sponsors,
+    },
   } as never)
 
 function broadcaster(network: Network) {
   const config = { network, l1ChainId: network === Network.MAINNET ? 1 : 31337 }
-  return createWebRegistrationBroadcaster({
+  return createRegistrationBroadcaster({
     wallet: {
       pxe: { registerContractClass: async () => {}, registerContract: async () => {} },
       node: { getContract: async () => ({}) },
       sendTx,
     } as never,
     account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
-    contractService: {} as never,
-    config: config as never,
+    contractService: { getArtifactForContract: async () => ({}) } as never,
     handle: "alice",
     session: session(config),
   })
@@ -184,8 +168,8 @@ async function broadcastTokens(network: Network): Promise<string[]> {
   return (params.routes as { token: string }[]).map(({ token }) => token.toLowerCase())
 }
 
-describe("createWebRegistrationBroadcaster funding tokens", () => {
-  afterEach(closeSession)
+describe("createRegistrationBroadcaster funding tokens", () => {
+  afterEach(closeTestSession)
   beforeEach(async () => {
     // The broadcast caches its fresh claim in the account's session.
     await seedDeviceKeys({ storageId: "a1" })
@@ -193,14 +177,14 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
     sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
-    readSipaDeployed.mockReset().mockResolvedValue(false)
+    getCode.mockReset().mockResolvedValue(undefined)
     sipaDeploymentTable.mockReset().mockResolvedValue(twoRows(MANIFEST_TOKEN))
   })
 
   it("omits the deploy call for a SIPA that already has code", async () => {
-    readSipaDeployed.mockResolvedValue(true)
+    getCode.mockResolvedValue("0x6080")
     await broadcastTokens(Network.SANDBOX)
-    expect(readSipaDeployed).toHaveBeenCalledWith(expect.anything(), PAYLOAD.sipaAddress)
+    expect(getCode).toHaveBeenCalledWith({ address: PAYLOAD.sipaAddress })
     expect(buildSipaSweepBroadcasts.mock.calls[0][2].deployed).toBe(true)
     expect(assertSubsidySweepsSipa).not.toHaveBeenCalled()
   })
@@ -209,7 +193,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     await broadcastTokens(Network.SANDBOX)
     const fee = twoRows(MANIFEST_TOKEN).rows[0]!.bridge
     expect(assertSubsidySweepsSipa).toHaveBeenCalledWith(
-      {},
+      L1,
       expect.objectContaining({
         routes: [
           { token: fee.underlying, portal: fee.portal, depositSubsidy: fee.tuple.depositSubsidy },
@@ -223,11 +207,6 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     )
     const [, , params] = buildSipaSweepBroadcasts.mock.calls[0]
     expect(params.intent).toBe(OxideSipaIntent.Registration)
-  })
-
-  it("publishes the backup key in the sweep's proofs", async () => {
-    const { params } = await broadcastCall(Network.SANDBOX)
-    expect(decodeRegistrationProofs(params.proofs as never).backups).toEqual(PAYLOAD.backups)
   })
 
   it("does not publish when the subsidy would deploy another SIPA", async () => {

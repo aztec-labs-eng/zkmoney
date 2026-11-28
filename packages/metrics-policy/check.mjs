@@ -154,7 +154,7 @@ try {
     console.log(
       `${tier}: metrics configuration checked; proxy ${
         target.proxyConfigured ? "checked" : "deferred (not configured)"
-      }`,
+      }; error reports to ${target.sentry ? "Sentry" : "Postgres"}`,
     )
   } else if (
     args.length === 0 ||
@@ -186,7 +186,9 @@ try {
       console.log(
         `${target.environment}: database and proxy configuration checked; PostHog ${
           target.posthog.key ? "enabled" : "disabled"
-        }; project ${target.posthog.projectId || "ID not configured"}`,
+        }; project ${target.posthog.projectId || "ID not configured"}; error reports to ${
+          target.sentry ? "Sentry" : "Postgres"
+        }`,
       )
     }
     console.log(

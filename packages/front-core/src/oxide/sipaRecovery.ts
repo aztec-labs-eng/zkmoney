@@ -1,12 +1,13 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
-import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
+import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
 import {
   sipaERC20RecoveryDigest,
   sipaETHRecoveryDigest,
-} from "@oxide/l1-contracts/sipa_recovery.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 
@@ -20,7 +21,11 @@ import {
   deriveRecoveryPrivateKey,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type { SipaDeposit, SipaDeposits } from "../engine/sipaDeposits"
+import {
+  originDeployArgs,
+  type SipaDeposit,
+  type SipaDeposits,
+} from "../engine/deposits/sipaDeposits"
 
 export interface SipaRecoveryDeps {
   record: Pick<
@@ -64,7 +69,7 @@ export interface SipaRecoveryDeps {
 /** One possible CREATE2 origin for a record's SIPA: the deploying factory and its args. */
 export type SipaRecoverCandidate =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
-  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
+  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs | IntentSipaDeployArgs }
 
 /** A `deploySIPA` call another generation encoded: its factory's ABI is that generation's. */
 export type EncodedSipaDeploy = { protocol: "account"; sipaFactory: Address; deployCall: Hex }
@@ -86,28 +91,11 @@ export function sipaDeployArgCandidates(
 ): SipaRecoverCandidate[] {
   const origin = record.origin
   if (origin) {
-    const args = {
-      implementation: origin.implementation,
-      intentHash: origin.intentHash,
-      rollupVersion: BigInt(origin.rollupVersion),
-      resweepable: origin.resweepable,
-    }
+    const args = originDeployArgs(origin)
     return [
-      origin.protocol === "account"
-        ? {
-            protocol: "account",
-            sipaFactory: origin.sipaFactory,
-            args: {
-              ...args,
-              recoveryCommitment: origin.recoveryCommitment,
-              forwardingTable: origin.forwardingTable,
-            },
-          }
-        : {
-            protocol: "legacy-eoa",
-            sipaFactory: origin.sipaFactory,
-            args: { ...args, recoveryAddress: origin.recoveryAddress },
-          },
+      "recoveryAddress" in args
+        ? { protocol: "legacy-eoa", sipaFactory: origin.sipaFactory, args }
+        : { protocol: "account", sipaFactory: origin.sipaFactory, args },
     ]
   }
   if (!record.recipientHash || !record.recoveryAddress) return []
@@ -157,6 +145,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   if (!deployed) {
     origin = await matchDeployArgs(deps.deployment, record.sipaAddress)
     if (!origin) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "This deposit's address has not been deployed yet, and its deployment details could not " +
           "be reconstructed. The funds are safe at the deposit address.",
@@ -183,6 +172,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`recovery transaction ${hash} reverted`)
   }
   // The record names the token the recovery moved; what it displayed may have been another token
@@ -208,15 +198,19 @@ async function signRecovery(
 ): Promise<Recovery> {
   const { record } = deps
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (nonceBytes.length !== 32) throw new Error("Recovery nonce must be 32 bytes")
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
   const common = { sipa: record.sipaAddress, target: deps.target, token, nonce }
-  if (record.origin?.protocol === "account") {
-    const account = record.origin.recoveryAccount
+  const origin = record.origin
+  if (origin && origin.protocol !== "legacy-eoa") {
+    const account = origin.recoveryAccount
     const commitment = deriveRecoveryCommitment(messageSecret, EthAddress.fromString(account))
-    if (commitment.toString().toLowerCase() !== record.origin.recoveryCommitment.toLowerCase()) {
+    if (commitment.toString().toLowerCase() !== origin.recoveryCommitment.toLowerCase()) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("Recovery account does not match the SIPA commitment")
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!deps.signAccount) throw new Error("Account recovery signer is unavailable")
     const chainId = BigInt(deps.chainId)
     const signature = await deps.signAccount(
@@ -235,6 +229,7 @@ async function signRecovery(
   }
   const derivedAddress = deriveRecoveryAddress(deps.stealthKey.publicKey, messageSecret)
   if (derivedAddress.toString() !== record.recoveryAddress.toLowerCase()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "derived recovery address does not match the SIPA's — wrong stealth key for this deposit",
     )
