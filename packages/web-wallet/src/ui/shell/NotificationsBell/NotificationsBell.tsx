@@ -1,5 +1,6 @@
 import { Icon, Toast } from "@obsidion/web-ds"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useRef } from "react"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import {
   useOperationsInProgress,
@@ -7,20 +8,23 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { TabPlace } from "../../operations/TabLine"
 import {
+  openBellFlow,
+  type NotificationScope,
+} from "@obsidion/wallet-features/flows/notifications/bellFlow"
+import {
   NotificationsPanel,
-  nextToasts,
   useNotificationList,
   useNotificationsPanelOpen,
   useRouteOpener,
   type EntryOpener,
-  type NotificationScope,
-  type Toasts,
 } from "../NotificationsPanel/NotificationsPanel"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 import { useSession, useOpenSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../../parts/PhoneIcon"
+import { useDomEffect } from "../../parts/useDomEffect"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
 
@@ -64,10 +68,14 @@ export function NotificationsBell({
 }) {
   const byRoute = useRouteOpener()
   const opener = openEntry ?? byRoute
-  const bridge = acrossBridge(useSession().page.config)
+  const session = useSession()
+  const bridge = acrossBridge(session.page.config)
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, state, hydrated, unreadCount, opened, markAllRead } = useNotificationList(scope)
+  const { entries, unreadCount } = useNotificationList(scope)
+  const flow = useScreenFlow({ scope }, (latest) =>
+    openBellFlow({ session, open: session.page.notificationsOpen, clock: session.page }, latest),
+  )
   const inScope = (op: { operationId: string } | undefined) =>
     !!op && (!scope || scope.operation(op.operationId))
   // Every unfinished operation, including a sent one this page no longer runs.
@@ -77,39 +85,17 @@ export function NotificationsBell({
   // progress reads off the icon the same way a running operation does.
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
-  const wasOpen = useRef(open)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (wasOpen.current && !open) markAllRead()
-    wasOpen.current = open
-  }, [open, markAllRead])
   const close = useCallback(() => setOpen(false), [setOpen])
 
-  // Entries first seen after this bell mounted pop a toast, one at a time; the backlog, all the list
-  // holds once it is first complete (`hydrated`), stays behind the bell. An id leaves the queue once
-  // its toast has shown.
-  const [since] = useState(Date.now)
-  const [toasts, setToasts] = useState<Toasts>({ seen: null, backlog: new Map(), queue: [], open })
-  const next = nextToasts(toasts, { entries, state, hydrated, open, since })
-  if (next !== toasts) setToasts(next)
-  const toast = next.queue[0] ?? null
-  const dropToast = useCallback(() => setToasts((t) => ({ ...t, queue: t.queue.slice(1) })), [])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (!toast) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    const t = setTimeout(dropToast, 8000)
-    return () => clearTimeout(t)
-  }, [toast, dropToast])
+  const toast = useStore(flow.state, (t) => t.queue[0] ?? null)
   const openToast = () => {
     if (!toast) return
-    opened(toast)
-    dropToast()
+    flow.opened(toast)
+    flow.dropToast()
     opener(toast)?.()
   }
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
+  useDomEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
       if (!anchorRef.current?.contains(e.target as Node)) close()
@@ -141,7 +127,13 @@ export function NotificationsBell({
         onClick={() => (open ? close() : setOpen(true))}
       />
       {open && (
-        <NotificationsPanel onClose={close} openEntry={opener} place={place} scope={scope} />
+        <NotificationsPanel
+          flow={flow}
+          onClose={close}
+          openEntry={opener}
+          place={place}
+          scope={scope}
+        />
       )}
       {toast && !open && (
         <Toast
@@ -150,7 +142,7 @@ export function NotificationsBell({
           message={fmt(copy.panel.toast, notificationText(toast, bridge))}
           actionLabel={opener(toast) ? copy.panel.open : undefined}
           onAction={openToast}
-          onDismiss={dropToast}
+          onDismiss={flow.dropToast}
         />
       )}
     </div>

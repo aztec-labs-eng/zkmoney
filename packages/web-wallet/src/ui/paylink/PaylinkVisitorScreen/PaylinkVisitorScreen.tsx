@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   canSelfFinalizeWithdrawal,
+  type NotificationEntry,
   type QueryState,
   type ReadonlyStore,
   receivesToAccount,
@@ -22,10 +23,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
 import { shortL1Addr, usdFigure } from "../../parts/format"
 import { BalanceSkeleton } from "../../parts/Skeletons"
-import type {
-  EntryOpener,
-  NotificationScope,
-} from "../../shell/NotificationsPanel/NotificationsPanel"
+import type { EntryOpener } from "../../shell/NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../../shell/NotificationsBell/NotificationsBell"
 import { withdrawalStatus } from "../../withdraw/WithdrawalDetailModal"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
@@ -158,9 +156,9 @@ export function PaylinkVisitorScreen({
   // shows only this link's.
   const localId = withdrawal?.localId
   const operationId = withdrawal?.operationId
-  const scope = useMemo<NotificationScope>(
+  const scope = useMemo(
     () => ({
-      entry: (entry) => {
+      entry: (entry: NotificationEntry) => {
         const target = entry.target as { type: string; bridgeKind?: string; sourceId?: string }
         const own =
           target.type === "bridge.txDetail" &&
@@ -169,7 +167,7 @@ export function PaylinkVisitorScreen({
           target.sourceId === localId
         return own || (operationId !== undefined && operationIdOf(entry.id) === operationId)
       },
-      operation: (id) => operationId !== undefined && id === operationId,
+      operation: (id: string) => operationId !== undefined && id === operationId,
     }),
     [localId, operationId],
   )

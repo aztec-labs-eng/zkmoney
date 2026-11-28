@@ -1,4 +1,3 @@
-// @vitest-environment node
 /** The bell toasts an outcome once: never a live row, a read entry, or the backlog behind it. */
 import {
   notificationsStamped,
@@ -11,14 +10,14 @@ import {
   type Transaction,
   type UpgradeBatchItem,
   type UpgradePricing,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   freshToasts,
-  nextToasts,
   toastKey,
+  toastsTransition,
   type Toasts,
-} from "../../src/ui/shell/NotificationsPanel/NotificationsPanel"
+} from "../../src/notifications/toasts"
 
 const entry = (patch: Partial<NotificationEntry>): NotificationEntry => ({
   id: "contact:added:0x1",
@@ -80,10 +79,10 @@ describe("freshToasts", () => {
   })
 })
 
-describe("nextToasts", () => {
+describe("toastsTransition", () => {
   const start: Toasts = { seen: null, backlog: new Map(), queue: [], open: false }
   const read = (toasts: Toasts, entries: NotificationEntry[], open = false, hydrated = true) =>
-    nextToasts(toasts, { entries, state: new Map(), hydrated, open, since: 0 })
+    toastsTransition(toasts, { type: "list", entries, state: new Map(), hydrated, open, since: 0 })
   const a = entry({ id: "a" })
   const b = entry({ id: "b" })
 
@@ -109,6 +108,15 @@ describe("nextToasts", () => {
   it("drops a queued entry that left the list", () => {
     const queued = read(read(start, []), [a, b])
     expect(read(queued, [b]).queue).toEqual([b])
+  })
+
+  it("drops the head once it has shown, and keeps an empty queue as it is", () => {
+    const queued = read(read(start, []), [a, b])
+    const shown = toastsTransition(queued, { type: "shown" })
+    expect(shown.queue).toEqual([b])
+    const empty = toastsTransition(shown, { type: "shown" })
+    expect(empty.queue).toEqual([])
+    expect(toastsTransition(empty, { type: "shown" })).toBe(empty)
   })
 })
 
@@ -166,7 +174,8 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
   const rows = (...ids: [string, number][]) =>
     new Map<string, NotificationState>(ids.map(([id, firstSeenAt]) => [id, { id, firstSeenAt }]))
   const bell = (toasts: Toasts, s: NotificationSources, state: Map<string, NotificationState>) =>
-    nextToasts(toasts, {
+    toastsTransition(toasts, {
+      type: "list",
       entries: selectNotifications(s, state, new Map(), NOW),
       state,
       hydrated: notificationsStamped(s, state, new Map(), NOW),
