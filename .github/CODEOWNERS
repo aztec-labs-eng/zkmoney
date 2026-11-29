@@ -10,7 +10,6 @@
 
 /packages/backend/account-service/ @porco-rosso-j
 /packages/backend/config-service/ @porco-rosso-j @Cheetah0x
-/packages/backend/oidc-jwk-cron/ @porco-rosso-j @Cheetah0x
 /packages/backend/zkmoney-api/ @madztheo @porco-rosso-j
 
 /packages/cli/ @Cheetah0x
@@ -36,7 +35,6 @@
 /packages/sdk/ @porco-rosso-j
 /packages/tooling/ @porco-rosso-j
 /packages/tooling/deployctl/ @randyquaye
-/packages/web-bench/ @porco-rosso-j
 /packages/web-faucet/ @michaelelliot @porco-rosso-j
 /packages/web-wallet/ @Thunkar @Cheetah0x @porco-rosso-j @madztheo
 /packages/web-wallet-desktop/ @LeilaWang @porco-rosso-j

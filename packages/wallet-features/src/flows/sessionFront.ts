@@ -19,6 +19,7 @@ import {
   claimReversalReports,
   derived,
   ensContactNames,
+  linkStatuses,
   linkVouchers,
   liveStore,
   memoryStore,
@@ -105,7 +106,6 @@ import {
   type Page,
   type SessionCore,
   type Claims,
-  type EmailClaimOwner,
   type FundingPage,
   type RegistrationPage,
   type RegistrationSeedStores,
@@ -191,6 +191,7 @@ import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
+import { readLinkStatus, type LinkStatus, type LinkStatuses } from "./paylink/linkStatus"
 import {
   voucherAvailable,
   type PaylinkPage,
@@ -393,7 +394,6 @@ interface FrontDevice extends PendingDepositsDevice {
 export interface FrontPage extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits"> {
   auth: MigrationAuth &
     CatchUpAuth &
-    EmailClaimOwner["auth"] &
     WithdrawAuth &
     SponsorParts["auth"] &
     RegistrationSeedStores["auth"]
@@ -1241,6 +1241,10 @@ export function sessionFront(
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
       /** What a swap between two holdings costs and lands; null for a visitor. */
       vaultSwapQuote: work ? vaultSwapQuotes(page.query, work.ports) : null,
+      /** Each link's status, read again while a page follows it. */
+      linkStatus: linkStatuses<LinkStatus>(page.query, (fragment, held, signal) =>
+        readLinkStatus(session, fragment, held, signal),
+      ),
       /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
       linkVouchers: linkVouchers(page.query, (fragment, token) =>
         linkVoucherUses(session, fragment, token),
@@ -1308,6 +1312,7 @@ export function sessionFront(
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     requests: Requests
+    linkStatus: LinkStatuses
     linkVouchers: ReturnType<typeof linkVouchers>
     voucherAvailable: ReturnType<typeof newLinkVouchers>
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined

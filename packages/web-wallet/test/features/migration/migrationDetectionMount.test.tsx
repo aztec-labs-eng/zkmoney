@@ -8,6 +8,7 @@ import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { chooseCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { fmt } from "../../../src/lib/fmt"
 import { testAnalytics } from "../../support/analytics"
 import { testDemo } from "../../support/demo"
@@ -2311,7 +2312,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     h.networkReady = false
     probe(source)
     await render({ request: false })
-    expect(detectedModal()?.textContent).toContain("Upgrading until 13:00 UTC")
+    expect(detectedModal()?.textContent).toContain(chooseCopy.waitingTitle)
     expect(detectedModal()?.textContent).toContain("Waiting for network")
     expect(button("Upgrade now")!.disabled).toBe(true)
   })
