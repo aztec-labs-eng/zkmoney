@@ -56,7 +56,7 @@ export function Notice({
         ) : (
           <Disc icon={icon} tone={tone} size={mark} />
         )}
-        <View style={styles.words}>
+        <View style={[styles.words, !body && styles.titleOnly]}>
           <View style={styles.head}>
             <Text variant={compact ? "label" : "heading"} style={styles.title}>
               {title}
@@ -150,6 +150,7 @@ const useStyles = themedStyles(({ color, gradient }) => ({
     backgroundColor: color.control,
   },
   words: { flex: 1, gap: space[2] },
+  titleOnly: { alignSelf: "center" },
   head: { flexDirection: "row", alignItems: "center", gap: space[8] },
   title: { flex: 1 },
   track: { position: "absolute", left: 0, right: 0, bottom: 0, height: size.noticeSweep },

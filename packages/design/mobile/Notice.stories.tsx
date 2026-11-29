@@ -16,6 +16,12 @@ export const News: Story = {}
 
 export const Running: Story = { args: { busy: true } }
 
+export const TitleOnly: Story = { args: { body: undefined } }
+
+export const TitleOnlyRunning: Story = {
+  args: { icon: "hourglass", title: "Syncing your wallet", body: undefined, busy: true },
+}
+
 export const LongWait: Story = {
   args: {
     icon: "hourglass",

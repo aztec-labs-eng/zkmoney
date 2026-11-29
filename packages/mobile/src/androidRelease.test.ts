@@ -147,3 +147,22 @@ test("the prebuild stops when the template no longer signs its release build wit
   const changed = template.replace(/(release \{\n(?:\s*\/\/.*\n)*\s*)signingConfig signingConfigs\.debug\n/, "$1")
   assert.throws(() => releaseSigning(changed, CERTIFICATE), /no longer signs its release build with the debug key/)
 })
+
+test("each link host has its own verified filter, for the pages its Digital Asset Links name", () => {
+  const { apex, wallet } = VARIANTS.staging.linkHosts
+  const pages = (host: string, paths: string[]) => ({
+    action: "VIEW",
+    autoVerify: true,
+    category: ["BROWSABLE", "DEFAULT"],
+    data: [
+      ...paths.map((path) => ({ scheme: "https", host, path })),
+      { scheme: "https", host, pathPattern: "/pay/..*" },
+    ],
+  })
+  assert.deepEqual(config.android!.intentFilters, [
+    pages(apex, ["/p", "/r", "/connect"]),
+    pages(wallet, ["/link", "/p", "/request", "/r", "/connect"]),
+  ])
+  // A claim page stays in the browser.
+  assert.ok(!JSON.stringify(config.android!.intentFilters).includes("/claim"))
+})
