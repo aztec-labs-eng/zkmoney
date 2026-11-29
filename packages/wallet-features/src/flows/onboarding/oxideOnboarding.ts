@@ -6,7 +6,7 @@
  * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
  * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
- * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
+ * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee.md).
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"

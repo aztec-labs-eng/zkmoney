@@ -14,8 +14,8 @@
  * universal deploy — oxide's skim pool deposits to the pinned address before our config exists).
  *
  * The admin is an initializerless Schnorr account: its address derives from the signing key and it
- * needs no deploy tx. Anything else that must act as this admin (oidc-jwk-cron) derives it the same
- * way — secret from ADMIN_SECRET_KEY, signing key `deriveMasterMessageSigningSecretKey(secret)`,
+ * needs no deploy tx. Anything else that must act as this admin derives it the same way
+ * — secret from ADMIN_SECRET_KEY, signing key `deriveMasterMessageSigningSecretKey(secret)`,
  * salt 0.
  */
 
@@ -59,7 +59,6 @@ import {
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_V6_NODE_URL,
-  ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
@@ -463,8 +462,8 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       from: (r) => r.account("admin"),
       ...l1,
     },
-    // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and rotation past the
-    // deploy belongs to oidc-jwk-cron.
+    // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and nothing here
+    // rotates or removes them.
     ...Object.fromEntries(
       auds.map((aud): [string, StepSpec] => [
         `oidc:aud:${aud}`,
@@ -581,7 +580,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
                 policyManifest: claimFpcPolicyManifest,
                 retired: retiredClaimFpc,
               },
-              zkJwtVkeyHash: ZKJWT_VKEY_HASH,
             }),
           })
           console.log(`📄 wrote the manifest contracts envelope to ${manifestHandoff.slicePath}`)

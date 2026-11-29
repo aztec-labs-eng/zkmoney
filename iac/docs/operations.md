@@ -185,12 +185,6 @@ packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh $ENV on maintenan
 packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh $ENV off
 ```
 
-The v5 wallet also freezes itself at 2026-10-26 07:30 UTC, 30 minutes before the v6 payload, with or
-without this swap. Open tabs reload within 15 seconds, and every later load of a v5 build shows this
-maintenance page, back around 13:00 UTC. The times are `FREEZE_AT` and `WINDOW_ENDS` in
-`packages/web-wallet/src/upgradeFreeze.ts`. A release that changes them is the only way to move or
-lift the freeze.
-
 ### Maintenance role cutover
 
 1. Finish review and required CI before separately authorized provisioning, immediately before merge. Recheck the repository's reported OIDC subject prefix against the roles' exact environment subjects.

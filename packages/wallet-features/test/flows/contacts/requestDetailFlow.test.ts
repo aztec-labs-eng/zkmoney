@@ -30,7 +30,7 @@ function world(over: Partial<RequestDetailDeps> = {}) {
     all: async () => [ROW],
     cancel: async () => true,
     platform: {
-      telemetry: { event: () => {}, failureCode: () => "unknown" },
+      telemetry: { event: () => {} },
       errors: { report: (error: unknown) => void reported.push(error) },
     } as unknown as RequestDetailDeps["platform"],
     clock: { now: () => now, seconds: seconds.readonly },

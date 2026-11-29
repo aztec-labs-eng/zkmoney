@@ -144,7 +144,6 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       creator.account,
       creatorToken,
       contractService,
-      undefined,
       creator.teeSigner,
     )
     claimerPaylink = new PaylinkService(
@@ -152,7 +151,6 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       claimer.account,
       claimerToken,
       contractService,
-      undefined,
       claimer.teeSigner,
     )
   }, TEN_MINUTES)
