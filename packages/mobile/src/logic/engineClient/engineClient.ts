@@ -9,6 +9,7 @@ import type {
   EngineReply,
   EngineRequests,
   EngineState,
+  PageStoreName,
   ProtocolVersion,
   SignedMethod,
   SignedParams,
@@ -19,7 +20,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 8
+export const PROTOCOL: ProtocolVersion = 9
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -36,6 +37,9 @@ export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccou
 
 /** The Stores the client folds into the account. */
 const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats"]
+
+/** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
+const PAGE_STORES: readonly string[] = ["linkClaim"] satisfies readonly PageStoreName[]
 
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
@@ -150,8 +154,8 @@ export interface EngineClient {
     { outcome: "opened"; reply: EngineReply<"reopen"> } | { outcome: KeptMiss }
   >
   /**
-   * The signed-in account's Store named `name`. The page sends its value while something
-   * subscribes, and the same object comes back for the same name.
+   * The signed-in account's Store named `name`, or the page's own, which needs no account. The page
+   * sends its value while something subscribes, and the same object comes back for the same name.
    */
   store<S extends StoreName>(name: S): EngineStore<BridgedStores[S]>
   /** The payment the account runs, or ran last, from `paymentRun` and `operations`. */
@@ -221,20 +225,28 @@ export function createEngineClient(native: EngineNative): EngineClient {
     const reply = await ask("request", "storeSubscribe", { id: name, store: name })
     if (!reply.ok && stores.has(name)) failed.add(name)
   }
+  /** The page serves the Store `name` now: its own with any page, an account's once one opens. */
+  const serves = (name: string) => (PAGE_STORES.includes(name) ? !!state : !!state?.account)
   const take = (json: string | null) => {
     const before = state
     state = json === null ? undefined : (JSON.parse(json) as EngineState)
     stale = true
-    if (before?.account?.address !== state?.account?.address) {
-      // The values were the last account's. A new page, or a new account, holds no
-      // subscriptions: each Store subscribes again.
-      settle(
-        [...stores.values()].filter((held) => held.value !== undefined),
-        () => undefined,
-      )
-      failed.clear()
-      if (state?.account) for (const name of stores.keys()) void subscribeStore(name)
-    } else if (state?.account) for (const name of failed) void subscribeStore(name)
+    // The values were the last page's, or the last account's. A new page, or a new account, holds
+    // no subscriptions: each of those Stores subscribes again.
+    const gone = [...stores.values()].filter((held) =>
+      PAGE_STORES.includes(held.name)
+        ? !before || !state
+        : before?.account?.address !== state?.account?.address,
+    )
+    settle(
+      gone.filter((held) => held.value !== undefined),
+      () => undefined,
+    )
+    for (const held of gone) failed.add(held.name)
+    for (const name of [...failed]) {
+      if (!stores.has(name)) failed.delete(name)
+      else if (serves(name)) void subscribeStore(name)
+    }
     notify()
   }
   /** After a sign-in, which may have changed the account the phone remembers. */
@@ -283,7 +295,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
           if (!held) stores.set(name, (held = { name, value: undefined, listeners: new Set() }))
           held.listeners.add(listener)
           // A new account subscribes each Store again (`take`).
-          if (held.listeners.size === 1 && state?.account) void subscribeStore(name)
+          if (held.listeners.size === 1 && serves(name)) void subscribeStore(name)
           return () => {
             held.listeners.delete(listener)
             if (held.listeners.size > 0) return

@@ -8,7 +8,7 @@ import {
 } from "./engineClient.ts"
 
 const LOADING = {
-  protocol: 8,
+  protocol: 9,
   build: "b",
   network: "sandbox",
   wallet: "loading",

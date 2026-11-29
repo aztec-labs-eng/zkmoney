@@ -8,6 +8,7 @@ import type {
   PlatformTelemetry,
   PlatformMessaging,
   ReadonlyStore,
+  TabStash,
   Usage,
   WalletPlatform,
 } from "@obsidion/front-core/headless"
@@ -25,7 +26,7 @@ export const refuse =
 /** A capability of the web's host that no flow the page runs asks for: each member refuses. */
 // ponytail: one refusal for a whole capability; give a member its own entry once a mobile flow
 // needs it.
-function absent<T extends object>(capability: string, present: Partial<NoInfer<T>> = {}): T {
+export function absent<T extends object>(capability: string, present: Partial<NoInfer<T>> = {}): T {
   return new Proxy(present, {
     get(held, member) {
       if (member in held) return held[member as keyof typeof held]
@@ -34,6 +35,16 @@ function absent<T extends object>(capability: string, present: Partial<NoInfer<T
       return refuse(`${capability}.${member}`)
     },
   }) as T
+}
+
+/** A tab's stash for the page's life, in memory alone: a reload starts it empty. */
+export function memoryTabStash(): TabStash {
+  const held = new Map<string, string>()
+  return {
+    get: (key) => held.get(key) ?? null,
+    set: (key, value) => void held.set(key, value),
+    remove: (key) => void held.delete(key),
+  }
 }
 
 /**
@@ -113,7 +124,8 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     }),
     session: absent("session"),
     navigation: absent("navigation"),
-    storage: absent("storage"),
+    // The page is the app's one tab, and a paylink's claim keeps its reads in the tab's stash.
+    storage: absent("storage", { tabStash: memoryTabStash() }),
     generations: absent("generations"),
     sourceChainOpener: () => refuse("sourceChainOpener"),
     startProver: refuse("startProver"),

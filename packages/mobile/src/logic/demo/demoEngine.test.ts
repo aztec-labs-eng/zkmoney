@@ -416,7 +416,7 @@ test("Scan reads the demo's own links and names, and no other link", async () =>
     tag: "ada-lumen",
     fragment: "amount=12",
   })
-  assert.equal((await read(samples.paylink)).kind, "paylink")
+  assert.deepEqual(await read(samples.paylink), { kind: "error", reason: "unsupported" })
   assert.equal((await read(samples.request)).kind, "request")
   assert.equal((await read(samples.connect)).kind, "connect")
   for (const real of [

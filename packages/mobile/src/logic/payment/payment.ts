@@ -222,13 +222,14 @@ export const holdsNext = (payment: EnginePayment | undefined) =>
 
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
- * one, since the balance moves only once that payment is in a block.
+ * one, since the balance moves only once that payment is in a block. A paylink's claim takes nothing
+ * from it.
  */
 export function spendable(
   balance: Balance | undefined,
   last: EnginePayment | undefined,
 ): Balance | undefined {
-  if (!balance || !last || !holdsNext(last)) return balance
+  if (!balance || !last || last.kind === "claimPaylink" || !holdsNext(last)) return balance
   const [whole = "0", fraction = ""] = last.amount.split(".")
   const paid = BigInt(
     `${whole}${fraction.padEnd(balance.decimals, "0").slice(0, balance.decimals)}`,
@@ -335,8 +336,8 @@ export type PaymentNotice = PaymentAbout &
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none before the payment reaches
- * Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
+ * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's claim, which its
+ * own sheet follows, none before the payment reaches Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
  * background time while the payment ran.
  */
 export function paymentNotice(
@@ -345,7 +346,7 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || !onWallet(payment)) return undefined
+  if (!payment || payment.kind === "claimPaylink" || !onWallet(payment)) return undefined
   const about = { amount: shownAmount(payment.amount), ...(payment.tag && { tag: payment.tag }) }
   switch (payment.step) {
     case "proving":

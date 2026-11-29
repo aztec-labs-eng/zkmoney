@@ -38,7 +38,6 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
   QueuedPayment,
-  ScanReading,
   SignedInAccount,
   SignInStep,
 } from "../protocol"
@@ -47,11 +46,15 @@ import type { AccountContacts } from "./contacts"
 import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
-import type { BridgedSession } from "./bridged"
+import type { BridgedPayment, BridgedSession } from "./bridged"
+import { openLinkClaims, type ClaimAccount } from "./linkClaim"
+import { createLinkInbox } from "./links"
 import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
+import type { PageScanReading } from "./scan"
+import type { MobilePage } from "./session"
 import { storeBridge, type Bridged } from "./storeBridge"
 
 /** A signed-in account, registered in the PXE. */
@@ -75,7 +78,9 @@ export interface OpenedAccount extends Payments {
   }
   deposits: AccountDeposits
   /** Reads a scanned or pasted text against the account and its contacts. */
-  readScan(text: string): Promise<ScanReading>
+  readScan(text: string): Promise<PageScanReading>
+  /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
+  claim: ClaimAccount
   /** The account's Operations still running, this page's or an earlier page's. */
   running: ReadonlyStore<readonly OperationRecord[]>
   /** The Session's Stores and payments that the app reaches by name. */
@@ -103,6 +108,8 @@ export interface FoundAccount {
 /** What the engine needs of the wallet once it has booted. */
 export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
+  /** front-core's page over the wallet, which reads a paylink before any account signs in. */
+  page: MobilePage
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** The account `kept` opens. It refuses a key that derives another account (`account.unlockFailed`). */
@@ -157,7 +164,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 8
+const PROTOCOL: ProtocolVersion = 9
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -250,6 +257,17 @@ export function createEngine(deps: EngineDeps): Engine {
   const dropped = memoryStore<QueuedPayment | undefined>(undefined)
   /** When this page began: an Operation begun before it is an earlier page's. */
   const pageStart = deps.now()
+  /** The links the app handed the page, which hold a paylink's fragment for the page's life. */
+  const inbox = createLinkInbox()
+  const links = openLinkClaims({
+    shown: inbox.shown,
+    page: derived([wallet], (booted) =>
+      booted.status === "ready" ? booted.value.page : undefined,
+    ),
+    account: derived([opened], (held) => held?.claim),
+    now: deps.now,
+    failed: (e) => failed(e, "claimPaylink"),
+  })
 
   const state = derived(
     [wallet, opened, openedAt, signingIn, balance, dropped, deps.lifecycle.busy, prefs],
@@ -321,21 +339,13 @@ export function createEngine(deps: EngineDeps): Engine {
    * decides.
    */
   const payment =
-    <K extends BusyWork>(held: OpenedAccount, kind: K) =>
+    <K extends BusyWork>(held: OpenedAccount, kind: K, { flow, run, about }: BridgedPayment<K>) =>
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
-      const { flow, run } = held.bridged.payments[kind]
-      const {
-        amount,
-        tag: typed,
-        requestId,
-      } = params as {
-        amount: string
-        tag?: unknown
-        requestId?: unknown
-      }
+      const { amount, tag: typed } = about?.() ?? (params as { amount: string; tag?: unknown })
+      const { requestId } = params as { requestId?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
         kind: "begin",
@@ -385,11 +395,20 @@ export function createEngine(deps: EngineDeps): Engine {
             chats: held.activity.chats,
             deposits: held.deposits.list,
           },
-          actions: { send: payment(held, "send"), createPaylink: payment(held, "createPaylink") },
+          actions: {
+            send: payment(held, "send", held.bridged.payments.send),
+            createPaylink: payment(held, "createPaylink", held.bridged.payments.createPaylink),
+            claimPaylink: payment(held, "claimPaylink", {
+              flow: "paylink-claim",
+              run: ({ id }) => links.claim(id),
+              about: links.about,
+            }),
+          },
         }
       )
     },
     (values) => deps.postStores?.(values),
+    { linkClaim: links.view },
   )
   /** When an Operation ends, the figure and the activity move. */
   const followEndings = (held: OpenedAccount) => {
@@ -567,7 +586,18 @@ export function createEngine(deps: EngineDeps): Engine {
       if (next.biometricUnlock !== before.biometricUnlock) await keepFor(opened.get())
       return null
     },
-    readScan: async ({ text }) => signedIn().readScan(text),
+    async readScan({ text }) {
+      const reading = await signedIn().readScan(text)
+      // A paylink's fragment stays here, as a link the phone opened does.
+      return reading.kind === "paylink"
+        ? { kind: "paylink", id: inbox.hold(reading.fragment) }
+        : reading
+    },
+    openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
+    async closeLink({ id }) {
+      inbox.close(id)
+      return null
+    },
     async sendReport({ failure, title }) {
       const held = reportable.get(failure)
       if (!held)
@@ -603,6 +633,7 @@ export function createEngine(deps: EngineDeps): Engine {
     lifecycle: deps.lifecycle.hear,
     close() {
       bridge.close()
+      links.close()
       stopEndings()
       stopBalance()
       stopDropped()
