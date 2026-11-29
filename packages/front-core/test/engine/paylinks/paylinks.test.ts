@@ -449,6 +449,38 @@ describe("createPaylinks: the open order", () => {
   })
 })
 
+describe("createPaylinks: the deleted stores' keys", () => {
+  const dead = [
+    "@obsidion/zkjwt/state",
+    "@obsidion/zkjwt/proof-cache",
+    "obsidion_issued_connects",
+    "obsidion_pending_connect_backs",
+    "acct/meta/zkJwtProofs",
+    "acct/meta/zkJwtProofs.build",
+    "acct/zkJwtProofs/0xa1",
+    "acct/zkJwtProofs/0xb2",
+    "acct/zkJwtProofs.i/cachedAt/1/0xa1",
+  ].map((key) => `${NS}${key}`)
+
+  it("a version 1 store keeps its links and drops every key the zkJWT stores left, once", async () => {
+    const backend = seed([linkRow()], null)
+    await activityMoves(backend, ["op-1"])
+    await openStores(backend).ready
+    backend.entries.set(`${NS}acct/meta/paylinks`, "1")
+    for (const key of dead) backend.entries.set(key, "kept-by-an-older-build")
+
+    const paylinks = openStores(backend)
+    await paylinks.ready
+    expect(dead.filter((key) => backend.entries.has(key))).toEqual([])
+    expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([ID])
+
+    // A store already at version 2 reads none of them again.
+    backend.entries.set(dead[0]!, "written-later")
+    await openStores(backend).ready
+    expect(backend.entries.get(dead[0]!)).toBe("written-later")
+  })
+})
+
 describe("createPaylinks: records", () => {
   const open = async () => {
     const backend = seed([linkRow()])

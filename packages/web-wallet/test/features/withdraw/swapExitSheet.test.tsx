@@ -49,11 +49,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (im
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({

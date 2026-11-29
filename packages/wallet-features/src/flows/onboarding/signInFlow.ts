@@ -25,6 +25,7 @@ import {
   type WalletPlatform,
   WalletError,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
@@ -191,7 +192,6 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   })
   const dispatch = (event: SignInEvent) => state.set(signInTransition(state.get(), event))
   const s = () => state.get()
-  const failureCode = (error: unknown) => platform.telemetry.failureCode(error)
 
   /** The running action: starting another aborts it, as do the user's cancel and leaving. */
   let op: AbortController | undefined
