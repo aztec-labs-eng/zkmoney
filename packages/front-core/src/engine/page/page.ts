@@ -31,7 +31,6 @@ import type {
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { RequestBroadcaster } from "../../xmtp/RequestBroadcaster"
 import type { AccountRecord } from "../account/account"
-import type { ProofSealer } from "../account/zkJwtProofs"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import {
   contractServiceFactory,
@@ -49,13 +48,11 @@ import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 import type { frontAskRules } from "../registration/askRules"
-import type { IZkJwtProver } from "../../core/services/zkJwt"
 import type { RecoveredCandidates } from "../../core/services/resolveRecoveredMsk"
 import type { InstalledPasskey } from "../../oxide/passkeyCredentialByTag"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
-import type { KnownDerivedKeyDomain } from "../../core/storages/derived-key-domains"
 import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
@@ -209,7 +206,7 @@ export interface SessionHolder {
   /** Stops the open session's tasks. */
   stopSession(): void
   /** Removes the session from every other rollup's database, and any copy an older build left. */
-  clearSessionEverywhere(rollupVersion: string): Promise<void>
+  clearSessionEverywhere(): Promise<void>
   /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
   stageSignedOutKeys(w: Write, keepPointers: boolean): void
   /** The session over `account` that a sign-in hands off to: the page makes it current. */
@@ -387,14 +384,10 @@ export interface PlatformTelemetry {
   paylinkEvent(event: PaylinkLifecycleEvent): void
   /** Reports the first page a visitor with no account sees in a tab, once per tab. */
   landing(page: string): void
-  /** The analytics code a failure reports under. */
-  failureCode(error: unknown): string
   /** True the first time this tab asks for `name`, and false after. */
   firstInTab(name: string): boolean
   /** True the first time this page asks for `key`, and false after. */
   firstInPage(key: string): boolean
-  /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
-  lapTimer(): () => number
   /** Names the flow the passkey signatures report under until the returned release runs. */
   signingFlow(flow: string): () => void
   /**
@@ -413,32 +406,7 @@ export interface GoldenTicketProver {
 
 /** The circuits the front proves in its own runtime. */
 export interface PlatformProvers {
-  /** An email-locked payment link's zkJWT. */
-  zkJwt: IZkJwtProver
   goldenTicket: GoldenTicketProver
-}
-
-/** How the front signs the user in with Google for an ID token. */
-export interface GoogleSignIn {
-  /**
-   * Google's ID token for the account the user picks, its `nonce` claim set to `nonce`.
-   * `loginHint` pre-selects an account; the token is checked whichever account comes back.
-   * Rejects with {@link GoogleSignInCancelled} when the user backs out or `signal` aborts.
-   */
-  idToken(request: {
-    nonce: string
-    clientId: string
-    loginHint?: string
-    signal?: AbortSignal
-  }): Promise<string>
-}
-
-/** The sign-in ended without a token because the user backed out, not because anything failed. */
-export class GoogleSignInCancelled extends Error {
-  constructor() {
-    super("Google sign-in was cancelled")
-    this.name = "GoogleSignInCancelled"
-  }
 }
 
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
@@ -741,8 +709,6 @@ export interface LinkOrigins {
   origin: string
   /** Whether the zk.money apex routes short links. */
   linkHost: boolean
-  /** Whether this build opens and makes email-locked links. */
-  emailLocked: boolean
   /** E2e builds only: the seconds a new link's claim waits after its funding, in place of the default. */
   claimGraceSeconds?: bigint
   /** The origin a request link opens on, while the apex doesn't route short links. */
@@ -854,12 +820,6 @@ export interface WalletPlatform {
   telemetry: PlatformTelemetry
   messaging: PlatformMessaging
   provers: PlatformProvers
-  googleSignIn: GoogleSignIn
-  /** Seals an account's proofs under its key for `domain`, so only that account opens them. */
-  proofSealer(
-    auth: Pick<AlphaAuthService, "getDerivedKey">,
-    domain: KnownDerivedKeyDomain,
-  ): ProofSealer
   links: LinkOrigins
   identityMap: IdentityMap<SignInKey>
   authErrors: AuthErrors
@@ -951,8 +911,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
   const contractService = openContractService({
     wallet: wallet.wallet,
     options: config.contractServiceOptions,
-    // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
-    registerSponsorFpc: false,
   })
   const chain = openPageChain(
     config,

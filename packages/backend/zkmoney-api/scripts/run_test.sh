@@ -9,8 +9,6 @@ source "$root/scripts/stand-ins-only.sh"
 case "$1" in
   # The Postgres suite, beside a disposable Postgres that a CI3 compose project serves.
   test:pg) exec "$root/scripts/postgres-suite.sh" packages/backend/zkmoney-api test:pg zkmoney_api_test ;;
-  # The reader provisioner's suites, with psql and a server of their own (ci-full, in an isolated container).
-  test:provisioner) exec scripts/provisioner-suite.sh ;;
   *.test.* | *.spec.*) exec "$root/scripts/run_vitest.sh" "$@" ;;
   *) exec pnpm run "$@" ;;
 esac

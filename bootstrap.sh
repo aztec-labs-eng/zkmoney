@@ -308,8 +308,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-bench
-  packages/web-faucet)
+app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-faucet)
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"
