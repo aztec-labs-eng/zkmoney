@@ -872,6 +872,27 @@ describe("engine sign-in of a new account whose @tag still registers", () => {
     open = undefined
   })
 
+  it("opens it with the passkey at the launch after the person turned off Face ID", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper, asked } = keeping()
+    const before = running(boot(), undefined, NONE_SET, false, keeper)
+    await before.settled()
+    expect(await before.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    await before.request("savePrefs", JSON.stringify({ biometricUnlock: false }))
+    before.stop()
+    before.engine.close()
+    const off = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(boot(), undefined, off, false, keeper))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(page.states.at(-1)?.account).toMatchObject({ address: made.l2Address, tag: DRAWN })
+    expect(asked).toEqual([
+      ["keep", { ...KEPT, address: made.l2Address, tag: DRAWN }],
+      "forget",
+      "forget",
+    ])
+  })
+
   it("refuses the passkey of a new account this phone doesn't hold", async () => {
     const { boot, signIn } = await phone(false)
     const page = (open = running(boot()))

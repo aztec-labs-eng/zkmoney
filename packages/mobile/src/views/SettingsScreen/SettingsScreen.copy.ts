@@ -22,15 +22,6 @@ export const copy = {
   /** Under the switch: what it does, and what still asks for the passkey. */
   unlockNote:
     "Opens your wallet on this phone without your passkey. Sending money still asks for your passkey.",
-  /** In place of turning the switch off while the account's @tag registers. */
-  unlockHeld: {
-    title: "Keep this on for now",
-    body: (tag?: string) =>
-      `Your passkey can log you back in only once ${
-        tag ? `@${tag}` : "your @tag"
-      } registers with your first deposit. Until then, keep this on so this phone can open your wallet.`,
-    ok: "OK",
-  },
   /** Under the switch, off, while the phone has none set up. */
   unlockSetUp: {
     faceID: "Set up Face ID in your iPhone's Settings to use this.",
