@@ -151,10 +151,15 @@ export async function bootWallet(
       ),
     )
     const wallet = await engine.wallet.ready()
-    const front = mobilePage(engine, {
-      assets: profile.version.assets ?? [],
-      portals: profile.version.portals,
-    })
+    const shared = mobilePage(
+      engine,
+      {
+        assets: profile.version.assets ?? [],
+        portals: profile.version.portals,
+      },
+      profile.profile.shared.rollupVersion,
+      node,
+    )
     const accounts = openAccounts(
       {
         wallet,
@@ -165,7 +170,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
-        page: front,
+        page: shared,
       },
       page,
     )
@@ -175,11 +180,12 @@ export async function bootWallet(
       store: kind,
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
+      page: shared,
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
-      depositTokens: () => listDepositTokens(front),
+      depositTokens: () => listDepositTokens(shared),
       created: accounts.created,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }

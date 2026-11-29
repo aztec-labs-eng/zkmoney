@@ -41,6 +41,16 @@ export function absent<T extends object>(capability: string, present: Partial<No
   }) as T
 }
 
+/** A tab's stash for the page's life, in memory alone: a reload starts it empty. */
+export function memoryTabStash(): TabStash {
+  const held = new Map<string, string>()
+  return {
+    get: (key) => held.get(key) ?? null,
+    set: (key, value) => void held.set(key, value),
+    remove: (key) => void held.delete(key),
+  }
+}
+
 /**
  * The page logs what a web screen would show: the app words a request's failure itself, and its
  * Report sends the reply's failure (`sendReport`). A report a flow sends goes as the web's does.
@@ -95,16 +105,6 @@ const registrationAsks = frontAskRules({
   },
 })
 
-/** What the page keeps for its own life: the app has no tabs, and a restart opens a new page. */
-function pageStash(): TabStash {
-  const held = new Map<string, string>()
-  return {
-    get: (key) => held.get(key) ?? null,
-    set: (key, value) => void held.set(key, value),
-    remove: (key) => void held.delete(key),
-  }
-}
-
 export interface MobilePlatformDeps {
   network: Network
   /** The wallet database the page opened beside the PXE's. */
@@ -143,7 +143,9 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
         ),
     }),
     navigation: absent("navigation"),
-    storage: absent("storage", { tabStash: pageStash() }),
+    // The page is the app's one tab. A paylink's claim keeps its reads in the tab's stash, and a
+    // sign-up the @tag it drew.
+    storage: absent("storage", { tabStash: memoryTabStash() }),
     generations: absent("generations"),
     sourceChainOpener: () => refuse("sourceChainOpener"),
     startProver: refuse("startProver"),

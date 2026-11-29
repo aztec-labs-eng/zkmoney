@@ -132,6 +132,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
+  // A claim's Session: no test here opens a link that reads it.
+  claim: { session: {} as never, deps: {} as never },
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
   bridged: bridged(),
   kept: KEPT,
@@ -146,6 +148,12 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   ...over,
 })
 
+/** The wallet's page, which reads only a link that decodes. */
+const PAGE = {
+  config: { network: "sandbox" },
+  platform: { errors: { report: () => {} } },
+} as never
+
 const found = (held = account(), stale = false): FoundAccount => ({
   stale,
   tag: "ada",
@@ -157,6 +165,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   store: "opfs",
   rollupAddress: ROLLUP,
   identity: "l1",
+  page: PAGE,
   blockNumber: () => Promise.resolve(BLOCK),
   find: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
@@ -179,7 +188,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 8, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 9, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1365,6 +1374,48 @@ describe("engine requests", () => {
     ))
     await page.settled()
     expect(await page.request("depositTokens", "null")).toEqual({ ok: true, value: tokens })
+  })
+})
+
+describe("engine links", () => {
+  const LINK = JSON.stringify({ url: "https://zk.money/link#garbage" })
+
+  it("holds a paylink under an id and shows its read before any sign-in, until it closes", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.subscribe("l", "linkClaim")).toEqual({ ok: true, value: null })
+    const opened = (await page.request("openLink", LINK)) as { value: { id: string } }
+    expect(opened).toEqual({ ok: true, value: { kind: "paylink", id: expect.any(String) } })
+    expect(await page.request("openLink", LINK)).toEqual(opened)
+    const { id } = opened.value
+    await vi.waitFor(() =>
+      expect(page.posted("l")?.l).toMatchObject({ id, refused: "unreadable", signedIn: false }),
+    )
+    expect(await page.request("closeLink", JSON.stringify({ id }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    await vi.waitFor(() => expect(page.posted("l")?.l).toBeNull())
+    expect(JSON.stringify(page.stored)).not.toContain("garbage")
+  })
+
+  it("gives a scanned paylink an id, and refuses a claim of a link it can't read", async () => {
+    const held = account({
+      readScan: () => Promise.resolve({ kind: "paylink", fragment: "garbage" }),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const scanned = (await page.request("readScan", JSON.stringify({ text: "garbage" }))) as {
+      value: { id: string }
+    }
+    expect(scanned).toEqual({ ok: true, value: { kind: "paylink", id: expect.any(String) } })
+    expect(
+      await page.request("claimPaylink", JSON.stringify({ id: scanned.value.id })),
+    ).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
   })
 })
 

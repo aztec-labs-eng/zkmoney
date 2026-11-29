@@ -46,12 +46,15 @@ export function ScanScreen({
   onClose,
   onSend,
   onContact,
+  onPaylink,
 }: {
   engine: EngineClient
   contacts: readonly EngineContact[]
   onClose(): void
   onSend(tag: string): void
   onContact(contact: EngineContact): void
+  /** Opens the claim sheet on the paylink the page holds as `id`. */
+  onPaylink(id: string): void
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
@@ -84,6 +87,7 @@ export function ScanScreen({
     reading.current = false
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onContact(next.contact)
+    else if (next.kind === "paylink") onPaylink(next.id)
     else if (next.kind === "missing") setShown(next)
     else setShown({ kind: "problem", message: copy.problem[next.problem], failure: next.failure })
   }
