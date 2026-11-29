@@ -12,6 +12,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { linkWithdrawalIdentity, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import { VOUCHER_ANSWER_MS, voucherAnswer } from "../../paylink/linkVoucher"
 import { selectLinkWithdrawal } from "../../paylink/linkWithdrawal"
 import type { PaymentLink } from "../../paylink/types"
 import copy from "../../paylink/linkVoucher.copy"
@@ -78,11 +79,6 @@ export function useLinkExitDeps(session: ExitSession): PaylinkExitDeps | undefin
 }
 
 /**
- * Deadline for checking withdrawal funding. A timeout is unknown, never an empty voucher.
- */
-const VOUCHER_ANSWER_MS = 12_000
-
-/**
  * Whether this link can be cashed out to Ethereum, answered by the chain: an unclaimed link
  * whose escrow still holds a voucher. `uses` is undefined while the read is in flight and 0 when
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
@@ -119,15 +115,8 @@ export function useLinkVoucher(
   const entry = fragment ? session.linkVouchers(fragment, token, deadlineMs) : undefined
   const state = useStore(entry ?? UNREAD)
   const retry = useCallback(() => entry?.refresh(), [entry])
-  // A read under way, a retry's included, answers nothing yet.
-  const read = state.refreshing ? undefined : state
-  const failed = read?.status === "failed" || read?.error !== undefined
-  return {
-    uses: eligible ? (read?.status === "ready" && !failed ? read.value : undefined) : 0,
-    deps,
-    error: eligible && failed ? copy.failed : undefined,
-    retry,
-  }
+  const { uses, failed } = voucherAnswer(state, eligible)
+  return { uses, deps, error: failed ? copy.failed : undefined, retry }
 }
 
 /**

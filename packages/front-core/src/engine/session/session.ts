@@ -24,7 +24,6 @@ import { createIdentity } from "../account/identity"
 import { createNameClaims } from "../account/nameClaims"
 import { createSavedPreviousAccount } from "../account/savedPreviousAccount"
 import { createRotationMarks } from "../account/rotationMarks"
-import { createZkJwtProofs } from "../account/zkJwtProofs"
 import { createBackupFunnel } from "../backup/backupFunnel"
 import { createBackupRotations, type UnreadableRotationRow } from "../backup/backupRotations"
 import { createBalanceStore, createBalances, type Balances } from "../balances/balances"
@@ -208,7 +207,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     legacy: { db: deps.database.scoped(deps.storagePrefixes.root), scope: namespace.id },
     transfers,
   })
-  const zkJwtProofs = createZkJwtProofs({ db, now })
   const opened = deps.openedAddress
   const identity = createIdentity({ db, legacy: deps.database, opened })
   const unresolvedSends = createUnresolvedSends({
@@ -269,7 +267,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaDeposits,
     registrations,
     nameClaims,
-    zkJwtProofs,
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
@@ -395,8 +392,6 @@ export function openSession(deps: SessionDeps): Session {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
-    /** The account's sealed zkJWT proofs for email-locked links. */
-    zkJwtProofs: core.zkJwtProofs,
     /** The account's desktop deposit approved with no known hash, if one is held. */
     unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */

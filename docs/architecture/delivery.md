@@ -119,7 +119,7 @@ sequenceDiagram
 
 - Image tags are `<service>-<full 40-char git sha>`. The repo is immutable, so a tag is never overwritten.
 - A failed deploy rolls back by itself: every ECS service has a deployment circuit breaker.
-- Backend images cover `account-service` and `zkmoney-api`. Their Docker build uses their declared dependency closure and needs no wallet SDK build or compiled Noir artifacts. The retired `oidc-jwk-cron` has no image or schedule.
+- Backend images cover `account-service` and `zkmoney-api`. Their Docker build uses their declared dependency closure and needs no wallet SDK build or compiled Noir artifacts. The OIDC JWK cron was deleted with the email paylink removal.
 - Terraform reads the running image back (`*_track_deployed_image = true`), so a later apply does not revert a roll.
 
 ## Production release
@@ -129,8 +129,6 @@ sequenceDiagram
 3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
 
 Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
-
-`Release Staging` creates an `rc-<version>` marker tag on `main`. Nothing deploys from it.
 
 ## PR previews
 
