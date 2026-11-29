@@ -28,7 +28,8 @@ export const FEE_READ_MS = 15_000
 
 /**
  * A flow that pays, by the Operation it records. `link` hears a paylink's address once the create
- * names it, before its passkey prompt.
+ * names it, before its passkey prompt. `about` says what the payment moves when its params don't:
+ * a claim's amount is the link's.
  */
 export interface BridgedPayment<K extends BusyWork> {
   flow: string
@@ -36,12 +37,16 @@ export interface BridgedPayment<K extends BusyWork> {
     params: BridgedActions[K]["params"],
     link: (url: string) => void,
   ): Promise<BridgedActions[K]["result"]>
+  about?(): { amount: string; tag?: string }
 }
+
+/** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
+export type SessionWork = Exclude<BusyWork, "claimPaylink">
 
 /** What a Session bridges: its Stores, and the flows that pay, which the engine runs one at a time. */
 export interface BridgedSession {
   stores: Pick<Bridged["stores"], "operations">
-  payments: { [K in BusyWork]: BridgedPayment<K> }
+  payments: { [K in SessionWork]: BridgedPayment<K> }
   /**
    * Readies a payment, before its passkey: refuses it with `sponsorship.feesTooHigh` while network
    * fees are above what the ClaimFPC pays, then gives the Session's token what a payment needs and a
@@ -82,11 +87,15 @@ const operationView = (r: OperationRecord): OperationView => ({
 })
 
 /** The request that pays, by the flow its Operation records. */
-const WORK: Record<string, BusyWork> = { "send": "send", "paylink-create": "createPaylink" }
+const WORK: Record<string, BusyWork> = {
+  "send": "send",
+  "paylink-create": "createPaylink",
+  "paylink-claim": "claimPaylink",
+}
 
 /**
- * What an Operation the page's payments recorded pays: a send's transfer names it, and a paylink's
- * link record holds its amount.
+ * What an Operation the page's payments recorded pays: a send's transfer and a claim's payout name
+ * it, and a paylink's link record holds its amount.
  */
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks">,
@@ -98,6 +107,10 @@ async function paidBy(
       amount: formatUnits(BigInt(amountAtomic), token.decimals),
       ...(toTag && { tag: toTag }),
     }
+  }
+  if (op.kind === "paylink-claim") {
+    const { amountAtomic, token } = op.payload
+    return { amount: formatUnits(BigInt(amountAtomic), token.decimals) }
   }
   const [link] = await loadRecords(
     session.paylinks.where("operation", op.operationId.toLowerCase()),

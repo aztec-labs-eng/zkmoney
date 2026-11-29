@@ -38,10 +38,10 @@ class WalletEngineModule : Module() {
       (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     /** Whether the page's reply, an `EngineReply`, says the request went through. */
-    private fun accepted(reply: String): Boolean =
+    internal fun accepted(reply: String): Boolean =
       runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
 
-    private fun started(): EngineHost =
+    internal fun started(): EngineHost =
       host ?: throw EngineException("WalletEngineNotStarted", "The wallet page has not started.")
   }
 
