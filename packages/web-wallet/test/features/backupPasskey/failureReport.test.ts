@@ -17,7 +17,6 @@ import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { BACKUP_PASSKEY } from "../../support/backupAdd"
 import { testAnalytics } from "../../support/analytics"
-import { testDemo } from "../../support/demo"
 
 const SECRET = "0xfeedface"
 
@@ -50,10 +49,7 @@ describe("a backup bug report", () => {
       BACKUP_PASSKEY,
     )
     expect(
-      await sendFailureReport(
-        browserHost(currentSession(), testAnalytics(), testDemo()).errors,
-        failure,
-      ),
+      await sendFailureReport(browserHost(currentSession(), testAnalytics()).errors, failure),
     ).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(SECRET)

@@ -31,11 +31,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (im
   >()),
   selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,

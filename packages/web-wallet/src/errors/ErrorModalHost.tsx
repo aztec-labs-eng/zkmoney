@@ -1,7 +1,6 @@
 import { Modal } from "../ui/parts/Modal"
 import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useDemoMode } from "../dev/demoFlag"
 import { useAnalytics } from "../lib/analytics"
 import {
   reportEnv,
@@ -31,7 +30,6 @@ function surfaceUncaught(raw: unknown): void {
  */
 export function ErrorModalHost({ network }: { network: Network }) {
   const analytics = useAnalytics()
-  const demo = useDemoMode()
   const [payload, setPayload] = useState<ErrorModalPayload | null>(null)
   const [copyLabel, setCopyLabel] = useState("Copy")
   const [reportLabel, setReportLabel] = useState("Report")
@@ -100,7 +98,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
   }
   const report = async () => {
     setReportLabel("Sending…")
-    setReportLabel((await sendErrorReport(payload, analytics, demo)) ? "Sent" : "Failed")
+    setReportLabel((await sendErrorReport(payload, analytics)) ? "Sent" : "Failed")
   }
 
   return (

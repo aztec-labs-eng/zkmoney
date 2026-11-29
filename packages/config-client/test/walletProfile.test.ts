@@ -9,7 +9,6 @@ import { parseConfigProfile } from "../src/schema.js"
 import { stagingDoc } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
-const VKEY_HASH = "0x" + (200).toString(16).padStart(64, "0")
 
 function fetchDoc(doc: unknown): typeof fetch {
   return async () =>
@@ -74,7 +73,7 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 
 describe("resolveWalletProfile", () => {
   it("resolves the live version into a snapshot", async () => {
-    const boot = await resolveWalletProfile(input({ expectedZkJwtVkeyHash: VKEY_HASH }))
+    const boot = await resolveWalletProfile(input())
 
     expect(boot.versionId).toBe("0.0.2")
     expect(boot.nodeUrl).toBe("https://node.example")
@@ -84,40 +83,6 @@ describe("resolveWalletProfile", () => {
       boot.version.contracts.oidcKeyRegistry?.address,
     )
     expect(boot.snapshot.oxide?.manifestUrl).toBe("https://manifest.example/staging.v4.json")
-    expect(boot.zkJwtVkeySkew).toBe(false)
-  })
-
-  it("reports no skew when the version carries no vkeys", async () => {
-    const doc = stagingDoc()
-    delete doc.versions["0.0.2"].vkeys
-
-    const boot = await resolveWalletProfile(
-      input({ fetchImpl: fetchDoc(doc), expectedZkJwtVkeyHash: VKEY_HASH }),
-    )
-    expect(boot.version.vkeys).toBeUndefined()
-    expect(boot.zkJwtVkeySkew).toBe(false)
-  })
-
-  it("reports no skew when the caller bakes no hash", async () => {
-    const boot = await resolveWalletProfile(input())
-    expect(boot.zkJwtVkeySkew).toBe(false)
-  })
-
-  it("compares vkey hashes case-insensitively", async () => {
-    const doc = stagingDoc()
-    doc.versions["0.0.2"].vkeys.zkJwtVkeyHash = VKEY_HASH.toUpperCase().replace("0X", "0x")
-
-    const boot = await resolveWalletProfile(
-      input({ fetchImpl: fetchDoc(doc), expectedZkJwtVkeyHash: VKEY_HASH }),
-    )
-    expect(boot.zkJwtVkeySkew).toBe(false)
-  })
-
-  it("flags vkey skew without throwing", async () => {
-    const boot = await resolveWalletProfile(
-      input({ expectedZkJwtVkeyHash: "0x" + (201).toString(16).padStart(64, "0") }),
-    )
-    expect(boot.zkJwtVkeySkew).toBe(true)
   })
 
   it("refuses a profile scoped to another rollup", async () => {

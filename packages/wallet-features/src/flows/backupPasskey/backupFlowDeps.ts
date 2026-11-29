@@ -763,6 +763,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       }
     },
     fundable: () =>
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
       withTimeout(
         Promise.all([
           reads
