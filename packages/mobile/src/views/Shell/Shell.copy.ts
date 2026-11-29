@@ -1,3 +1,5 @@
+import type { PaymentAbout } from "../../logic/payment/payment"
+
 export const copy = {
   nav: { wallet: "Wallet", activity: "Activity" },
   openMenu: "Open menu",
@@ -7,8 +9,6 @@ export const copy = {
   closeMenu: "Close menu",
   settings: "Settings",
   logOut: "Log out",
-  /** Stops greeting the remembered account at launch. */
-  forget: (tag: string) => `Forget @${tag}`,
   logOutConfirm: { title: "Log out of zk.money?", cancel: "Cancel" },
   /** In place of the log out question while the account's @tag registers. */
   logOutHeld: {
@@ -19,8 +19,17 @@ export const copy = {
       } registers with your first deposit.`,
     ok: "OK",
   },
+  /** In place of the log out question while the page still proves or sends a payment. */
+  logOutWait: {
+    title: "Wait for your payment",
+    body: ({ amount, tag }: PaymentAbout) =>
+      tag
+        ? `Your ${amount} payment to @${tag} is still being sent. Log out once it's sent.`
+        : `Your ${amount} paylink is still being created. Log out once it's ready.`,
+    ok: "OK",
+  },
   /** The pill at the top of every page while the demo runs. */
   demo: "Demo",
-  /** The menu's item in the demo, in place of Log out and Forget. */
+  /** The menu's item in the demo, in place of Log out. */
   leaveDemo: "Leave the demo",
 }

@@ -31,6 +31,7 @@ const SIGNED_OUT: WalletState = {
 
 const SHEETS: Record<WalletSheet["kind"], WalletSheet> = {
   firstRun: { kind: "firstRun", closed: false },
+  accounts: { kind: "accounts", tags: ["theo", "leo"], closed: true },
   welcomeBack: { kind: "welcomeBack", tag: "theo", closed: true },
   noWallet: { kind: "noWallet", failure: { code: "wallet.none", detail: "" } },
   noPasskey: { kind: "noPasskey" },
@@ -77,11 +78,12 @@ test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's
     code: "passkey.refused",
     refusal: { name: "NoWalletForPasskeyError", message: "No wallet" },
   })
-  const ways: [WalletSheet["kind"], SignIn, string | undefined][] = [
-    ["firstRun", IDLE, undefined],
-    ["welcomeBack", IDLE, "theo"],
-    ["noWallet", noWallet, undefined],
-    ["noPasskey", refused({ code: "passkey.none" }), undefined],
+  const ways: [WalletSheet["kind"], SignIn, { tag: string; registering?: true }[]][] = [
+    ["firstRun", IDLE, []],
+    ["accounts", IDLE, [{ tag: "theo" }]],
+    ["welcomeBack", IDLE, [{ tag: "theo", registering: true }]],
+    ["noWallet", noWallet, []],
+    ["noPasskey", refused({ code: "passkey.none" }), []],
   ]
   for (const [kind, signIn, remembered] of ways) {
     const { sheet } = walletFirst(wayIn(SIGNED_OUT, signIn, 0), remembered, false)

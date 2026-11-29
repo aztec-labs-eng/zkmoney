@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { afterSignOut } from "./signOut.ts"
+import type { EnginePayment } from "../payment/payment.ts"
+import { afterSignOut, stoppedByLogOut } from "./signOut.ts"
 
 const DELETE_FAILED = { code: "unknown", detail: "the delete failed" }
 const NOT_REACHED = { code: "wallet.notReady", detail: "no page" }
@@ -18,4 +19,28 @@ test("a page that could not be asked keeps the account signed in", () => {
     leaving: false,
     failure: NOT_REACHED,
   })
+})
+
+test("Log out waits for a payment the page still proves or sends, and names it", () => {
+  const send = { kind: "send", amount: "25", tag: "leo", since: 0 } as const
+  for (const step of ["preparing", "passkey", "proving", "sending"] as const) {
+    assert.deepEqual(stoppedByLogOut({ ...send, step }), { amount: "$25.00", tag: "leo" }, step)
+  }
+  assert.deepEqual(
+    stoppedByLogOut({ kind: "createPaylink", amount: "10.5", since: 0, step: "proving" }),
+    { amount: "$10.50" },
+  )
+})
+
+test("Log out goes ahead once the node has the payment, and for none", () => {
+  const send = { kind: "send", amount: "25", tag: "leo", since: 0 } as const
+  const after: EnginePayment[] = [
+    { ...send, step: "sent", txHash: "0x1" },
+    { ...send, step: "settled", txHash: "0x1", inBlock: false },
+    { ...send, step: "failed", during: "proving", failure: { code: "unknown" } },
+    // A paylink's claim runs on its own sheet, and pays into the account.
+    { kind: "claimPaylink", amount: "5", since: 0, step: "proving" },
+  ]
+  for (const payment of after) assert.equal(stoppedByLogOut(payment), undefined, payment.step)
+  assert.equal(stoppedByLogOut(undefined), undefined)
 })

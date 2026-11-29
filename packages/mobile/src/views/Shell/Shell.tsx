@@ -34,6 +34,7 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import type { PaymentAbout } from "../../logic/payment/payment"
 import type { Reports } from "../../logic/report/report"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -87,9 +88,10 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
-  /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
+  /** The payment a log out would stop, which Log out names and waits for. */
+  logOutStops?: PaymentAbout
+  /** The last @tag used on the phone, whose avatar the menu's button shows on the way in. */
   remembered?: string
-  onForget(): void
   /** Present for a guest, who has no account: the account button logs in. */
   onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
@@ -131,8 +133,8 @@ export function Shell({
   signingOut,
   signOutFailure,
   onSignOut,
+  logOutStops,
   remembered,
-  onForget,
   onLogIn,
   onLeaveDemo,
   menu,
@@ -168,6 +170,12 @@ export function Shell({
     if (account?.registering) {
       Alert.alert(copy.logOutHeld.title, copy.logOutHeld.body(account.tag), [
         { text: copy.logOutHeld.ok, onPress: answered },
+      ])
+      return
+    }
+    if (logOutStops) {
+      Alert.alert(copy.logOutWait.title, copy.logOutWait.body(logOutStops), [
+        { text: copy.logOutWait.ok, onPress: answered },
       ])
       return
     }
@@ -284,8 +292,6 @@ export function Shell({
           failure={signOutFailure}
           reports={engine.reports}
           onSignOut={confirmSignOut}
-          remembered={remembered}
-          onForget={onForget}
           onLeaveDemo={onLeaveDemo}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
           onClose={() => !signingOut && onMenu(false)}
@@ -409,8 +415,8 @@ function useAndroidKeyboardOverlap() {
 }
 
 /**
- * The menu, dropped from its button: Settings, forget the remembered account, and log out. The demo
- * offers to leave it in place of both.
+ * The menu, dropped from its button: Settings and Log out. Log out keeps the account on the log-in
+ * sheet, which removes it. The demo offers to leave it in place of Log out.
  */
 function Menu({
   onSettings,
@@ -418,8 +424,6 @@ function Menu({
   failure,
   reports,
   onSignOut,
-  remembered,
-  onForget,
   onLeaveDemo,
   onClose,
 }: {
@@ -428,8 +432,6 @@ function Menu({
   failure?: EngineFailure
   reports: Reports
   onSignOut(): void
-  remembered?: string
-  onForget(): void
   onLeaveDemo?(): void
   onClose(): void
 }) {
@@ -460,14 +462,6 @@ function Menu({
           <MenuItem icon="logout" label={copy.leaveDemo} onPress={onLeaveDemo} />
         ) : (
           <>
-            {remembered && (
-              <MenuItem
-                icon="user-unfollow"
-                label={copy.forget(remembered)}
-                disabled={signingOut}
-                onPress={onForget}
-              />
-            )}
             <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
             {failure && (
               <FailureMessage failure={failure} reports={reports} style={styles.menuFailure} />

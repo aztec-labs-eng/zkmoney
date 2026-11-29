@@ -1,5 +1,10 @@
 import type { ReactNode } from "react"
-import { Pressable, View } from "react-native"
+import {
+  Pressable,
+  View,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+} from "react-native"
 import { Announced } from "./Announced"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
@@ -22,6 +27,9 @@ export interface ListRowProps {
   onPress?(): void
   accessibilityLabel?: string
   accessibilityHint?: string
+  /** What VoiceOver and TalkBack offer beside a tap, such as the Remove a swipe shows. */
+  accessibilityActions?: readonly AccessibilityActionInfo[]
+  onAccessibilityAction?(event: AccessibilityActionEvent): void
   /** In place of the title and subtitle. */
   children?: ReactNode
 }
@@ -37,6 +45,8 @@ export function ListRow({
   onPress,
   accessibilityLabel,
   accessibilityHint,
+  accessibilityActions,
+  onAccessibilityAction,
   children,
 }: ListRowProps) {
   const styles = useStyles()
@@ -84,6 +94,8 @@ export function ListRow({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       onPress={onPress}
       style={({ pressed }) => [style, pressed && pressable.pressed]}
     >

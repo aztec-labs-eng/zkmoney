@@ -1,4 +1,6 @@
 import type { EngineFailure, EngineReply } from "@obsidion/mobile-engine/protocol"
+import { shownAmount } from "../pay/pay.ts"
+import type { EnginePayment, PaymentAbout } from "../payment/payment.ts"
 
 /** Where a sign-out stands. */
 export interface SignOut {
@@ -20,4 +22,16 @@ export function afterSignOut(reply: EngineReply<"signOut">): SignOut {
   // The app's own answer for a page it could not reach. The page never gives this code here.
   if (reply.failure.code === "wallet.notReady") return { leaving: false, failure: reply.failure }
   return { leaving: true, dataStayed: reply.failure }
+}
+
+/**
+ * The payment a log out would stop, which Log out names and waits for: a send or a paylink the page
+ * still prepares, proves or sends. Once the node has it, it goes on without the app. A payment the
+ * person queued behind it waits on its own sheet, which the menu can't reach.
+ */
+export function stoppedByLogOut(payment: EnginePayment | undefined): PaymentAbout | undefined {
+  if (!payment || payment.kind === "claimPaylink") return undefined
+  if (payment.step === "sent" || payment.step === "settled" || payment.step === "failed")
+    return undefined
+  return { amount: shownAmount(payment.amount), ...(payment.tag && { tag: payment.tag }) }
 }

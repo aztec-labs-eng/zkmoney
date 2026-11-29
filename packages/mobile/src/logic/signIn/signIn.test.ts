@@ -1,7 +1,16 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { WalletState } from "../engineClient/engineClient.ts"
-import { afterSignIn, asked, asking, IDLE, keptDue, rememberedTag, settle } from "./signIn.ts"
+import type { WalletAccount, WalletState } from "../engineClient/engineClient.ts"
+import {
+  afterSignIn,
+  asked,
+  asking,
+  IDLE,
+  keptDue,
+  registeredTag,
+  rememberedTag,
+  settle,
+} from "./signIn.ts"
 
 const REFUSED = { code: "account.unlockFailed", refusal: { name: "NoWallet", message: "No." } }
 
@@ -36,21 +45,46 @@ test("a reply moves only the sign-in it answers, not one a cancel or a later ask
   })
 })
 
-test("the app answers the ask for a @tag with the remembered one only for the remembered account's passkey", () => {
-  const remembered = { tag: "anothertest", credentialId: "cred" }
+test("the app answers the ask for a @tag with a remembered one only for that account's passkey", () => {
+  const remembered = [
+    { tag: "anothertest", credentialId: "cred" },
+    { tag: "leo", credentialId: "leo-cred" },
+  ]
   const asks = { step: "needsTag", since: 7 } as const
   assert.equal(rememberedTag(asks, asking(7, "cred"), remembered), "anothertest")
+  assert.equal(rememberedTag(asks, asking(7, "leo-cred"), remembered), "leo")
   // Any passkey of the domain may be another account's.
   assert.equal(rememberedTag(asks, asking(7), remembered), undefined)
   assert.equal(rememberedTag(asks, asking(7, "other"), remembered), undefined)
-  assert.equal(rememberedTag(asks, asking(7, "cred"), undefined), undefined)
+  assert.equal(rememberedTag(asks, asking(7, "cred"), []), undefined)
   // The page refused it, so the person types the tag.
   assert.equal(
     rememberedTag({ ...asks, wrongTag: "anothertest" }, asking(7, "cred"), remembered),
     undefined,
   )
-  assert.equal(rememberedTag({ step: "opening", since: 7 }, asking(7, "cred"), remembered), undefined)
+  assert.equal(
+    rememberedTag({ step: "opening", since: 7 }, asking(7, "cred"), remembered),
+    undefined,
+  )
   assert.equal(rememberedTag(asks, IDLE, remembered), undefined)
+})
+
+test("the phone hears a new account's @tag registered once the page says so and has read its balance", () => {
+  const balance = { total: "0" } as unknown as NonNullable<WalletAccount["balance"]>
+  const maya = { address: "0x1", tag: "maya", balance } satisfies WalletAccount
+  const remembered = [
+    { tag: "maya", credentialId: "maya-cred", registering: true },
+    { tag: "leo", credentialId: "leo-cred" },
+  ] as const
+  assert.equal(registeredTag(maya, remembered), "maya")
+  // The page still registers it, or hasn't read it yet: it stays the only account offered.
+  assert.equal(registeredTag({ ...maya, registering: true }, remembered), undefined)
+  assert.equal(registeredTag({ address: "0x1", tag: "maya" }, remembered), undefined)
+  // Nothing to tell: the phone already lists it, or doesn't remember it, or nothing is open.
+  assert.equal(registeredTag({ ...maya, tag: "leo" }, remembered), undefined)
+  assert.equal(registeredTag({ ...maya, tag: "sam" }, remembered), undefined)
+  assert.equal(registeredTag({ address: "0x1", balance }, remembered), undefined)
+  assert.equal(registeredTag(undefined, remembered), undefined)
 })
 
 test("a sign-in counts as asked from the ask until an account opens or none was asked", () => {

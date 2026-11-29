@@ -20,11 +20,12 @@ import {
   asking,
   IDLE,
   keptDue,
+  registeredTag,
   rememberedTag,
   settle,
   type KeptTurn,
 } from "../../logic/signIn/signIn"
-import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
+import { afterSignOut, SIGNED_IN, stoppedByLogOut } from "../../logic/signOut/signOut"
 import { afterSignUp, OFFERED, reach, trying, type SignUp } from "../../logic/signUp/signUp"
 import {
   back,
@@ -110,6 +111,8 @@ export function Root({
   const claiming = useSyncExternalStore(links.subscribe, links.get)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
+  /** The last account used: the launch asks its passkey, and the phone may keep its Face ID copy. */
+  const last = remembered[0]
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
   const [notHosted, setNotHosted] = useState<string>()
@@ -167,14 +170,14 @@ export function Root({
   // Nothing signs in before the page names its network, so the ask, and any sheet that offers a
   // sign-in, waits for the page's first state.
   const askingSoon =
-    mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
+    mayAskEarly && !!last && !state?.account && (!state || route?.kind === "prompt")
   const autoTag = rememberedTag(state?.signIn, signIn, remembered)
   // The phone may open the remembered account by itself, so no sheet offers a passkey before then.
-  const keptSoon = keptTurn === "opening" || (keptTurn === "due" && !!remembered)
+  const keptSoon = keptTurn === "opening" || (keptTurn === "due" && !!last)
   const method = engine.unlockMethod()
   const page = walletFirst(
     wayIn(state, signIn, Date.now()),
-    remembered?.tag,
+    remembered,
     askingSoon || keptSoon || !state || !!autoTag,
     missed && method && { kind: missed, method: method.kind },
     guest,
@@ -243,7 +246,7 @@ export function Root({
         return
       case "fallback":
         askedEarly.current = true
-        if (remembered) void onSignIn(remembered.credentialId)
+        if (last) void onSignIn(last.credentialId)
         return
       case "cancelled":
       case "invalidated":
@@ -288,9 +291,15 @@ export function Root({
   })
 
   useEffect(() => {
-    if (!askingSoon || !state || !remembered || askedEarly.current || keptTurn !== "over") return
+    if (!askingSoon || !state || !last || askedEarly.current || keptTurn !== "over") return
     askedEarly.current = true
-    void onSignIn(remembered.credentialId)
+    void onSignIn(last.credentialId)
+  })
+
+  // A new account's @tag has registered, so the way in lists it with the others from now on.
+  useEffect(() => {
+    const tag = registeredTag(state?.account, remembered)
+    if (tag) engine.rememberRegistered(tag)
   })
 
   useEffect(() => {
@@ -311,6 +320,25 @@ export function Root({
     setSignIn(IDLE)
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))
+  }
+
+  /** A remembered account, chosen on the log-in sheet: Face ID for the one the phone kept, else its passkey. */
+  const onOpenAccount = (tag: string) => {
+    const chosen = remembered.find((one) => one.tag === tag)
+    if (!chosen) return
+    if (chosen === last && missed === "cancelled" && engine.keepsAccount()) void onReopen()
+    else void onSignIn(chosen.credentialId)
+  }
+
+  /**
+   * Removes a remembered account from the phone. The last account used may still have its data and
+   * its Face ID copy on the phone, so the page's sign-out deletes them, as Log out does.
+   */
+  const onRemoveAccount = (tag: string) => {
+    const chosen = remembered.find((one) => one.tag === tag)
+    if (!chosen) return
+    engine.forgetRemembered(chosen.credentialId)
+    if (chosen === last) void onSignOut()
   }
 
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
@@ -415,9 +443,9 @@ export function Root({
       <ClaimSheet
         engine={engine}
         request={claiming}
-        remembered={remembered?.tag}
+        remembered={last?.tag}
         signingIn={!!state?.signIn}
-        onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onLogIn={() => void onSignIn(last?.credentialId)}
         onClose={() => links.close(claiming.id)}
       />
     ) : paying ? (
@@ -485,10 +513,11 @@ export function Root({
         reports={engine.reports}
         route={route?.kind}
         dataStayed={signOut.dataStayed}
-        onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onLogIn={() => void onSignIn(last?.credentialId)}
         onUnlock={() => void onReopen()}
         onAnotherPasskey={() => void onSignIn()}
-        onForget={() => engine.forgetRemembered()}
+        onOpen={onOpenAccount}
+        onRemove={onRemoveAccount}
         onCreate={() => setSignUp(OFFERED)}
         onGuest={() => setGuest(true)}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -535,12 +564,9 @@ export function Root({
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
-        remembered={remembered?.tag}
+        logOutStops={stoppedByLogOut(payment)}
+        remembered={last?.tag}
         onLogIn={page.guest ? () => setGuest(false) : undefined}
-        onForget={() => {
-          engine.forgetRemembered()
-          setMenu(false)
-        }}
         onLeaveDemo={engine.demo ? demo.leave : undefined}
         menu={menu}
         onMenu={setMenu}

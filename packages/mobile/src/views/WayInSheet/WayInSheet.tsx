@@ -23,7 +23,8 @@ import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { SignInRoute } from "../../logic/passkey/passkey"
 import type { Reports } from "../../logic/report/report"
-import type { WalletSheet } from "../../logic/walletFirst/walletFirst"
+import type { KeptMissed, WalletSheet } from "../../logic/walletFirst/walletFirst"
+import { AccountRow } from "../AccountRow/AccountRow"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -43,8 +44,10 @@ interface Props {
   onUnlock(): void
   /** Logs in with any passkey of the domain, another device's included. */
   onAnotherPasskey(): void
-  /** Forgets the remembered account, so the phone greets nobody. */
-  onForget(): void
+  /** Opens a remembered account: with Face ID for the one the phone kept, else with its passkey. */
+  onOpen(tag: string): void
+  /** Removes a remembered account from the phone, once the person said yes. */
+  onRemove(tag: string): void
   /** Opens the sign-up. */
   onCreate(): void
   /** Closes the first-run sheet to a guest's Wallet. */
@@ -101,9 +104,9 @@ function TagForm({
 }
 
 /**
- * The app's own sheet over Wallet, for a way in that waits on the person: the remembered account's
- * Welcome back, a passkey that opens no wallet, the @tag a passkey doesn't carry, and a first run's
- * log in and sign-up.
+ * The app's own sheet over Wallet, for a way in that waits on the person: the accounts the phone
+ * remembers, a new account's Welcome back, a passkey that opens no wallet, the @tag a passkey
+ * doesn't carry, and a first run's log in and sign-up.
  */
 export function WayInSheet({
   sheet,
@@ -113,7 +116,8 @@ export function WayInSheet({
   onLogIn,
   onUnlock,
   onAnotherPasskey,
-  onForget,
+  onOpen,
+  onRemove,
   onCreate,
   onGuest,
   onConfirmTag,
@@ -121,20 +125,25 @@ export function WayInSheet({
   onDemo,
 }: Props) {
   const held = useRef(false)
+  /** The account whose Remove a swipe shows. */
+  const [swiped, setSwiped] = useState<string>()
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
-  const notYou = (tag: string) =>
-    Alert.alert(fill(copy.notYou.title, { tag }), fill(copy.notYou.body, { tag }), [
+  const remove = (tag: string) =>
+    Alert.alert(fill(copy.remove.title, { tag }), fill(copy.remove.body, { tag }), [
+      { text: copy.remove.cancel, style: "cancel", onPress: () => setSwiped(undefined) },
       {
-        text: copy.create,
+        text: copy.remove.confirm,
+        style: "destructive",
         onPress: () => {
-          onForget()
-          onCreate()
+          setSwiped(undefined)
+          onRemove(tag)
         },
       },
-      { text: fill(copy.notYou.forget, { tag }), style: "destructive", onPress: onForget },
-      { text: copy.notYou.cancel, style: "cancel" },
     ])
+  /** A line under the title once Face ID or a fingerprint didn't open the account the phone kept. */
+  const unlockLine = (unlock: KeptMissed) =>
+    unlock.kind === "cancelled" ? copy.unlockLine[unlock.method] : copy.relearnLine[unlock.method]
   const links = (...buttons: ReactNode[]) => <View style={styles.links}>{buttons}</View>
   let head: ReactNode
   let actions: ReactNode
@@ -143,6 +152,46 @@ export function WayInSheet({
   let legal = false
   let close: (() => void) | undefined
   switch (sheet.kind) {
+    case "accounts": {
+      const { tags, unlock } = sheet
+      head = (
+        <SheetHead
+          title={copy.accounts.title}
+          subtitle={unlock ? unlockLine(unlock) : copy.accounts.line}
+        />
+      )
+      actions = (
+        <>
+          <View>
+            {tags.map((tag, at) => (
+              <AccountRow
+                key={tag}
+                tag={tag}
+                subtitle={
+                  at === 0 && unlock?.kind === "cancelled"
+                    ? copy.accounts.unlock[unlock.method]
+                    : copy.accounts.passkey
+                }
+                open={swiped === tag}
+                onOpen={() => {
+                  setSwiped(undefined)
+                  if (!off) onOpen(tag)
+                }}
+                onSwipe={(open) => setSwiped(open ? tag : undefined)}
+                onRemove={() => remove(tag)}
+              />
+            ))}
+          </View>
+          {links(
+            <TextButton key="another" label={copy.accounts.another} onPress={onAnotherPasskey} />,
+            <TextButton key="create" label={copy.create} onPress={onCreate} />,
+          )}
+        </>
+      )
+      failure = sheet.failure
+      closed = sheet.closed
+      break
+    }
     case "welcomeBack": {
       const { tag, unlock } = sheet
       const again = unlock?.kind === "cancelled"
@@ -150,13 +199,7 @@ export function WayInSheet({
         <SheetHead
           mark={<Avatar name={tag} size={size.sheetAvatar} />}
           title={fill(copy.welcomeBack, { tag })}
-          subtitle={
-            !unlock
-              ? copy.logInLine
-              : again
-                ? copy.unlockLine[unlock.method]
-                : copy.relearnLine[unlock.method]
-          }
+          subtitle={!unlock ? copy.logInLine : unlockLine(unlock)}
         />
       )
       actions = (
@@ -170,7 +213,6 @@ export function WayInSheet({
           />
           {links(
             <TextButton key="another" label={copy.anotherPasskey} onPress={onAnotherPasskey} />,
-            <TextButton key="not" label={fill(copy.notYou.label, { tag })} onPress={() => notYou(tag)} />,
           )}
         </>
       )
