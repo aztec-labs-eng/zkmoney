@@ -28,7 +28,8 @@ export function readDemoScan(
     const [page, rest = ""] = typed.slice(sample.length).split("/")
     const [name = "", fragment] = rest.split("#")
     const tag = demoTag(name)
-    if (page === "paylink") return { kind: "paylink", fragment: "sample" }
+    // The demo holds no paylink to claim.
+    if (page === "paylink") return { kind: "error", reason: "unsupported" }
     if (page === "request") return { kind: "request", fragment: "sample" }
     if (page === "connect") return { kind: "connect", packet: "sample" }
     if (page !== "pay" || !tag) return { kind: "error", reason: "badPay" }

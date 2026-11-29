@@ -28,6 +28,7 @@ import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
+import type { ClaimAccount } from "./linkClaim"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
@@ -192,6 +193,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
     }
     const book = accountContacts(session)
+    const claim: ClaimAccount = { session, deps: { rollupAddress: wallet.networkId, session } }
     const payments = openPayments({
       account,
       token: main,
@@ -250,6 +252,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         }),
       balance: session.accountSync.balance,
       refresh: session.accountSync.refresh,
+      claim,
       queued: await openQueued(session.db),
       close: session.close,
     }

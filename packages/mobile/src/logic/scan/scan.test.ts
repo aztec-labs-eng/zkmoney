@@ -28,12 +28,15 @@ test("a saved contact opens their page, and one the book holds no @tag for is no
   })
 })
 
-test("paylinks, requests and connect codes are not in the app yet", () => {
+test("a paylink opens its claim sheet on the page's id", () => {
+  assert.deepEqual(afterScan(read({ kind: "paylink", id: "l1" }), []), {
+    kind: "paylink",
+    id: "l1",
+  })
+})
+
+test("requests and connect codes are not in the app yet", () => {
   const cases: [ScanReading, ScanNext][] = [
-    [
-      { kind: "paylink", fragment: "f" },
-      { kind: "missing", feature: "paylink" },
-    ],
     [
       { kind: "request", fragment: "f" },
       { kind: "missing", feature: "request" },

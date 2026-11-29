@@ -287,6 +287,10 @@ export function createDemoEngineClient(
       return null
     },
     readScan: async ({ text }) => readDemoScan(text, account(), account().contacts.all),
+    // App Review walks the demo alone: a link the phone opens the app with opens nothing in it.
+    openLink: async () => ({ kind: "unknown" }),
+    closeLink: async () => null,
+    claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
     async savePrefs(changes) {
       set({
         ...state,

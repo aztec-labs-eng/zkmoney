@@ -7,11 +7,16 @@ import WalletEngine from "./modules/wallet-engine"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
+import { createLinks } from "./src/logic/links/links"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
+
+// The paylink the claim sheet shows, by the page's id. A link the phone opened the app with comes in
+// through `links.claim`, as a scanned one does (src/logic/links/links.ts).
+const links = createLinks((id) => void engine.request("closeLink", { id }))
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
@@ -41,6 +46,7 @@ function App() {
         // Each switch starts Root afresh, on the demo or on the wallet page.
         key={demo ? "demo" : "wallet"}
         engine={demo?.engine ?? engine}
+        links={links}
         appearance={demo?.appearance ?? appearance}
         app={app}
         testPasskey={testPasskey}
