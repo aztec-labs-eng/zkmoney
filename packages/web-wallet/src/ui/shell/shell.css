@@ -63,7 +63,6 @@
     .ww-invite__unlock,
     .ww-invite-modal-badge,
     .ww-share-modal__badge,
-    .ww-brand-claim-btn,
     .ww-noncontacts-entry__count,
     .ww-noncontacts__action--primary,
     .ww-deposit__connect-icon,
@@ -2778,9 +2777,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-invite__content--visitor .ww-paylink-summary {
   padding: var(--space-24);
 }
-.ww-invite__content--landing.ww-invite__content--visitor .ww-paylink-summary__pill {
-  margin-top: calc(-1 * var(--space-8));
-}
 
 @media (max-width: 640px) {
   .ww-invite__topbar {
@@ -3010,24 +3006,6 @@ dialog.ww-modal-overlay[data-closing] {
 }
 .ww-shell .ww-claim-modal__alt:disabled {
   opacity: 0.4;
-}
-.ww-claim-modal__brand-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-shell .ww-brand-claim-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 16px;
-  border-radius: 9999px;
-  background: var(--gradient-brand);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 600;
 }
 /* Claim sheet: the beats before the notification row takes over. */
 .ww-claim-proving {
@@ -7037,32 +7015,6 @@ details[open] .ww-withdraw__warning-chevron {
 
 /* ── Paylink external-wallet claim (visitor + signed-in) ────────────────────── */
 
-.ww-invite__content--landing .ww-paylink-summary__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: max-content;
-  align-self: center;
-  margin-top: -12px;
-  padding: 4px 8px;
-  border-radius: 20px;
-  border: 1px solid rgba(var(--ink-rgb), 0.05);
-  background: rgba(var(--ink-rgb), 0.03);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-.ww-paylink-summary__pill::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent-green, #56e79d);
-}
-.ww-paylink-summary__pill b {
-  color: var(--ink);
-  font-weight: 500;
-}
 .ww-claim-l1__caption {
   margin: 0;
   color: var(--text-secondary);

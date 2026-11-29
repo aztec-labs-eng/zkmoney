@@ -12,6 +12,7 @@ import {
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -25,7 +26,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
-import { failureCode, useAnalytics } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import {
   amountError,
   decimalInput,

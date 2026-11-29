@@ -263,6 +263,20 @@ describe("POST /error-reports with a Sentry DSN", () => {
     })
   })
 
+  it.each([
+    ["0.0.1+202611271002", "0.0.1+202611271002"],
+    ["0.0.1+29409840", "0.0.1+29409840"],
+    ["0.0.1+abc", undefined],
+  ])("sends the app build %s as the release %s", async (version, release) => {
+    const res = await post(
+      { title: "t", message: "m", platform: "ios", app_version: version },
+      "/sentry",
+    )
+    expect(res.status).toBe(204)
+    const event = JSON.parse(String(sentry.mock.calls[0]![1]!.body).split("\n")[2]!)
+    expect(event.release).toBe(release)
+  })
+
   // Each value fits the request, and each could name a user.
   it.each([
     [
