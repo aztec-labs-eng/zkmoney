@@ -1,8 +1,5 @@
 {
-  "test/paylink/email/failures.sandbox.test.ts": 328,
-  "test/paylink/email/l1-claim.sandbox.test.ts": 239,
   "test/token/token.sandbox.test.ts": 182,
-  "test/paylink/email/happy-path-zk.sandbox.test.ts": 168,
   "test/paylink/direct/l1-claim.sandbox.test.ts": 166,
   "test/paylink/direct/happy-path.sandbox.test.ts": 150,
   "test/alpha_account/alpha_account.sandbox.test.ts": 114,

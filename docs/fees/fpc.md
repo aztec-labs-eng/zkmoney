@@ -15,11 +15,9 @@ reserved for development and sandbox use.
 | L1 onboarding paymaster | Ethereum L1; account-service                      | A gated ERC-4337 `PackedUserOperation`; production uses Pimlico's verifying paymaster and bundler                                                                        | Gasless L1 account onboarding and allowed account updates; not an Aztec FPC                   |
 | SponsorFPC              | Aztec L2; simulator and explicit development mode | No credential, quota, call policy, or fee ceiling in the contract                                                                                                        | Development and sandbox only; never a production sponsorship policy                           |
 
-`oidc-jwk-cron` uses the password-gated PasswordFPC to pay for OidcKeyRegistry updates, and on
-testnet+ PasswordFPC also pays for the contract deploy itself — bootstrapped ahead of the deploy
-graph so the deploy admin, a governance key, never holds fee juice. PasswordFPC is otherwise outside
-the scope of this document. See the
-[JWK cron fee setup](../../packages/backend/oidc-jwk-cron/jwk-cron.ts#L113) and
+On testnet+ the password-gated PasswordFPC pays for the contract deploy itself — bootstrapped ahead
+of the deploy graph so the deploy admin, a governance key, never holds fee juice. PasswordFPC is
+otherwise outside the scope of this document. See the
 [PasswordFPC contract](../../packages/contracts/contracts/fee_paying/password_fpc/src/main.nr).
 
 These files show how each mechanism is used:
