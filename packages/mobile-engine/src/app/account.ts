@@ -119,8 +119,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
-  /** What names an account on Ethereum, for this rollup alone. */
-  const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
+  /** What names an account on Ethereum, for this rollup alone, and what this phone already holds. */
+  const signInChain = async (
+    tuple: OxideEnvTuple,
+    held: readonly string[],
+  ): Promise<SignInChain> => {
     const { rollupVersion } = ctx
     const bindings = await readClaimFpcIdentityCatalog(wallet, contracts)
     return {
@@ -137,6 +140,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         })),
       },
       ensDomain: required(tuple, "ensDomain"),
+      held,
     }
   }
 
@@ -300,14 +304,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
-      const found = await signIn(await signInChain(tuple), assertion)
-      const held = await wallet.pxe.getRegisteredAccounts()
+      const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
+        other.address.toString(),
+      )
+      const found = await signIn(await signInChain(tuple, held), assertion)
       return {
-        stale: await holdsOtherAccount(
-          held.map((other) => other.address.toString()),
-          found,
-          deriveAddress,
-        ),
+        stale: await holdsOtherAccount(held, found, deriveAddress),
         ...(found.tag && { tag: found.tag }),
         name: found.name,
         open: (tag) => open(tuple, found, tag, assertion.credentialId),

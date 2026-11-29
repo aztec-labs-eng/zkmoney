@@ -32,6 +32,7 @@ import { createPaymentStage } from "../src/app/paymentStage"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { openQueued } from "../src/app/queued"
 import { serve, type PageEntry } from "../src/app/serve"
+import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
 import { pageUsage } from "../src/platform/usage"
 import type { BridgedSession } from "../src/app/bridged"
@@ -48,6 +49,7 @@ import type {
   PaymentRun,
   RecordsView,
 } from "../src/protocol"
+import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
 
@@ -779,6 +781,103 @@ describe("engine kept account", () => {
     expect(await page.request("signOut")).toMatchObject({ ok: false })
     expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
     expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("engine sign-in of a new account whose @tag still registers", () => {
+  /** The app's keeper. `refuse` is a phone that keeps no key: no Face ID set up, or Face ID refused. */
+  const keeping = (refuse = false) => {
+    const asked: unknown[] = []
+    const keeper: AccountKeeper = {
+      keep: async (account) => {
+        asked.push(["keep", account])
+        if (refuse) throw new Error("no Face ID is set up")
+      },
+      forget: async () => void asked.push("forget"),
+    }
+    return { keeper, asked }
+  }
+
+  /**
+   * A phone whose page holds the account a sign-up made, or holds nothing, on an Ethereum that
+   * names no account yet: the app's own sign-in runs over it.
+   */
+  const phone = async (holds = true) => {
+    const key = passkey({ handle: handleNaming(DRAWN) })
+    const made = await accountOf(key)
+    const held = holds ? [made.l2Address] : []
+    const boot =
+      (over: Partial<BootedWallet> = {}) =>
+      () =>
+        Promise.resolve(
+          booted({
+            find: async (assertion) => {
+              const found = await signIn(chain(undefined, held), assertion)
+              return {
+                stale: false,
+                ...(found.tag && { tag: found.tag }),
+                name: found.name,
+                open: async (tag) =>
+                  account({
+                    address: found.address,
+                    tag,
+                    kept: { ...KEPT, address: found.address, tag },
+                  }),
+              }
+            },
+            ...over,
+          }),
+        )
+    return { boot, made, signIn: JSON.stringify(key.assert()) }
+  }
+  const opened = (address: string) => ({ ok: true, value: { address, tag: DRAWN } })
+
+  it("opens it with the passkey on a launch that has no Face ID copy", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper } = keeping(true)
+    const page = (open = running(boot(), undefined, NONE_SET, false, keeper))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(page.states.at(-1)?.account).toMatchObject({ address: made.l2Address, tag: DRAWN })
+  })
+
+  it("opens it with the passkey once a new face or finger cost the copy, and keeps a new one", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper, asked } = keeping()
+    // The record the phone still hands over no longer opens: the page refuses and forgets it.
+    const refused = () =>
+      Promise.reject(
+        new WalletError("account.unlockFailed", "the kept key derives another account"),
+      )
+    const page = (open = running(boot({ reopen: refused }), undefined, NONE_SET, false, keeper))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toMatchObject({
+      ok: false,
+      failure: { code: "account.unlockFailed" },
+    })
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(asked).toEqual(["forget", ["keep", { ...KEPT, address: made.l2Address, tag: DRAWN }]])
+  })
+
+  it("opens it with the passkey at each relaunch of a phone without biometrics", async () => {
+    const { boot, made, signIn } = await phone()
+    for (let launch = 0; launch < 2; launch++) {
+      const { keeper } = keeping(true)
+      const page = (open = running(boot(), undefined, NONE_SET, false, keeper))
+      await page.settled()
+      expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+      page.stop()
+      page.engine.close()
+    }
+    open = undefined
+  })
+
+  it("refuses the passkey of a new account this phone doesn't hold", async () => {
+    const { boot, signIn } = await phone(false)
+    const page = (open = running(boot()))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toMatchObject({ ok: false })
+    expect(page.states.at(-1)?.account).toBeUndefined()
   })
 })
 

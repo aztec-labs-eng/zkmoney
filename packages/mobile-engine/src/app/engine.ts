@@ -65,7 +65,7 @@ export interface OpenedAccount extends Payments {
   tag?: string
   /** Main's balance as the Session's scan last read it, from this launch or an earlier one. */
   balance: ReadonlyStore<EngineBalance | undefined>
-  /** The account's @tag is still registering: a sign-in can't find the account until it has. */
+  /** The account's @tag is still registering: until it has, only a phone that holds the account's data finds it. */
   registering: ReadonlyStore<boolean>
   /**
    * Reads the balance again and wakes the link sweep; settles once the read lands, or at once while
