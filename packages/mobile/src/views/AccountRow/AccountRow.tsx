@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { Animated, PanResponder, Pressable, StyleSheet, View } from "react-native"
+import { Animated, PanResponder, Pressable, View } from "react-native"
 import {
   Avatar,
   ListRow,
@@ -35,7 +35,7 @@ interface Props {
 
 /**
  * An account the phone remembers, on the log-in sheet: a tap opens it, and a swipe to the left
- * shows Remove behind it. VoiceOver and TalkBack offer Remove as the row's action.
+ * slides Remove in at its end. VoiceOver and TalkBack offer Remove as the row's action.
  */
 export function AccountRow({ tag, subtitle, open, onOpen, onSwipe, onRemove }: Props) {
   const styles = useStyles()
@@ -80,36 +80,38 @@ export function AccountRow({ tag, subtitle, open, onOpen, onSwipe, onRemove }: P
     }),
   ).current
   const name = fill(copy.tag, { tag })
+  // Remove slides in from the row's end over its chevron, so the row keeps showing whose it is.
+  const slide = Animated.add(x, REMOVE_WIDTH)
   return (
-    <View style={styles.frame}>
-      <Pressable
-        style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
-        accessibilityElementsHidden={!open}
-        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-        accessibilityRole="button"
-        accessibilityLabel={`${copy.remove} ${name}`}
-        onPress={onRemove}
-      >
-        <Text variant="label" tone="white">
-          {copy.remove}
-        </Text>
-      </Pressable>
-      <Animated.View style={[styles.row, { transform: [{ translateX: x }] }]} {...pan.panHandlers}>
-        <ListRow
-          size="large"
-          leading={<Avatar name={tag} />}
-          title={name}
-          subtitle={subtitle}
-          onPress={() => {
-            if (Date.now() - swipedAt.current < SWIPE_TAP_MS) return
-            if (open) onSwipe(false)
-            else onOpen()
-          }}
-          accessibilityActions={[{ name: "remove", label: copy.remove }]}
-          onAccessibilityAction={({ nativeEvent }) => {
-            if (nativeEvent.actionName === "remove") onRemove()
-          }}
-        />
+    <View style={styles.frame} {...pan.panHandlers}>
+      <ListRow
+        size="large"
+        leading={<Avatar name={tag} />}
+        title={name}
+        subtitle={subtitle}
+        onPress={() => {
+          if (Date.now() - swipedAt.current < SWIPE_TAP_MS) return
+          if (open) onSwipe(false)
+          else onOpen()
+        }}
+        accessibilityActions={[{ name: "remove", label: copy.remove }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === "remove") onRemove()
+        }}
+      />
+      <Animated.View style={[styles.slot, { transform: [{ translateX: slide }] }]}>
+        <Pressable
+          style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+          accessibilityElementsHidden={!open}
+          importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+          accessibilityRole="button"
+          accessibilityLabel={`${copy.remove} ${name}`}
+          onPress={onRemove}
+        >
+          <Text variant="label" tone="white">
+            {copy.remove}
+          </Text>
+        </Pressable>
       </Animated.View>
     </View>
   )
@@ -117,10 +119,9 @@ export function AccountRow({ tag, subtitle, open, onOpen, onSwipe, onRemove }: P
 
 const useStyles = themedStyles(({ color }) => ({
   frame: { borderRadius: radius[12], overflow: "hidden" },
+  slot: { position: "absolute", top: 0, right: 0, bottom: 0, width: REMOVE_WIDTH },
   remove: {
-    ...StyleSheet.absoluteFill,
-    left: undefined,
-    width: REMOVE_WIDTH,
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: space[8],
@@ -128,5 +129,4 @@ const useStyles = themedStyles(({ color }) => ({
     backgroundColor: color.bad,
   },
   pressed: { opacity: opacity.pressed },
-  row: { backgroundColor: color.sheet },
 }))
