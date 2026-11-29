@@ -65,6 +65,8 @@ export interface OpenedAccount extends Payments {
   tag?: string
   /** Main's balance as the Session's scan last read it, from this launch or an earlier one. */
   balance: ReadonlyStore<EngineBalance | undefined>
+  /** The account's @tag is still registering: a sign-in can't find the account until it has. */
+  registering: ReadonlyStore<boolean>
   /**
    * Reads the balance again and wakes the link sweep; settles once the read lands, or at once while
    * the page is hidden, when the scan reads it once the page shows.
@@ -268,6 +270,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const balance = memoryStore<EngineBalance | undefined>(undefined)
   /** The open account's queued payment that a restart dropped, as `balance` follows its own. */
   const dropped = memoryStore<QueuedPayment | undefined>(undefined)
+  /** The open account's @tag is still registering, as `balance` follows its own. */
+  const registering = memoryStore(false)
   /** When this page began: an Operation begun before it is an earlier page's. */
   const pageStart = deps.now()
   /** The links the app handed the page, which hold a paylink's fragment for the page's life. */
@@ -283,8 +287,19 @@ export function createEngine(deps: EngineDeps): Engine {
   })
 
   const state = derived(
-    [wallet, opened, openedAt, signingIn, signingUp, balance, dropped, deps.lifecycle.busy, prefs],
-    (booted, held, at, entering, joining, figure, lost, busy, set): EngineState => ({
+    [
+      wallet,
+      opened,
+      openedAt,
+      signingIn,
+      signingUp,
+      balance,
+      dropped,
+      registering,
+      deps.lifecycle.busy,
+      prefs,
+    ],
+    (booted, held, at, entering, joining, figure, lost, owes, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -306,6 +321,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(at !== undefined && { openedAt: at }),
           ...(figure && { balance: figure }),
           ...(lost && { dropped: lost }),
+          ...(owes && { registering: true as const }),
         },
       }),
       ...(busy && { busy }),
@@ -428,6 +444,7 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopEndings = () => {}
   let stopBalance = () => {}
   let stopDropped = () => {}
+  let stopRegistering = () => {}
   /**
    * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
    * turned that off. A phone with neither set up keeps none, and the account stays open either way.
@@ -448,6 +465,8 @@ export function createEngine(deps: EngineDeps): Engine {
     stopBalance = held.balance.subscribe(() => balance.set(held.balance.get()))
     dropped.set(held.queued.dropped.get())
     stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
+    registering.set(held.registering.get())
+    stopRegistering = held.registering.subscribe(() => registering.set(held.registering.get()))
     opened.set(held)
     stopEndings = followEndings(held)
     await keepFor(held)
@@ -702,6 +721,7 @@ export function createEngine(deps: EngineDeps): Engine {
       stopEndings()
       stopBalance()
       stopDropped()
+      stopRegistering()
       opened.get()?.close()
       joined.held?.close()
       wallet.close()

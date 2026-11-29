@@ -1,4 +1,4 @@
-import { Linking, StyleSheet, View } from "react-native"
+import { Alert, Linking, StyleSheet, View } from "react-native"
 import {
   Avatar,
   backgrounds,
@@ -36,6 +36,7 @@ export function SettingsScreen({
   unlock,
   unlockOn,
   onUnlock,
+  unlockHeld,
   network,
   app,
   pageBuild,
@@ -57,6 +58,8 @@ export function SettingsScreen({
   /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
   unlockOn: boolean
   onUnlock(on: boolean): void
+  /** The account's @tag is still registering, so the switch stays on: the phone needs it to open the wallet. */
+  unlockHeld: boolean
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -107,7 +110,12 @@ export function SettingsScreen({
                     kind: "switch",
                     label: copy.unlock[unlock.kind],
                     on: unlock.ready && unlockOn,
-                    onChange: onUnlock,
+                    onChange: (on: boolean) =>
+                      !on && unlockHeld
+                        ? Alert.alert(copy.unlockHeld.title, copy.unlockHeld.body(tag), [
+                            { text: copy.unlockHeld.ok },
+                          ])
+                        : onUnlock(on),
                     disabled: !unlock.ready,
                   } as const,
                 ]

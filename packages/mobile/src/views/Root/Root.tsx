@@ -639,6 +639,7 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  unlockHeld={!!state?.account?.registering}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}

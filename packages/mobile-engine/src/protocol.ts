@@ -49,7 +49,8 @@ export type * from "./protocol/stores"
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
- * Version 9 adds the sign-up, which an app built before it never asks for.
+ * Version 9 adds the sign-up, which an app built before it never asks for, and the account's
+ * `registering`.
  */
 export type ProtocolVersion = 9
 
@@ -75,6 +76,11 @@ export interface EngineAccount extends SignedInAccount {
   openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
+  /**
+   * The account's @tag is still registering, which its first deposit does. Until it registers, the
+   * passkey can't log back in to the account on a phone without its data. Absent once it has.
+   */
+  registering?: true
   /**
    * A payment the person queued behind the last one, which a restart of the page or the app dropped
    * before it went. Absent once the app asks for a payment.
