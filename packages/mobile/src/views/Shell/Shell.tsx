@@ -165,6 +165,12 @@ export function Shell({
     const answered = () => {
       asking.current = false
     }
+    if (account?.registering) {
+      Alert.alert(copy.logOutHeld.title, copy.logOutHeld.body(account.tag), [
+        { text: copy.logOutHeld.ok, onPress: answered },
+      ])
+      return
+    }
     Alert.alert(copy.logOutConfirm.title, undefined, [
       { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
       {
