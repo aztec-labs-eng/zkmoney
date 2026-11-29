@@ -1,25 +1,31 @@
-import type { EngineDeposit } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineDeposit } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 
+/** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
+const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
+
 /**
- * The account has had no money yet: a $0 balance and no activity, both read in full. A new account's
- * @tag registers with its first deposit, so until then Receive is Add money, and Wallet says to start
- * there.
+ * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
+ * but deposits still on their way. A new account's @tag registers with its first deposit, so until
+ * that deposit lands Receive waits for it, and Wallet follows it. With nothing listed, the $0 must be
+ * read in full too; a deposit on its way keeps the balance's read open until it lands.
  */
 export function unfunded(account: WalletAccount | undefined) {
   const { balance, activity } = account ?? {}
-  return (
-    !!balance?.complete &&
-    BigInt(balance.atomic) === 0n &&
-    !!activity?.complete &&
-    activity.items.length === 0
-  )
+  if (!balance || BigInt(balance.atomic) !== 0n || !activity?.complete) return false
+  return activity.items.length ? activity.items.every(onTheWay) : balance.complete
 }
 
-/** The account has money, or has moved some: a balance above $0, or anything in its activity. */
+/**
+ * The account has money, or has moved some: a balance above $0, or anything in its activity but a
+ * deposit still on its way.
+ */
 export function funded(account: WalletAccount | undefined) {
   const { balance, activity } = account ?? {}
-  return (!!balance && BigInt(balance.atomic) > 0n) || !!activity?.items.length
+  return (
+    (!!balance && BigInt(balance.atomic) > 0n) ||
+    !!activity?.items.some((item) => !onTheWay(item))
+  )
 }
 
 /**

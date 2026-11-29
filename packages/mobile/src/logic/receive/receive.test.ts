@@ -10,29 +10,44 @@ import {
   unfunded,
 } from "./receive.ts"
 
+const transfer = { kind: "transfer", pending: false }
+const arriving = { kind: "deposit", pending: true }
+const landed = { kind: "deposit", pending: false }
+
+const account = (atomic: string, items: object[], complete = true, balanceComplete = complete) =>
+  ({
+    balance: { atomic, complete: balanceComplete },
+    activity: { items, complete },
+  }) as unknown as WalletAccount
+
 test("an account is unfunded while its balance is $0 and it has no activity, both read in full", () => {
-  const account = (atomic: string, items: number, complete = true) =>
-    ({
-      balance: { atomic, complete },
-      activity: { items: Array.from({ length: items }), complete },
-    }) as unknown as WalletAccount
-  assert.equal(unfunded(account("0", 0)), true)
-  assert.equal(unfunded(account("1", 0)), false)
-  assert.equal(unfunded(account("0", 1)), false)
-  assert.equal(unfunded(account("0", 0, false)), false)
+  assert.equal(unfunded(account("0", [])), true)
+  assert.equal(unfunded(account("1", [])), false)
+  assert.equal(unfunded(account("0", [transfer])), false)
+  assert.equal(unfunded(account("0", [], false)), false)
+  assert.equal(unfunded(account("0", [], true, false)), false)
   assert.equal(unfunded(undefined), false)
 })
 
+test("an account stays unfunded while its first deposit is on its way, until it lands", () => {
+  assert.equal(unfunded(account("0", [arriving])), true)
+  assert.equal(unfunded(account("0", [arriving], true, false)), true)
+  assert.equal(unfunded(account("0", [arriving], false)), false)
+  assert.equal(unfunded(account("0", [arriving, transfer])), false)
+  assert.equal(unfunded(account("0", [landed])), false)
+})
+
 test("an account is funded once it holds money or has moved some", () => {
-  const account = (atomic: string, items: number) =>
-    ({
-      balance: { atomic, complete: false },
-      activity: { items: Array.from({ length: items }), complete: false },
-    }) as unknown as WalletAccount
-  assert.equal(funded(account("1", 0)), true)
-  assert.equal(funded(account("0", 1)), true)
-  assert.equal(funded(account("0", 0)), false)
+  assert.equal(funded(account("1", [], false)), true)
+  assert.equal(funded(account("0", [transfer], false)), true)
+  assert.equal(funded(account("0", [landed], false)), true)
+  assert.equal(funded(account("0", [], false)), false)
   assert.equal(funded(undefined), false)
+})
+
+test("a deposit on its way is no money yet", () => {
+  assert.equal(funded(account("0", [arriving])), false)
+  assert.equal(funded(account("1", [arriving])), true)
 })
 
 test("follows a deposit on its way until the balance holds it, and none still waiting", () => {
