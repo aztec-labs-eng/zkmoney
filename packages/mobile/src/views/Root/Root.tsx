@@ -45,7 +45,6 @@ import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
-import { FirstDepositSheet } from "../FirstDepositSheet/FirstDepositSheet"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
@@ -126,11 +125,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [menu, setMenu] = useState(false)
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
-  /**
-   * Receive's sheet: who the funds come from, then Add money's token. Before the first money, why
-   * Receive waits for it.
-   */
-  const [receiving, setReceiving] = useState<"whom" | "first" | "addFunds">()
+  /** Receive's sheet: who the funds come from, then Add money's token. */
+  const [receiving, setReceiving] = useState<"whom" | "addFunds">()
   /**
    * The @tag of the account Wallet last showed with no money: once its first money arrives, Wallet
    * says the @tag is theirs, until dismissed.
@@ -172,11 +168,11 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     guest,
   )
   /**
-   * Receive: who the money comes from. A guest signs up first, and an account with no money yet hears
-   * why it waits, since its @tag takes payments only once the first deposit registers it.
+   * Receive: who the money comes from. A guest signs up first, and an account with no money yet adds
+   * its own, since its @tag takes payments only once the first deposit registers it.
    */
   const onReceive = () =>
-    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "first" : "whom")
+    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -406,12 +402,6 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         setReceiving(undefined)
         openRequest()
       }}
-      onClose={() => setReceiving(undefined)}
-    />
-  ) : tag && receiving === "first" ? (
-    <FirstDepositSheet
-      tag={tag}
-      onAddMoney={() => setReceiving("addFunds")}
       onClose={() => setReceiving(undefined)}
     />
   ) : account && receiving === "addFunds" ? (
