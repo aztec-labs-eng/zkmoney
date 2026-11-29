@@ -60,7 +60,7 @@ The public root `package.json` is generated from the private root manifest by `p
 
 ## Workflow rule: bootstrap a fresh worktree with `pnpm bootstrap`
 
-A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` requires Oxide's pinned refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). Do not copy artifacts from a sibling worktree; they may come from other sources.
+A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The web deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` requires Oxide's pinned refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). The Oxide periphery workflows do not: they install the deployer's scope and run `pnpm build:l1-deployer`. Do not copy artifacts from a sibling worktree; they may come from other sources.
 
 ## Workflow rule: run the narrow tests first and the full suite once
 
@@ -191,10 +191,9 @@ packages/
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipes (Dockerfile.service, Dockerfile.oxide-periphery, images.json)
-    account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
+    account-service/  — NameClaim and SignedTerms signer: name claims on Oxide's Registry, the registration fee and minimum deposit
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     l1-observer/      — Oxide periphery L1 observer: a scheduled Lambda that publishes protocol metrics
-    oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     oxide-relayer/    — Oxide periphery relayer: submits broadcast L1 operations, funds FPCs and submits early epoch proofs
     resolver-service/ — Oxide periphery SIPA resolver: the CCIP-read gateway, which proves each resolution with @obsidion/resolver-proof
     zkmoney-api/      — Receives analytics events and user-submitted error reports
@@ -208,7 +207,6 @@ packages/
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests.
-  web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins

@@ -30,8 +30,6 @@ if [[ -f "$ENV_FILE" ]]; then
   done < "$ENV_FILE"
 fi
 
-# VITE_ACCOUNT_SERVICE_URL is optional: empty keeps the wallet's relative /svc/account
-# default, which the local server proxies (config/default.json).
 REQUIRED_KEYS=(VITE_NETWORK VITE_NODE_URL VITE_L1_RPC_URL VITE_CONFIG_PROFILE_URL
   VITE_CONFIG_EXPECTED_PROFILE_ID VITE_PASSKEY_ENVIRONMENT DESKTOP_PAGE_HOSTNAME)
 for key in "${REQUIRED_KEYS[@]}"; do
@@ -106,7 +104,7 @@ fi
 # shell env so the vite build reads exactly what the deploy workflow would.
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION VITE_DESKTOP_BUILD)
 # Optional keys, baked only when set — mirrors deploy-new-version.yml's optional block.
-for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID \
+for optional in VITE_ZKMONEY_API_URL \
                 VITE_NODE_API_KEY VITE_V5_ARCHIVE_NODE_URL VITE_V5_ARCHIVE_NODE_API_KEY VITE_PASSKEY_RP_ID \
                 VITE_PREDICATE_VERIFICATION_HASH VITE_PREDICATE_CHAIN VITE_PREDICATE_DISABLED; do
   [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")

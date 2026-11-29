@@ -40,6 +40,9 @@ env:
   AWS_REGION: eu-west-2
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+  # What `pnpm build:l1-deployer` needs installed: the deployer, and @obsidion/l1-contracts alone for the
+  # libraries its forge project compiles against.
+  DEPLOYER_INSTALL_ARGS: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
   DEPLOYER: packages/tooling/l1-deployer
   RELAYER_ID: ${{ inputs.relayer_id }}
   UNIT_ID: ${{ inputs.relayer_id }}
@@ -83,7 +86,7 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
         with:
-          install: "false"
+          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
@@ -94,7 +97,7 @@ jobs:
           terraform_wrapper: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the deployer and the contracts it reads
-        run: pnpm bootstrap build:l1-deployer
+        run: pnpm build:l1-deployer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail

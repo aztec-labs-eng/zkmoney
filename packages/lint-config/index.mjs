@@ -259,7 +259,7 @@ const isPresentational = (context) => {
   if (/(^|[\\/])ui[\\/]/.test(file)) return true
   return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file)
 }
-const TIMERS = /^(setInterval|setTimeout)$/
+const TIMERS = /^(setInterval|setTimeout|withTimeout|deadline)$/
 const POLLS = /^(every|after|wait)$/
 // Names a binding or field takes when it holds an error.
 const ERROR_NAME = /^(e|err|error|cause|exception)$/
@@ -565,8 +565,8 @@ const local = {
                 if (readsError(context, node)) context.report({ node, messageId: "message" })
               },
             },
-    },    // Each timer or pace poll a view, a hook's file or presentational code starts, and with
-    // `everywhere`, each one any file starts.
+    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
+    // hook's file or presentational code starts, and with `everywhere`, each one any file starts.
     "timer-in-view": {
       meta: {
         type: "problem",

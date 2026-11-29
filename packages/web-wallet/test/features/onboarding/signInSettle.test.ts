@@ -16,15 +16,14 @@ import {
   walletPath,
   type SignInKind,
 } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
-import type { FailureCode } from "../../../src/lib/analytics"
+import type { FailureCode } from "@obsidion/wallet-features/failureCode"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { testAnalytics } from "../../support/analytics"
-import { testDemo } from "../../support/demo"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics(), testDemo()),
+  ...browserHost(currentSession(), testAnalytics()),
   authErrors: browserAuthErrors,
 }
 
