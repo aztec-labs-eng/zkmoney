@@ -42,6 +42,7 @@ const glyphs = {
   "reply-slash": icons["reply-slash"],
   "double-check": icons["double-check"],
   "pencil": icons.pencil,
+  "chat-bubble": icons["chat-bubble"],
   "trash": icons.trash,
   "user-follow": icons["user-follow"],
   "user-unfollow": icons["user-unfollow"],

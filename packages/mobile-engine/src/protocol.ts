@@ -14,6 +14,7 @@ import type {
 import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
+import type { LinkRequests } from "./protocol/links"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
@@ -28,6 +29,7 @@ export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
+export type * from "./protocol/links"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
@@ -45,9 +47,11 @@ export type * from "./protocol/stores"
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
- * the `deposits` Store. Version 8 adds the sign-up, which an app built before it never asks for.
+ * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
+ * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
+ * Version 9 adds the sign-up, which an app built before it never asks for.
  */
-export type ProtocolVersion = 8
+export type ProtocolVersion = 9
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -115,6 +119,7 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     DepositRequests,
+    LinkRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalSt
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { asksConsent } from "../../logic/consent/consent"
+import type { Links } from "../../logic/links/links"
+import type { OpenedLinks } from "../../logic/links/opened"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -36,11 +38,13 @@ import { walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirs
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
+import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
+import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
@@ -58,6 +62,10 @@ import { WayInSheet } from "../WayInSheet/WayInSheet"
 
 interface Props {
   engine: EngineClient
+  /** The paylink whose claim sheet shows, over whatever shows. */
+  links: Links
+  /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
+  openedLinks: OpenedLinks
   /** The look Settings picked. */
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
@@ -88,11 +96,22 @@ function useTick(on: boolean) {
  * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
  * the wallet boots, and the app's own sheet shows only when the way in waits on the person.
  */
-export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
+export function Root({
+  engine,
+  links,
+  openedLinks,
+  appearance,
+  app,
+  testPasskey,
+  demo,
+  askEarly,
+}: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const claiming = useSyncExternalStore(links.subscribe, links.get)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
+  const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
@@ -349,6 +368,21 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     return () => handler.remove()
   })
 
+  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner
+  // and the menu.
+  useEffect(() => {
+    if (!link && !claiming) return
+    setScanning(false)
+    setMenu(false)
+  }, [link, claiming])
+
+  // A pay link opens Send on its @tag, as a scanned one does, once an account is signed in.
+  useEffect(() => {
+    if (link?.kind !== "send" || screen.name !== "home") return
+    openSend(link.tag)
+    openedLinks.done()
+  })
+
   if (screen.name === "outdated") {
     const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
     return <BootScreen notHosted={protocols} />
@@ -375,83 +409,100 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           },
         }
       : undefined
-  const sheet = paying ? (
-    <PaySheet
-      engine={engine}
-      to={paying.to}
-      account={state?.account ?? paying.account}
-      signedOut={!state?.account}
-      hidden={hidden}
-      paused={paused}
-      onClose={closePay}
-      onWallet={payOnWallet}
-    />
-  ) : opened ? (
-    <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
-  ) : account && receiving === "whom" ? (
-    <ReceiveSheet
-      onYourself={() => setReceiving("addFunds")}
-      onSomeoneElse={() => {
-        setReceiving(undefined)
-        openRequest()
-      }}
-      onClose={() => setReceiving(undefined)}
-    />
-  ) : account && receiving === "addFunds" ? (
-    <AddFundsSheet
-      engine={engine}
-      ready={ready}
-      onPick={(token) => {
-        setReceiving(undefined)
-        setReady(undefined)
-        setDepositToken(token)
-        open("deposit")
-      }}
-      onBack={
-        unfunded(state?.account)
-          ? undefined
-          : () => {
-              setReady(undefined)
-              setReceiving("whom")
-            }
-      }
-      onClose={() => {
-        setReady(undefined)
-        setReceiving(undefined)
-      }}
-    />
-  ) : !account && signUp ? (
-    <SignUpSheet
-      signUp={signUp}
-      reports={engine.reports}
-      canAsk={route?.kind === "prompt"}
-      onContinue={() => void onSignUp()}
-      onClose={signUp.busy ? undefined : () => setSignUp(undefined)}
-    />
-  ) : !account && page.sheet ? (
-    <WayInSheet
-      sheet={page.sheet}
-      reports={engine.reports}
-      route={route?.kind}
-      dataStayed={signOut.dataStayed}
-      onLogIn={() => void onSignIn(remembered?.credentialId)}
-      onUnlock={() => void onReopen()}
-      onAnotherPasskey={() => void onSignIn()}
-      onForget={() => engine.forgetRemembered()}
-      onCreate={() => setSignUp(OFFERED)}
-      onGuest={() => setGuest(true)}
-      onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
-      onCancelTag={() => {
-        // The sheet stays up and turns into the way in's once the page drops the sign-in.
-        setSignIn(IDLE)
-        void engine.request("signInAction", { action: "cancel" })
-      }}
-      onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
-    />
-  ) : (
-    !consentAnswered &&
-    asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
-  )
+  // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
+  const sheet =
+    claiming && state?.signIn?.step !== "needsTag" ? (
+      <ClaimSheet
+        engine={engine}
+        request={claiming}
+        remembered={remembered?.tag}
+        signingIn={!!state?.signIn}
+        onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onClose={() => links.close(claiming.id)}
+      />
+    ) : paying ? (
+      <PaySheet
+        engine={engine}
+        to={paying.to}
+        account={state?.account ?? paying.account}
+        signedOut={!state?.account}
+        hidden={hidden}
+        paused={paused}
+        onClose={closePay}
+        onWallet={payOnWallet}
+      />
+    ) : link?.kind === "missing" ? (
+      <LinkSheet
+        feature={link.feature}
+        onOpenInBrowser={openedLinks.openInBrowser}
+        onClose={openedLinks.done}
+      />
+    ) : opened ? (
+      <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+    ) : account && receiving === "whom" ? (
+      <ReceiveSheet
+        onYourself={() => setReceiving("addFunds")}
+        onSomeoneElse={() => {
+          setReceiving(undefined)
+          openRequest()
+        }}
+        onClose={() => setReceiving(undefined)}
+      />
+    ) : account && receiving === "addFunds" ? (
+      <AddFundsSheet
+        engine={engine}
+        ready={ready}
+        onPick={(token) => {
+          setReceiving(undefined)
+          setReady(undefined)
+          setDepositToken(token)
+          open("deposit")
+        }}
+        onBack={
+          unfunded(state?.account)
+            ? undefined
+            : () => {
+                setReady(undefined)
+                setReceiving("whom")
+              }
+        }
+        onClose={() => {
+          setReady(undefined)
+          setReceiving(undefined)
+        }}
+      />
+    ) : !account && signUp ? (
+      <SignUpSheet
+        signUp={signUp}
+        reports={engine.reports}
+        canAsk={route?.kind === "prompt"}
+        onContinue={() => void onSignUp()}
+        onClose={signUp.busy ? undefined : () => setSignUp(undefined)}
+      />
+    ) : !account && page.sheet ? (
+      <WayInSheet
+        sheet={page.sheet}
+        reports={engine.reports}
+        route={route?.kind}
+        dataStayed={signOut.dataStayed}
+        onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onUnlock={() => void onReopen()}
+        onAnotherPasskey={() => void onSignIn()}
+        onForget={() => engine.forgetRemembered()}
+        onCreate={() => setSignUp(OFFERED)}
+        onGuest={() => setGuest(true)}
+        onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
+        onCancelTag={() => {
+          // The sheet stays up and turns into the way in's once the page drops the sign-in.
+          setSignIn(IDLE)
+          void engine.request("signInAction", { action: "cancel" })
+        }}
+        onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
+      />
+    ) : (
+      !consentAnswered &&
+      asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
+    )
   return (
     <>
       <Shell
@@ -549,6 +600,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
               )}
               {holds === "send" && account && (
                 <SendScreen
+                  key={sendQuery}
                   engine={engine}
                   account={account}
                   onBack={() => open("wallet")}
@@ -617,6 +669,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           onContact={({ tag, address }) => {
             setScanning(false)
             setPerson({ tag, address })
+          }}
+          onPaylink={(id) => {
+            setScanning(false)
+            links.claim({ id })
           }}
         />
       )}
