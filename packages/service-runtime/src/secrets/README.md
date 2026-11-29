@@ -10,7 +10,7 @@ AWS SSM Parameter Store integration for the backend. Per-key SecureString parame
 
 - `<env>` is the deployment **tier**, one of `dev`, `staging`, `prod`. The tier is orthogonal to the
   L2 network the services point at.
-- `<service>` is a slug like `oidc-jwk-cron` or `account-service`.
+- `<service>` is a slug like `account-service` or `zkmoney-api`.
 - `<KEY>` is the env-var name (e.g. `ADMIN_SECRET_KEY`).
 
 Each parameter is a `SecureString`; its `Value` is the env-var value verbatim (NOT a JSON blob). A value used by more than one consumer is mirrored into each consumer's namespace by `iac/scripts/seed-secrets.sh`; the loader never crosses that boundary.
@@ -21,7 +21,6 @@ Each parameter is a `SecureString`; its `Value` is the env-var value verbatim (N
 | ------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/obsidion/<env>/common/`             | deploy-time tooling only   | `L1_RPC_URL`, `AZTEC_NODE_URL`; runtime IAM access remains temporarily authorized for the image-first rollout but the new loader does not read it                                                                                                                                                                                                                                                                                                           |
 | `/obsidion/<env>/deploy/`             | `scripts/deploy.ts` (CI)   | `ADMIN_SECRET_KEY`, `FPC_PASSWORD`, optional `AZTEC_NODE_API_KEY`, `L1_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `CLAIM_FPC_PASSWORD` _(the ClaimFPC pubkey is not seeded — it resolves from the `services/account-service/domain-owner-key-arn` fact via `GetPublicKey`)_                                                                                                                                                                                               |
-| `/obsidion/<env>/oidc-jwk-cron/`      | `oidc-jwk-cron`            | `ADMIN_SECRET_KEY`, `FPC_PASSWORD`, optional `AZTEC_NODE_API_KEY` — consumer-scoped mirrors of the deploy-time sources                                                                                                                                                                                                                                                                                                                                   |
 | `/obsidion/<env>/account-service/`    | `account-service/app.ts`   | optional `AZTEC_NODE_API_KEY`, `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_PIMLICO_API_KEY`, `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`, `OXIDE_ACCOUNT_L1_RPC_URL`, `ACCOUNT_RATE_LIMIT_PEPPER`, `DATABASE_URL` (rds-bootstrap) _(the `OXIDE_ACCOUNT_REGISTRY`/`FACTORY`/`CHAIN_ID` params may still exist in SSM but are unread — the profile + oxide manifest supply those values; the domainOwner key is a KMS arn in staging/prod — §4.7 custody; raw `_\_PRIVATE_KEY`s, incl. the self-mode paymaster-signer/bundler keys, are dev/IS_TEST_MODE only; the pepper keys rate-limit counters AND the identity-column HMACs — rotating it resets limiter buckets and orphans stored identity digests until the retention sweeps clear them)\* |
 
 ## Runtime usage (long-lived services)
@@ -29,8 +28,8 @@ Each parameter is a `SecureString`; its `Value` is the env-var value verbatim (N
 ```ts
 import { loadSecretsIntoEnv } from "@obsidion/service-runtime/secrets"
 
-await loadSecretsIntoEnv({ environment: "staging", service: "oidc-jwk-cron" })
-// process.env now has only the keys under /staging/oidc-jwk-cron/
+await loadSecretsIntoEnv({ environment: "staging", service: "account-service" })
+// process.env now has only the keys under /staging/account-service/
 ```
 
 Set `OBSIDION_SECRETS_SOURCE=aws` to fetch; default (`env` or unset) reads from `process.env` /

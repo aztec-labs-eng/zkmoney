@@ -13,9 +13,10 @@ deps() {
   fi
 }
 
+# Everything but the test suites and scripts, which `test` compiles.
 build() {
   deps
-  forge build --sizes
+  forge build --sizes --skip test --skip script
 }
 
 # The build-local resolver verifier, from the resolver circuit's vk. The deployed verifier is the committed

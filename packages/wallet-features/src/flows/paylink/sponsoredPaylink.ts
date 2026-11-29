@@ -2,7 +2,8 @@ import { WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
- * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
+ * Web glue for ClaimFPC-sponsored direct paylinks, and for the refund of an email-locked link an
+ * older build made.
  * The sponsored create/claim/view orchestration lives in the
  * shared `PaylinkService`; this module only supplies
  * the web-specific inputs: the ClaimFPC sponsor context (via
@@ -15,7 +16,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import type { Network, PaylinkL1Proof } from "@obsidion/sdk"
+import type { Network } from "@obsidion/sdk"
 import {
   type AddressScreener,
   allowanceCovers,
@@ -113,7 +114,6 @@ import {
   PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
-  ZKJWT_VKEY_HASH,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -246,7 +246,6 @@ function service(deps: ReadyPaylinkDeps): PaylinkService {
     deps.account,
     deps.tokenService,
     deps.contractService,
-    undefined,
     deps.teeSigner,
   )
 }
@@ -626,7 +625,6 @@ function emitPaylinkStage(
 export type CreatedLink = PaymentLink & { txHash: string }
 
 export interface CreateLinkOptions {
-  email?: string
   expiryDays?: number
   memo?: string
   /** The creator's tag, which the link holder sees as who sent it. */
@@ -685,6 +683,7 @@ async function linkVoucher(
       { wallet: deps.wallet, contractService: deps.contractService, sponsor },
       params,
     )
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     uses = await withTimeout(read, timeoutMs)
   } catch (err) {
     throw new VoucherReadError(err)
@@ -704,6 +703,7 @@ export async function voucherAvailable(
   readAllowance = readClaimFpcAllowance,
 ): Promise<boolean> {
   try {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     return await withTimeout(
       (async () => {
         const deps = await readyPaylinkDeps(input)
@@ -726,7 +726,7 @@ export async function voucherAvailable(
   }
 }
 
-/** An email-locked link, or an email lock at creation, while the build's `emailLocked` is off. */
+/** An email-locked link: this wallet no longer opens or claims one. */
 export class EmailPaylinkUnsupportedError extends Error {
   constructor() {
     super("Email-locked payment links aren't supported in this wallet.")
@@ -735,10 +735,9 @@ export class EmailPaylinkUnsupportedError extends Error {
 }
 
 /**
- * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
- * set); resolves once the funding tx lands. `voucher` gifts the link one sponsored transaction
- * out of the creator's allowance (`voucherAvailable` says whether it can). An email lock is
- * refused, never dropped, while email-locked links are off.
+ * Create a ClaimFPC-sponsored direct paylink; resolves once the funding tx lands. `voucher` gifts
+ * the link one sponsored transaction out of the creator's allowance (`voucherAvailable` says
+ * whether it can).
  */
 export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -746,9 +745,6 @@ export function createSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
-  if (opts.email && !deps.session.page.platform.links.emailLocked) {
-    return Promise.reject(new EmailPaylinkUnsupportedError())
-  }
   const decimals = tokenDecimalsForNetwork(deps.session.page.config.network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
@@ -768,7 +764,7 @@ async function createSponsoredLinkFlow(
   opts: CreateLinkOptions = {},
 ): Promise<CreatedLink> {
   const deps = await readyPaylinkDeps(input)
-  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
+  const { expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
@@ -777,23 +773,6 @@ async function createSponsoredLinkFlow(
   // eslint-disable-next-line local/no-swallow -- ZKM-1671
   const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
   await redeemPendingDeposits(deps.session, deps)
-
-  let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
-  if (email) {
-    // The claim-side zkJWT proof is checked against this registry + vkey, bound
-    // into the escrow note at deposit.
-    const registryAddress = await deps.contractService.getContractAddress(
-      DEFAULT_CONTRACTS.oidcKeyRegistry,
-    )
-    if (!registryAddress) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
-        "Identity registry not available — email links can't be created on this network",
-      )
-    }
-    emailInit = { address: email, registryAddress, vkeyHash: Fr.fromString(ZKJWT_VKEY_HASH) }
-  }
-  const flavor: LinkFlavor = email ? "email" : "direct"
 
   const { network } = input.session.page.config
   const { links } = input.session.page.platform
@@ -837,9 +816,8 @@ async function createSponsoredLinkFlow(
     amountAtomic: amount,
     token,
     tokenAddress: token.address,
-    flavor,
+    flavor: "direct",
     obsidionAccountAddress: deps.account.getAddress().toString(),
-    ...(email !== undefined ? { to: email } : {}),
     ...(memo !== undefined ? { memo } : {}),
   }
   // The link record keeps the full link: refunds, migration and status reads decode it. Shares
@@ -865,7 +843,6 @@ async function createSponsoredLinkFlow(
         amount,
         token: deps.tokenService.tokenAddress,
         window: windows,
-        email: emailInit,
         memo,
         senderTag,
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
@@ -883,7 +860,7 @@ async function createSponsoredLinkFlow(
         // proof runs.
         onPrepared: async (prepared) => {
           link = {
-            ...linkShape(links, network, encodePaylinkInline(prepared), amount, flavor, email),
+            ...linkShape(links, network, encodePaylinkInline(prepared), amount, "direct"),
             memo,
           }
           await savePreparedLink(stores, draft, rowFields(prepared, link))
@@ -898,7 +875,7 @@ async function createSponsoredLinkFlow(
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
     link = {
-      ...linkShape(links, network, encodePaylinkInline(params), amount, flavor, email),
+      ...linkShape(links, network, encodePaylinkInline(params), amount, "direct"),
       memo,
     }
     await fundLink(stores, operationId, paylinkRowUrl(links, link.fragment))
@@ -907,20 +884,15 @@ async function createSponsoredLinkFlow(
   } finally {
     submission.stop()
   }
-  emitPaylinkStage("created", flavor, deps, params.secret, amount, decimals)
+  emitPaylinkStage("created", "direct", deps, params.secret, amount, decimals)
   return { ...link, txHash: params.txHash }
 }
 
-/**
- * Sponsored claim paying out to the active account. Email-flavored links additionally need
- * `zkProof` (a claimer-bound zkJWT proof — see `emailClaim.ts`); the claim enqueues a public
- * `assert_valid` view on the OidcKeyRegistry, so that contract is registered in the PXE first.
- */
+/** Sponsored claim of a direct link, paying out to the active account. */
 export async function claimSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
-  zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   // A claim that pays for a registration is the last step of a signup, signed with the passkey
@@ -940,6 +912,7 @@ export async function claimSponsoredLink(
       },
       (op) => {
         // From inside the gate: a background proof the claim waits out is not its preparation.
+        // eslint-disable-next-line local/timer-in-view -- ZKM-1942
         const prepare = deadline(
           CLAIM_PREPARE_TIMEOUT_MS,
           () =>
@@ -947,7 +920,7 @@ export async function claimSponsoredLink(
               cause: new TimeoutError(CLAIM_PREPARE_TIMEOUT_MS),
             }),
         )
-        return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, zkProof, opts).finally(
+        return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, opts).finally(
           prepare.clear,
         )
       },
@@ -975,7 +948,6 @@ async function claimSponsoredLinkFlow(
   fragment: string,
   prepare: ReturnType<typeof deadline>,
   onStage?: (stage: CreateStage) => void,
-  zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   onStage?.("building")
@@ -983,15 +955,9 @@ async function claimSponsoredLinkFlow(
   const stores = deps.session
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
-  const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
-  if (isEmail && !zkProof) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("This link is locked to an email — sign in first to prove ownership")
-  }
   // The operation's row is up already; the note read fills it in. The payload names the link, so
   // every failure after it, the voucher's refusal included, is the link's claim's.
   const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
-  const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
@@ -1002,13 +968,8 @@ async function claimSponsoredLinkFlow(
     params,
     note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
   )
-  const [{ sponsor, voucherRail }] = await prepare.within(
-    Promise.all([
-      claimRail(deps, params, Boolean(opts?.fundRegistration)),
-      isEmail
-        ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
-        : undefined,
-    ]),
+  const { sponsor, voucherRail } = await prepare.within(
+    claimRail(deps, params, Boolean(opts?.fundRegistration)),
   )
   onStage?.("proving")
   let txHash: string
@@ -1043,7 +1004,6 @@ async function claimSponsoredLinkFlow(
             await burn?.stamp(hash, w, tx)
           })
         },
-        ...(isEmail ? { zkProof } : {}),
         ...(voucherRail
           ? {
               voucher: {
@@ -1090,7 +1050,7 @@ async function claimSponsoredLinkFlow(
   } finally {
     submission.stop()
   }
-  emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
+  emitPaylinkStage("claimed", "direct", deps, params.secret, note?.amount, decimals)
   return txHash
 }
 
@@ -1291,6 +1251,7 @@ async function registrationPublish(
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS)
   } catch (err) {
     throw new RegistrationFundingError(
@@ -1362,6 +1323,7 @@ async function registrationPublish(
         release()
         if (!noted) throw err
         await noted
+        // eslint-disable-next-line local/timer-in-view -- ZKM-1942
         await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS).catch(
           // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           () => {},
@@ -1508,10 +1470,7 @@ export function claimLinkToL1(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
-  zkProof?: PaylinkL1Proof,
-  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: PlannedLeg,
-  /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
+  /** Paid to the first prover of the burn's checkpoint. */
   proverTip = 0n,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
@@ -1533,8 +1492,6 @@ export function claimLinkToL1(
         recipientAlias,
         receiveAsset,
         quote,
-        zkProof,
-        swap,
         proverTip,
         bridge,
       ),
@@ -1545,7 +1502,7 @@ export function claimLinkToL1(
  * The leg of a link claim, sized off the escrow note's `amount` (the link carries none). A swapped payout's recovery
  * commits to the session's recovery account.
  */
-export async function planLinkClaimSwap(
+async function planLinkClaimSwap(
   session: ChainSession & Pick<PaylinkSession, "auth" | "page">,
   fragment: string,
   amount: bigint,
@@ -1580,8 +1537,6 @@ async function claimLinkToL1Flow(
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
-  zkProof?: PaylinkL1Proof,
-  planned?: PlannedLeg,
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -1593,8 +1548,6 @@ async function claimLinkToL1Flow(
   const { wallet, account } = liveDeps
   const sourceContext = await historicTokenContext(chain, wallet, account, tuple)
   const deps = { ...liveDeps, ...sourceContext }
-  const flavor: LinkFlavor =
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   const svc = service(deps)
   // The burn spends the escrow note and the fee comes off it. A note that cannot clear the fee
   // would revert, or leave the recipient nothing — refuse up front. The whole note is the
@@ -1630,16 +1583,15 @@ async function claimLinkToL1Flow(
   const { swap, stablecoin } = splitLeg(
     bridgeLeg
       ? undefined
-      : planned ??
-          (await planLinkClaimSwap(
-            deps.session,
-            fragment,
-            amount,
-            recipient,
-            receiveAsset,
-            quote,
-            proverTip,
-          )),
+      : await planLinkClaimSwap(
+          deps.session,
+          fragment,
+          amount,
+          recipient,
+          receiveAsset,
+          quote,
+          proverTip,
+        ),
   )
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, escrow: bridgeLeg })
@@ -1655,7 +1607,7 @@ async function claimLinkToL1Flow(
   await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
     rollupAddress: deps.rollupAddress,
     secret: params.secret,
-    flavor,
+    flavor: "direct",
     amount,
     decimals,
   })
@@ -1690,7 +1642,7 @@ async function claimLinkToL1Flow(
         EthAddress.fromString(withdrawalRecipients(seeded).release),
         { proverTip, withdrawal },
         sponsor,
-        { operationId: op.operationId, zkProof, onTxHash },
+        { operationId: op.operationId, onTxHash },
       )
     },
     // The batch refuses to sign unless the burn spends the whole note.
@@ -1734,9 +1686,6 @@ async function claimLinkToL1Flow(
 }
 
 /**
- * Sponsored reclaim of an expired, unclaimed EMAIL link back to its creator. Web links deposit
- * with from_claimable = 0, so the only refund window is post-expiry (`refund_post_claim`);
- * the escrow consumes the creator's authwit and pays the note's bound sender.
  * Sponsored recovery of an unclaimed link by its creator: cancel inside the refund window, or
  * reclaim after expiry. Both flavors share the sender-authorized refund; the escrow consumes the
  * creator's authwit, pays the note's bound sender, and decides the branch from chain time.
@@ -1923,7 +1872,6 @@ function linkShape(
   fragment: string,
   amount: bigint | undefined,
   flavor: LinkFlavor,
-  email?: string,
   txHash?: string,
 ): PaymentLink {
   return {
@@ -1933,7 +1881,6 @@ function linkShape(
       amount === undefined ? undefined : formatUnits(amount, tokenDecimalsForNetwork(network)),
     status: "unclaimed",
     flavor,
-    email,
     txHash,
   }
 }
@@ -1944,15 +1891,14 @@ function linkShape(
  * escrow. Status starts unclaimed until `viewLink` reads the nullifier, or retired for a link made
  * on another rollup of this L1 chain.
  *
- * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
- * while email-locked links are off, before any signup, Google sign-in or transaction.
+ * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link, which this
+ * wallet no longer claims, is refused before any signup or transaction.
  */
 export function decodeLink(page: LinkPage, fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-  if (flavor === "email" && !page.platform.links.emailLocked)
-    throw new EmailPaylinkUnsupportedError()
+  if (flavor === "email") throw new EmailPaylinkUnsupportedError()
   const link = linkShape(page.platform.links, page.config.network, fragment, undefined, flavor)
   return isRetiredLink(params, page.config) ? { ...link, status: "retired" } : link
 }
@@ -2027,6 +1973,7 @@ async function verifiedSenderTag(
 ): Promise<string | undefined> {
   if (!tag || !from) return undefined
   try {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     const resolution = await withTimeout(
       page.chain.resolveTag(tag, { fresh: false, signIn: false }),
       SENDER_TAG_CHECK_TIMEOUT_MS,
@@ -2063,6 +2010,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
     // read cannot pin the screen's status check; without it the link shows as claimable now and
     // the contract still gates the claim.
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
     const { page } = deps.session
     const decimals = tokenDecimalsForNetwork(page.config.network)
@@ -2076,8 +2024,6 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       claimableUntil: resolved.note.claimableUntil,
       memo: resolved.memo,
       senderTag,
-      email: resolved.email,
-      commitment: resolved.commitment.toString(),
       txHash: resolved.txHash,
     }
   } catch (e) {

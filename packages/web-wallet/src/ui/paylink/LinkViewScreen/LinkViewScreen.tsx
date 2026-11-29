@@ -116,7 +116,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
       latest,
     ),
   )
-  const { link, unsupported, handoff, statusSettled, noteMissed } = useStore(flow.state)
+  const { link, unsupported, handoff } = useStore(flow.state)
   const chainNow = usePolledChainSeconds(session)
 
   if (handoff) {
@@ -131,8 +131,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
     return (
       <PaylinkVisitorScreen
         link={withExpiry(link, chainNow)}
-        statusSettled={statusSettled}
-        noteMissed={noteMissed}
+        linkPage={flow.state}
         onRetryStatus={flow.retryStatus}
       />
     )
