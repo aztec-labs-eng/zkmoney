@@ -109,8 +109,6 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person closes its sheet. */
   const [signUp, setSignUp] = useState<SignUp>()
-  /** The @tag of the account a sign-up opened, which Add money greets until it closes. */
-  const [ready, setReady] = useState<string>()
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
   const [tab, setTab] = useState<Tab>("wallet")
@@ -251,8 +249,9 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
 
   /**
    * Creates an account: the page draws its @tag, the phone saves a passkey for it, and the page
-   * opens the account and claims the tag. Add money opens on the new account, whose first deposit
-   * registers the tag. A try that failed goes on from where it stopped.
+   * opens the account and claims the tag. The new account opens on Wallet, whose setup card offers
+   * Add money for the first deposit, which registers the tag. A try that failed goes on from where it
+   * stopped.
    */
   const onSignUp = async () => {
     if (!signUp || signUp.busy) return
@@ -269,8 +268,6 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     }
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
-    setReady(reply.value.tag)
-    setReceiving("addFunds")
   }
 
   useEffect(() => {
@@ -420,25 +417,17 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   ) : account && receiving === "addFunds" ? (
     <AddFundsSheet
       engine={engine}
-      ready={ready}
       onPick={(token) => {
         setReceiving(undefined)
-        setReady(undefined)
         setDepositToken(token)
         open("deposit")
       }}
       onBack={
         unfunded(state?.account)
           ? undefined
-          : () => {
-              setReady(undefined)
-              setReceiving("whom")
-            }
+          : () => setReceiving("whom")
       }
-      onClose={() => {
-        setReady(undefined)
-        setReceiving(undefined)
-      }}
+      onClose={() => setReceiving(undefined)}
     />
   ) : !account && signUp ? (
     <SignUpSheet
