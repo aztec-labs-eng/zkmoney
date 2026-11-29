@@ -8,12 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
 vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-// Pin the API URL; keep failureCode real. Each page load pins its own report id.
-vi.mock("../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/analytics")>()),
-  analyticsUrl: "http://api.test",
-  appVersion: "test",
-}))
+vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "http://api.test"))
 // The DS button drags in liquid-glass optics that jsdom can't render; the test is about behavior.
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
@@ -73,7 +68,6 @@ describe("the device a report says it came from", () => {
     const { captureLanding } = await import("../../src/lib/trafficSource")
     const demo = createDemoMode()
     const analytics = createAnalytics(captureLanding(), demo)
-    vi.spyOn(analytics, "reportId").mockReturnValue("test-report-id")
     const { tracker: passkeyTelemetry, bindEnvironment } = analytics.passkeys
     bindEnvironment(() => earlier)
     const errors = await import("../../src/errors/errorModal")

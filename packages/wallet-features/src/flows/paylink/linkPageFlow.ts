@@ -7,7 +7,6 @@ import {
   bestEffort,
   memoryStore,
   stashClaimLink,
-  valueOf,
   type Page,
   type PageChainCore,
   type ReadonlyStore,
@@ -16,7 +15,7 @@ import {
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
 import copy from "../../paylink/LinkViewScreen/LinkViewScreen.copy"
-import { seededLink, watchLink, type StashLinkDeps, type StashPage } from "./linkStatus"
+import { seededLink, watchLink, type StashPage } from "./linkStatus"
 import { linkPageTransition, type LinkPageEvent, type LinkPageState } from "./linkPageTransition"
 import { EmailPaylinkUnsupportedError, emitLinkOpened, type LinkPage } from "./sponsoredPaylink"
 
@@ -45,8 +44,6 @@ export interface LinkPageDeps {
   fragment: string
   /** No account was entered in this browser when the page opened. */
   visitor: boolean
-  /** Reads the link's status; a test passes its own. */
-  watch?: typeof watchLink
 }
 
 export interface LinkPageFlow {
@@ -57,7 +54,7 @@ export interface LinkPageFlow {
 }
 
 export function openLinkPageFlow(
-  { session, fragment, visitor, watch = watchLink }: LinkPageDeps,
+  { session, fragment, visitor }: LinkPageDeps,
   latest: () => LinkPageInputs,
 ): LinkPageFlow {
   const decoded = ((): Pick<LinkPageState, "link" | "unsupported"> => {
@@ -76,27 +73,13 @@ export function openLinkPageFlow(
   const dispatch = (event: LinkPageEvent) => state.set(linkPageTransition(state.get(), event))
   const { page } = session
   let opened = false
-  let watched: StashLinkDeps | undefined
-  let stopWatch = () => {}
-  /**
-   * The status read's deps, once the network is known and the wallet and the contracts are built.
-   * It needs no passkey: the visitor page says when a link is claimed.
-   */
-  const statusDeps = (): StashLinkDeps | undefined => {
-    const wallet = valueOf(session.wallet)
-    const contractService = valueOf(session.contractService)
-    return page.networkId.get() && wallet && contractService
-      ? { session, wallet, contractService }
-      : undefined
-  }
+  let stopWatch: (() => void) | undefined
+  /** Reads the link's status. It needs no passkey: the visitor page says when a link is claimed. */
   const watchStatus = () => {
-    stopWatch()
-    stopWatch = () => {}
-    watched = statusDeps()
-    if (!watched) return
+    stopWatch?.()
     dispatch({ type: "watching" })
-    stopWatch = watch(
-      watched,
+    stopWatch = watchLink(
+      session,
       fragment,
       (link) => dispatch({ type: "read", link }),
       // A failed read keeps the decoded link but tells the user its status is unverified.
@@ -107,24 +90,21 @@ export function openLinkPageFlow(
       (noteRead) => dispatch({ type: "settled", noteRead }),
     )
   }
-  /**
-   * Reports the opening once the network is known, and starts or stops the reads as they become
-   * possible. A rebuilt wallet or contracts **Service** passes through pending, so the reads start
-   * over on the rebuilt one.
-   */
+  /** Reports the opening and starts the reads once the network is known. */
   const check = () => {
     const rollupAddress = page.networkId.get()
+    if (!rollupAddress) return
     // The claim funnel's top for the visitor page, once per page.
-    if (rollupAddress && !opened) {
+    if (!opened) {
       opened = true
       emitLinkOpened(page.platform.telemetry, rollupAddress, fragment)
     }
-    if (!statusDeps() !== !watched) watchStatus()
+    if (!stopWatch) watchStatus()
   }
   return {
     state: state.readonly,
     retryStatus() {
-      if (watched) watchStatus()
+      if (stopWatch) watchStatus()
     },
     start(signal) {
       const { handoff, link } = state.get()
@@ -139,16 +119,11 @@ export function openLinkPageFlow(
       void bestEffort("unknown", page.noirWasm())
       for (const contract of [DEFAULT_CONTRACTS.oxideToken, DEFAULT_CONTRACTS.claimFpc])
         void bestEffort("unknown", getHardcodedArtifact(contract))
-      const stops = [
-        page.networkId.subscribe(check),
-        session.wallet.subscribe(check),
-        session.contractService.subscribe(check),
-      ]
+      const stop = page.networkId.subscribe(check)
       signal.addEventListener("abort", () => {
-        stops.forEach((stop) => stop())
-        stopWatch()
-        stopWatch = () => {}
-        watched = undefined
+        stop()
+        stopWatch?.()
+        stopWatch = undefined
       })
       check()
     },

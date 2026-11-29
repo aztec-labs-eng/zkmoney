@@ -161,7 +161,6 @@ folder ui/paylink/PaylinkInfoModal.tsx no-css  # ZKM-1668
 folder ui/paylink/PaylinkInfoModal.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.tsx no-css  # ZKM-1668
-folder ui/paylink/googleAuth.tsx no-folder  # ZKM-1668
 folder ui/receive/PrintedCard/PrintedCard.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-folder  # ZKM-1668
@@ -328,7 +327,6 @@ outside profiling/interceptors.ts  # ZKM-1668
 outside profiling/types.ts  # ZKM-1668
 outside shims/node-eth-kzg.ts  # ZKM-1668
 outside shims/node-module.ts  # ZKM-1668
-outside upgradeFreeze.ts  # ZKM-1668
 outside walletBoot.tsx  # ZKM-1668
 platform platform/auth/WebAlphaAuthService.ts -> telemetry/backupSignIn.ts  # ZKM-1881
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
