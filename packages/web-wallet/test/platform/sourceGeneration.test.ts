@@ -1,19 +1,43 @@
 import { SOURCE_GENERATION_PROTOCOL } from "@obsidion/core/types"
+import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
+import {
+  checkedModule,
+  loadSourceGeneration,
+  openSourceGenerationSession,
+  sourceAccountKeys,
+  withSourceSigner,
+} from "../../src/platform/sourceGeneration"
 
-const h = vi.hoisted(() => ({
-  getSecretKey: vi.fn(async () => "0x01"),
-}))
-
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  WebAuthnAlphaAuthProvider: class {},
-}))
-
-const { WebAuthnAlphaAuthProvider } = await import("@obsidion/sdk")
-const { checkedModule, loadSourceGeneration, sourceAccountKeys, withSourceSigner } = await import(
-  "../../src/platform/sourceGeneration"
-)
+const ROOT = "a1".repeat(64)
+const BACKUP = "b2".repeat(64)
+const signerOf = (
+  key: string,
+  sign = async (challenge: Buffer) => `raw ${challenge.toString("hex")}`,
+) =>
+  Object.assign(Object.create(WebAuthnAlphaAuthProvider.prototype), {
+    getPubkeys: async () => [
+      Buffer.from(key.slice(0, 64), "hex"),
+      Buffer.from(key.slice(64), "hex"),
+    ],
+    signChallenge: sign,
+  })
+/** A session signing as `provider` over `record`, its account at `address`. */
+const sessionOn = (provider: unknown, address: string, record?: object) => ({
+  account: { getAddress: () => address, getAuthProvider: () => provider } as never,
+  auth: {
+    sessionKeys: async () => ({ secretKey: { toString: () => "0x01" }, authProvider: provider }),
+    accountRecord: async () => record,
+    providerFor: () => provider,
+  } as never,
+})
+const twoKey = (pubkey: string, isMskRoot: boolean) => ({
+  credentialId: `${pubkey.slice(0, 4)}-credential`,
+  l2Address: "0x0002",
+  pubkey,
+  isMskRoot,
+  passkeySet: [ROOT, BACKUP],
+})
 
 describe("loadSourceGeneration", () => {
   it("refuses a version this build ships no bundle for", async () => {
@@ -42,18 +66,64 @@ describe("checkedModule", () => {
   })
 })
 
+describe("openSourceGenerationSession", () => {
+  /** A page whose profile names one v5 node; each test takes its own, so no session carries over. */
+  const pageOn = (nodeUrl: string) =>
+    ({
+      config: { sourceRollups: [{ nodeUrl }] },
+      chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
+    } as never)
+  /** The v5 bundle as the build serves it; its PXE store admits one session per rollup at a time. */
+  const heldStoreBundle = () => {
+    let held = false
+    const open = vi.fn(async () => {
+      if (held) throw Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
+      held = true
+      return { address: "0xv5" }
+    })
+    return async () =>
+      ({ protocol: SOURCE_GENERATION_PROTOCOL, aztecVersion: "5.2.0", open } as never)
+  }
+
+  it("reads the old network through one session when a backup add moves the account", async () => {
+    const v5 = "https://v5-moved.rpc.example"
+    const page = pageOn(v5)
+    const bundle = heldStoreBundle()
+    const oneKey = sessionOn(signerOf(ROOT), "0x0001")
+    const rotated = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
+
+    const before = await openSourceGenerationSession(page, v5, oneKey.account, oneKey.auth, bundle)
+    const after = await openSourceGenerationSession(page, v5, rotated.account, rotated.auth, bundle)
+
+    expect(after).toBe(before)
+  })
+
+  it("reads the root's account under the backup passkey, which cannot sign there", async () => {
+    const v5 = "https://v5-backup.rpc.example"
+    const page = pageOn(v5)
+    const bundle = heldStoreBundle()
+    const root = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
+    const backup = sessionOn(signerOf(BACKUP), "0x0002", twoKey(BACKUP, false))
+
+    const keys = await sourceAccountKeys(backup.account, backup.auth)
+    expect(keys.passkey.publicKey).toEqual({
+      x: `0x${ROOT.slice(0, 64)}`,
+      y: `0x${ROOT.slice(64)}`,
+    })
+    await expect(keys.passkey.sign(new Uint8Array(32))).rejects.toMatchObject({
+      code: "backupPasskey.firstPasskeyRequired",
+    })
+    const opened = await openSourceGenerationSession(page, v5, root.account, root.auth, bundle)
+    await expect(
+      openSourceGenerationSession(page, v5, backup.account, backup.auth, bundle),
+    ).resolves.toBe(opened)
+  })
+})
+
 describe("withSourceSigner", () => {
   it("gives each overlapping build its own signer, one build at a time", async () => {
-    const auth = Object.assign(Object.create(WebAuthnAlphaAuthProvider.prototype), {
-      getPubkeys: async () => [Buffer.from("01", "hex"), Buffer.from("02", "hex")],
-      signChallenge: async (challenge: Buffer) => `raw ${challenge.toString("hex")}`,
-    })
-    const keys = await sourceAccountKeys(
-      { getAuthProvider: () => auth } as never,
-      {
-        getSecretKey: h.getSecretKey,
-      } as never,
-    )
+    const { account, auth } = sessionOn(signerOf(ROOT), "0x0001")
+    const keys = await sourceAccountKeys(account, auth)
     const through = (run: string) =>
       ((sign: (c: Uint8Array) => Promise<unknown>) => async (c: Uint8Array) =>
         `${run}: ${await sign(c)}`) as never

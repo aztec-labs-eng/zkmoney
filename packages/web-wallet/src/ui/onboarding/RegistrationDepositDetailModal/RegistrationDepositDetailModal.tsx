@@ -23,7 +23,8 @@ import {
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useScreener, useStore } from "@obsidion/front-core/react"
-import { errorCopy, errorMessage } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { opfsAvailable } from "@obsidion/front-core/opfs"
 import { walletDatabasesExist } from "./walletStorage"
@@ -20,12 +21,14 @@ export function createFreshOrigin(): FreshOrigin {
   return {
     check() {
       if (!check) {
-        check = (async () => {
-          // Without OPFS the wallet database lives in memory: nothing is stored here.
-          if (!(await opfsAvailable())) return true
-          return !(await walletDatabasesExist())
-          // eslint-disable-next-line local/no-swallow -- ZKM-1671
-        })().catch(() => false)
+        check = bestEffort(
+          "unknown",
+          (async () => {
+            // Without OPFS the wallet database lives in memory: nothing is stored here.
+            if (!(await opfsAvailable())) return true
+            return !(await walletDatabasesExist())
+          })(),
+        ).then((fresh) => fresh ?? false)
         void check.then(fresh.set)
       }
       return check

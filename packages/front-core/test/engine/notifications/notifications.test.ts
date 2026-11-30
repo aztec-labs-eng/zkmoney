@@ -8,6 +8,7 @@ import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/mem
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
 import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
 import {
+  backupAddEndingReports,
   claimReversalReports,
   notificationStamps,
   selectNotifications,
@@ -28,6 +29,8 @@ import { APP_NOTIFICATION_STORAGE_KEY } from "../../../src/storageMigrations/not
 import { startRuntime } from "../../../src/engine/runtime/runtime"
 import { memoryStore, derived, type ReadonlyStore } from "../../../src/engine/store/store"
 import type { Transaction } from "../../../src/types/transactions"
+import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
+import { signedRecord } from "../../__test-helpers__/backupRotation"
 import { sessions } from "../taskTable"
 
 const NOW = 1_800_000_000_000
@@ -393,6 +396,7 @@ describe("saving", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       moves: [],
       oldVersionWithdrawals: [],
+      rotations: [],
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
@@ -568,6 +572,7 @@ describe("notificationStamps and claimReversalReports", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       moves: [],
       oldVersionWithdrawals: [],
+      rotations: [],
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
@@ -599,6 +604,7 @@ describe("notificationStamps and claimReversalReports", () => {
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     moves: [],
     oldVersionWithdrawals: [],
+    rotations: [],
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
@@ -690,5 +696,84 @@ describe("notificationStamps and claimReversalReports", () => {
     expect(n.events.get().has(reversal)).toBe(true)
     expect(n.state.get().get(reversal)?.dismissedAt).toBeDefined()
     stop()
+  })
+})
+
+describe("backupAddEndingReports", () => {
+  const ending = "backup-add:attempt-1"
+  const withRotations = (rotations: NotificationSources["rotations"]): NotificationSources => ({
+    rows: [],
+    links: [],
+    deposits: { records: [], hydrated: true },
+    withdrawals: { records: [], hydrated: true },
+    upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    moves: [],
+    oldVersionWithdrawals: [],
+    rotations,
+    bridgeIns: { records: [], hydrated: true },
+    processing: new Map(),
+    registrations: [],
+    operations: { ended: [], running: [] },
+    loaded: true,
+  })
+
+  it.each<[BackupRotationRecord["phase"], "protected" | "stopped"]>([
+    ["done", "protected"],
+    ["recovered", "stopped"],
+    ["conflict", "stopped"],
+  ])(
+    "keeps an add's ending once %s listed after its record goes, as read as it was",
+    async (phase, outcome) => {
+      const n = await open()
+      const added = signedRecord(phase, { createdAt: Date.now() - 1_000, updatedAt: Date.now() })
+      const sources = memoryStore(withRotations([added]))
+      const runtime = sessions(startRuntime)
+      runtime.tasks.push(
+        notificationStamps(sources.readonly, memoryStore(Date.now()).readonly, n, () => Date.now()),
+        backupAddEndingReports(sources.readonly, n),
+      )
+      runtime.start()
+      await vi.waitFor(() => expect(n.state.get().has(ending)).toBe(true))
+      await n.markRead([ending])
+      await vi.waitFor(() => expect(n.events.get().has(ending)).toBe(true))
+      const row = n.state.get().get(ending)
+      expect(row?.readAt).toBeDefined()
+
+      sources.set(withRotations([]))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      const listed = selectNotifications(sources.get(), n.state.get(), n.events.get(), Date.now())
+      expect(listed).toEqual([
+        expect.objectContaining({
+          id: ending,
+          about: { kind: "backupAdd", step: expect.any(Number), outcome },
+          read: true,
+          pending: false,
+          timestampMs: added.updatedAt,
+        }),
+      ])
+      expect(n.state.get().get(ending)).toEqual(row)
+      expect(n.unread.get().records.map((record) => record.id)).not.toContain(ending)
+      runtime.end()
+    },
+  )
+
+  it("keeps nothing for an add the bell never listed, or one held for the user", async () => {
+    const n = await open()
+    const held = signedRecord("attention", {
+      attemptId: "attempt-2",
+      attention: "stranded",
+      suspended: "funded",
+      heldAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    const unseen = signedRecord("done", { updatedAt: Date.now() })
+    const runtime = sessions(startRuntime)
+    const sources = memoryStore(withRotations([held, unseen]))
+    runtime.tasks.push(backupAddEndingReports(sources.readonly, n))
+    runtime.start()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(n.events.get().size).toBe(0)
+    runtime.end()
   })
 })
