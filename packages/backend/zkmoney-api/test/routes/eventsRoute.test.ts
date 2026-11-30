@@ -1051,6 +1051,7 @@ describe("POST /events", () => {
         "savings",
         "withdrawal",
         "link",
+        "upgrade",
         "migration",
         "balance",
         "pieces",

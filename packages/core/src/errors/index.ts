@@ -157,6 +157,10 @@ export type ErrorCode =
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
   | "backupPasskey.changeMismatch"
+  /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
+  | "backupPasskey.upgradeUnfinished"
+  /** Only the account's first passkey signs on an older network, and the session's is a backup. */
+  | "backupPasskey.firstPasskeyRequired"
   /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
   | "backupPasskey.coverSpent"
   | "config.invalid"

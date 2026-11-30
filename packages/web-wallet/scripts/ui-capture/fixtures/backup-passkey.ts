@@ -114,6 +114,7 @@ const FACTS: EntryFacts = {
   withdrawalInFlight: false,
   links: 0,
   historicBalance: false,
+  upgradeUnfinished: false,
   quote: {
     total: FUNDING - CREDITED,
     fixed: (35n * DAI) / 100n,

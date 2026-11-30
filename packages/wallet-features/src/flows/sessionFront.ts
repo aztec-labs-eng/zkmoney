@@ -623,7 +623,7 @@ export function sessionFront(
           const named = record?.status === "ready" ? record.value : undefined
           return (
             (await claimVerdictNow(
-              page,
+              { page, rotationMarks: own.rotationMarks },
               address,
               own.backupRotations,
               front.demo?.active() ?? false,
@@ -741,8 +741,8 @@ export function sessionFront(
                 {
                   savedRotations: (session) => savedRotations(rotationView(session).get()),
                   stillCommitted: (session) => page.platform.session.stillCommitted(session),
-                  saveIdentity: (at, identity, stillOwns) =>
-                    page.platform.session.saveIdentity(at, identity, stillOwns),
+                  saveIdentity: (at, identity, stillOwns, stage) =>
+                    page.platform.session.saveIdentity(at, identity, stillOwns, stage),
                   ...catchUp,
                 },
               ),
@@ -1149,6 +1149,7 @@ export function sessionFront(
           session.registrations.view.subscribe(wakeClaim),
           upgradeStatusStore.subscribe(wakeClaim),
           ...upgradeLockReads.map((store) => store.subscribe(wakeClaim)),
+          session.rotationMarks.view.subscribe(wakeClaim),
         )
       }
     },

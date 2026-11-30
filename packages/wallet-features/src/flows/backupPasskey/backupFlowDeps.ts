@@ -348,7 +348,14 @@ export function rerootDeps(input: {
     moveIdentity: async (account) => {
       const address = account.getAddress().toString()
       const identity = session.identity.get().value
-      if (identity) await page.platform.session.saveIdentity(page, { ...identity, address })
+      if (identity) {
+        const { rotationMarks } = session
+        await rotationMarks.ready
+        // What the old address settled stays: its mark commits with the identity row.
+        await page.platform.session.saveIdentity(page, { ...identity, address }, undefined, (w) =>
+          rotationMarks.moved(identity.address, address, w),
+        )
+      }
       // New on this version: nothing older to upgrade.
       markCreatedHere(page, address)
     },

@@ -204,4 +204,5 @@ export type EntryFacts = ChainFacts & {
   linkHold?: BackupLinkHold
   /** Money on an old version still to move, or an upgrade not yet finished here. */
   historicBalance: boolean
+  upgradeUnfinished: boolean
 }

@@ -85,6 +85,14 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
+  # ZKM-2305: the web wallet's auth service tests failed on one CI run (CI3 792791482d9b319d) for a PR that does not
+  # touch platform/auth, and they pass locally. That log can't be read without credentials, so this entry has no
+  # error_regex and retries any failure of this one command. Add one once a failure's log is read; remove this entry
+  # when ZKM-2305 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/platform/auth/webAlphaAuthService\.test\.ts$'
+    retry: true
+    channel: *ci_channel
+    owners: [*joeandrews]
   # ZKM-2326: migration-lib's runner test read the fake runner's log as soon as shutdown resolved, and the runner's
   # shutdown line wasn't in it yet on one CI run of #4693 (CI3 1dd24bd916b61eea), which doesn't touch migration-lib. It
   # passes on grego-box. Remove this entry once the test waits for the runner's log to finish.

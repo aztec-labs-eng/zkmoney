@@ -25,6 +25,7 @@ import {
   type TransferScanDeps,
   type WalletIdentity,
   type WalletPlatform,
+  type Write,
 } from "@obsidion/front-core/headless"
 import { markMovedAccount, movedAccount, sameAddress } from "./movedAccount"
 import {
@@ -70,7 +71,7 @@ export interface CatchUpAuth
 
 /** What the catch-up reads and writes of its session; a front passes its own, with more. */
 export interface CatchUpSession
-  extends Pick<Session, "identity" | "backupRotations" | "accountRecord"> {
+  extends Pick<Session, "identity" | "backupRotations" | "accountRecord" | "rotationMarks"> {
   auth: CatchUpAuth
   device: ReadonlyStore<{ credentialId?: string | null }>
   page: Session["page"] &
@@ -97,10 +98,12 @@ export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
   signInDeps: (session: S) => SignInDeps
   /** Saves `snapshot` to the signed-in account's record. */
   applySnapshot: (session: S, snapshot: ReturnType<typeof accountSaved>) => Promise<unknown>
+  /** `stage` writes in the identity's transaction, on the committed namespace's database. */
   saveIdentity: (
     page: S["page"],
     identity: WalletIdentity,
     stillOwns?: () => boolean,
+    stage?: (w: Write) => Promise<void>,
   ) => Promise<void>
   /** Reloads the page into `address` when the session switched to it. */
   reload: (session: S, address: string) => unknown
@@ -259,7 +262,10 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   deps.reload(session, moved.address)
 }
 
-/** The identity row follows the account; a row naming the address already, or none, stays. */
+/**
+ * The identity row follows the account, with the rotation mark that keeps what the old address
+ * settled in the same write; a row naming the address already, or none, stays.
+ */
 async function moveIdentity<S extends CatchUpSession>(
   session: S,
   deps: Pick<CatchUpDeps<S>, "saveIdentity">,
@@ -268,7 +274,11 @@ async function moveIdentity<S extends CatchUpSession>(
 ): Promise<void> {
   const identity = session.identity.get().value
   if (!identity || sameAddress(identity.address, address)) return
-  await deps.saveIdentity(session.page, { ...identity, address }, stillOwns)
+  const { rotationMarks } = session
+  await rotationMarks.ready
+  await deps.saveIdentity(session.page, { ...identity, address }, stillOwns, (w) =>
+    rotationMarks.moved(identity.address, address, w),
+  )
 }
 
 /**

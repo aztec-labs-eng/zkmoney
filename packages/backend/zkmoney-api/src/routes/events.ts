@@ -333,6 +333,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "savings",
     "withdrawal",
     "link",
+    "upgrade",
     "migration",
     "balance",
     "pieces",

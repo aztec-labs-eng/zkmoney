@@ -89,6 +89,7 @@ const BLOCKS: Record<EntryCondition["id"], string> = {
   savings: "savings",
   withdrawal: "withdrawal",
   link: "link",
+  upgrade: "upgrade",
   migration: "migration",
   balance: "balance",
   pieces: "pieces",

@@ -55,6 +55,7 @@ import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backup
 import { useBackupEntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { useUpgradeStatus } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
@@ -235,6 +236,7 @@ export function BackupPasskeyScreens({
   const savingsTokens = useStore(moving ? chain.holdings : UNREAD, readHoldings)?.holdings.map(
     (holding) => holding.held.l2Token,
   )
+  const upgrade = useUpgradeStatus().state
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
@@ -336,6 +338,7 @@ export function BackupPasskeyScreens({
           session,
           owner,
           attempt,
+          upgrade,
           ...(choice && { choice }),
         })
         await startBackupAdd(deps, open.current?.signal)

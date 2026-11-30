@@ -2,7 +2,7 @@
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core/headless"
 import type { AccountRecordState } from "@obsidion/sdk"
 import { actionVerdict, type ActionVerdict } from "../actionGate"
-import { accountCurrent, upgradeLockNow, type UpgradeLockPage } from "./migration/upgradeLock"
+import { accountCurrent, upgradeLockNow, type UpgradeLockSession } from "./migration/upgradeLock"
 import { upgradeStatus } from "./migration/upgradeStatus"
 
 /**
@@ -10,13 +10,13 @@ import { upgradeStatus } from "./migration/upgradeStatus"
  * how the account's L1 metadata record names it, when already read.
  */
 export async function claimVerdictNow(
-  page: UpgradeLockPage,
+  session: UpgradeLockSession,
   account: string,
   rotations: BackupRotations | null,
   demo: boolean,
   record?: AccountRecordState,
 ): Promise<ActionVerdict> {
-  const lock = upgradeLockNow(page, demo ? undefined : account)
+  const lock = upgradeLockNow(session, demo ? undefined : account)
   return actionVerdict("claim", {
     named: true,
     claimPending: false,
