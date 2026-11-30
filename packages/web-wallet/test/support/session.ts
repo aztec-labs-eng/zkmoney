@@ -4,6 +4,7 @@ import {
   readKeysOnDone,
   type AccountKeyReads,
 } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -152,9 +153,13 @@ export function openTestSession(values: SessionValues = {}): Session {
       configurable: true,
       value: { ...session.page, ...pageOver },
     })
-  // The session's own read sees its own services, not the values given here.
+  // The session's own reads see its own services, not the values given here.
   const keys = accountKeys(session.page.query, session, values.keyReads)
   Object.defineProperty(session, "accountKeys", { configurable: true, value: keys })
+  Object.defineProperty(session, "backupChainReads", {
+    configurable: true,
+    value: backupChainReads(session.page.query, session),
+  })
   readKeysOnDone(keys, rotationView(session), session.identity)
   return session
 }

@@ -129,6 +129,7 @@ import {
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
 import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
+import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
@@ -1188,6 +1189,8 @@ export function sessionFront(
       oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
         readOneKeyAccount({ wallet, contractService, chain: page.chain }, account, signal),
       ),
+      /** The backup entry's chain reads, read while the entry can show. */
+      backupChainReads: backupChainReads(page.query, session),
       /** How the account's L1 metadata record names it; null for a visitor. */
       metadataRecordState,
       /** The account's SIPA keys; null for a visitor. */
