@@ -76,13 +76,13 @@ import {
 } from "../identity/passkeyAccount"
 import { attributeInboundInvite } from "../invite/inboundInvite"
 import type { PreparedTicket } from "./goldenTicket"
+import type { LinkDeposit } from "../../paylink/linkDeposit"
 import {
   claimWith,
   redeemLinkedGoldenTicket,
   type ClaimDeps,
   type ClaimTagOutcome,
   type EnteredClaim,
-  type LinkDeposit,
   type SignupStage,
 } from "./tagClaim"
 
