@@ -78,3 +78,13 @@ it("gives a sequence its own overlay where the page has no host", async () => {
   expect(overlays()).toHaveLength(1)
   expect(shown("signup")).toBe(true)
 })
+
+it("names the overlay after the sequence it shows, and after itself while it waits", async () => {
+  const label = () => overlays()[0]?.getAttribute("aria-label")
+  await act(async () => root.render(<Page on="none" asked />))
+  expect(label()).toBe("Sheet")
+  await act(async () => root.render(<Page on="deposit" asked />))
+  expect(label()).toBe("Deposit")
+  await act(async () => root.render(<Page on="signup" asked />))
+  expect(label()).toBe("Sheet")
+})

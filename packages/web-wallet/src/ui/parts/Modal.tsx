@@ -626,13 +626,16 @@ type SheetHost = {
   sync: () => void
   /** Counts a mounted sequence, and returns its release. */
   mount: () => () => void
+  /** Names the overlay after the sequence it shows, until that sequence goes. */
+  setLabel: (label: string | undefined) => void
 }
 const HostContext = createContext<SheetHost | null>(null)
 
 /**
  * The page's one sheet overlay. A hosted sequence anywhere under it renders its cards into it, so
  * the overlay stays up while one screen's sheet gives way to another's, and the cards swap as steps.
- * `pending` is the card shown while a sheet is asked for and no sequence has mounted one.
+ * `pending` is the card shown while a sheet is asked for and no sequence has mounted one. `label`
+ * names the overlay until a hosted sequence names it after itself.
  */
 export function ModalHost({
   label,
@@ -646,6 +649,7 @@ export function ModalHost({
   const dialog = useRef<HTMLDialogElement | null>(null)
   const [node, setNode] = useState<HTMLDialogElement | null>(null)
   const [mounted, setMounted] = useState(0)
+  const [hostedLabel, setLabel] = useState<string>()
   const { sync, reset } = useCardSteps(dialog, true, false)
   const close = useRef<(() => void) | undefined>(undefined)
   const [closable, setClosable] = useState(false)
@@ -658,7 +662,7 @@ export function ModalHost({
     return () => setMounted((n) => n - 1)
   }, [])
   const host = useMemo<SheetHost>(
-    () => ({ node, setClose, sync, mount }),
+    () => ({ node, setClose, sync, mount, setLabel }),
     [node, setClose, sync, mount],
   )
   const waiting = mounted === 0 && pending !== undefined && pending !== null && pending !== false
@@ -673,7 +677,7 @@ export function ModalHost({
       {children}
       {open && (
         <ModalFrame
-          label={label}
+          label={hostedLabel ?? label}
           frameRef={dialog}
           onClose={closable ? () => close.current?.() : undefined}
         >
@@ -687,12 +691,15 @@ export function ModalHost({
 /** A sequence's cards, rendered into the page's overlay. */
 function Hosted({
   host,
+  label,
   steps,
   card,
   onClose,
   children,
 }: {
   host: SheetHost
+  /** The overlay's name while this sequence shows; without it, the host's own. */
+  label?: string
   /** The sequence's cards are `Modal` steps; without it they are cards of their own, as under `ModalFrame`. */
   steps?: StepsHost
   /** What a card of the sequence's own puts on itself to swap as a step. */
@@ -700,8 +707,13 @@ function Hosted({
   onClose?: () => void
   children: ReactNode
 }) {
-  const { mount, setClose, sync, node } = host
+  const { mount, setClose, setLabel, sync, node } = host
   useDomLayoutEffect(() => mount(), [mount])
+  useDomLayoutEffect(() => {
+    if (label === undefined) return
+    setLabel(label)
+    return () => setLabel(undefined)
+  }, [label, setLabel])
   useDomLayoutEffect(() => {
     if (steps) return
     setClose(onClose)
@@ -751,7 +763,7 @@ export function HostedFrame({
       </ModalFrame>
     )
   return (
-    <Hosted host={host} card={card} onClose={onClose}>
+    <Hosted host={host} label={label} card={card} onClose={onClose}>
       {children}
     </Hosted>
   )
@@ -783,14 +795,14 @@ type StepsProps = {
   children: ReactNode
 }
 
-function HostedSteps({ host, className, dir, children }: StepsProps & { host: SheetHost }) {
+function HostedSteps({ host, label, className, dir, children }: StepsProps & { host: SheetHost }) {
   const { setClose, sync } = host
   const steps = useMemo<StepsHost>(
     () => ({ className, dir, setClose, sync }),
     [className, dir, setClose, sync],
   )
   return (
-    <Hosted host={host} steps={steps}>
+    <Hosted host={host} label={label} steps={steps}>
       {children}
     </Hosted>
   )
