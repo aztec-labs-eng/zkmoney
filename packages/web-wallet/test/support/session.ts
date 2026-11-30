@@ -20,6 +20,8 @@ export interface SessionValues {
   config?: WebWalletConfig
   /** What the page's reads start from in place of the manifest. */
   primed?: PrimedReads
+  /** The page's wall clock; a ticking one otherwise. */
+  wallClock?: Page["wallClock"]
   /** The page's sponsor reads given here; the page's own otherwise. */
   sponsors?: Partial<Page["sponsors"]>
   /** The page's identity generations read; the page's own otherwise. */
@@ -110,7 +112,14 @@ export function sessionPage(auth?: unknown, over: Partial<Page> = {}, primed?: P
  * session's own service.
  */
 export function openTestSession(values: SessionValues = {}): Session {
-  const page = sessionPage(values.auth, values.config && { config: values.config }, values.primed)
+  const page = sessionPage(
+    values.auth,
+    {
+      ...(values.config && { config: values.config }),
+      ...(values.wallClock && { wallClock: values.wallClock }),
+    },
+    values.primed,
+  )
   if (values.capacity) fakeCapacityOn(page, values.capacity)
   const session = page.switchTo(activeNamespace(testCore().device))
   for (const [name, value] of Object.entries(values)) {
@@ -119,6 +128,7 @@ export function openTestSession(values: SessionValues = {}): Session {
       [
         "config",
         "primed",
+        "wallClock",
         "capacity",
         "sponsors",
         "oxideGenerations",
