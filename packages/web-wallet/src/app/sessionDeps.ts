@@ -64,7 +64,7 @@ import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
-import { createErrorModal, type ErrorModal } from "../errors/errorModal"
+import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
@@ -255,7 +255,7 @@ export function openPage(
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
     analytics = createAnalytics(captureLanding(), demo),
-    errors = createErrorModal(analytics.passkeys.tracker),
+    errors,
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
@@ -271,14 +271,14 @@ export function openPage(
     /** The wallet entry's, which the views before this page already send through. */
     analytics?: Analytics
     /** The wallet entry's, which the views before this page already report through. */
-    errors?: ErrorModal
+    errors: ErrorModal
     /** A demo page's bridge in place of the profile's. */
     bridgeInProvider?: BridgeInProvider
     /** A demo page's reads in place of the remote ones. */
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
-  } = {},
+  },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()

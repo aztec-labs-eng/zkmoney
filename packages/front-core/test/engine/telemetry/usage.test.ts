@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createUsage } from "../../../src/engine/telemetry/usage"
 
@@ -57,5 +58,27 @@ describe("createUsage", () => {
       platform: "web",
       app_version: "1",
     })
+  })
+
+  it("sends the frames of each error a report's error wraps after its own", async () => {
+    const sent = posts()
+    const thrown = (error: Error, fn: string) =>
+      Object.assign(error, {
+        stack: `Error\n    at ${fn} (https://wallet.example/assets/${fn}.js:1:1)`,
+      })
+    const closed = thrown(new Error("closed"), "read")
+    const down = thrown(new Error("down", { cause: closed }), "fetchNode")
+    const failed = thrown(
+      new WalletError("identity.logoutFailed", undefined, { cause: down }),
+      "logout",
+    )
+    await consentedUsage().report({
+      title: "t",
+      message: "m",
+      error: failed,
+      origin: "https://wallet.example",
+    })
+    const { frames } = JSON.parse(sent[0].init.body as string) as { frames: { function: string }[] }
+    expect(frames.map((frame) => frame.function)).toEqual(["logout", "fetchNode", "read"])
   })
 })

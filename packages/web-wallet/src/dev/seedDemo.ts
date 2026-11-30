@@ -255,10 +255,10 @@ export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
   demo: DemoMode,
+  errors: ErrorModal,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
   pace?: Pace,
   analytics?: Analytics,
-  errors?: ErrorModal,
 ): Promise<Page | null> {
   const { config } = boot
   const mock = urlMock(config)

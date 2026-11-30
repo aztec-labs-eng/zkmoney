@@ -29,7 +29,7 @@ import {
   seedSavings,
 } from "./savings-seed"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pace) => {
+export const seedDemo: typeof actual = async (scenario, boot, demo, errors, _primed, pace) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
   const tuple = {
     ...DEMO_OXIDE_TUPLE,
@@ -56,6 +56,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
     scenario,
     opened,
     demo,
+    errors,
     fixtureState() ? { tuple, deployment } : undefined,
     pace,
   )
