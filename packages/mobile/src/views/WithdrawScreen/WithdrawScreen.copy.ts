@@ -9,7 +9,7 @@ export const copy = {
   clear: "Clear",
   /** Beyond the design. */
   invalid: "Enter an Ethereum address",
-  wallet: "Ethereum wallet",
+  l1Wallet: "Ethereum wallet",
   private: "Your side stays private",
   firstTime: "First time sending here. Check the address before you send.",
   send: "Send",
