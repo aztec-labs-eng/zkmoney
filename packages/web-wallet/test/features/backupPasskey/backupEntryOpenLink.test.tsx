@@ -285,7 +285,7 @@ describe("the backup entry's chain read", () => {
     expect(balanceRead()).toBe(100n * DAI)
   })
 
-  it("shows checking from a second tap's first render, never the first tap's figures", async () => {
+  it("shows checking while inactive and on a second tap's first render, then that tap's read", async () => {
     await sync()
     await act(async () => markPaylinksRescanned(true))
     await settle()

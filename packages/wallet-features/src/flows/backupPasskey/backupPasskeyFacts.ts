@@ -149,7 +149,8 @@ export async function readChainReads(
 
 /**
  * The entry's chain reads for an account at Main Account's balance: a deposit that lands changes
- * the spend shape, so a new balance is a new read. Every subscribe reads again.
+ * the spend shape, so a new balance is a new read. Every subscribe reads again, unless a read is
+ * already out, which it shares.
  */
 export const backupChainReads = (
   query: QueryFactory,
