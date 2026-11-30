@@ -63,7 +63,7 @@ export type PaymentRunningStep =
  * no payment.
  */
 export interface PaymentRun {
-  /** The request that pays: a send to a name, a paylink, or a paylink's claim. */
+  /** The request that pays: a send to a name, a paylink, a paylink's claim, or a withdrawal. */
   kind: BusyWork
   /** The `flow` of the Operation the payment records. */
   flow: string
@@ -73,6 +73,8 @@ export interface PaymentRun {
   tag?: string
   /** The contact's request a send pays, so Try again pays that request again. */
   requestId?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */
@@ -107,13 +109,18 @@ export interface QueuedPayment {
   tag?: string
   /** The contact's request a send pays, so Try again pays that request again. */
   requestId?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
 }
 
 export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
-  /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
-  createRequestLink: { params: Payment; result: { url: string } }
+  /**
+   * A link that asks for the amount, or for any amount when it is blank. It sends nothing. `id` is
+   * its Activity item's.
+   */
+  createRequestLink: { params: Payment; result: { url: string; id: string } }
   /**
    * Sends the contact a request over XMTP, as the web wallet's, and lists it as an outgoing
    * request once it reached them. It fails while the account's XMTP client is not running.

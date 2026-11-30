@@ -155,7 +155,7 @@ async function warmStart(
 }
 
 function closeQuietly(client: NativeClient): void {
-  bestEffortSync(() => client.close(), undefined)
+  bestEffortSync("unknown", () => client.close(), undefined)
 }
 
 /** Resolves after `ms`, or at once when `signal` fires. */

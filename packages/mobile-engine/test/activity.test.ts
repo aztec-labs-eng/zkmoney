@@ -211,6 +211,19 @@ describe("activityItems", () => {
     expect(unread.amount).toBe(DETECTING_AMOUNT)
   })
 
+  it("names the wallet that funded a deposit, but none for an address nobody funded", () => {
+    const l1Wallet = `0x${"4d".repeat(20)}`
+    const [funded, unfunded] = activityItems(
+      [
+        deposit({ phase: "funded", walletAddress: l1Wallet }),
+        deposit({ phase: "resolved", walletAddress: l1Wallet }),
+      ],
+      url,
+    )
+    expect(funded).toMatchObject({ kind: "deposit", from: l1Wallet })
+    expect(unfunded).not.toHaveProperty("from")
+  })
+
   it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {
     const fundingTxHash = "0xf00d"
     const [mainnet, local] = activityItems(
@@ -257,6 +270,18 @@ describe("activityItems", () => {
     ]
     expect(activityItems(made, url)).toEqual([
       {
+        id: "req-paid",
+        ts: 5_000,
+        direction: "in",
+        pending: false,
+        title: copy.counterparty.requestLink,
+        amount: "+$5.00",
+        label: copy.status.paid,
+        kind: "request",
+        paid: true,
+        link: true,
+      },
+      {
         id: "req-outgoingLink",
         ts: 4_000,
         direction: "in",
@@ -281,18 +306,6 @@ describe("activityItems", () => {
         kind: "request",
         paid: false,
         link: false,
-      },
-      {
-        id: "req-paid",
-        ts: 5_000,
-        direction: "in",
-        pending: false,
-        title: copy.counterparty.requestLink,
-        amount: "+$5.00",
-        label: copy.status.paid,
-        kind: "request",
-        paid: true,
-        link: true,
       },
     ])
   })
@@ -320,5 +333,65 @@ describe("activityItems", () => {
       counterparty: { tag: "alice", address: BOB },
       tx: { hash: "0xpaid" },
     })
+  })
+})
+
+describe("a withdrawal", () => {
+  const L1_WALLET = `0x${"3c".repeat(20)}`
+  const withdrawal = (recipientAlias?: string) =>
+    ({
+      id: "w-1",
+      ts: 3_000,
+      direction: "out",
+      pending: false,
+      kind: "withdrawal",
+      record: {
+        localId: "w-1",
+        recipient: L1_WALLET,
+        amount: "20",
+        phase: "done",
+        l2TxHash: "0xburn",
+        startTime: 1_000,
+        minedAt: 2_000,
+        endTime: 3_000,
+        ...(recipientAlias && { recipientAlias }),
+      },
+    } as unknown as FeedItem)
+  const saved = (name: string): ContactRow => ({
+    id: `l1:manual:${L1_WALLET}`,
+    name,
+    address: L1_WALLET.toUpperCase().replace("0X", "0x"),
+    addressKind: "ethereum-l1",
+  })
+
+  it("takes the wallet's saved name, over the name the withdrawal was sent with", () => {
+    const [named] = activityItems([withdrawal("Old name")], url, {
+      rows: [],
+      contacts: [saved("etherfi")],
+    })
+    expect(named).toMatchObject({
+      kind: "withdrawal",
+      title: "etherfi",
+      address: L1_WALLET,
+      ts: 2_000,
+    })
+    const sentWith = "Old name"
+    const [unnamed] = activityItems([withdrawal(sentWith)], url, {
+      rows: [],
+      contacts: [saved("External Wallet")],
+    })
+    expect(unnamed).toMatchObject({ title: sentWith })
+  })
+
+  it("lists by when it was sent or mined, not by the release the feed sorted it by", () => {
+    const between = transfer(
+      "in",
+      { txHash: "0xa9", from: BOB, senderL2Address: BOB },
+      { ts: 2_500 },
+    )
+    expect(activityItems([withdrawal(), between], url).map((item) => item.id)).toEqual([
+      "0xa9",
+      "w-1",
+    ])
   })
 })

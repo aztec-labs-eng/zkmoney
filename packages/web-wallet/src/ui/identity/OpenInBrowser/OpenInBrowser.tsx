@@ -76,7 +76,7 @@ export function OpenInBrowser({
 }) {
   const analytics = useAnalytics()
   const { state } = useLocation()
-  const { signup } = useSession()
+  const { signup, page } = useSession()
   const way = wayOut(
     analytics.landing,
     path,
@@ -84,7 +84,7 @@ export function OpenInBrowser({
     signup.pageGrantToken(new URL(window.location.href)),
   )
   const linkDropped = currentAppDropsOpenLink()
-  const { copied, failed: copyFailed, copy } = useCopy()
+  const { copied, failed: copyFailed, copy } = useCopy(page)
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
 
   const copyLink = async (url: string) => {

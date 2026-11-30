@@ -50,7 +50,7 @@ export interface PaymentsDeps {
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
-  createRequestLink(request: Payment): Promise<{ url: string }>
+  createRequestLink(request: Payment): Promise<{ url: string; id: string }>
   requestFromContact(request: ContactRequest): Promise<null>
 }
 
@@ -105,7 +105,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
         const replaced = turn === asked ? lastRequest : row.id
         if (turn === asked) lastRequest = row.id
         if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
-        return { url }
+        return { url, id: row.id }
       } catch (e) {
         if (e instanceof RequestLinkMintError)
           throw new WalletError("invariant", e.message, { cause: e })

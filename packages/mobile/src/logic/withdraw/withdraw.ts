@@ -1,0 +1,73 @@
+import type { ActivityItem, EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
+import { chatLines, type ChatLine } from "../contacts/contacts.ts"
+
+/** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
+export const isEthAddress = (text: string) => /^0x[0-9a-fA-F]{40}$/.test(text)
+
+/** `0x7a3F…e21C`, as the Paper design's Send to yourself names an address. */
+export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
+
+/** What the app calls a wallet: its name, else its short address. */
+export const l1WalletTitle = (l1Wallet: EngineL1Wallet) =>
+  l1Wallet.name ?? shortAddress(l1Wallet.address)
+
+/** The saved wallet at `address`, whatever its case. */
+export const l1WalletAt = (l1Wallets: readonly EngineL1Wallet[] | undefined, address: string) =>
+  l1Wallets?.find((w) => w.address.toLowerCase() === address.toLowerCase())
+
+/** Letters and digits only, so "etherfi" finds "ether.fi Cash". */
+const folded = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+
+/** The named wallets whose name holds the typed letters: the one it spells out, then those it starts. */
+export function l1WalletsNamed(
+  l1Wallets: readonly EngineL1Wallet[],
+  typed: string,
+): EngineL1Wallet[] {
+  const q = folded(typed)
+  if (!q) return []
+  const named = l1Wallets.flatMap((w) => (w.name ? [{ w, key: folded(w.name) }] : []))
+  const rank = (key: string) => (key === q ? 0 : key.startsWith(q) ? 1 : 2)
+  return named
+    .filter(({ key }) => key.includes(q))
+    .sort((a, b) => rank(a.key) - rank(b.key))
+    .map(({ w }) => w)
+}
+
+/**
+ * The query with a saved wallet's name after "to" as one word, as search reads a tag: "send 25 to
+ * Meta Test" offers Meta Test as "send 25 to metatest" does. A name no saved wallet holds stays as
+ * typed.
+ */
+export function l1WalletNameAsWord(query: string, l1Wallets: readonly EngineL1Wallet[]): string {
+  const typed = /^(.*?\sto\s+)(\S+(?:\s+\S+)+)\s*$/i.exec(query)
+  if (!typed || l1WalletsNamed(l1Wallets, typed[2]!).length === 0) return query
+  return typed[1] + folded(typed[2]!)
+}
+
+/** The one wallet a typed name spells out, as Enter takes it: never a prefix or a tie. */
+export function l1WalletSpelled(
+  l1Wallets: readonly EngineL1Wallet[],
+  typed: string,
+): EngineL1Wallet | undefined {
+  const q = folded(typed)
+  if (!q) return undefined
+  const exact = l1Wallets.filter((w) => w.name && folded(w.name) === q)
+  return exact.length === 1 ? exact[0] : undefined
+}
+
+/** The withdrawals to a wallet and the deposits from it, as its chat shows them. */
+export function l1WalletChat(
+  items: readonly ActivityItem[],
+  address: string,
+  now: number,
+): ChatLine[] {
+  const at = address.toLowerCase()
+  return chatLines(
+    items.filter(
+      (item): item is Extract<ActivityItem, { kind: "withdrawal" | "deposit" }> =>
+        (item.kind === "withdrawal" && item.address.toLowerCase() === at) ||
+        (item.kind === "deposit" && item.from?.toLowerCase() === at),
+    ),
+    now,
+  )
+}

@@ -28,12 +28,8 @@ export const copy = {
     noTag: "Requests need a @tag, and this passkey carries none.",
   },
   renameForm: {
-    name: "Name",
     placeholder: "Contact name",
     blankTag: "Leave blank to show @{tag} instead.",
-    cancel: "Cancel",
-    save: "Save",
-    saving: "Saving…",
   },
   deleteConfirm: {
     title: "Delete {name}?",

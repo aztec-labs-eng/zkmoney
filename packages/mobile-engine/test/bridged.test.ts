@@ -1,12 +1,16 @@
 import {
+  passThroughScreener,
   createOperations,
   createPaylinks,
+  createWithdrawals,
   memoryBackend,
   memoryStore,
   openDatabase,
   type OperationEvent,
   type OperationRecord,
   type RecordSet,
+  type OnNetwork,
+  type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { bridgedSession } from "../src/app/bridged"
@@ -27,6 +31,9 @@ it("bridges the Session's user Operations without their flows' payloads", () => 
     prepare: async () => {},
     tag: "ada",
     networkId: "1",
+    screener: passThroughScreener,
+    decimals: 18,
+    book: { upsertL1WalletContact: async () => ({} as never) },
   })
   expect(stores.operations.get()).toEqual({
     records: [{ operationId: "a", flow: "send", state: "sent", startedAt: 1, txHash: "0x1" }],
@@ -56,10 +63,14 @@ describe("the payment an earlier page left", () => {
     const db = openDatabase(memoryBackend())
     const operations = createOperations({ db, now: () => PAGE })
     const paylinks = createPaylinks({ db, transfers: { ready: Promise.resolve() } })
-    const { lastPayment } = bridgedSession({ operations, paylinks } as never, {
+    const withdrawals = createWithdrawals({ db, now: () => PAGE })
+    const { lastPayment } = bridgedSession({ operations, paylinks, withdrawals } as never, {
       prepare: async () => {},
       tag: "ada",
       networkId: "1",
+      screener: passThroughScreener,
+      decimals: 18,
+      book: { upsertL1WalletContact: async () => ({} as never) },
     })
     /** A $25 send to @bob begun at `at`, paying the request `requestId`, then moved by `events`. */
     const pays = async (requestId: string | undefined, at: number, ...events: OperationEvent[]) => {
@@ -85,8 +96,25 @@ describe("the payment an earlier page left", () => {
     }
     /** A $25 send to @bob begun at `at`, then moved by `events`. */
     const send = (at: number, ...events: OperationEvent[]) => pays(undefined, at, ...events)
-    return { operations, paylinks, send, pays, lastPayment: () => lastPayment(PAGE) }
+    /** A $25 withdrawal to `RECIPIENT` begun at `at`, then moved by `events`. */
+    const withdraw = async (at: number, ...events: OperationEvent[]) => {
+      const operationId = `withdraw-${at}`
+      await operations.begin({ operationId, flow: "withdraw", summary: "$25 to Ethereum" }, at)
+      await withdrawals.create({
+        localId: operationId,
+        operationId,
+        networkId: "1",
+        recipient: RECIPIENT,
+        amount: "25",
+        tokenSymbol: "DAI",
+        phase: "submitting",
+        startTime: at,
+      } as OnNetwork<WithdrawalRecord>)
+      for (const event of events) await operations.apply(operationId, event)
+    }
+    return { operations, paylinks, send, pays, withdraw, lastPayment: () => lastPayment(PAGE) }
   }
+  const RECIPIENT = `0x${"ab".repeat(20)}`
   const SEND = { kind: "send", flow: "send", amount: "25", tag: "bob", startedAt: 1_000 }
 
   it("rebuilds a sent payment, which the chain decides", async () => {
@@ -107,6 +135,21 @@ describe("the payment an earlier page left", () => {
       ...SEND,
       requestId: "r1",
       failure: { code: "tx.interrupted" },
+    })
+  })
+
+  it("rebuilds a sent withdrawal with the address it pays", async () => {
+    const earlier = account()
+    await earlier.withdraw(1_000, PROVED, SENT)
+    expect(await earlier.lastPayment()).toEqual({
+      kind: "withdraw",
+      flow: "withdraw",
+      amount: "25",
+      address: RECIPIENT,
+      startedAt: 1_000,
+      step: "sending",
+      since: 2_000,
+      restored: true,
     })
   })
 

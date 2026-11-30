@@ -4,6 +4,7 @@ import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
 import type { LinkClaim } from "./links"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
+import type { WithdrawTo } from "./withdraw"
 
 /**
  * A user transaction's Operation, as the app reads it: the fields of front-core's `OperationRecord`
@@ -78,4 +79,9 @@ export interface BridgedActions {
    * paid by the link's voucher or the account's ClaimFPC rail. It asks for one signature.
    */
   claimPaylink: { params: { id: string }; result: Sent }
+  /**
+   * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
+   * oxide's relayer pays on L1, less its fee. It asks for one signature.
+   */
+  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo; result: Sent }
 }

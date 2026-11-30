@@ -14,10 +14,19 @@ export interface EngineContact {
   autoAdded?: true
 }
 
+/** An Ethereum wallet the account withdrew to or deposited from. */
+export interface EngineL1Wallet {
+  address: string
+  /** What the user, ENS or ether.fi calls it; absent while only its address names it. */
+  name?: string
+}
+
 /** The account's contact book. */
 export interface EngineContacts {
   /** In the order they joined the book. */
   all: EngineContact[]
+  /** The most recently used first. */
+  l1Wallets: EngineL1Wallet[]
   /** The tags of the contacts the account last paid or was paid by, newest first. */
   recent: string[]
   /** False until the page has read the book and the transfers, so an empty list may not be empty yet. */
@@ -87,6 +96,12 @@ export interface ContactName extends TagQuery {
   name: string
 }
 
+/** A wallet's new name. A blank one names it by its address again. */
+export interface L1WalletName {
+  address: string
+  name: string
+}
+
 export interface ContactRequests {
   /**
    * Adds someone to the contact book, while the registry still names the address the app showed.
@@ -102,4 +117,5 @@ export interface ContactRequests {
   cancelRequest: { params: { id: string }; result: boolean }
   /** wallet-features' `remindRequestById`: sends the request again over XMTP. */
   remindRequest: { params: { id: string }; result: boolean }
+  renameL1Wallet: { params: L1WalletName; result: null }
 }

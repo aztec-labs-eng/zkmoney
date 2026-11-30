@@ -20,8 +20,10 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import { fill } from "../../logic/fill/fill"
 import { amountProblem, amountText, contactRequest, shownAmount } from "../../logic/pay/pay"
 import type { Reports } from "../../logic/report/report"
+import { ChatScroll } from "../ChatList/ChatList"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
+import { RenameForm } from "../RenameForm/RenameForm"
 import type { OpenedRequest } from "../RequestSheet/RequestSheet"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
@@ -187,57 +189,55 @@ export function ContactScreen({
           )}
         </View>
       )}
-      {chat.length === 0 ? (
-        account.chats?.complete ? (
-          <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
-        ) : (
-          <Text variant="caption" tone="secondary" align="center">
-            {detailCopy.catchingUp}
-          </Text>
-        )
-      ) : (
-        <View style={styles.chat}>
-          {chat.map((line, i) => {
-            const item = line.activity && items.find((it) => it.id === line.activity)
-            const open = line.request
-            return (
-              <Fragment key={line.id}>
-                {chat[i - 1]?.day !== line.day && (
-                  <Text variant="captionMed" tone="secondary" align="center">
-                    {line.day}
-                  </Text>
-                )}
-                <ChatBubble
-                  side={line.side}
-                  label={line.label}
-                  icon={line.icon}
-                  tone={toneOf(line)}
-                  struck={line.struck}
-                  amount={line.amount}
-                  memo={line.memo}
-                  time={line.time}
-                  tick={line.tick}
-                  avatar={line.side === "right" ? me : avatar}
-                  {...(item && {
-                    accessibilityLabel: chatCopy.aria.transaction,
-                    onPress: () => onOpen(item),
-                  })}
-                  {...(open && {
-                    accessibilityLabel: chatCopy.aria.request,
-                    onPress: () =>
-                      onOpenRequest({
-                        tag,
-                        id: open.id,
-                        who: { title: words.title, initial: words.initial },
-                        canPay: !!address,
-                      }),
-                  })}
-                />
-              </Fragment>
-            )
-          })}
-        </View>
-      )}
+      <ChatScroll>
+        {chat.length === 0 &&
+          (account.chats?.complete ? (
+            <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
+          ) : (
+            <Text variant="caption" tone="secondary" align="center">
+              {detailCopy.catchingUp}
+            </Text>
+          ))}
+        {chat.map((line, i) => {
+          const item = line.activity && items.find((it) => it.id === line.activity)
+          const open = line.request
+          return (
+            <Fragment key={line.id}>
+              {chat[i - 1]?.day !== line.day && (
+                <Text variant="captionMed" tone="secondary" align="center">
+                  {line.day}
+                </Text>
+              )}
+              <ChatBubble
+                side={line.side}
+                label={line.label}
+                icon={line.icon}
+                tone={toneOf(line)}
+                struck={line.struck}
+                amount={line.amount}
+                memo={line.memo}
+                time={line.time}
+                tick={line.tick}
+                avatar={line.side === "right" ? me : avatar}
+                {...(item && {
+                  accessibilityLabel: chatCopy.aria.transaction,
+                  onPress: () => onOpen(item),
+                })}
+                {...(open && {
+                  accessibilityLabel: chatCopy.aria.request,
+                  onPress: () =>
+                    onOpenRequest({
+                      tag,
+                      id: open.id,
+                      who: { title: words.title, initial: words.initial },
+                      canPay: !!address,
+                    }),
+                })}
+              />
+            </Fragment>
+          )
+        })}
+      </ChatScroll>
       {ask ? (
         <View style={styles.form}>
           <Text variant="bodyBold">{fill(copy.requestForm.title, { tag })}</Text>
@@ -313,44 +313,21 @@ export function ContactScreen({
           </View>
         </>
       ) : (
-        <View style={styles.form}>
-          <Text variant="bodyBold">{copy.rename}</Text>
-          <Field
-            label={copy.renameForm.name}
-            placeholder={copy.renameForm.placeholder}
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={() => void rename()}
-            autoFocus
-            error={typeof problem === "string" ? problem : undefined}
-          />
-          <Text variant="caption" tone="secondary">
-            {fill(copy.renameForm.blankTag, { tag })}
-          </Text>
-          {problem && typeof problem !== "string" && (
-            <FailureMessage failure={problem} reports={engine.reports} />
-          )}
-          <View style={styles.buttons}>
-            <View style={styles.button}>
-              <Button
-                buttonStyle="secondary"
-                title={copy.renameForm.cancel}
-                isDisabled={renaming}
-                onPress={() => {
-                  setProblem(undefined)
-                  setDraft(undefined)
-                }}
-              />
-            </View>
-            <View style={styles.button}>
-              <Button
-                title={renaming ? copy.renameForm.saving : copy.renameForm.save}
-                isDisabled={renaming}
-                onPress={() => void rename()}
-              />
-            </View>
-          </View>
-        </View>
+        <RenameForm
+          title={copy.rename}
+          placeholder={copy.renameForm.placeholder}
+          hint={fill(copy.renameForm.blankTag, { tag })}
+          value={draft}
+          onChange={setDraft}
+          saving={renaming}
+          problem={problem}
+          reports={engine.reports}
+          onSave={() => void rename()}
+          onCancel={() => {
+            setProblem(undefined)
+            setDraft(undefined)
+          }}
+        />
       )}
     </>
   )
@@ -371,7 +348,6 @@ function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports 
 }
 
 const styles = StyleSheet.create({
-  chat: { flexGrow: 1, gap: space[24] },
   form: { gap: space[12] },
   problem: { gap: space[4] },
   buttons: { flexDirection: "row", gap: space[12] },

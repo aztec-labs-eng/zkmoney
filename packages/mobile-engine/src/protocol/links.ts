@@ -18,6 +18,8 @@ export interface LinkRequests {
   openLink: { params: { url: string }; result: OpenedLink }
   /** Drops the page's hold on a paylink the person closed or claimed. */
   closeLink: { params: { id: string }; result: null }
+  /** Reads the shown paylink's escrow again, once the reads missed its note. Needs an account. */
+  readLinkAgain: { params: { id: string }; result: null }
 }
 
 /** A paylink's amount in its token's base units, as decimal text. */
@@ -53,9 +55,12 @@ export interface LinkClaim {
    * this wallet no longer claims.
    */
   refused?: "unreadable" | "emailLocked"
-  /** The page looks a short link up, or reads the link's escrow, and has settled nothing yet. */
+  /** The page looks a short link up, or reads the link's escrow, and has no amount to show yet. */
   reading: boolean
-  /** The reads stopped without the escrow's note: its amount or its window is unknown. */
+  /**
+   * The reads stopped without the unclaimed link's note, so when its window opens is unknown and the
+   * page offers no claim: `readLinkAgain` reads it again.
+   */
   noteMissed?: true
   amount?: LinkAmount
   /** The sender's @tag, when the registry names them, without the @. */
@@ -64,8 +69,9 @@ export interface LinkClaim {
   /** By chain time. `claimed` covers a link the sender cancelled; `retired`, one made before an upgrade. */
   status: "unclaimed" | "claimed" | "expired" | "retired"
   /**
-   * By the chain's time the window is open, so the page claims the link. Absent while it is shut or
-   * the window or the chain's time is unknown.
+   * By the chain's time the window is open, so the page claims the link. Absent while it is shut,
+   * while the window or the chain's time is unknown, and while the page has only an earlier read of
+   * the link: the page checks the window then.
    */
   open?: true
   /**

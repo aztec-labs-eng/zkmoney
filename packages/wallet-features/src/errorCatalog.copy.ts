@@ -45,6 +45,7 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
+  "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   // Proposed copy, pending review: the client now retries on its own backoff, not on a tab's return.
   "messaging.failed": "Messaging couldn't start. It will try again shortly.",
@@ -57,6 +58,9 @@ export default {
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
   "deposit.addressRetired": "This address is no longer in use",
+  // Proposed copy, pending review.
+  "deposit.addressesPublishing":
+    "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
@@ -123,8 +127,10 @@ export default {
     "The network has no route for this token, so it can't be swept. Recover it to an Ethereum address instead.",
   "sweep.addressBlocked": "This address can't be used here. Use a different one.",
   "sweep.addressRefused": "{reason}",
-  "registration.sweepAddressMismatch":
-    "This claim's details point to a different deposit address, so the sweep was stopped before signing.",
+  "registration.addressRetired":
+    "This address belongs to contracts zk.money has since replaced, so it can't register your name. Recover the deposit, then register again.",
+  "registration.deploymentMoving":
+    "zk.money is moving to new contracts. Try again in a few minutes.",
   "registration.priceCommitted":
     "This address is registered at a different price. Recover the deposit, then register again at the current price.",
   "registration.quoteUnusable":
@@ -173,6 +179,9 @@ export default {
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
+  "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimLoading": "The wallet is still loading — try again in a moment",
+  "paylink.recoverLoading": "The wallet is still loading. Try again in a moment.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   // Proposed copy for the bridge refusals, pending review.
   "bridge.belowFee": "This amount is too small to cover the bridge fee.",
@@ -184,6 +193,8 @@ export default {
     "This address is a contract, which can't take ETH for gas. Withdraw without gas.",
   "withdraw.detailsUnstored":
     "This withdrawal's details weren't stored, so this wallet can't act on it.",
+  "withdraw.escrowUnstored":
+    "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount": "This amount does not cover the L1 fees. Try a larger amount.",

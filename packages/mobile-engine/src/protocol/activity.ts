@@ -47,7 +47,18 @@ export type ActivityItem = {
       /** When its claim window ends, in seconds since 1970. */
       claimableUntil?: number
     }
-  | { kind: "deposit" }
+  | {
+      kind: "deposit"
+      /** The Ethereum wallet that funded it, once its transfer is read. */
+      from?: string
+    }
+  | {
+      /** A withdrawal to an Ethereum address, which oxide's relayer pays on L1. */
+      kind: "withdrawal"
+      /** `failed` too once a recovery paid the funds back. */
+      state: TxState
+      address: string
+    }
   | {
       /**
        * A request this account made, with an amount: a link, or one it sent a contact. A paid link

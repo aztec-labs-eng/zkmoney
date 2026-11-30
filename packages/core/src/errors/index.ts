@@ -50,6 +50,8 @@ export type ErrorCode =
    */
   | "connect.tagMismatch"
   | "request.undelivered"
+  /** A request's amount does not parse to a positive amount. */
+  | "request.invalidAmount"
   | "messaging.unsupported"
   | "messaging.failed"
   | "messaging.starting"
@@ -62,10 +64,14 @@ export type ErrorCode =
   | "deposit.broadcastFailed"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
+  /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
+  | "deposit.addressesPublishing"
   | "deposit.belowFee"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
+  /** Across answered a deposit status without the transaction it reports; `detail` names which. */
+  | "bridge.statusMalformed"
   /** A token's USD price could not be read, or its feed is stale. */
   | "price.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
@@ -79,6 +85,8 @@ export type ErrorCode =
   | "withdraw.swapFeeUnavailable"
   /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
   | "withdraw.detailsUnstored"
+  /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
+  | "withdraw.escrowUnstored"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -122,7 +130,8 @@ export type ErrorCode =
   | "sweep.noRouteUnnamed"
   | "sweep.addressBlocked"
   | "sweep.addressRefused"
-  | "registration.sweepAddressMismatch"
+  | "registration.addressRetired"
+  | "registration.deploymentMoving"
   | "registration.priceCommitted"
   | "registration.quoteUnusable"
   | "registration.capUnread"
@@ -157,6 +166,12 @@ export type ErrorCode =
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
+  /** The link's escrow class is none this wallet's contracts list: another app version made it. */
+  | "paylink.otherVersion"
+  /** A link's claim was tapped before the wallet loaded. */
+  | "paylink.claimLoading"
+  /** A link's cancel or reclaim was tapped before the wallet loaded. */
+  | "paylink.recoverLoading"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
@@ -224,6 +239,8 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read or write. */
+  | "storage.unavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
@@ -318,12 +335,12 @@ export function scrubErrorText(text: string): string {
   ).replace(AMOUNT, (_match, token?: string) => token ?? "[number]")
 }
 
-/** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
-export function bestEffortSync<T>(fn: () => T, fallback: T): T {
+/** `bestEffort` for synchronous work: a throw is logged under `code` and `fallback` returned. */
+export function bestEffortSync<T>(code: ErrorCode, fn: () => T, fallback: T): T {
   try {
     return fn()
   } catch (e) {
-    console.warn("[bestEffort]", e)
+    console.warn(`[${code}]`, e)
     return fallback
   }
 }

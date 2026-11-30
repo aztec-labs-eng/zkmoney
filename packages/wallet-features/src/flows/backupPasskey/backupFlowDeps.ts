@@ -40,7 +40,7 @@ import {
   type Write,
   RAIL_REGISTERED,
   generationFactories,
-  withTimeout,
+  within,
   unlockedSessionKeys,
   getOxideToken,
   withdrawalExecutorFee,
@@ -763,8 +763,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       }
     },
     fundable: () =>
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-      withTimeout(
+      within(
         Promise.all([
           reads
             .getOxideToken(wallet, contractService, l2Token)
@@ -774,7 +773,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           const deposits = unreadDeposits(shape)
           return (amount: bigint) => fundingFits(amount, cap, shape, deposits).kind === "fits"
         }),
-        FIT_ANSWER_WITHIN_MS,
+        "fundable",
+        { ms: FIT_ANSWER_WITHIN_MS },
       ),
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)

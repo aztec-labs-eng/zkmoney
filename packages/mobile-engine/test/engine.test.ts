@@ -85,10 +85,10 @@ const REOPEN = JSON.stringify(KEPT)
 
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
-const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
-const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
+const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
 const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
   list,
@@ -114,6 +114,7 @@ const bridged = (
       flow: "paylink-create",
       run: over.createPaylink ?? ((_params, link) => (link(PAYLINK.url), Promise.resolve(PAYLINK))),
     },
+    withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
   },
   prepare: () => Promise.resolve(),
   lastPayment: () => Promise.resolve(undefined),
@@ -127,6 +128,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     addContact: () => Promise.resolve("added"),
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
+    renameL1Wallet: () => Promise.resolve(null),
   },
   requests: {
     declineRequest: () => Promise.resolve(true),
@@ -145,6 +147,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   requestFromContact: () => Promise.resolve(null),
+  quoteWithdrawal: () => Promise.resolve({ valid: false }),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
@@ -201,7 +204,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 10, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 13, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1559,7 +1562,7 @@ describe("engine links", () => {
     expect(JSON.stringify(page.stored)).not.toContain("garbage")
   })
 
-  it("gives a scanned paylink an id, and refuses a claim of a link it can't read", async () => {
+  it("gives a scanned paylink an id, and refuses a claim or a read again of a link it can't read", async () => {
     const held = account({
       readScan: () => Promise.resolve({ kind: "paylink", fragment: "garbage" }),
     })
@@ -1570,12 +1573,10 @@ describe("engine links", () => {
       value: { id: string }
     }
     expect(scanned).toEqual({ ok: true, value: { kind: "paylink", id: expect.any(String) } })
-    expect(
-      await page.request("claimPaylink", JSON.stringify({ id: scanned.value.id })),
-    ).toMatchObject({
-      ok: false,
-      failure: { code: "invariant" },
-    })
+    const refused = { ok: false, failure: { code: "invariant" } }
+    const id = JSON.stringify({ id: scanned.value.id })
+    expect(await page.request("claimPaylink", id)).toMatchObject(refused)
+    expect(await page.request("readLinkAgain", id)).toMatchObject(refused)
   })
 })
 

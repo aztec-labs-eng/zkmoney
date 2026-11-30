@@ -5,7 +5,7 @@
  * (KTD-10), the inbox reads "ready" and publishes its own history for them. Transfer receive is
  * chain-native (the `transferScan` task) and independent of XMTP.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   RequestReceiver,
   XmtpInboxReceiverDriver,
@@ -127,15 +127,12 @@ export async function startInbox(
     .pollNow()
     .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
   // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-  void withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    .catch(() => {}) // a wedged drain flips "ready" anyway; it keeps running in the background
-    .then(() => {
-      if (disposed) return
-      onState("ready")
-      // Publish history for other installations that can access the sync group.
-      if (deviceSync) stopPublisher = startArchivePublisher(client, console)
-    })
+  void bestEffort("timeout", withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS)).then(() => {
+    if (disposed) return
+    onState("ready")
+    // Publish history for other installations that can access the sync group.
+    if (deviceSync) stopPublisher = startArchivePublisher(client, console)
+  })
 
   return {
     close: () => {

@@ -48,6 +48,8 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Reclaimed": "cancelled",
   "Refunded": "cancelled",
   "Pending": "pending",
+  "Releasing": "pending",
+  "Swapping": "pending",
   "Awaiting funds": "pending",
   "Receiving": "pending",
   "Crediting": "pending",
@@ -134,6 +136,8 @@ export function rowView(item: ActivityItem): RowView {
           status: badge(item.label),
           avatar: { icon: "arrow-down-circle" },
         }
+      case "withdrawal":
+        return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
     }
   })()
   return { ...view, mark: markOf(item, view.status) }
@@ -147,6 +151,11 @@ export interface SheetHead {
 /** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
 export function sheetHead(item: ActivityItem): SheetHead {
   if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
+  if (item.kind === "withdrawal")
+    return {
+      title: item.state === "success" ? copy.title.sent : copy.type.send,
+      subtitle: item.title,
+    }
   if (item.kind === "paylink" && item.created) {
     return { title: item.state === "success" ? copy.linkTitle.sent : copy.linkTitle.unsettled }
   }

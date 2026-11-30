@@ -10,8 +10,11 @@ import { decimalText, dollars } from "../amount/amount.ts"
 /** Sending funds, or asking for them. */
 export type PayMode = "send" | "request"
 
-/** Where a payment goes: to a tag's account, or into a paylink whoever holds it claims. */
-export type PayTarget = "tag" | "link"
+/**
+ * Where a payment goes: to a tag's account, into a paylink whoever holds it claims, or to an
+ * Ethereum address, as a withdrawal.
+ */
+export type PayTarget = "tag" | "link" | "address"
 
 export interface PayForm {
   amount: string
@@ -20,6 +23,10 @@ export interface PayForm {
   note: string
   /** The request a send to `tag` pays. */
   requestId?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
+  /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
+  fee?: string
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -91,7 +98,11 @@ export function afterFindTag(reply: EngineReply<"findTag">, typed: string): TagC
 type Asked<M extends keyof EngineRequests> = { method: M; params: EngineRequests[M]["params"] }
 
 /** The request a form makes of the page. All but a request link ask the passkey. */
-export type PayRequest = Asked<"send"> | Asked<"createPaylink"> | Asked<"createRequestLink">
+export type PayRequest =
+  | Asked<"send">
+  | Asked<"withdraw">
+  | Asked<"createPaylink">
+  | Asked<"createRequestLink">
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
 export function payRequest(
@@ -111,6 +122,13 @@ export function payRequest(
   // A payment waits for the balance it leaves to be read.
   if (!balance || checkAmount(form.amount, balance) !== "ok") return undefined
   if (form.target === "link") return { method: "createPaylink", params: payment }
+  // A withdrawal carries no note, and pays only above its fee.
+  if (form.target === "address")
+    return form.address &&
+      form.fee &&
+      checkAmount(form.amount, { ...balance, atomic: form.fee }) === "over"
+      ? { method: "withdraw", params: { amount: payment.amount, address: form.address } }
+      : undefined
   // Only the tag the lookup found, and only while its text is the one on screen.
   return tag.status === "payable" && tag.typed === form.tag.trim()
     ? {
@@ -133,7 +151,7 @@ export function contactRequest(
 
 /** What a payment made. */
 export type PayOutcome =
-  | { kind: "sent"; tag: string }
+  | { kind: "sent" }
   /** `asks` for a request link, which holds no funds. */
   | { kind: "link"; url: string; asks: boolean }
 
@@ -144,7 +162,8 @@ export function afterPay(
 ): { outcome?: PayOutcome; failure?: EngineFailure } {
   // The user closed the passkey sheet: nothing was sent, and nothing needs saying.
   if (!reply.ok) return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
-  if (request.method === "send") return { outcome: { kind: "sent", tag: request.params.tag } }
+  if (request.method === "send" || request.method === "withdraw")
+    return { outcome: { kind: "sent" } }
   const { url } = reply.value as { url: string }
   return { outcome: { kind: "link", url, asks: request.method === "createRequestLink" } }
 }
