@@ -25,7 +25,7 @@ The fee converter converts the fees in all tokens to AZTEC, the fee asset of the
 
 ## FeePool and funder
 
-The `FeePool` pays each of its spenders up to the spender's rate cap. The `FPCFunderFeePool` is a spender. Each call bridges all that it can pull, if that is at least a minimum amount. The funder pays no bounty, because relayers are expected to call it as part of their normal work.
+The `FeePool` pays each of its spenders up to the spender's rate cap. The `FPCFunderFeePool` is a spender. Each call bridges all that it can pull, if that is at least a minimum amount. The spender's `amountPerPeriod` must be at least the funder's minimum, and its `idleTimeout` must give the pool time to collect that minimum. The funder pays no bounty, because relayers are expected to call it as part of their normal work.
 
 The funder is pinned to one rollup version. When that rollup is no longer canonical, the funder stops, and anyone can remove it from the pool.
 
