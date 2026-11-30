@@ -14,11 +14,11 @@
 #
 # Secrets: EXPO_TOKEN, a token of the Expo account that owns the project; OXIDE_SUBMODULE_PAT;
 # MOBILE_STAGING_NODE_API_KEY and MOBILE_PRODUCTION_NODE_API_KEY, the app's own node gateway keys for
-# the staging and production pages, separate from the web wallet's; and
+# the staging and production pages, separate from the web wallet's; MOBILE_STAGING_L1_RPC_URL, a
+# Sepolia L1 RPC whose key allows the app's origins, separate from the web wallet's; and
 # MOBILE_PRODUCTION_L1_RPC_URL, a mainnet L1 RPC that keeps old event logs. The staging page's
-# other settings are the `Preview` environment's,
-# which mirror staging, as the web wallet's staging previews use them. The signing credentials and
-# the App Store Connect and Play keys stay on EAS.
+# other settings are the `Preview` environment's, which mirror staging, as the web wallet's staging
+# previews use them. The signing credentials and the App Store Connect and Play keys stay on EAS.
 
 name: Mobile — EAS build
 
@@ -108,8 +108,8 @@ jobs:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The step env is the page's whole configuration (packages/mobile/README.md#sign-in-with-a-passkey).
-      # Its node key is the app's own; its other settings are the ones the web wallet's staging previews
-      # build with.
+      # Its node key and L1 RPC are the app's own; its other settings are the ones the web wallet's
+      # staging previews build with.
       - name: Build the page for staging
         if: needs.plan.outputs.variant == 'staging'
         env:
@@ -117,8 +117,7 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_API_KEY: ${{ secrets.MOBILE_STAGING_NODE_API_KEY }}
-          VITE_L1_RPC_URL:
-            ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.MOBILE_STAGING_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: staging
           # Usage data and error reports go to staging's proxy; the build refuses another tier's.
           VITE_METRICS_ENVIRONMENT: staging
@@ -126,6 +125,10 @@ jobs:
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
             echo "::error::Set the MOBILE_STAGING_NODE_API_KEY secret: the mobile app's own staging gateway key, not the web wallet's (packages/mobile/README.md#sign-in-with-a-passkey)."
+            exit 1
+          fi
+          if [ -z "$VITE_L1_RPC_URL" ]; then
+            echo "::error::Set the MOBILE_STAGING_L1_RPC_URL secret: a Sepolia L1 RPC that keeps old event logs, whose key allows the app's origins app (how Alchemy reads the iOS app's zkm-engine://app) and appassets.androidplatform.net (Android), or has no origin allowlist. The web wallet's key refuses the app (packages/mobile/README.md#sign-in-with-a-passkey)."
             exit 1
           fi
           pnpm --filter @obsidion/mobile-engine build --mode staging
