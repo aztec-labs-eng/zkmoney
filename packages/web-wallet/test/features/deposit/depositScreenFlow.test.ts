@@ -599,14 +599,22 @@ describe("the owed registration", () => {
 })
 
 describe("the pool read on open", () => {
-  /** Each ask waits for the case: a pool read (limit 0) answers an unshown address, or none. */
-  function askedSource() {
+  /**
+   * Each ask waits for the case: a pool read (limit 0) answers an unshown address, or none. Given a
+   * wallet, an ask waits for it first, as the account's addresses do.
+   */
+  function askedSource(wallet?: DepositScreenDeps["wallet"]) {
     type Ask = { limit?: number; resolve(a: DepositAddress): void; reject(e: unknown): void }
     const asks: Ask[] = []
-    const depositAddress = (_tag: string, opts?: { publishingLimit?: number }) =>
-      new Promise<DepositAddress>((resolve, reject) =>
+    const depositAddress = async (
+      _tag: string,
+      opts?: { publishingLimit?: number; signal?: AbortSignal },
+    ) => {
+      await wallet?.ready(opts?.signal)
+      return new Promise<DepositAddress>((resolve, reject) =>
         asks.push({ limit: opts?.publishingLimit, resolve, reject }),
       )
+    }
     return { addresses: { depositAddress }, asks }
   }
   /** The most the hand-out in flight may derive: 0 while the pool is read. */
@@ -776,6 +784,23 @@ describe("the pool read on open", () => {
     flow.coin("DAI")
     await vi.waitFor(() => expect(asks).toHaveLength(2))
     expect(asks[1]!.limit).toBeGreaterThan(0)
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+  })
+
+  it("skips the quiet read when the wallet's first build fails, and hands out once its retry builds", async () => {
+    let builds = 0
+    const wallet = service("wallet", { from: [], retry: "manual" }, async () => {
+      if (builds++ === 0) throw new WalletError("unknown")
+      return {}
+    })
+    const { addresses, asks } = askedSource(wallet)
+    const { flow } = world({}, { demo: undefined, addresses, account: { wallet } })
+    await settled()
+    expect(asks).toHaveLength(0)
+    wallet.retry()
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
+    expect(asks[0]!.limit).toBeGreaterThan(0)
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
   })
 })

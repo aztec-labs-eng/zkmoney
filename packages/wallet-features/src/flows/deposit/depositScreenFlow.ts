@@ -82,7 +82,7 @@ export interface DepositScreenDeps {
   /** The account the screen hands out for, and its claims: none while its name is being claimed. */
   identity: ReadonlyStore<IdentityView>
   registrations: RegistrationReads
-  /** The services a hand-out waits for, and the account's address source. */
+  /** The services the quiet pool read on open waits for, and the account's address source. */
   wallet: Pick<Service<unknown>, "ready">
   contractService: Pick<Service<unknown>, "ready">
   sipaAddresses: Pick<SipaAddresses, "depositAddress"> | null
@@ -166,15 +166,15 @@ export function openDepositScreenFlow(
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
   const claiming = () => isTagPresentationPending(registrations, identity.get().value)
-  /** Both services were built since this start. */
+  /** Both services were built since this start: the quiet pool read waits for it. */
   let built = false
-  /** The account, and its addresses once both services are built and its name is settled. */
+  /** The account, and its address source once its name is settled. */
   const source = (): HandOutSource => {
     const { value } = identity.get()
     return {
       handle: value?.handle,
       account: value?.address,
-      addresses: (built && !claiming() && sipaAddresses) || undefined,
+      addresses: (!claiming() && sipaAddresses) || undefined,
     }
   }
   const handOut = openDepositHandOutFlow(
@@ -316,6 +316,7 @@ export function openDepositScreenFlow(
    * while it may: `handOut` joins a read in flight.
    */
   const readPool = () => {
+    if (!built) return
     const { handle, addresses } = source()
     const saved = unresolvedSendState(holds.get())
     const { hold } = selectDepositHold(state.get(), saved, records.get().records)
