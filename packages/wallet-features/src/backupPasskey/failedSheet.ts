@@ -63,11 +63,7 @@ export function failedSheet(
     case "refused": {
       // No retry moves the backup out of the sign-up passkey's manager: the picker does.
       if (passkey.sameManagerRefused(error))
-        return {
-          kind: "refused",
-          primary: back,
-          secondary: step === "add" ? "close" : back && "cancel",
-        }
+        return { kind: "refused", primary: "back", secondary: "close" }
       const place = placeUnder(under)
       // The phone is the security key's fix, where the picker offers it.
       const phone =

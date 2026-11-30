@@ -10,6 +10,7 @@ import {
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
+  oneKeyBalances,
   bridgeInTracker,
   createCatchUp,
   createRequests,
@@ -110,6 +111,7 @@ import {
   type RegistrationSeedStores,
   type TokenServices,
   type WithdrawalSpeedupEstimator,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -126,6 +128,7 @@ import {
 } from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
+import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
 import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
@@ -149,8 +152,7 @@ import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
-import { walletCodeDeps } from "./receive/walletCodeDeps"
-import { registrationOwed } from "./registration/openRegistration"
+import { receiveOwner, walletCodeDeps } from "./receive/walletCodeDeps"
 import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
@@ -741,8 +743,8 @@ export function sessionFront(
                 {
                   savedRotations: (session) => savedRotations(rotationView(session).get()),
                   stillCommitted: (session) => page.platform.session.stillCommitted(session),
-                  saveIdentity: (at, identity, stillOwns, stage) =>
-                    page.platform.session.saveIdentity(at, identity, stillOwns, stage),
+                  saveIdentity: (at, identity, stage, stillOwns) =>
+                    page.platform.session.saveIdentity(at, identity, stage, stillOwns),
                   ...catchUp,
                 },
               ),
@@ -912,18 +914,8 @@ export function sessionFront(
       wake,
     })
   const { receiveVisits, receiveCodes } = core
-  /**
-   * Whom Receive's code is for: none before the name is active. The registrations load after the
-   * Session's tasks start, and the owed read waits for them.
-   */
-  const receiveOwner = derived(
-    [session.identity, page.networkId, session.registrations.view, registrationOwed(session)],
-    ({ value: identity }, networkId, { loaded, failed }, owed) =>
-      !identity?.handle || !networkId || !(loaded || failed) || owed
-        ? null
-        : { tag: identity.handle, networkId, requester: identity.address },
-    (a, b) => a?.tag === b?.tag && a?.networkId === b?.networkId && a?.requester === b?.requester,
-  )
+  /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
+  const codeOwner = receiveOwner(session, page.networkId)
   /** Receive's code, minted for the account's name once it is active. */
   const receive =
     signedIn && receiveVisits && token
@@ -931,7 +923,7 @@ export function sessionFront(
           visits: receiveVisits,
           needs: { contracts: contractService, token },
           deps() {
-            const owner = receiveOwner.get()
+            const owner = codeOwner.get()
             if (!owner) return null
             return walletCodeDeps(
               {
@@ -983,7 +975,7 @@ export function sessionFront(
       const { storageId, msk } = page.device.get()
       return storageId === namespace.id && msk !== null
     },
-    save: (identity) => page.platform.session.saveIdentity(page, identity),
+    save: (identity) => page.platform.session.saveIdentity(page, identity, STAGE_NOTHING),
     now: page.now,
   })
   const recovery = registrationRecovery(askRules, registrationBroadcasts)
@@ -1132,8 +1124,7 @@ export function sessionFront(
     /** Called once the session's runtime runs these tasks. */
     started() {
       // Another account, network or name, or the name turning active, opens Receive's code again.
-      if (receive && runs("receive"))
-        stops.push(receiveOwner.subscribe(() => void wake(receive.task)))
+      if (receive && runs("receive")) stops.push(codeOwner.subscribe(() => void wake(receive.task)))
       if (runs("sipa"))
         stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's registration and burn
@@ -1193,6 +1184,10 @@ export function sessionFront(
       railPending,
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
+      /** A backup add's one-key account balances, read while Home counts them. */
+      oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
+        readOneKeyAccount({ wallet, contractService, chain: page.chain }, account, signal),
+      ),
       /** How the account's L1 metadata record names it; null for a visitor. */
       metadataRecordState,
       /** The account's SIPA keys; null for a visitor. */

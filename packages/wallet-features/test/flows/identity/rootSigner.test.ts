@@ -1,6 +1,6 @@
 import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { rootSigner } from "../../src/platform/rootSigner"
+import { rootSigner } from "../../../src/flows/identity/rootSigner"
 
 const ROOT = "a1".repeat(64)
 const BACKUP = "b2".repeat(64)
@@ -29,7 +29,11 @@ function opened(key: string, record?: object) {
     accountRecord: async () => record,
     providerFor: ({ pubkeyHex }: { pubkeyHex: string }) => signerOf(pubkeyHex),
   } as never
-  return { secretKey, run: () => rootSigner(account, auth) }
+  return {
+    secretKey,
+    run: () =>
+      rootSigner(account, auth, { sessionChanged: () => new Error("the session changed") }),
+  }
 }
 /** A challenge signed through the provider rootSigner hands out. */
 const sign = (provider: unknown) =>

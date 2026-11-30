@@ -1,4 +1,4 @@
-import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -11,7 +11,6 @@ import {
   deriveStealthKey,
   FUNDING_STATUS,
   fundingFits,
-  isPaylinkAlreadySpentRevert,
   loadRecords,
   observeSipas,
   operationIndex,
@@ -52,6 +51,7 @@ import {
   type ExecutorReads,
   type PageChainCore,
   type SponsorParts,
+  INTENTS_PER_SIGNATURE,
 } from "@obsidion/front-core/headless"
 import {
   assertBackupSweepProfitable,
@@ -80,7 +80,6 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
-  PreauthorizationMismatchError,
   type PreauthorizedIntents,
   type RecoveryMetadata,
   type RotationIntent,
@@ -94,6 +93,7 @@ import {
   type StrandedSession,
 } from "../deposit/strandedToken"
 import { markCreatedHere } from "../migration/upgradeLock"
+import { moveSendFailure } from "./moveSendFailure"
 import { runOperation, type RunSession } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import {
@@ -139,16 +139,6 @@ const covering = (auth: SendAuth) => ({
     ...(auth.witness && { witness: AuthWitness.fromString(auth.witness) }),
   },
 })
-
-/**
- * A covered send's failure, under `backupPasskey.coverSpent` when the node or the sdk refuses the
- * cover itself: the send's intent is not one the signature covers, or its nullifier is already
- * spent. Any other failure is the send's own.
- */
-const coverFailure = (err: unknown) =>
-  err instanceof PreauthorizationMismatchError || isPaylinkAlreadySpentRevert(err)
-    ? new WalletError("backupPasskey.coverSpent", toFailure(err).detail, { cause: err })
-    : err
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -352,7 +342,7 @@ export function rerootDeps(input: {
         const { rotationMarks } = session
         await rotationMarks.ready
         // What the old address settled stays: its mark commits with the identity row.
-        await page.platform.session.saveIdentity(page, { ...identity, address }, undefined, (w) =>
+        await page.platform.session.saveIdentity(page, { ...identity, address }, (w) =>
           rotationMarks.moved(identity.address, address, w),
         )
       }
@@ -534,10 +524,10 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     }
   }
   /**
-   * The moves the pay of `amount` leaves to make, each with the nonce and intent it is sent under
-   * through `fpc`: the open links' refunds, then the balances' transfers to `destination`.
+   * The moves the pay of `amount` leaves to make, read off the balances and open links: the links'
+   * refunds, then the balances' transfers.
    */
-  const coverableMoves = async (destination: string, amount: bigint, fpc: AztecAddress) => {
+  const plannedMoves = async (amount: bigint) => {
     const user = keys.account.getAddress()
     const [holdings, { open }] = await Promise.all([
       readMoveBalances(
@@ -550,8 +540,21 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       const link = fragmentOf(row)
       return link ? [{ link, token: l2Token, amount: row.amountAtomic }] : []
     })
-    const sends = planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
-    const paylinks = links.length > 0 ? await linkDepsOf(keys.account) : undefined
+    return planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
+  }
+  /**
+   * Each of `sends` with the nonce and intent it is sent under through `fpc`: a link's escrow
+   * refund, or a transfer to `destination`.
+   */
+  const moveIntents = async (
+    sends: Awaited<ReturnType<typeof plannedMoves>>,
+    destination: string,
+    fpc: AztecAddress,
+  ) => {
+    const user = keys.account.getAddress()
+    const paylinks = sends.some((send) => "link" in send)
+      ? await linkDepsOf(keys.account)
+      : undefined
     const to = AztecAddress.fromStringUnsafe(destination)
     return Promise.all(
       sends.map(async (send) => {
@@ -823,20 +826,23 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         currentDeployment(envTuple, "plain"),
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
-      // A move that cannot be planned now is left to ask for its own approval later.
+      // A move that cannot be planned or built now is left to ask for its own approval later.
+      const planned = await bestEffort("balance.unread", plannedMoves(amount))
       const moves =
-        (await bestEffort(
-          "balance.unread",
-          coverableMoves(plan.address, amount, sponsor.fpcAddress),
-        )) ?? []
+        (planned &&
+          (await bestEffort(
+            "backupPasskey.moveIntentUnbuilt",
+            moveIntents(planned, plan.address, sponsor.fpcAddress),
+          ))) ??
+        []
       let preauth: Omit<MovePreauth, "funding"> | undefined
       const onAuthorized = async (first: PreauthorizedIntents & { witness: AuthWitness }) => {
         const batches = [first]
         const user = keys.account.getAddress()
         const chainInfo = await chainInfoFields(wallet)
         // Each further signature is one more prompt now; a closed one leaves its moves and the rest to ask later.
-        for (let at = 3; at < moves.length; at += 4) {
-          const intents = moves.slice(at, at + 4).map((m) => m.intent)
+        for (let at = INTENTS_PER_SIGNATURE - 1; at < moves.length; at += INTENTS_PER_SIGNATURE) {
+          const intents = moves.slice(at, at + INTENTS_PER_SIGNATURE).map((m) => m.intent)
           const witness = await bestEffort(
             "unknown",
             signIntents(keys.account.getAuthProvider(), user, chainInfo, intents),
@@ -908,7 +914,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
                   operationId: op.operationId,
                   onTxHash: (hash, meta) =>
                     onTxHash(hash, meta, preauth?.sends.length ? preauth : undefined),
-                  alsoAuthorize: moves.slice(0, 3).map((m) => m.intent),
+                  alsoAuthorize: moves.slice(0, INTENTS_PER_SIGNATURE - 1).map((m) => m.intent),
                   onAuthorized,
                 },
               ),
@@ -966,7 +972,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           })
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } catch (err) {
-          throw auth ? coverFailure(err) : err
+          throw moveSendFailure(err, !!auth)
         } finally {
           sending = undefined
         }
@@ -1003,7 +1009,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             auth && covering(auth),
           )
         } catch (err) {
-          throw auth ? coverFailure(err) : err
+          throw moveSendFailure(err, !!auth)
         } finally {
           sending = undefined
         }
