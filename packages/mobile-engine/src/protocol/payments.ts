@@ -106,8 +106,11 @@ export interface QueuedPayment {
 export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
-  /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
-  createRequestLink: { params: Payment; result: { url: string } }
+  /**
+   * A link that asks for the amount, or for any amount when it is blank. It sends nothing. `id` is
+   * its Activity item's.
+   */
+  createRequestLink: { params: Payment; result: { url: string; id: string } }
   /**
    * `hold` keeps the queued payment in the account's records until the app asks for one, so a restart
    * of the page or the app that drops it can say so (`EngineAccount.dropped`). `forget` takes it
