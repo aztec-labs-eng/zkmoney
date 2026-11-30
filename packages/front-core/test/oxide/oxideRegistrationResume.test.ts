@@ -358,6 +358,13 @@ describe("rebuildRegistrationBroadcast", () => {
     expect(seededSipaSalt).toHaveBeenCalledWith(MOVED)
   })
 
+  it("refuses to rebuild a record from before #1643, which pins no passkey", async () => {
+    const { deps, record } = resumeDeps({ r1Key: undefined, credentialId: undefined })
+    await expect(rebuildRegistrationBroadcast(deps, record, signDeps())).rejects.toMatchObject({
+      code: "invariant",
+    })
+  })
+
   it("has nothing to rebuild for a record that already ended", async () => {
     const { deps, record } = resumeDeps({ phase: "confirmed", endTime: 1 })
     const sign = signDeps()

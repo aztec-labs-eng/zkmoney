@@ -44,6 +44,7 @@ import {
   RESOLVER,
   SIPA,
   recordAt,
+  registrationStore,
   sessionDeps,
 } from "./oxideRegistrationFakes"
 
@@ -285,6 +286,14 @@ describe("startOxideRegistrationSession", () => {
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
     expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
+  it("refuses to re-enter a record from before #1643, which pins no passkey", async () => {
+    const legacy = recordAt({ r1Key: undefined, credentialId: undefined })
+    const { registrations, at } = registrationStore([legacy])
+    const { deps } = sessionDeps({ registrations })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({ code: "invariant" })
+    expect(await at(SIPA)).not.toHaveProperty("r1Key")
   })
 
   it("installs the saved passkeys when the backup's session re-enters", async () => {
