@@ -93,17 +93,19 @@ function nodeTip(
 function subscribedTime(tip: QueryEntry<Tip>, now: () => number): ChainClock {
   return liveStore<ChainTime | undefined>(undefined, {
     whileSubscribed(set) {
-      /** The value held when this subscription's first read began: a failed read keeps it. */
-      let held: Tip | undefined
-      let landed = false
+      tip.refresh()
+      /**
+       * The tip held before this subscription's own read. Every read lands a new object, so a tip
+       * that is still this one has not been read for it, and a failed read keeps it.
+       */
+      const before = tip.get()
+      const kept = before.status === "ready" ? before.value : undefined
       /** What this subscription last showed, so a read of the same time shows the same object. */
       let time: ChainTime | undefined
       const show = () => {
         const s = tip.get()
-        if (s.status === "ready" && s.refreshing && !landed) held = s.value
-        if (s.status === "ready" && !s.refreshing && s.value !== held) landed = true
-        // A failed read again withholds the kept tip, as a failed first read does.
-        if (!landed || s.status !== "ready" || s.error !== undefined) return set(undefined)
+        // A failed read again withholds the tip, as a failed first read does.
+        if (s.status !== "ready" || s.value === kept || s.error !== undefined) return set(undefined)
         const { seconds } = s.value
         // A new time after one this subscription already showed is a block seen landing.
         if (seconds !== time?.seconds)

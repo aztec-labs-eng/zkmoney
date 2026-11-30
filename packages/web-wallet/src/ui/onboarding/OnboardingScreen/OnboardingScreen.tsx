@@ -112,7 +112,7 @@ import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/sign
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { WebWalletConfig } from "../../../config/env"
-import errorWords from "../../../errors/catalog.copy"
+import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */

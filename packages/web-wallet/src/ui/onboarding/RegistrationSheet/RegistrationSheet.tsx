@@ -230,6 +230,7 @@ function RegistrationSheetPayment({
         {check && (
           <div className="ww-send-to__note">
             <CheckAgainPill
+              clock={session.page}
               checking={check.busy}
               onClick={check.onCheck}
               testId="deposit-check-again"
