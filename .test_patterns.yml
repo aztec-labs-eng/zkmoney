@@ -54,13 +54,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2229: sipaClaim fails 3 times while PXE syncs, leaving the Crediting badge stuck for 300 s with no further L2
-  # blocks mined. Remove this entry once the spec passes 20 runs in a row on main with no flake post.
-  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/bridge/(deposit|withdraw)\.spec\.ts'
-    error_regex: "getByText\\('Crediting', \\{ exact: true \\}\\)\\.visible\\(\\)"
-    retry: true
-    channel: *ci_channel
-    owners: [*harryaztec]
   # ZKM-2326: migration-lib's runner test read the fake runner's log as soon as shutdown resolved, and the runner's
   # shutdown line wasn't in it yet on one CI run of #4693 (CI3 1dd24bd916b61eea), which doesn't touch migration-lib. It
   # passes on grego-box. Remove this entry once the test waits for the runner's log to finish.
