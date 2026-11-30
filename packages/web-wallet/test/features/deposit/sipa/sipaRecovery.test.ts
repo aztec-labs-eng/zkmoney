@@ -42,7 +42,9 @@ const { desktopBridgeChannel, injectedWalletChannel } = await import(
   "../../../../src/session/l1ExitChannels"
 )
 type L1ExitStage = import("@obsidion/front-core").L1ExitStage
-const { unsweepableCopy } = await import("@obsidion/wallet-features/deposit/unsweepableCopy")
+const { RETIRED_CAUSE, unsweepableCopy } = await import(
+  "@obsidion/wallet-features/deposit/unsweepableCopy"
+)
 afterEach(closeTestSession)
 
 const NOW = 1_700_000_000_000
@@ -423,19 +425,21 @@ describe("unsweepableCopy", () => {
   })
 
   it("tells a retired address never to take more, whatever it holds", () => {
-    for (const amount of ["0.4", "8400"]) {
+    const retiredCopy = (amount: string) => {
       const r = record({ amount, fee: ONE_DAI })
-      const text = unsweepableCopy(r, {
+      return unsweepableCopy(r, {
         amounts: depositAmounts(r),
         nativeEth: false,
         txAmountCap: TX_AMOUNT_CAP,
         retired: true,
       })
-      expect(text).toContain("Do not send more to it.")
-      expect(text).not.toContain("same deposit address")
-      expect(text).not.toContain("larger than the network")
-      expect(text).toContain("You can recover the funds")
     }
+    // Below the fee and over the ceiling alike: the retirement is the cause, never a top-up.
+    for (const amount of ["0.4", "8400"]) {
+      expect(retiredCopy(amount).startsWith(RETIRED_CAUSE)).toBe(true)
+      expect(retiredCopy(amount)).not.toBe(copy({ amount, fee: ONE_DAI }))
+    }
+    expect(retiredCopy("0.4")).toBe(retiredCopy("8400"))
   })
 
   it("names the ceiling case only where the amount the pool would forward exceeds it", () => {

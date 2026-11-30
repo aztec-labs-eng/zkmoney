@@ -31,6 +31,10 @@ export interface UnsweepableFacts {
   retired?: boolean
 }
 
+// Proposed copy, pending review.
+export const RETIRED_CAUSE =
+  "zk.money was upgraded, so this deposit address can no longer move money into your private balance. Do not send more to it."
+
 export function unsweepableCopy(
   record: UnsweepableRecord,
   { amounts, nativeEth, txAmountCap, retired = false }: UnsweepableFacts,
@@ -50,9 +54,7 @@ export function unsweepableCopy(
     "Recovering the funds needs details this wallet hasn't discovered yet. Check back later."
   // Proposed copy, pending review: the top-up the fee case offers would strand more money here.
   if (retired) {
-    const cause =
-      "zk.money was upgraded, so this deposit address can no longer move money into your private balance. Do not send more to it."
-    return `${cause} ${recovery ? `You can ${recovery}` : undiscovered}`
+    return `${RETIRED_CAUSE} ${recovery ? `You can ${recovery}` : undiscovered}`
   }
   if (nativeEth) {
     const cause =
