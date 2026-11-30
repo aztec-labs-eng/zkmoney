@@ -9,7 +9,7 @@ import type { WalletState } from "../engineClient/engineClient.ts"
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 8,
+  protocol: 9,
   build: "b",
   network: "staging",
   threads: true,
@@ -51,9 +51,10 @@ function show(
     remembered = TAG as string | null,
     askingSoon = false,
     unlock = undefined as KeptMissed | undefined,
+    guest = false,
   } = {},
 ): WalletFirst {
-  return walletFirst(wayIn(state, signIn, NOW), remembered ?? undefined, askingSoon, unlock)
+  return walletFirst(wayIn(state, signIn, NOW), remembered ?? undefined, askingSoon, unlock, guest)
 }
 
 const AVATAR = { kind: "avatar", tag: TAG } as const
@@ -275,6 +276,29 @@ test("a first run marks the skeleton with the brand tile and offers Log in and C
     kind: "firstRun",
     closed: true,
   })
+})
+
+test("a first run whose sheet the person closed is a guest's Wallet: no sheet, and Receive signs up", () => {
+  for (const state of [undefined, LOADING, READY]) {
+    assert.deepEqual(show(state, IDLE, { remembered: null, guest: true }), {
+      mark: { kind: "tile" },
+      receive: true,
+      send: false,
+      guest: true,
+    })
+  }
+})
+
+test("a guest's sign-in that closed its passkey sheet or failed brings the first-run sheet back", () => {
+  assert.deepEqual(show(READY, CLOSED, { remembered: null, guest: true }).sheet, {
+    kind: "firstRun",
+    closed: true,
+  })
+  assert.equal(show(READY, CLOSED, { remembered: null, guest: true }).guest, undefined)
+})
+
+test("a remembered account is never a guest's", () => {
+  assert.equal(show(READY, IDLE, { guest: true }).sheet?.kind, "welcomeBack")
 })
 
 test("a first run on a phone with no zk.money passkey gets its own page", () => {

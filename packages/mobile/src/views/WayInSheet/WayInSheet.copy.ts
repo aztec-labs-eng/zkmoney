@@ -45,11 +45,6 @@ export const copy = {
   noPasskey: "No zk.money passkey on this phone",
   noPasskeyLine: "Use a passkey saved on another device, or create an account.",
   otherDevice: "Use another device",
-  /** The app has no sign-up screen yet. */
-  signUp: {
-    title: "Sign-up isn't in the app yet",
-    body: "This build signs in to an account you already have.",
-  },
   terms: "TERMS AND CONDITIONS",
   privacy: "PRIVACY POLICY",
   /** A build with no way to ask for a passkey. */

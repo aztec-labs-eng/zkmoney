@@ -1,7 +1,21 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { addressParts, depositView, paidRequest, searchTokens } from "./receive.ts"
+import type { WalletAccount } from "../engineClient/engineClient.ts"
+import { addressParts, depositView, paidRequest, searchTokens, unfunded } from "./receive.ts"
+
+test("an account is unfunded while its balance is $0 and it has no activity, both read in full", () => {
+  const account = (atomic: string, items: number, complete = true) =>
+    ({
+      balance: { atomic, complete },
+      activity: { items: Array.from({ length: items }), complete },
+    }) as unknown as WalletAccount
+  assert.equal(unfunded(account("0", 0)), true)
+  assert.equal(unfunded(account("1", 0)), false)
+  assert.equal(unfunded(account("0", 1)), false)
+  assert.equal(unfunded(account("0", 0, false)), false)
+  assert.equal(unfunded(undefined), false)
+})
 
 test("shows the address to copy until it is copied, then waits", () => {
   assert.equal(depositView(false, undefined), "copy")

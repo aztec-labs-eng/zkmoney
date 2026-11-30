@@ -44,7 +44,11 @@ export function Button({
       ]}
     >
       <View style={styles.body}>
-        {busy ? <GradientSpinner size={20} /> : icon && <Icon name={icon} size={20} color={ink} />}
+        {busy ? (
+          <GradientSpinner size={20} color={ink} />
+        ) : (
+          icon && <Icon name={icon} size={20} color={ink} />
+        )}
         <Text variant="cta" style={{ color: ink }}>
           {title}
         </Text>
