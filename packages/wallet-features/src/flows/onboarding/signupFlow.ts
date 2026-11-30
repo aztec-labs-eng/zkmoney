@@ -557,12 +557,16 @@ export function openSignupFlow<P extends CreateTypes>(
     op = restart(op)
     const { signal } = op
     dispatch({ type: "claiming" })
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    const timer = setTimeout(() => {
+    const { now, seconds } = session.page
+    const due = now() + 200_000
+    let wait: (() => void) | undefined = seconds.subscribe(() => {
+      if (seconds.get() < due) return
+      wait?.()
+      wait = undefined
       dispatch({ type: "opEnded" })
       enterWallet()
-    }, 200000)
-    signal.addEventListener("abort", () => clearTimeout(timer))
+    })
+    signal.addEventListener("abort", () => wait?.(), { once: true })
   }
 
   const logIn = () => {
