@@ -290,7 +290,8 @@ export class PgClaimStore {
 
   /**
    * Delete a batch of rows past deadline + grace, oldest first. Bounded per sweep; `SKIP LOCKED`
-   * keeps a sweep from blocking a concurrent reserve holding the row lock.
+   * keeps a sweep from blocking a concurrent reserve holding the row lock. `MATERIALIZED` picks
+   * the batch once: a join that rescans it would pick further rows, past the limit.
    *
    * Both clocks must agree the row is dead. `deadline` is chain time (the Registry enforces it in
    * block time) while the sweep runs on DB wall time, and the two are independent: a lagging L1
@@ -301,15 +302,16 @@ export class PgClaimStore {
    */
   async cleanupExpired(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
-      `DELETE FROM domain_claims c
-        USING (
-          SELECT key_id, name_hash FROM domain_claims
-           WHERE deadline < EXTRACT(EPOCH FROM now()) - $2
-             AND created_at < now() - make_interval(secs => $2)
-           ORDER BY deadline
-           LIMIT $1
-           FOR UPDATE SKIP LOCKED
-        ) victim
+      `WITH victim AS MATERIALIZED (
+         SELECT key_id, name_hash FROM domain_claims
+          WHERE deadline < EXTRACT(EPOCH FROM now()) - $2
+            AND created_at < now() - make_interval(secs => $2)
+          ORDER BY deadline
+          LIMIT $1
+          FOR UPDATE SKIP LOCKED
+       )
+       DELETE FROM domain_claims c
+        USING victim
         WHERE c.key_id = victim.key_id AND c.name_hash = victim.name_hash`,
       [limit, RETENTION_GRACE_SECONDS],
     )

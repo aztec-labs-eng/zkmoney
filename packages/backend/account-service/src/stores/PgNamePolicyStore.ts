@@ -392,17 +392,22 @@ export class PgNamePolicyStore {
     return result.rows.length > 0
   }
 
-  /** Deletes a batch of drawn grants that expired unspent, freeing their names for another draw. */
+  /**
+   * Deletes a batch of drawn grants that expired unspent, freeing their names for another draw.
+   * `MATERIALIZED` picks the batch once: a join that rescans it would pick further rows, past the
+   * limit.
+   */
   async deleteExpiredDrawnGrants(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
-      `DELETE FROM name_grants g
-        USING (
-           SELECT token_hash FROM name_grants
-            WHERE kind IN ('drawn', 'earned') AND used_at IS NULL AND revoked_at IS NULL
-              AND expires_at < now()
-            LIMIT $1
-            FOR UPDATE SKIP LOCKED
-         ) victim
+      `WITH victim AS MATERIALIZED (
+         SELECT token_hash FROM name_grants
+          WHERE kind IN ('drawn', 'earned') AND used_at IS NULL AND revoked_at IS NULL
+            AND expires_at < now()
+          LIMIT $1
+          FOR UPDATE SKIP LOCKED
+       )
+       DELETE FROM name_grants g
+        USING victim
         WHERE g.token_hash = victim.token_hash`,
       [limit],
     )
@@ -742,19 +747,21 @@ export class PgNamePolicyStore {
 
   /**
    * Delete a batch of reservations past deadline + grace, oldest first. `SKIP LOCKED` keeps a sweep
-   * from blocking a concurrent reserve holding the row lock. terms_grants is never swept — it is a
-   * permanent record of the schedule quoted to each name, not transient state.
+   * from blocking a concurrent reserve holding the row lock. `MATERIALIZED` picks the batch once: a
+   * join that rescans it would pick further rows, past the limit. terms_grants is never swept — it
+   * is a permanent record of the schedule quoted to each name, not transient state.
    */
   async cleanupExpiredReservations(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
-      `DELETE FROM name_reservations r
-        USING (
-          SELECT name_hash FROM name_reservations
-           WHERE deadline < EXTRACT(EPOCH FROM now()) - $2
-           ORDER BY deadline
-           LIMIT $1
-           FOR UPDATE SKIP LOCKED
-        ) victim
+      `WITH victim AS MATERIALIZED (
+         SELECT name_hash FROM name_reservations
+          WHERE deadline < EXTRACT(EPOCH FROM now()) - $2
+          ORDER BY deadline
+          LIMIT $1
+          FOR UPDATE SKIP LOCKED
+       )
+       DELETE FROM name_reservations r
+        USING victim
         WHERE r.name_hash = victim.name_hash`,
       [limit, RETENTION_GRACE_SECONDS],
     )
