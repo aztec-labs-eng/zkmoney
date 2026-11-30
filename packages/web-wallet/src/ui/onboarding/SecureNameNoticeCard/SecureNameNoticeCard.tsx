@@ -11,7 +11,6 @@ import {
   quoteExpired,
   registrationRecordForSipa,
   registrationRecoveryNeeded,
-  registrationSweepManualOnly,
   reservedUntil,
   selectSipaDeposit,
   shownSipaPhase,
@@ -22,7 +21,9 @@ import processingReasonCopy from "@obsidion/wallet-features/deposit/processingRe
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { useStore } from "@obsidion/front-core/react"
 import {
+  cardNotice,
   railStage,
+  registrationSweepManualOnly,
   type RailStage,
 } from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -195,9 +196,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
 
   // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
   if (!open || !record || open.stage === undefined || !burns.hydrated) return null
-  // A redeploy retired the address: nothing registers there, whatever it holds. The pending step
-  // recovers the deposit and replaces the address.
-  if (record.retiredAt !== undefined) {
+  const { stage } = open
+  const notice = cardNotice(record, stage, deposits)
+  // A redeploy retired the address. The pending step recovers the deposit and replaces the address.
+  if (notice === "retired") {
     return (
       <button
         type="button"
@@ -217,7 +219,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       </button>
     )
   }
-  const { stage } = open
   // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds and
   // publishes the SIPA. What it needs is decided before any price: progress while this page claims
   // or the burn is on its way; the claim while the bound link is on this tab; else the way back to
@@ -348,9 +349,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   }
   // Funds are in: the hero holds and spins until the name is registered. A deposit still waiting
   // for its sweep after the background driver gave up says so and stays the way back in.
-  // No relayer learns an address whose predecessor spent the broadcast: only Sweep manually,
-  // which the deposit's detail offers, registers it.
-  const manualOnly = registrationSweepManualOnly(record)
+  // Where only Sweep manually registers the address, the deposit's detail offers it.
   if (fundsIn(stage) || stage === "funding") {
     const stuck = escalated && (stage === "received" || stage === "sweeping")
     const detail = detailOpen && (
@@ -360,7 +359,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         onClose={() => setDetailOpen(false)}
       />
     )
-    if (manualOnly && selectSipaDeposit(deposits, record.sipaAddress)) {
+    if (notice === "manualSweep") {
       return (
         <>
           <button
@@ -485,7 +484,11 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       : fmt(copy.deposit.held, { date: formatDateLabel(held), time: formatTimeLabel(held) })
   if (!quoteStale && !paused && !stalled)
     return ask(
-      [heldLine, feeWaived && copy.deposit.free, manualOnly && copy.manualSweep.note]
+      [
+        heldLine,
+        feeWaived && copy.deposit.free,
+        registrationSweepManualOnly(record) && copy.manualSweep.note,
+      ]
         .filter(Boolean)
         .join(" "),
     )

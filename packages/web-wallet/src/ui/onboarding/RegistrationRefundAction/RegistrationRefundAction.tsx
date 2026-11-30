@@ -3,7 +3,6 @@ import {
   type PendingRegistrationRecord,
   type SipaDeposit,
   WalletError,
-  registrationAddressPublished,
   serviceStatus,
   type OnboardingKeys,
 } from "@obsidion/front-core"
@@ -24,6 +23,7 @@ import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/pa
 import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
+import { retiredRestart } from "@obsidion/wallet-features/flows/registration/registrationSurfaces"
 import { askedTotal } from "../../../app/askRules"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { useSession } from "../../../session/session"
@@ -108,7 +108,7 @@ export function RegistrationRefundAction({
       <p>
         {retired
           ? restart
-            ? registrationAddressPublished(record)
+            ? retiredRestart(record) === "manual"
               ? copy.retired.restartManual
               : copy.retired.restart
             : copy.retired.recover

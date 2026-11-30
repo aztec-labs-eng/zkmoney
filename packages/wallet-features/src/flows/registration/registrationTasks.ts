@@ -40,6 +40,7 @@ import {
   signedWithoutSchedule,
   termsUnpriced,
 } from "../../registration/registrationAsk"
+import { registrationDepositRead } from "./registrationSurfaces"
 import { readRegistrationStage, type StageReads } from "./registrationStage"
 
 type Fr = AnchoredKey["msk"]
@@ -204,7 +205,7 @@ export function pendingEntry(
     depositAdmitted: depositAdmitted(rules, record, deposit),
     refunded: own.registrationRecovery.refunded(record),
     depositSeen: depositShown(rules, deposit),
-    depositRead: deposit?.observedFrom !== undefined,
+    depositRead: registrationDepositRead(deposit),
     shown: depositShown(rules, deposit),
     sweepFee: valueOf(own.sweepFee),
     expectedEarned: earned,

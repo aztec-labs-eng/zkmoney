@@ -4,9 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Address } from "viem"
 import {
   canManualRegistrationSweep,
-  registrationRecordForSipa,
   claimTerms,
-  isRegistrationEscalated,
   isTicketSignupCreating,
   normalizeTag,
   peekTicketSignup,
@@ -97,6 +95,12 @@ import {
 import { admissionRules, askedTotal, askRules } from "../../../app/askRules"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
+import {
+  manualSweepLine,
+  pendingNudges,
+  registrationDepositRead,
+  registrationDepositWatched,
+} from "@obsidion/wallet-features/flows/registration/registrationSurfaces"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
@@ -132,10 +136,6 @@ function depositChainLabel(config: WebWalletConfig): string {
   return config.network === Network.SANDBOX ? "the sandbox L1" : config.l1Chain.name
 }
 
-// Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
-// Presentation only; the machine guards the claim budget. A record still waiting for its deposit
-// is never "stuck": the user has to send it.
-const PENDING_URGENCY_MS = 5 * 60_000
 /** What a paylink signup's claim is doing after the passkey, from the stage it last reached. */
 function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string {
   switch (stage) {
@@ -275,7 +275,7 @@ export function OnboardingScreen({
   const verifying = useStore(pastUser.state, (p) => p.open)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
   useHoldEndpoints(rendered.page.endpointHolds, s.inviteBusy)
-  useStore(rendered.registrations.view)
+  const registrationsView = useStore(rendered.registrations.view)
   const identityView = useStore(rendered.identity)
   const { passkeyMap } = useStore(device)
   const record = flow.record()
@@ -328,22 +328,10 @@ export function OnboardingScreen({
   // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
   const broadcastSpent = record?.replaced?.broadcastSpent === true
-  // A replacement for an address a redeploy retired, rather than for an earned-price restart.
-  const replacedRetired =
-    record?.replaced !== undefined &&
-    registrationRecordForSipa(rendered.registrations, record.replaced.sipaAddress)?.retiredAt !==
-      undefined
   // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(tabStash, terms)
   const paylinkStashed = ticketStash !== null
-  const pendingUrgent =
-    openPending &&
-    record !== null &&
-    // Nothing is late where only a manual sweep ever registers the address.
-    !broadcastSpent &&
-    (custodyHeld || (!record.broadcast && !paylinkStashed)) &&
-    nowMs - record.startTime > PENDING_URGENCY_MS
   const readChain = (step === "terms" || step === "pending") && !mock
   // The chain read is only worth making where the controller's immutables would price this
   // registration; elsewhere the prompt quotes the ask alone.
@@ -439,11 +427,7 @@ export function OnboardingScreen({
   // unswept, and so is a retired one: its refund action reads what the address holds now.
   const watchedDeposit = useDepositWatch(
     rendered,
-    openPending &&
-      !mock &&
-      record &&
-      (canManualRegistrationSweep(record) ||
-        (record.retiredAt !== undefined && record.sweptAt === undefined))
+    openPending && !mock && record && registrationDepositWatched(record)
       ? (record.sipaAddress as Address)
       : null,
   )
@@ -469,7 +453,7 @@ export function OnboardingScreen({
     depositAdmitted,
     refunded,
     depositSeen,
-    depositRead: Boolean(mock) || watchedDeposit.record?.observedFrom !== undefined,
+    depositRead: Boolean(mock) || registrationDepositRead(watchedDeposit.record),
     shown,
     sweepFee: relayerFee,
     expectedEarned,
@@ -487,6 +471,25 @@ export function OnboardingScreen({
   // which prices the top-up to the asked figure. An unread floor is no verdict, so the panel holds.
   const depositReceived =
     depositSeenAny && pendingQuote.floor !== undefined && depositSeen >= pendingQuote.floor
+  // A claim the background driver cannot finish on its own: never published, escalated, or aged
+  // past the point where waiting is the answer.
+  const { urgent: pendingUrgent, retry: retryWarranted } = pendingNudges({
+    record,
+    openPending,
+    custodyHeld,
+    paylinkStashed,
+    quoteExpired,
+    needsRefund,
+    replaceUnfunded,
+    nowMs,
+  })
+  // The line above Sweep manually, where only a manual sweep registers the address.
+  const manualLine = manualSweepLine({
+    record: record ?? {},
+    registrations: registrationsView,
+    arrived: custodyHeld || depositReceived || depositAdmitted,
+    blocker: sweepBlocker,
+  })
   // The pending step's own claim, not a status check sharing the busy flag.
   const paylinkClaiming = busy && (s.busyStage === "passkey" || s.busyStage === "claiming")
   const pendingTitle = (() => {
@@ -524,19 +527,6 @@ export function OnboardingScreen({
     if (awaitingDeposit) return fmt(copy.pendingBody.awaiting, tag)
     return copy.pendingBody.confirming
   })()
-  // A claim the background driver cannot finish on its own: never published, escalated, or aged
-  // past the point where waiting is the answer.
-  const retryWarranted =
-    openPending &&
-    record !== null &&
-    !quoteExpired &&
-    !needsRefund &&
-    !replaceUnfunded &&
-    !broadcastSpent &&
-    // A ticket's address is published by its claim, never by a retry.
-    ((!record.broadcast && !paylinkStashed) ||
-      isRegistrationEscalated(record, nowMs) ||
-      pendingUrgent)
   const retryButton = (className: string) =>
     retryWarranted && !s.pendingRefusal ? (
       <button
@@ -1088,18 +1078,12 @@ export function OnboardingScreen({
               {broadcastSpent && record && canManualRegistrationSweep(record) && (
                 <section aria-label={copy.earned.label}>
                   <p>
-                    {(custodyHeld || depositReceived || depositAdmitted) && sweepBlocker
-                      ? sweepBlocker.kind === "capacity"
-                        ? copy.earned.capacity
-                        : copy.earned.tooLarge
-                      : custodyHeld || depositReceived || depositAdmitted
-                      ? copy.earned.sweep
-                      : replacedRetired
-                      ? copy.earned.fundRetired
-                      : fmt(copy.earned.fund, {
+                    {manualLine === "fund"
+                      ? fmt(copy.earned.fund, {
                           refunded: refundedFrom ? copy.earned.refundedPrefix : "",
                           ask: earnedAskLabel,
-                        })}{" "}
+                        })
+                      : copy.earned[manualLine]}{" "}
                     {copy.earned.gas}
                   </p>
                   <ManualSweepAction record={record} attempt={flow.sweepAttempt} />

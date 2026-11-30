@@ -9,8 +9,8 @@ import {
   fundingUnread,
   isNativeEth,
   neverCreditsL2,
-  registrationRecordForSipa,
   shownSipaPhase,
+  type RegistrationReads,
   type SIPADepositPhase,
   type BridgeInRecord,
   type SipaDeposit,
@@ -27,6 +27,8 @@ import { depositTokenIcon } from "../CoinIcon/coinIcons"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
+import { depositAddressRetired } from "@obsidion/wallet-features/flows/registration/registrationSurfaces"
+import { useStore } from "@obsidion/front-core/react"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import copy from "./DepositDetailModal.copy"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
@@ -85,7 +87,7 @@ export function DepositDetailModal({
   session: Parameters<typeof useSipaProcessing>[0] &
     Parameters<typeof useDepositTokens>[0] &
     Parameters<typeof useRowTxAmountCap>[0] & {
-      registrations: Parameters<typeof registrationRecordForSipa>[0]
+      registrations: RegistrationReads
     }
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
@@ -127,6 +129,9 @@ export function DepositDetailModal({
   // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
+  const retired = useStore(session.registrations.view, (view) =>
+    depositAddressRetired(view, record.sipaAddress),
+  )
   const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const bridged = bridgeIn?.record
   const bridgedFigure = (atomic: string) =>
@@ -329,9 +334,7 @@ export function DepositDetailModal({
             amounts,
             nativeEth: isNativeEth(record.tokenAddress),
             txAmountCap,
-            retired:
-              registrationRecordForSipa(session.registrations, record.sipaAddress)?.retiredAt !==
-              undefined,
+            retired,
           })}
         </p>
       )}
