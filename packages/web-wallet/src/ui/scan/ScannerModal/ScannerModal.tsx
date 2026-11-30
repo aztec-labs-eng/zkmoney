@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react"
-import { PhoneIcon } from "../parts/PhoneIcon"
-import { Modal } from "../parts/Modal"
+import { useId, useRef, useState, type FormEvent } from "react"
+import { PhoneIcon } from "../../parts/PhoneIcon"
+import { Modal } from "../../parts/Modal"
 import scanCopy from "@obsidion/wallet-features/scan/scan.copy"
 import {
   createScanHandoff,
@@ -8,9 +8,12 @@ import {
   type ScanErrorCode,
   type ScanResult,
 } from "@obsidion/wallet-features/scan/scanHandoff"
-import { useQrCamera } from "./useQrCamera"
-import { useDomLayoutEffect } from "../parts/useDomEffect"
-import "./scanner.css"
+import { useQrCamera } from "../useQrCamera"
+import { useDomLayoutEffect } from "../../parts/useDomEffect"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import styles from "./ScannerModal.module.css"
+
+const copy = scanCopy.scanner
 
 export interface ScannerModalProps {
   onClose: () => void
@@ -19,17 +22,13 @@ export interface ScannerModalProps {
   onDestination: (destination: ScanDestination) => void
 }
 
-/** The parent owns phone/identity guards, navigation, origin and focus restoration. */
+/** The parent owns phone/identity guards, navigation, the opener and focus restoration. */
 export function ScannerModal(props: ScannerModalProps) {
-  const callbacks = useRef(props)
-  callbacks.current = props
-  const handoff = useRef<ReturnType<typeof createScanHandoff> | null>(null)
   const leaving = useRef(false)
   const exitRequested = useRef(false)
   const closeButton = useRef<HTMLButtonElement>(null)
   const submittedSource = useRef<"camera" | "manual">("camera")
   const acceptedSource = useRef<"camera" | "manual">("camera")
-  const mounted = useRef(false)
   const [departing, setDeparting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ code: ScanErrorCode; source: "camera" | "manual" } | null>(
@@ -41,8 +40,28 @@ export function ScannerModal(props: ScannerModalProps) {
   const messageId = useId()
   const camera = useQrCamera(!departing, (payload) => {
     submittedSource.current = "camera"
-    void handoff.current?.submit(payload)
+    void handoff.submit(payload)
   })
+  const handoff = useScreenFlow(
+    {
+      resolve: (payload: string) => {
+        acceptedSource.current = submittedSource.current
+        return props.resolvePayload(payload)
+      },
+      stopCamera: camera.stop,
+      onBusy: (value: boolean) => {
+        if (value) setError(null)
+        setBusy(value)
+      },
+      onError: (code: ScanErrorCode) => setError({ code, source: acceptedSource.current }),
+      onDestination: (destination: ScanDestination) => {
+        leaving.current = true
+        setDeparting(true)
+        props.onDestination(destination)
+      },
+    },
+    createScanHandoff,
+  )
 
   useDomLayoutEffect(() => {
     // A removed retry, torch or camera selector must not leave keyboard focus behind the dialog.
@@ -50,44 +69,16 @@ export function ScannerModal(props: ScannerModalProps) {
       closeButton.current?.focus({ preventScroll: true })
   }, [camera.state, error, busy, departing])
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    mounted.current = true
-    const transfer = createScanHandoff({
-      resolve: (payload) => {
-        acceptedSource.current = submittedSource.current
-        return callbacks.current.resolvePayload(payload)
-      },
-      stopCamera: camera.stop,
-      onBusy: (value) => {
-        if (value) setError(null)
-        setBusy(value)
-      },
-      onError: (code) => setError({ code, source: acceptedSource.current }),
-      onDestination: (destination) => {
-        leaving.current = true
-        setDeparting(true)
-        callbacks.current.onDestination(destination)
-      },
-    })
-    handoff.current = transfer
-    return () => {
-      mounted.current = false
-      transfer.dispose()
-      if (handoff.current === transfer) handoff.current = null
-    }
-  }, [camera.stop])
-
   const leave = (action: () => void, allowAfterDestination = false) => {
     if (exitRequested.current || (leaving.current && !allowAfterDestination)) return
     exitRequested.current = true
     leaving.current = true
-    handoff.current?.dispose()
+    handoff.dispose()
     camera.stop()
     setDeparting(true)
     action()
   }
-  const close = () => leave(() => callbacks.current.onClose(), true)
+  const close = () => leave(props.onClose, true)
   const retry = (deviceId?: string) => {
     if (busy || leaving.current) return
     setError(null)
@@ -97,7 +88,7 @@ export function ScannerModal(props: ScannerModalProps) {
     event.preventDefault()
     if (!leaving.current) {
       submittedSource.current = "manual"
-      void handoff.current?.submit(text)
+      void handoff.submit(text)
     }
   }
   const toggleTorch = async () => {
@@ -106,7 +97,7 @@ export function ScannerModal(props: ScannerModalProps) {
     try {
       await camera.setTorch(!camera.state.torchOn)
     } finally {
-      if (mounted.current) setTorchBusy(false)
+      setTorchBusy(false)
     }
   }
 
@@ -121,23 +112,23 @@ export function ScannerModal(props: ScannerModalProps) {
   const message =
     recovery ??
     (departing
-      ? "Opening your code…"
+      ? copy.opening
       : busy
-      ? "Checking your code…"
+      ? copy.checking
       : paused
-      ? "Camera paused while you were away."
+      ? copy.paused
       : camera.state.kind === "requesting"
-      ? "Allow camera access to scan, or paste a code below."
-      : "Point your camera at a wallet QR code.")
+      ? copy.requesting
+      : copy.pointing)
 
   return (
-    <Modal variant="bare" className="ww-scan" label="Scan QR code" onClose={close}>
-      <div className="ww-scan__toolbar">
+    <Modal variant="bare" className={styles.scan} label={copy.label} onClose={close}>
+      <div className={styles.toolbar}>
         <button
           ref={closeButton}
           type="button"
-          className="ww-scan__icon-button"
-          aria-label="Close scanner"
+          className={styles.iconButton}
+          aria-label={copy.close}
           onClick={close}
         >
           <PhoneIcon name="x" size={24} color="rgba(var(--ink-rgb), 0.6)" />
@@ -145,8 +136,8 @@ export function ScannerModal(props: ScannerModalProps) {
         {controls?.torch && (
           <button
             type="button"
-            className="ww-scan__icon-button"
-            aria-label={controls.torchOn ? "Turn flashlight off" : "Turn flashlight on"}
+            className={styles.iconButton}
+            aria-label={controls.torchOn ? copy.torchOff : copy.torchOn}
             aria-pressed={controls.torchOn}
             disabled={torchBusy}
             onClick={() => void toggleTorch()}
@@ -156,49 +147,49 @@ export function ScannerModal(props: ScannerModalProps) {
         )}
       </div>
 
-      <div className="ww-scan__preview">
+      <div className={styles.preview}>
         {/* Keep the video attached beneath every state panel so retry always has a capture target. */}
         <video
           ref={camera.videoRef}
-          className="ww-scan__video"
+          className={styles.video}
           autoPlay
           muted
           playsInline
           aria-hidden="true"
         />
-        <div className="ww-scan__frame" aria-hidden="true">
+        <div className={styles.frame} aria-hidden="true">
           <i />
           <i />
           <i />
           <i />
         </div>
         {(recovery || paused || busy || departing || camera.state.kind === "requesting") && (
-          <div className="ww-scan__state">
+          <div className={styles.state}>
             <p id={messageId} role={recovery ? "alert" : "status"}>
               {message}
             </p>
             {(recovery || paused) && !busy && !departing && (
-              <button type="button" className="ww-scan__retry" onClick={() => retry()}>
-                {paused ? "Resume camera" : "Try camera again"}
+              <button type="button" className={styles.retry} onClick={() => retry()}>
+                {paused ? copy.resume : copy.retry}
               </button>
             )}
           </div>
         )}
       </div>
       {controls && (
-        <p className="ww-scan__hint" role="status">
+        <p className={styles.hint} role="status">
           {message}
         </p>
       )}
       {!!controls?.alternatives.length && (
-        <label className="ww-scan__camera">
-          Camera
+        <label className={styles.camera}>
+          {copy.camera}
           <select
-            aria-label="Camera"
+            aria-label={copy.camera}
             value={controls.deviceId ?? ""}
             onChange={(event) => retry(event.target.value)}
           >
-            <option value={controls.deviceId ?? ""}>Current camera</option>
+            <option value={controls.deviceId ?? ""}>{copy.currentCamera}</option>
             {controls.alternatives.map((device) => (
               <option key={device.deviceId} value={device.deviceId}>
                 {device.label}
@@ -208,23 +199,23 @@ export function ScannerModal(props: ScannerModalProps) {
         </label>
       )}
 
-      <div className="ww-scan__actions">
+      <div className={styles.actions}>
         {props.onShare && (
-          <div className="ww-scan__share">
-            <span>Share @tag?</span>
+          <div className={styles.share}>
+            <span>{copy.shareAsk}</span>
             <button
               type="button"
-              className="ww-scan__share-button"
+              className={styles.shareButton}
               disabled={departing}
-              onClick={() => leave(() => callbacks.current.onShare?.())}
+              onClick={() => leave(() => props.onShare?.())}
             >
-              Show my QR code <PhoneIcon name="qr-code" size={24} />
+              {copy.share} <PhoneIcon name="qr-code" size={24} />
             </button>
           </div>
         )}
-        <form className="ww-scan__paste" onSubmit={submit}>
-          <label htmlFor={fieldId}>Paste a link or @tag</label>
-          <div className="ww-scan__paste-row">
+        <form className={styles.paste} onSubmit={submit}>
+          <label htmlFor={fieldId}>{copy.pasteLabel}</label>
+          <div className={styles.pasteRow}>
             <input
               id={fieldId}
               type="text"
@@ -233,17 +224,17 @@ export function ScannerModal(props: ScannerModalProps) {
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="Link or @tag"
+              placeholder={copy.pastePlaceholder}
               aria-invalid={error?.source === "manual"}
               aria-describedby={error?.source === "manual" ? messageId : undefined}
               disabled={busy || departing}
             />
             <button
               type="submit"
-              className="ww-scan__continue"
+              className={`zkm-on-brand ${styles.continue}`}
               disabled={!text.trim() || busy || departing}
             >
-              Continue
+              {copy.continue}
             </button>
           </div>
         </form>

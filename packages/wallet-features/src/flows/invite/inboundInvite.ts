@@ -61,9 +61,13 @@ export async function attributeInboundInvite(
     await client.attributeInvite(code)
     forget(stash)
   } catch (err) {
-    // AccountServiceError's status, read without its class: main.tsx imports this module, and the
-    // boot bundle stays free of front-core.
-    const status = (err as { status?: unknown } | undefined)?.status
-    if (typeof status === "number" && FINAL_REFUSALS.has(status)) forget(stash)
+    // An account-service refusal's status, read by its code alone: main.tsx imports this module, and
+    // the boot bundle stays free of front-core.
+    const refusal = err as { code?: unknown; data?: { status?: unknown } } | undefined
+    if (
+      refusal?.code === "accountService.refused" &&
+      FINAL_REFUSALS.has(Number(refusal.data?.status))
+    )
+      forget(stash)
   }
 }

@@ -54,11 +54,3 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2326: migration-lib's runner test read the fake runner's log as soon as shutdown resolved, and the runner's
-  # shutdown line wasn't in it yet on one CI run of #4693 (CI3 1dd24bd916b61eea), which doesn't touch migration-lib. It
-  # passes on grego-box. Remove this entry once the test waits for the runner's log to finish.
-  - regex: 'scripts/run_test\.sh packages/migration-lib src/runner\.test\.ts'
-    error_regex: "to contain 'fake runner got shutdown in protocol"
-    retry: true
-    channel: *ci_channel
-    owners: [*Thunkar]

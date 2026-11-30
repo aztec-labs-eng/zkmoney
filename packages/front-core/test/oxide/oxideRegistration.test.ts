@@ -20,7 +20,7 @@ import {
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
-import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
 import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
@@ -293,7 +293,9 @@ describe("startOxideRegistrationSession", () => {
   it("writes no record and reports taken when the claim server refuses a reserved name", async () => {
     const { deps, at, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
+      new WalletError("accountService.refused", "reserved", {
+        data: { status: "409", reason: "name_reserved" },
+      }),
     )
     const out = await startOxideRegistrationSession(deps)
     // The refusals lead different places, so which one it was survives the outcome.
@@ -304,7 +306,9 @@ describe("startOxideRegistrationSession", () => {
   it("distinguishes a blocked name from a reserved one", async () => {
     const { deps, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(403, "blocked", { reason: "name_blocked" }),
+      new WalletError("accountService.refused", "blocked", {
+        data: { status: "403", reason: "name_blocked" },
+      }),
     )
     expect(await startOxideRegistrationSession(deps)).toMatchObject({
       status: "taken",

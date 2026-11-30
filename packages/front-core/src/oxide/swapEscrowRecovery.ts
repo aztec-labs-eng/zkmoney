@@ -104,8 +104,7 @@ export async function runSwapEscrowExecute(
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   logger.log(`[swapEscrow] execute tx ${hash} sent — awaiting receipt`)
   if (!(await deps.channel.waitForReceipt(hash))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`swap transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `swap transaction ${hash} reverted`)
   }
   await deps.store.apply(recordKey(record), {
     type: "patch",
@@ -141,10 +140,9 @@ export async function signEscrowRecovery(
     EthAddress.fromString(recovery.account),
   )
   if (commitment.toString().toLowerCase() !== recoveryCommitment.toLowerCase()) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      `This wallet's account is not the recovery account of this ${copy.owner}'s escrow`,
-    )
+    throw new WalletError("escrow.recoveryAccountMismatch", escrow, {
+      data: { owner: copy.owner },
+    })
   }
   await requireFunded(deps, escrow, token, copy.ran)
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
@@ -184,8 +182,7 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   logger.log(`[swapEscrow] recovery tx ${hash} sent — awaiting receipt`)
   if (!(await deps.channel.waitForReceipt(hash))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`recovery transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
   await deps.store.apply(recordKey(record), {
     type: "patch",

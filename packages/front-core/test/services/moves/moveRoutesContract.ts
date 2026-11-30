@@ -5,6 +5,7 @@ import { decodeWithdrawalMemo } from "@obsidion/sdk"
 import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
 import { expect, it } from "vitest"
 import type {
+  L1Log,
   MoveDeposit,
   MoveDirection,
   MoveQuote,
@@ -39,8 +40,11 @@ export interface MoveL1 {
   ) => Promise<L1Tx & { deposit: MoveDeposit }>
   /** `portal` spends `withdrawalId`, as a release does. */
   release: (portal: Address, withdrawalId: Hex) => Promise<L1Tx>
-  /** A relayer runs the burn's escrow; `assets`: what the vault took in or paid out. */
-  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx & { assets: bigint }>
+  /**
+   * Anyone runs the burn's escrow, which deposits into its route's destination portal under the
+   * burn's commitment in the same tx; `assets`: what the vault took in or paid out.
+   */
+  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx & { assets: bigint; deposit: MoveDeposit }>
   /** A release pays `escrow` `amount` of the token a recovery returns, and nothing runs it. */
   fund: (escrow: Address, amount: bigint) => Promise<L1Tx>
   /** Any account sends `call`; a run names the escrow it empties. */
@@ -92,6 +96,20 @@ function escrowBurn(built: BuiltBurn): BuiltBurn<"skyEscrow"> {
   if (built.rail !== "skyEscrow") throw new Error(`a ${built.rail} burn pays no escrow`)
   return built
 }
+
+/** A tx that paid an escrow, as the move's release: its log at `logIndex`, by default its first. */
+const releasedIn = ({ txHash, blockNumber }: L1Tx, logIndex = 0): L1Log => ({
+  txHash,
+  blockNumber,
+  logIndex,
+})
+
+/** What a run's outcome reads of the deposit it made. */
+const ranDeposit = (ran: L1Tx & { deposit: MoveDeposit }) => ({
+  deposit: ran.deposit,
+  txHash: ran.txHash,
+  blockNumber: ran.blockNumber,
+})
 
 /** The move record a build saves, from what the burn was built with, and its burn's withdrawal. */
 function moveOf<Rail extends BuiltBurn["rail"]>(
@@ -238,31 +256,6 @@ export function moveRoutesContract<
     expect(await routes.commitment(new Fr(1n), other)).not.toBe(commitment)
   })
 
-  it("finds a deposit by commitment on the destination portal, only in its block", async () => {
-    const { l1, routes, route } = await open()
-    const commitment = `0x00${"5c".repeat(31)}` as Hex
-    const other = `0x00${"6d".repeat(31)}` as Hex
-    const destination = sides(route, "in").destination.portal
-    await l1.deposit(destination, other, 5n)
-    const prior = await l1.mine()
-    const made = await l1.deposit(destination, commitment, 98n)
-    const after = await l1.mine()
-    expect(made.deposit.at).toBeGreaterThanOrEqual(prior.timeMs)
-    expect(made.deposit.at).toBeLessThanOrEqual(after.timeMs)
-    const at = { from: made.blockNumber, to: made.blockNumber }
-    expect(await routes.findDeposit(route, "in", commitment, at)).toEqual({
-      txHash: made.txHash,
-      blockNumber: made.blockNumber,
-      deposit: made.deposit,
-    })
-    const later = { from: made.blockNumber + 1n, to: after.number }
-    expect(await routes.findDeposit(route, "in", commitment, later)).toBeUndefined()
-    const before = { from: 0n, to: made.blockNumber - 1n }
-    expect(await routes.findDeposit(route, "in", commitment, before)).toBeUndefined()
-    expect(await routes.findDeposit(route, "out", commitment, at)).toBeUndefined()
-    expect(await routes.findDeposit(route, "in", other, at)).toBeUndefined()
-  })
-
   it("reads a withdrawal as spent only once its source portal spends that one", async () => {
     const { l1, routes, route } = await open()
     expect(await routes.withdrawalSpent(route, "in", WITHDRAWAL)).toBe(false)
@@ -272,14 +265,14 @@ export function moveRoutesContract<
     expect(await routes.withdrawalSpent(route, "in", OTHER_WITHDRAWAL)).toBe(false)
   })
 
-  it("finds a withdrawal's release on its source portal, only in its block, at its time", async () => {
+  it("finds a withdrawal's release on its source portal, only in its block: its log, at its time", async () => {
     const { l1, routes, route } = await open()
     const prior = await l1.mine()
     const made = await l1.release(sides(route, "in").source.portal, WITHDRAWAL)
     const after = await l1.mine()
     const at = { from: made.blockNumber, to: made.blockNumber }
     const found = await routes.release(route, "in", WITHDRAWAL, at)
-    expect(found?.txHash).toBe(made.txHash)
+    expect(found).toMatchObject({ txHash: made.txHash, blockNumber: made.blockNumber, logIndex: 0 })
     expect(found?.at).toBeGreaterThanOrEqual(prior.timeMs)
     expect(found?.at).toBeLessThanOrEqual(after.timeMs)
     const later = { from: made.blockNumber + 1n, to: after.number }
@@ -315,24 +308,95 @@ export function moveRoutesContract<
   })
 
   it.runIf(isEscrowRail)(
-    "reads an escrow's run and the vault's figure, only over its blocks",
+    "reads an escrow's run, the vault's figure and the run's deposit, only over its blocks",
     async () => {
       const { l1, routes, route } = await open()
       const { built, move } = await build(routes, route, "in")
       const other = await build(routes, route, "in", OTHER_NONCE)
+      const release = releasedIn(await l1.fund(escrowBurn(built).escrow.address, 97n))
+      const released = { ...move, release }
       const head = await routes.head()
-      expect(await routes.outcome(route, move, { from: 0n, to: head })).toBeUndefined()
+      expect(await routes.outcome(route, released, { from: 0n, to: head })).toBeUndefined()
       const otherRan = await l1.run(escrowBurn(other.built))
       const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
-      expect(await routes.outcome(route, move, atOther)).toBeUndefined()
+      expect(await routes.outcome(route, released, atOther)).toBeUndefined()
       const ran = await l1.run(escrowBurn(built))
       const after = await l1.mine()
       const at = { from: ran.blockNumber, to: ran.blockNumber }
-      expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: ran.assets })
+      expect(await routes.outcome(route, released, at)).toEqual({
+        kind: "ran",
+        assets: ran.assets,
+        deposit: ranDeposit(ran),
+      })
       const before = { from: 0n, to: ran.blockNumber - 1n }
-      expect(await routes.outcome(route, move, before)).toBeUndefined()
+      expect(await routes.outcome(route, released, before)).toBeUndefined()
       const later = { from: ran.blockNumber + 1n, to: after.number }
-      expect(await routes.outcome(route, move, later)).toBeUndefined()
+      expect(await routes.outcome(route, released, later)).toBeUndefined()
+    },
+  )
+
+  // Anyone can fund and run a move's escrow, before its release as after it (ZKM-2143).
+  it.runIf(isEscrowRail)(
+    "reads the escrow's first run from the move's release on, and none before it",
+    async () => {
+      for (const direction of DIRECTIONS) {
+        const { l1, routes, route } = await open()
+        const { built, move } = await build(routes, route, direction)
+        const burn = escrowBurn(built)
+        await l1.run(burn)
+        const release = releasedIn(await l1.fund(burn.escrow.address, 97n))
+        const released = { ...move, release }
+        const all = async () => ({ from: 0n, to: await routes.head() })
+        expect(await routes.outcome(route, released, await all())).toBeUndefined()
+        const ran = await l1.run(burn)
+        await l1.run(burn)
+        expect(await routes.outcome(route, released, await all())).toEqual({
+          kind: "ran",
+          assets: ran.assets,
+          deposit: ranDeposit(ran),
+        })
+      }
+    },
+  )
+
+  // Anyone can submit the release, in a tx that first runs the escrow on dust of their own.
+  it.runIf(isEscrowRail)(
+    "reads no run its release's own tx logs before the release, and the first run after it",
+    async () => {
+      const { l1, routes, route } = await open()
+      const { built, move } = await build(routes, route, "in")
+      const burn = escrowBurn(built)
+      const dust = await l1.run(burn)
+      await l1.fund(burn.escrow.address, 97n)
+      const released = { ...move, release: releasedIn(dust, 2) }
+      const all = async () => ({ from: 0n, to: await routes.head() })
+      expect(await routes.outcome(route, released, await all())).toBeUndefined()
+      const ran = await l1.run(burn)
+      expect(await routes.outcome(route, released, await all())).toEqual({
+        kind: "ran",
+        assets: ran.assets,
+        deposit: ranDeposit(ran),
+      })
+    },
+  )
+
+  // Anyone can deposit to the move's commitment on its destination portal (ZKM-1969).
+  it.runIf(isEscrowRail)(
+    "reads the deposit the move's run made, not one another tx made to the move's commitment",
+    async () => {
+      const { l1, routes, route } = await open()
+      const { built, move } = await build(routes, route, "in")
+      const burn = escrowBurn(built)
+      const release = releasedIn(await l1.fund(burn.escrow.address, 97n))
+      const { destination } = sides(route, "in")
+      await l1.deposit(destination.portal, move.recipientCommitment, 5n)
+      const ran = await l1.run(burn)
+      await l1.deposit(destination.portal, move.recipientCommitment, 6n)
+      const range = { from: 0n, to: await routes.head() }
+      expect(await routes.outcome(route, { ...move, release }, range)).toMatchObject({
+        kind: "ran",
+        deposit: ranDeposit(ran),
+      })
     },
   )
 
@@ -345,52 +409,71 @@ export function moveRoutesContract<
         const other = await build(routes, route, direction, OTHER_NONCE)
         const empty = { code: "move.escrowEmpty" }
         await expect(recovery(routes, route, mine)).rejects.toMatchObject(empty)
-        for (const { built } of [mine, other]) await l1.fund(escrowBurn(built).escrow.address, 97n)
+        const release = releasedIn(await l1.fund(escrowBurn(mine.built).escrow.address, 97n))
+        const released = { ...mine.move, release }
+        await l1.fund(escrowBurn(other.built).escrow.address, 97n)
         const otherSent = await l1.send(await recovery(routes, route, other))
         const atOther = { from: otherSent.blockNumber, to: otherSent.blockNumber }
-        expect(await routes.outcome(route, mine.move, atOther)).toBeUndefined()
+        expect(await routes.outcome(route, released, atOther)).toBeUndefined()
         const sent = await l1.send(await recovery(routes, route, mine))
         const at = { from: sent.blockNumber, to: sent.blockNumber }
-        const outcome = await routes.outcome(route, mine.move, at)
+        const outcome = await routes.outcome(route, released, at)
         if (outcome?.kind !== "recovered") throw new Error(`the outcome is ${outcome?.kind}`)
         expect(outcome).toMatchObject({ txHash: sent.txHash, blockNumber: sent.blockNumber })
         expect(isAddressEqual(outcome.to, RECIPIENT)).toBe(true)
         const token = subject.recoveredToken(route, direction)
         expect(isAddressEqual(outcome.token, token)).toBe(true)
         const before = { from: 0n, to: sent.blockNumber - 1n }
-        expect(await routes.outcome(route, mine.move, before)).toBeUndefined()
+        expect(await routes.outcome(route, released, before)).toBeUndefined()
       }
     },
   )
 
+  // The first takes all the release paid: whatever reaches the escrow later is someone else's.
   it.runIf(isEscrowRail)(
-    "reads a run over a recovery of the same escrow in one range",
+    "reads whichever of a run and a recovery of the same escrow comes first in one range",
     async () => {
       const { l1, routes, route } = await open()
       const made = await build(routes, route, "in")
-      await l1.fund(escrowBurn(made.built).escrow.address, 97n)
+      const burn = escrowBurn(made.built)
+      const release = releasedIn(await l1.fund(burn.escrow.address, 97n))
+      const released = { ...made.move, release }
       const call = await recovery(routes, route, made)
-      const ran = await l1.run(escrowBurn(made.built))
+      const ran = await l1.run(burn)
       const sent = await l1.send(call)
-      const range = { from: ran.blockNumber, to: sent.blockNumber }
-      expect(await routes.outcome(route, made.move, range)).toEqual({
+      const range = { from: release.blockNumber, to: sent.blockNumber }
+      expect(await routes.outcome(route, released, range)).toEqual({
         kind: "ran",
         assets: ran.assets,
+        deposit: ranDeposit(ran),
+      })
+
+      const again = await open()
+      const first = await build(again.routes, again.route, "in")
+      const paid = escrowBurn(first.built)
+      const releasedFirst = {
+        ...first.move,
+        release: releasedIn(await again.l1.fund(paid.escrow.address, 97n)),
+      }
+      const recovered = await again.l1.send(await recovery(again.routes, again.route, first))
+      const later = await again.l1.run(paid)
+      const both = { from: recovered.blockNumber, to: later.blockNumber }
+      expect(await again.routes.outcome(again.route, releasedFirst, both)).toMatchObject({
+        kind: "recovered",
+        txHash: recovered.txHash,
       })
     },
   )
 
-  it("rejects a deposit search or an outcome read whose signal has aborted", async () => {
-    const { routes, route } = await open()
+  it("rejects an outcome read whose signal has aborted", async () => {
+    const { l1, routes, route } = await open()
     const { move } = await build(routes, route, "in")
+    const release = releasedIn(await l1.release(sides(route, "in").source.portal, WITHDRAWAL))
     const range = { from: 0n, to: await routes.head() }
     const signal = AbortSignal.abort()
-    const aborted = { name: "AbortError" }
-    const commitment = move.recipientCommitment
-    await expect(routes.findDeposit(route, "in", commitment, range, signal)).rejects.toMatchObject(
-      aborted,
-    )
-    await expect(routes.outcome(route, move, range, signal)).rejects.toMatchObject(aborted)
+    await expect(routes.outcome(route, { ...move, release }, range, signal)).rejects.toMatchObject({
+      name: "AbortError",
+    })
   })
 
   it.runIf(isEscrowRail)(
@@ -403,10 +486,14 @@ export function moveRoutesContract<
         if (!routes.run || record.rail !== "skyEscrow") throw new Error("the escrow rail runs")
         const run = () => routes.run!(route, move, keys)
         await expect(run()).rejects.toMatchObject({ code: "move.escrowRan" })
-        await l1.fund(record.escrow.address, 97n)
+        const release = releasedIn(await l1.fund(record.escrow.address, 97n))
         const sent = await l1.send(await run(), record.escrow.address)
         const at = { from: sent.blockNumber, to: sent.blockNumber }
-        expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: 97n })
+        expect(await routes.outcome(route, { ...move, release }, at)).toMatchObject({
+          kind: "ran",
+          assets: 97n,
+          deposit: { txHash: sent.txHash, blockNumber: sent.blockNumber, deposit: { amount: 97n } },
+        })
         await expect(run()).rejects.toMatchObject({ code: "move.escrowRan" })
       }
     },
