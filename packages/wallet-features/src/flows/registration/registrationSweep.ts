@@ -213,7 +213,6 @@ export async function runRegistrationSweep(
       nameHash: record.nameHash as Hex,
       l2Address: record.l2Address as Hex,
       fee: BigInt(record.fee),
-      beneficiary: record.beneficiary as Address,
       masterSecret: opts.keys.secretKey,
     },
     record.sipaAddress as Address,

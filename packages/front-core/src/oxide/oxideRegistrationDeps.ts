@@ -310,7 +310,6 @@ export function createRegistrationSipaDeriver(deps: {
         resolverOperator: deps.env.resolverOperator,
       },
       fee: input.fee,
-      beneficiary: input.beneficiary,
       // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
       // recipient commitment, the same value the broadcast SIPA event commits to.
       recipientCommitment: resolution.recipientHash.toString() as Hex,

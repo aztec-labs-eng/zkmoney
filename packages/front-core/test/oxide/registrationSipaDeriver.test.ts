@@ -47,7 +47,6 @@ const INPUT = {
   nameHash: `0x${"0d".repeat(32)}` as const,
   l2Address: `0x${"0e".repeat(32)}`,
   fee: 5n,
-  beneficiary: "0x00000000000000000000000000000000000000f4" as Address,
   masterSecret: new Fr(7n),
 }
 
@@ -65,7 +64,6 @@ const input = (fee: bigint) => ({
   nameHash: `0x${"0d".repeat(32)}` as const,
   l2Address: `0x${"0e".repeat(32)}` as const,
   fee,
-  beneficiary: "0x00000000000000000000000000000000000000f4" as Address,
   masterSecret: new Fr(7n),
 })
 

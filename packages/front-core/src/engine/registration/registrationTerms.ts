@@ -1,10 +1,9 @@
 /**
- * A registration's terms: what a claim states, the stored quote, the schedule the deployment's
- * registry names on L1 and the fee beneficiary its forwarding table names.
+ * A registration's terms: what a claim states, the stored quote and the schedule the deployment's
+ * registry names on L1.
  */
 import { bestEffort } from "@obsidion/core/errors"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { requireTupleField, type RegistrationFacts } from "./registrationFacts"
 import type { PendingRegistrationRecord, RegistrationTerms } from "./registrationRecord"
@@ -162,16 +161,6 @@ export async function scheduleSource(
     }),
   )
   return controller && controller !== zeroAddress ? controller : registry
-}
-
-/** The fee beneficiary a registration commits to: the forwarding table's, which the sweep pays. */
-export async function resolveBeneficiary(page: RegistrationFacts): Promise<Address> {
-  const table = requireTupleField(await page.chain.oxideTuple.read(), "forwardingTable") as Address
-  return page.chain.l1Client().readContract({
-    address: table,
-    abi: ForwardingTableAbi,
-    functionName: "$beneficiary",
-  })
 }
 
 /** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */

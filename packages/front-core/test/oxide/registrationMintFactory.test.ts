@@ -52,7 +52,6 @@ const deriveOn = (accepted: Address, mints?: true) =>
     nameHash: `0x${"0d".repeat(32)}`,
     l2Address: `0x${"0e".repeat(32)}`,
     fee: 5n * 10n ** 17n,
-    beneficiary: "0x00000000000000000000000000000000000000f4",
     masterSecret: new Fr(7n),
   })
 

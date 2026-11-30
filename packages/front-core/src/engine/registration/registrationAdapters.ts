@@ -24,7 +24,7 @@ import type { Turn } from "../store/turns"
 import type { Page } from "../page/page"
 import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
-import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
+import { readRegistrationSchedule } from "./registrationTerms"
 import type { OnboardingKeys } from "./onboardingKeys"
 import {
   requireTupleField,
@@ -107,7 +107,6 @@ export async function registrationAddressDeps(
     masterSecret: secretKey,
     l2Address,
     accountService: accountServiceFor(page.config, { secretKey }, grantToken),
-    beneficiary: await resolveBeneficiary(page),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationSchedule(page).then((schedule) => schedule.fee),

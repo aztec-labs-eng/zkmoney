@@ -44,10 +44,10 @@ export interface PendingRegistrationRecord {
   // ── registration SIPA custody ──────────────────────────────────────────
   /** The registration SIPA a sender funds — the deposit address whose sweep registers the name. */
   sipaAddress: string
-  /** The exact fee (base units, decimal string) and the allowlisted funder the SIPA address commits
-   *  to; the sweep pays exactly these. */
+  /** The exact fee (base units, decimal string) the SIPA address commits to; the sweep pays it. */
   fee: string
-  beneficiary: Hex
+  /** Written by older builds; nothing reads it. */
+  beneficiary?: Hex
   /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
   /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
