@@ -6,7 +6,10 @@ export const copy = {
     submit: "Send",
     submitAmount: "Send {amount}",
   },
-  /** Proposed. `{address}` is a short Ethereum address, `{fee}` dollars. */
+  /**
+   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` is
+   * dollars.
+   */
   address: {
     title: "Send to {address}",
     subtitle: "Ethereum wallet",

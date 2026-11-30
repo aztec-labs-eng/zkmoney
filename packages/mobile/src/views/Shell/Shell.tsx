@@ -38,6 +38,7 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import type { Reports } from "../../logic/report/report"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
@@ -72,7 +73,7 @@ interface Props {
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
   /** Opens the pay sheet for a send typed into the search. */
-  onPay(tag: string, amount: string): void
+  onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
   /** Opens an activity item the search found. */
@@ -223,6 +224,7 @@ export function Shell({
         key={account?.tag}
         engine={engine}
         contacts={account?.contacts?.all ?? NONE}
+        l1Wallets={account?.contacts?.l1Wallets ?? NONE}
         recent={account?.contacts?.complete ? account.contacts.recent : undefined}
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}

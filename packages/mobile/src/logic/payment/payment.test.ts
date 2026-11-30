@@ -10,6 +10,7 @@ import type {
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
+import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 import {
   droppedNotice,
@@ -21,6 +22,7 @@ import {
   paymentFigure,
   paymentNotice,
   paymentOf,
+  payeeOf,
   paymentRow,
   paymentSince,
   queuePayment,
@@ -601,4 +603,13 @@ test("a payment an earlier page left holds the next one and the balance, and giv
   } finally {
     mock.timers.reset()
   }
+})
+
+test("a payment names its payee by @tag, a saved wallet's name, else the short address", () => {
+  const address = "0x2823b9e3b8e5a1c6c0f4d1f6f0b7a9e2d4c552CE"
+  const l1Wallets = [{ address: address.toLowerCase(), name: "Meta Test" }]
+  assert.equal(payeeOf({ tag: "ada" }, l1Wallets), "@ada")
+  assert.equal(payeeOf({ address }, l1Wallets), "Meta Test")
+  assert.equal(payeeOf({ address }), shortAddress(address))
+  assert.equal(payeeOf({}), undefined)
 })

@@ -569,7 +569,7 @@ export function Root({
         }
         onOpen={openPerson}
         onSend={openSend}
-        onPay={(tag, amount) => pay({ kind: "tag", tag, amount })}
+        onPay={pay}
         onRequest={openRequest}
         onDetail={setDetail}
         onAction={(action) => {
@@ -643,6 +643,7 @@ export function Root({
                           payment={payment}
                           dropped={account?.dropped}
                           activity={account?.activity}
+                          l1Wallets={account?.contacts?.l1Wallets}
                           paused={paused}
                           reports={engine.reports}
                           onRetry={pay}
