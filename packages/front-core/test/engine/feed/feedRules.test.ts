@@ -103,6 +103,8 @@ describe("depositExitOffer", () => {
       action: "recover",
     })
     expect(depositDetailOffer(stuck, { ...retired, now: NOW })).toMatchObject({ canSweep: false })
+    const recovered = { ...stuck, phase: "recovered" } as SipaDeposit
+    expect(depositExitOffer(recovered, { ...retired, now: NOW })).toBeNull()
   })
 })
 

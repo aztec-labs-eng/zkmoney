@@ -289,7 +289,8 @@ export function depositExitOffer(
   { processing, registration, now }: DepositContext,
 ): DepositOffer | null {
   if (isUnfundedSipaDeposit(record) || isAccountMoveSipa(record)) return null
-  const retired = registration?.retiredAt !== undefined && !!record.messageSecret
+  const retired =
+    registration?.retiredAt !== undefined && !!record.messageSecret && isAwaitingSweep(record)
   const reason = retired ? "unsweepable" : recoveryReasonFor(record, now)
   const sweepable = registration
     ? isStuckSweep(record, now) && canManualRegistrationSweep(registration)
