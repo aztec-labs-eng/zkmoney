@@ -143,8 +143,8 @@ Refunds and withdrawals from the previous zk.money version, on Aztec v5, read th
 through the **Old network node URL** endpoint. If zk.money's old network node stops answering, you
 can serve the old network from your own computer instead.
 
-A copy of the frozen v5 chain is stored permanently on Arweave, with the software that serves it and
-a guide. Aztec cannot remove it. Open the guide at
+A copy of the frozen v5 chain is stored permanently and immutably on Arweave, with the software that
+serves it and a guide. Open the guide at
 <https://arweave.ar.io/JQytSdGc_AuFG79DJtA80tJIkLkQHbNJPJW-3apTQfE/README.md>. If that address does
 not load, replace `arweave.ar.io` with another Arweave gateway, such as `ar.anyone.tech`.
 
