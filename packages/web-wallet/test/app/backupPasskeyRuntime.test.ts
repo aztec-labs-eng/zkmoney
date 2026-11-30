@@ -36,7 +36,7 @@ import {
   testRotations,
   word,
 } from "../support/backupAdd"
-import catalogCopy from "../../src/errors/catalog.copy"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import type { BackupFlowReads } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
 
