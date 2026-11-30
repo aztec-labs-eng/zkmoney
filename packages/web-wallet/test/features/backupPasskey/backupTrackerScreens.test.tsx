@@ -13,9 +13,9 @@ import type {
   Tracked,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import addingCopy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
 import { AddingScreen } from "../../../src/ui/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/ui/backupPasskey/screens/ApproveScreen/ApproveScreen"
-import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { DoneScreen } from "../../../src/ui/backupPasskey/screens/DoneScreen/DoneScreen"
 import { FinishScreen } from "../../../src/ui/backupPasskey/screens/FinishScreen/FinishScreen"
 import finishCopy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
@@ -124,6 +124,11 @@ const texts = (selector: string) =>
   [...container.querySelectorAll(selector)].map((node) => node.textContent)
 const labels = () => texts(".zkm-step-tracker__step-label")
 const details = () => texts(".zkm-step-tracker__detail")
+/** The index of the tracker's current row. */
+const currentRow = () =>
+  [...container.querySelectorAll(".zkm-step-tracker__step-label")].findIndex(
+    (label) => label.closest('[aria-current="step"]') !== null,
+  )
 
 afterEach(unmount)
 
@@ -200,6 +205,7 @@ describe("the tracker screens", () => {
     ] as const
     const moved = { included: 1, total: 2 }
     render({ id: "finish", ...moving({ rows, moved }), ...finish, ask: "approve" })
+    expect(steps()).toEqual([])
     expect(texts(".zkm-step-tracker__progress")).toEqual([""])
     expect(labels()).toEqual([finishCopy.rows.link, finishCopy.rows.main, finishCopy.rows.savings])
     expect(details()).toEqual([stepsCopy.confirming])
@@ -297,19 +303,125 @@ describe("the tracker screens", () => {
     expect(container.textContent).toContain(relandingCopy.line)
   })
 
-  it("shows no tracker on the approval, labels step 2 for the payment while it stays current, then as approved", () => {
-    const step2 = () => labels()[1]
-    const approver = trackerCopy.yourPasskey
+  it("shows no counter on the approval, then tracks step 2 as the current row until it is done", () => {
     render({ id: "approve", ...at(2, "sign") })
-    expect(labels()).toEqual([])
-    for (const stage of ["publish", "pay"] as const) {
-      render({ id: "approve", ...at(2, stage), ...(stage === "pay" && { pay: PAY }) })
-      expect(texts('[aria-current="step"] .zkm-step-tracker__step-label')).toEqual([
-        trackerCopy.pay,
-      ])
-    }
+    expect(labels()).toHaveLength(0)
+    expect(steps()).toEqual([])
+    render({ id: "approve", ...at(2, "publish") })
+    expect(currentRow()).toBe(1)
     render({ id: "adding", ...at(3, "funded") })
-    expect(step2()).toBe(fmt(trackerCopy.approved, { approver }))
+    expect(currentRow()).toBe(2)
+  })
+
+  it("adds a line to step 4's row on the wait once the move is already approved", () => {
+    render({ id: "adding", ...at(3, "funded") })
+    const plain = details().length
+    render({
+      id: "adding",
+      ...at(3, "funded"),
+      progress: { step: 3, stage: "funded", automatic: true },
+    })
+    expect(details()).toHaveLength(plain + 1)
+  })
+
+  it("adds no such line where the pay's approval covers only part of the move", () => {
+    render({ id: "adding", ...at(3, "funded") })
+    const plain = details().length
+    render({
+      id: "adding",
+      ...at(3, "funded"),
+      progress: { step: 3, stage: "funded" },
+    })
+    expect(details()).toHaveLength(plain)
+    expect(container.textContent).not.toContain(trackerCopy.automatic)
+    expect(container.textContent).not.toContain(addingCopy.automatic)
+  })
+
+  it("moves the funds with nothing to approve once the backup is confirmed", () => {
+    const rows = [
+      { kind: "links", count: 1, state: "done" },
+      { kind: "main", state: "next" },
+      { kind: "savings", state: "todo" },
+    ] as const
+    const approve = () => container.querySelector('[data-testid="backup-move-approve"]')
+    render({ id: "finish", ...moving({ rows, automatic: true, asks: 0 }), ...finish })
+    // B10: the add's four rows with the move current, and Close since nothing is left to approve.
+    expect(labels()).toHaveLength(4)
+    expect(currentRow()).toBe(3)
+    expect(container.querySelector('[data-testid="backup-close"]')).not.toBeNull()
+    expect(approve()).toBeNull()
+    // A send the approval does not cover asks for its own, as before.
+    render({
+      id: "finish",
+      ...moving({ rows, automatic: true, asks: 1 }),
+      ...finish,
+      ask: "approve",
+    })
+    expect(approve()).not.toBeNull()
+  })
+
+  const counted = new RegExp(trackerCopy.progress.replace("{step}", "\\d"), "g")
+  const counters = () => container.textContent?.match(counted) ?? []
+  /** The step each counter on the sheet names. */
+  const steps = () => counters().map((counter) => counter.match(/\d/)![0])
+  const row = { kind: "main", state: "next" } as const
+
+  it.each<[2 | 3 | 4, Tracked["progress"]["stage"]]>([
+    [2, "sign"],
+    [2, "publish"],
+    [2, "pay"],
+    [3, "landing"],
+    [3, "funded"],
+    [3, "final"],
+    [4, "installing"],
+    [4, "moving"],
+  ])(
+    "counts step %s while %s as the tracker's current row, under the same four rows",
+    (step, stage) => {
+      render({ id: "adding", ...at(step, stage) })
+      expect(labels()).toHaveLength(4)
+      expect(currentRow()).toBe(step - 1)
+      expect(steps()).toEqual([String(step)])
+    },
+  )
+
+  it.each<[string, BackupScreen]>([
+    ["B6 approving", { id: "approve", ...at(2, "sign") }],
+    ["the address publishing", { id: "approve", ...at(2, "publish") }],
+    ["B8 paying", { id: "approve", ...at(2, "pay"), pay: PAY }],
+    [
+      "B9 waiting",
+      { id: "adding", ...at(3, "funded"), progress: { step: 3, stage: "funded", automatic: true } },
+    ],
+    ["a resume finishing on this device", { id: "adding", ...at(3, "final") }],
+    ["the move's rows", { id: "finish", ...moving({ rows: [row] }), ...finish, ask: "approve" }],
+    ["B10", { id: "finish", ...moving({ rows: [row], automatic: true, asks: 0 }), ...finish }],
+  ])("%s counts its step on the tracker only", (_, screen) => {
+    render(screen)
+    const { step } = (screen as Tracked).progress
+    const tracked = texts(".zkm-step-tracker__progress").filter((progress) => progress !== "")
+    expect(counters()).toEqual(tracked)
+    expect(steps()).toEqual(tracked.map(() => String(step)))
+  })
+
+  it("shows B8 while the payment is readied: the tracker's step its one indicator, the button idle", () => {
+    for (const stage of ["publish", "pay"] as const) {
+      render({ id: "approve", ...at(2, stage), sipa: "0x2b" })
+      // B8's button, not yet payable.
+      const pay = container.querySelector<HTMLButtonElement>('[data-testid="backup-fund-continue"]')
+      expect(pay?.disabled).toBe(true)
+      // A todo row's ring is drawn empty; only the current step's turns.
+      for (const spinner of container.querySelectorAll(".zkm-spinner-icon"))
+        expect(spinner.closest('[aria-current="step"]')).not.toBeNull()
+    }
+  })
+
+  it("names where the backup is saved only on a resume, not on a fresh attempt", () => {
+    const manager = "iCloud Keychain"
+    render({ id: "approve", ...at(2, "sign"), savedIn: { manager }, savedJustNow: true })
+    expect(container.textContent).not.toContain(manager)
+    render({ id: "approve", ...at(2, "sign"), savedIn: { manager } })
+    expect(container.textContent).toContain(manager)
   })
 
   it("names the approving passkey by its manager, which the browser's prompt shows", () => {
@@ -340,14 +452,14 @@ describe("the tracker screens", () => {
     const tip = (4n * DAI) / 10n
     const plan = { ...PLAN, fundingAmount: (2n * DAI + tip).toString(), proverTip: tip.toString() }
     render({ id: "approve", ...at(2, "pay"), pay: { ...PAY, plan }, sending: true })
-    expect(container.textContent).toContain(fmt(approveCopy.pay.detail, { amount: "$2.40" }))
+    expect(container.textContent).toContain("$2.40")
   })
 
   it("names on the paid step what left the balance, and on the done sheet what it cost", () => {
     // 2.0551 sent and 1.5004 back: $2.06 left the balance, $0.56 of it the fee.
     const paid = { sent: (20551n * DAI) / 10000n, credited: (15004n * DAI) / 10000n }
     render({ id: "adding", ...at(3, "funded"), paid })
-    expect(container.textContent).toContain(fmt(trackerCopy.paid, { amount: "$2.06" }))
+    expect(container.textContent).toContain("$2.06")
     render({ id: "done", keys: [], paid })
     expect(container.textContent).toContain("$0.56")
   })

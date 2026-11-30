@@ -30,6 +30,21 @@ export default {
       several: "Keep this open. A few more approvals to go.",
     },
   },
+  // B10: the move runs on the approval given with the pay.
+  automatic: {
+    title: "Moving your money",
+    lead: "Your backup is confirmed. We're moving your money now, and there's nothing else to approve. You can close this tab.",
+    link: "1 paylink",
+    links: "{count} paylinks",
+    main: "Main Account",
+    savings: "Savings",
+    other: "Other balance",
+    and: "{a} and {b}",
+    // Joins the balances before the last one.
+    list: "{a}, {b}",
+    // The balances, then the paylinks.
+    moneyAndLinks: "{money} · {links}",
+  },
   // Step 4 as the move's rows. Proposed copy, pending review.
   rows: {
     link: "Take back 1 paylink",

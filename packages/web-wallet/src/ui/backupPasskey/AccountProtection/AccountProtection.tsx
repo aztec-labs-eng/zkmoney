@@ -15,7 +15,7 @@ function sentence({ level, passkeys, manager, securityKey }: Protection): string
  * The Passkeys sheet's Account protection card, open: `passkeys` is the count the sheet read off
  * the chain.
  */
-export function AccountProtection({ passkeys }: { passkeys: number }) {
+export function AccountProtection({ passkeys }: { passkeys?: number }) {
   const protection = useProtection(passkeys)
   if (!protection) return null
   return (

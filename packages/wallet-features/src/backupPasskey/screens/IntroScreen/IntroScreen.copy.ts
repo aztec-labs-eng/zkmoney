@@ -1,6 +1,6 @@
 export default {
   title: "Add a backup passkey",
-  lead: "A backup passkey lets you recover your funds if you lose access to your sign-up passkey.",
+  lead: "A backup passkey lets you recover access to your account.",
   back: "Back",
   cost: "Cost",
   costValue: "About {amount}",
@@ -16,15 +16,10 @@ export default {
   next: "What happens next?",
   steps: {
     save: "Save your backup passkey",
-    saveWhere: "On the device you pick next",
-    saveHere: "With your browser's passkey prompt",
-    approve: "Approve with your current passkey",
-    approveDetail: "The passkey you signed in with",
-    wait: "Wait for confirmation",
-    waitDetail: "Feel free to close this tab.",
-    waitFor: "About {minutes} min. Feel free to close this tab.",
-    finish: "Approve to finish",
-    finishDetail: "We'll remind you on Home",
+    approve: "Approve it with your current passkey",
+    move: "Move your money to your new account",
+    done: "Done",
+    doneIn: "Done in about {minutes} min",
   },
   links: {
     one: "Your open payment link will be cancelled",

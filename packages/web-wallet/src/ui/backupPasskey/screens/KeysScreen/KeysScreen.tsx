@@ -29,6 +29,32 @@ const keyDetail = (key: BackupKey): string =>
   [key.name, key.provider].filter(Boolean).join(" · ") ||
   (key.signsHere ? copy.current : copy.added)
 
+/** The sheet's title and the account's protection, which this browser's record already tells. */
+function KeysHead({ passkeys }: { passkeys?: number }) {
+  return (
+    <>
+      <div className="ww-passkeys__head">
+        <span className="ww-deposit__connect-icon">
+          <Icon name="passkey" size={24} color="#fff" />
+        </span>
+        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+          {copy.title}
+        </GradientText>
+      </div>
+      <AccountProtection {...(passkeys !== undefined && { passkeys })} />
+    </>
+  )
+}
+
+/** A1 while the account's keys are read: the head and card at once, the rows when they land. */
+export function KeysLoading() {
+  return (
+    <div className={styles.screen} data-testid="backup-keys-loading">
+      <KeysHead />
+    </div>
+  )
+}
+
 /** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, add, busy, cost, eta } = screen
@@ -42,15 +68,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
     ) : null
   return (
     <div className={styles.screen}>
-      <div className="ww-passkeys__head">
-        <span className="ww-deposit__connect-icon">
-          <Icon name="passkey" size={24} color="#fff" />
-        </span>
-        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-          {copy.title}
-        </GradientText>
-      </div>
-      <AccountProtection passkeys={Math.max(1, keys.length)} />
+      <KeysHead passkeys={Math.max(1, keys.length)} />
       {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
       {keys.length === 0 ? (
         // An account not registered yet: its keys aren't on the chain to list.
@@ -71,7 +89,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
         <div className={styles.add}>
           <PrimaryGradientButton
             title={copy.add}
-            isLoading={add.kind === "checking" || busy}
+            isLoading={screen.starting === true || busy}
             onClick={() => {
               reportAddTapped(telemetry, add)
               actions.start("intro")

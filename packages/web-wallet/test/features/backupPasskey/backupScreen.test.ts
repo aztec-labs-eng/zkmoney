@@ -883,6 +883,16 @@ describe("selectBackupScreen, the add", () => {
     expect(left(4)).toMatchObject({ add: { kind: "blocked", screen: "blocked" } })
   })
 
+  it("shows the add button idle while its reads are out, and busy only once tapped", () => {
+    const idle = select({ laptop: true, entry: entry() })
+    expect(idle).toMatchObject({ id: "keys", add: { kind: "checking" } })
+    expect(idle).not.toHaveProperty("starting")
+    expect(select({ laptop: true, entry: entry(), start: "intro" })).toMatchObject({
+      id: "keys",
+      starting: true,
+    })
+  })
+
   it("waits on the phone probe on a laptop, then opens the picker on the user's choice", () => {
     expect(select({ laptop: true, entry: entry() })).toMatchObject({ add: { kind: "checking" } })
     const ready = select({ laptop: true, entry: entry({ place: PLACE }), picked: "key" })

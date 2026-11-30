@@ -474,7 +474,14 @@ describe("the Passkeys modal's add entry", () => {
     container.remove()
     rail.set({ status: "pending", refreshing: false })
     await mount()
+    // Idle until tapped, then held until the rollup answers.
+    expect(start()?.disabled).toBe(false)
+    await walkTo("intro")
     expect(start()?.disabled).toBe(true)
+    await act(async () => rail.set(answer({ pending: "message" })))
+    await flush(2)
+    expect(start()).toBeNull()
+    expect(proceed()).toBeNull()
   })
 
   it("says the add cancels the open payment links, and counts their refunds against the allowance", async () => {
@@ -491,10 +498,16 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
   })
 
-  it("holds A1's button while a read is pending", async () => {
+  it("keeps A1's button idle while a read is pending, and opens a tap's add once it lands", async () => {
     setAllowance({ status: "loading" })
     await mount()
+    expect(start()?.disabled).toBe(false)
+    await walkTo("intro")
     expect(start()?.disabled).toBe(true)
+    expect(proceed()).toBeNull()
+    await act(async () => setAllowance(ready))
+    await flush(2)
+    expect(proceed()).not.toBeNull()
     await act(async () => root.unmount())
     container.remove()
     setAllowance({ status: "unavailable", error: new Error("rpc") })
@@ -616,7 +629,9 @@ describe("the Passkeys modal's add entry", () => {
     await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
     await mount()
     await flush(3)
-    expect(text()).toContain("Loading")
+    // A1's head at once, rather than a loading screen.
+    expect(byTestId("backup-keys-loading")).not.toBeNull()
+    expect(start()).toBeNull()
     expect(panel()).toBeNull()
     expect(h.depsBuilt).toBe(0)
     expect((await rotations.get(other))?.phase).toBe("funded")
@@ -675,10 +690,12 @@ describe("the Passkeys modal's key read", () => {
     expect(start()?.disabled).toBe(false)
     const land = holdRead()
     await reopen()
-    // The last read's A1, its add waiting for this open's own count.
+    // The last read's A1, its button idle while this open's own count is out.
+    expect(start()?.disabled).toBe(false)
+    await walkTo("intro")
     expect(start()?.disabled).toBe(true)
     await land(1)
-    expect(start()?.disabled).toBe(false)
+    expect(proceed()).not.toBeNull()
   })
 
   it("lists the second key once a reopen's read finds it", async () => {

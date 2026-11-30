@@ -5,7 +5,7 @@ import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
 import type { Database } from "../store/database"
-import { bestEffort, bestEffortSync, WalletError } from "../errors"
+import { bestEffort, bestEffortSync, WalletError, type Failure } from "../errors"
 import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { SipaOrigin } from "../deposits/sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
@@ -319,7 +319,10 @@ export interface TokenAmount {
   amount: string
 }
 
-export interface MoveChunkRecord extends MoveSend, TokenAmount {}
+export interface MoveChunkRecord extends MoveSend, TokenAmount {
+  /** The send of `preauth.sends` that covers it; it asks for no approval. */
+  preauth?: number
+}
 
 /**
  * An open paylink the move takes back: its refund pays the one-key account, which the move then
@@ -331,6 +334,8 @@ export interface LinkRefundRecord extends MoveSend<MoveChunkState | "skipped"> {
    * is included, and a reorg can still drop that refund.
    */
   link: string
+  /** As a chunk's. */
+  preauth?: number
 }
 
 /** The open paylinks the move takes back before its first run, listed once. */
@@ -349,6 +354,42 @@ export interface MoveRun {
   /** The user closed the prompt for the next chunk; nothing is sent until they ask again. */
   declined?: true
   chunks: MoveChunkRecord[]
+}
+
+/**
+ * One move send the pay's approval covers: a transfer of `amount` of `token` to the two-key
+ * account, or the refund of `link`.
+ */
+export interface PreauthorizedSend {
+  token?: string
+  /** Atomic units, decimal. */
+  amount?: string
+  link?: string
+  /** The send's authwit nonce, a field. */
+  nonce: Hex
+  /** Its batch in `MovePreauth.batches`. */
+  batch: number
+  /** Why the node refused the send under its cover; no chunk rides it again. */
+  failure?: Failure
+}
+
+/** The intents one signature covers, and that signature as an AuthWitness, hex. */
+export interface PreauthorizedBatch {
+  intents: Hex[]
+  witness: Hex
+}
+
+/**
+ * The moves the pay's approval authorized ahead, saved with the funding's hash. The first batch
+ * holds the pay's own intent first and is written by the pay; a later one by its first send.
+ */
+export interface MovePreauth {
+  /** The attempt of the funding that carries the first batch. */
+  funding: string
+  batches: PreauthorizedBatch[]
+  sends: PreauthorizedSend[]
+  /** Every move the pay planned rides a signature: no further prompt was closed. */
+  complete?: true
 }
 
 export interface BackupRotationRecord {
@@ -406,6 +447,7 @@ export interface BackupRotationRecord {
   }
   move?: { runs: MoveRun[] }
   refunds?: LinkRefunds
+  preauth?: MovePreauth
   createdAt: number
   updatedAt: number
 }
@@ -575,15 +617,37 @@ const isTokenAmount = (v: unknown): v is TokenAmount =>
   isObj(v) && isStr(v.token) && isDecimal(v.amount)
 
 const isChunk = (v: unknown): v is MoveChunkRecord =>
-  isObj(v) && isSend(v, CHUNK_STATES) && isTokenAmount(v)
+  isObj(v) && isSend(v, CHUNK_STATES) && isTokenAmount(v) && optional(v.preauth, isNum)
 
 const isRefunds = (v: unknown): v is LinkRefunds =>
   isObj(v) &&
   optional(v.declined, (d) => d === true) &&
   arrayOf(
     v.links,
-    (l): l is LinkRefundRecord => isObj(l) && isStr(l.link) && isSend(l, REFUND_STATES),
+    (l): l is LinkRefundRecord =>
+      isObj(l) && isStr(l.link) && isSend(l, REFUND_STATES) && optional(l.preauth, isNum),
   )
+
+const isPreauthSend = (v: unknown): v is PreauthorizedSend =>
+  isObj(v) &&
+  isField(v.nonce) &&
+  isNum(v.batch) &&
+  optional(v.failure, (f) => isObj(f) && isStr(f.code) && optional(f.detail, isStr)) &&
+  (isStr(v.link)
+    ? v.token === undefined && v.amount === undefined
+    : isStr(v.token) && isDecimal(v.amount) && v.link === undefined)
+
+const isPreauth = (v: unknown): v is MovePreauth =>
+  isObj(v) &&
+  isStr(v.funding) &&
+  arrayOf(
+    v.batches,
+    (b): b is PreauthorizedBatch =>
+      isObj(b) && arrayOf(b.intents, isField) && b.intents.length > 0 && isHex(b.witness),
+  ) &&
+  arrayOf(v.sends, isPreauthSend) &&
+  v.sends.every((s) => s.batch >= 0 && s.batch < (v.batches as unknown[]).length) &&
+  optional(v.complete, (c) => c === true)
 
 const isRun = (v: unknown): v is MoveRun =>
   isObj(v) &&
@@ -653,6 +717,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     return false
   if (!optional(v.move, (m) => isObj(m) && arrayOf(m.runs, isRun))) return false
   if (!optional(v.refunds, isRefunds)) return false
+  if (!optional(v.preauth, isPreauth)) return false
   return isNum(v.createdAt) && isNum(v.updatedAt)
 }
 
@@ -749,11 +814,12 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
 }
 
 /**
- * The record as `done` keeps it: the signature and the envelope gone, the salt too once no funding
- * can land unswept, nothing is held and the sweep is no longer re-read. A record whose funding
- * resolves later is stripped again by the same function.
+ * The record as `done` keeps it: the signature, the envelope and the moves' pre-authorization gone,
+ * the salt too once no funding can land unswept, nothing is held and the sweep is no longer re-read.
+ * A record whose funding resolves later is stripped again by the same function.
  */
-export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
+export function stripSettled(settled: BackupRotationRecord): BackupRotationRecord {
+  const { preauth: _preauth, ...record } = settled
   const { envelopeHex: _envelope, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation

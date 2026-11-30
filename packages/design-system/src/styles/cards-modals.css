@@ -526,6 +526,9 @@
   background: var(--gradient-brand);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
+.zkm-sheet-shell__key--protected {
+  background: linear-gradient(135deg, var(--accent-green) 0%, #0099ff 100%);
+}
 .zkm-sheet-shell__titles {
   display: flex;
   flex-direction: column;
@@ -593,6 +596,14 @@
   text-align: center;
   color: var(--text-primary);
   text-wrap: balance;
+}
+.zkm-sheet-shell__footnote {
+  margin: -20px 0 -12px;
+  padding-top: 4px;
+  font-size: 13px;
+  line-height: 17px;
+  text-align: center;
+  color: var(--text-secondary);
 }
 .zkm-sheet-shell__secondary {
   align-self: center;
@@ -848,6 +859,40 @@
   gap: 12px;
   font-size: 14px;
   line-height: normal;
+}
+.zkm-fact-box__row--breakdown {
+  flex-wrap: wrap;
+}
+.zkm-fact-box__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  color: inherit;
+}
+.zkm-fact-box__breakdown {
+  display: flex;
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-12);
+  background: var(--surface-popover);
+}
+.zkm-fact-box__part {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.zkm-fact-box__part-value {
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 .zkm-fact-box__label {
   position: relative;

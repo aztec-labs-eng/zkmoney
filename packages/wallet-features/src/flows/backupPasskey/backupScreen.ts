@@ -150,10 +150,7 @@ export interface BackupScreenInput {
   now: number
 }
 
-/**
- * Where an attempt is on the tracker. Step 1 saves the backup, 2 approves and pays (two prompts
- * shown as one step), 3 waits on the network and 4 finishes.
- */
+/** Where an attempt is within its tracker step, `BackupProgress.step`. */
 export type BackupStage =
   | "sign"
   | "publish"
@@ -185,6 +182,11 @@ export type BackupMoveRow =
   | { kind: "funds" | "main" | "savings" | "other"; state: MoveRowState }
 
 export interface BackupProgress {
+  /**
+   * The tracker's current row of four: 1 saves the backup, 2 approves it and pays, its one prompt
+   * also authorizing the move, 3 waits on the network, and 4 moves the funds. Row 1 is done before an
+   * attempt has progress.
+   */
   step: 2 | 3 | 4
   stage: BackupStage
   /** Open paylinks taken back, while one has yet to land. */
@@ -197,6 +199,10 @@ export interface BackupProgress {
   out?: number
   /** Step 4 as rows, once the tokens are read and it has paylinks or a balance to show. */
   rows?: readonly BackupMoveRow[]
+  /** The pay's approval also authorized every move it planned, which goes on with no prompt. */
+  automatic?: true
+  /** Where the pay's approval covers any of the move: the sends still to approve, which it does not cover. */
+  asks?: number
 }
 
 /** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
@@ -260,6 +266,8 @@ export interface Tracked {
   approver?: string
   /** The approving passkey's manager, where this browser recorded one. */
   approverManager?: string
+  /** The backup was saved moments ago, in this sitting. */
+  savedJustNow?: true
   savedIn?: BackupSaved
   /** What the add charged, once a funding went out. */
   paid?: BackupFundingSplit
@@ -290,6 +298,8 @@ export type BackupScreen =
       device?: BackupDevice
       busy: boolean
       cancelled: boolean
+      /** The user tapped add while its reads were still out; the add opens once they land. */
+      starting?: true
     }
   /**
    * A2: before the add starts, its cost and wait at the speed the pay step opens on. `picker` when
@@ -577,6 +587,7 @@ function startScreen(
       ...(device && { device }),
       busy: input.busy,
       cancelled: input.cancelled,
+      ...(input.start !== undefined && add.kind === "checking" && { starting: true }),
     }
   if (add.kind === "unreadable") return { id: "unreadable", read: "entry" }
   if (add.kind === "blocked") {
@@ -673,6 +684,9 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
 
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 
+/** How long after saving the approval still calls the backup saved just now. */
+const SAVED_JUST_NOW_MS = 2 * 60_000
+
 /** What a saved record's screen reads besides the record and the driver; without `now`, no time. */
 type RecordInput = Pick<
   BackupScreenInput,
@@ -733,7 +747,8 @@ export function selectAddBadge(saved: BackupRotationState): "finishSetup" | "pen
  * The prompts step 4 still asks for. Paylinks are taken back before the move, whose parts are
  * counted only once it is planned.
  */
-export function promptsLeft({ refunds, moved, out = 0 }: BackupProgress): number | "several" {
+export function promptsLeft({ refunds, moved, out = 0, asks }: BackupProgress): number | "several" {
+  if (asks !== undefined) return asks
   if (refunds) return "several"
   return moved ? moved.total - moved.included - out : 1
 }
@@ -836,6 +851,7 @@ function recordScreen(
   const approver = keyName(signer)
   const approverManager = signer?.provider
   const savedIn = savedOf(record, input.passkey)
+  const savedJustNow = input.now !== undefined && input.now - record.createdAt < SAVED_JUST_NOW_MS
   const amount = record.fundings.some(
     (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),
   )
@@ -847,6 +863,7 @@ function recordScreen(
     ...(approver && { approver }),
     ...(approverManager && { approverManager }),
     ...(savedIn && { savedIn }),
+    ...(savedJustNow && { savedJustNow: true as const }),
     ...paid,
     // The clock is floored to its tick, so a check within the tick reads as now.
     ...(answer.checkedAt !== undefined &&
@@ -1078,6 +1095,16 @@ function moveRows(
   ]
 }
 
+/**
+ * The sends of the move still to approve: each one no covered send stands for that is planned or
+ * has its prompt out. A run not planned yet is counted as covered.
+ */
+function asksLeft({ refunds, move }: Pick<BackupRotationRecord, "refunds" | "move">): number {
+  const asking = (send: Send & { preauth?: number }) =>
+    send.preauth === undefined && (send.state === "planned" || send.state === "claimed")
+  return [...(refunds?.links ?? []), ...(move?.runs.at(-1)?.chunks ?? [])].filter(asking).length
+}
+
 /** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
 function progressAt(
   record: BackupRotationRecord,
@@ -1085,18 +1112,22 @@ function progressAt(
   tokens?: MoveTokens,
 ): BackupProgress {
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
+  // A closed further prompt leaves part of the move to approve later, so only a whole plan says so.
+  const automatic = record.preauth?.complete ? { automatic: true as const } : {}
   switch (phase) {
     case "created":
       return { step: 2, stage: "sign" }
     case "signed":
       return { step: 2, stage: "publish" }
     case "published":
-      return landing(record) ? { step: 3, stage: "landing" } : { step: 2, stage: "pay" }
+      return landing(record)
+        ? { step: 3, stage: "landing", ...automatic }
+        : { step: 2, stage: "pay" }
     case "funded":
-      return { step: 3, stage: "funded" }
+      return { step: 3, stage: "funded", ...automatic }
     case "swept":
     case "installed":
-      return { step: 3, stage: "final", ...relanding }
+      return { step: 3, stage: "final", ...relanding, ...automatic }
     case "rerooted":
     case "moved": {
       const refunds = refundProgress(record)
@@ -1113,6 +1144,8 @@ function progressAt(
         ...relanding,
         ...(out > 0 && { out }),
         ...(rows.length > 0 && { rows }),
+        ...(record.preauth?.sends.length && { asks: asksLeft(record) }),
+        ...automatic,
       }
     }
   }

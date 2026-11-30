@@ -17,6 +17,8 @@ export interface Fact {
   value: ReactNode
   /** Breakdown behind an info icon beside the label. */
   hint?: FactHint
+  /** What the value is made of, in a box under the row that its chevron folds; open at first. */
+  breakdown?: { label: string; value: string }[]
 }
 
 export interface FactBoxProps {
@@ -123,18 +125,64 @@ function FactHintButton({ hint }: { hint: FactHint }) {
   )
 }
 
+function BreakdownFact({
+  fact,
+}: {
+  fact: Fact & { breakdown: { label: string; value: string }[] }
+}) {
+  const [open, setOpen] = useState(true)
+  return (
+    <div className="zkm-fact-box__row zkm-fact-box__row--breakdown">
+      <dt className="zkm-fact-box__label">{fact.label}</dt>
+      <dd className="zkm-fact-box__value">
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-fact-box__toggle"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {fact.value}
+          <Icon
+            name="chevron-down"
+            size={16}
+            className={
+              open
+                ? "zkm-protection__chevron zkm-protection__chevron--open"
+                : "zkm-protection__chevron"
+            }
+          />
+        </button>
+      </dd>
+      {open && (
+        <dd className="zkm-fact-box__breakdown">
+          {fact.breakdown.map((row, i) => (
+            <span key={i} className="zkm-fact-box__part">
+              <span>{row.label}</span>
+              <span className="zkm-fact-box__part-value">{row.value}</span>
+            </span>
+          ))}
+        </dd>
+      )}
+    </div>
+  )
+}
+
 /** Label and value lines in a bordered box: cost, time, what was charged. */
 export function FactBox({ facts, head, layout = "split" }: FactBoxProps) {
   const columns = layout === "columns" ? " zkm-fact-box--columns" : ""
-  const rows = facts.map((fact, i) => (
-    <div key={i} className="zkm-fact-box__row">
-      <dt className="zkm-fact-box__label">
-        {fact.label}
-        {fact.hint && <FactHintButton hint={fact.hint} />}
-      </dt>
-      <dd className="zkm-fact-box__value">{fact.value}</dd>
-    </div>
-  ))
+  const rows = facts.map((fact, i) =>
+    fact.breakdown ? (
+      <BreakdownFact key={i} fact={{ ...fact, breakdown: fact.breakdown }} />
+    ) : (
+      <div key={i} className="zkm-fact-box__row">
+        <dt className="zkm-fact-box__label">
+          {fact.label}
+          {fact.hint && <FactHintButton hint={fact.hint} />}
+        </dt>
+        <dd className="zkm-fact-box__value">{fact.value}</dd>
+      </div>
+    ),
+  )
   if (head === undefined) return <dl className={`zkm-sheet-card zkm-fact-box${columns}`}>{rows}</dl>
   return (
     <div className="zkm-sheet-card zkm-fact-box">

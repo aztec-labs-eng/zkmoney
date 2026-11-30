@@ -185,7 +185,9 @@ export function PasskeysModal({
   // The modal's title stays over its own list and its key-read lines. With the flag on, the
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
-  const own = list || keys === undefined || unreadLine
+  // With the redesign on, the backup's sheet draws its own head while the keys are read.
+  const loadingLine = keys === undefined && !backupPasskeySettingsEnabled
+  const own = list || loadingLine || unreadLine
   const drive = useRotationDrive(session, record?.owner ?? "")
   const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
@@ -212,7 +214,7 @@ export function PasskeysModal({
         )}
         {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
         <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
-          {keys === undefined && <p className="ww-sheet__note">{copy.loading}</p>}
+          {loadingLine && <p className="ww-sheet__note">{copy.loading}</p>}
           {unreadLine && (
             <p className="ww-sheet__note">
               {copy.unreadable}{" "}

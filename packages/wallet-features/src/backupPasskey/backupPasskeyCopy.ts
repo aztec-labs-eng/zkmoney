@@ -45,8 +45,6 @@ export function stepDetail({
 }: BackupProgress): string | undefined {
   if (relanding) return relandingCopy.line
   switch (stage) {
-    case "publish":
-      return "Publishing your deposit address. You can close this tab."
     case "landing":
       return "Your funding is on its way."
     case "funded":

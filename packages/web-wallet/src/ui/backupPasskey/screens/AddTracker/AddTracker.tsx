@@ -9,6 +9,7 @@ import {
 import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
+  BackupProgress,
   BackupSaved,
   Tracked,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
@@ -19,6 +20,18 @@ const MINUTE = 60_000
 
 /** Whole minutes, rounded up the way the time left is, so it never reads past its bound. */
 export const minutes = (ms: number) => Math.ceil(ms / MINUTE)
+
+/** "Step N of 4", N the tracker's current row (`BackupProgress.step`). */
+export const stepCounter = ({ step }: Pick<BackupProgress, "step">) => fmt(copy.progress, { step })
+
+/** The add's four rows by name, the same on every sheet; each says when it is under way or done. */
+export const rowLabels = ({ step }: Pick<BackupProgress, "step">) =>
+  [
+    copy.saved,
+    step > 2 ? copy.approvedAndPaid : copy.pay,
+    step > 3 ? copy.confirmed : step === 3 ? copy.waiting : copy.wait,
+    step === 4 ? copy.moving : copy.move,
+  ] as const
 
 /** The passkey that approves, by the key list's name for it. */
 export const approverOf = ({ approver }: Pick<Tracked, "approver">) => approver ?? copy.yourPasskey
@@ -69,7 +82,8 @@ export const retryAction = (screen: Tracked, actions: BackupActions): SheetActio
   testId: "backup-watch-retry",
 })
 
-const savedLine = (saved?: BackupSaved) =>
+/** Where the backup is saved, as the tracker's first row and the sign sheet say it. */
+export const savedLine = (saved?: BackupSaved) =>
   !saved
     ? undefined
     : "securityKey" in saved
@@ -77,7 +91,7 @@ const savedLine = (saved?: BackupSaved) =>
     : fmt(copy.savedIn, { manager: saved.manager })
 
 /**
- * The add's four steps. The current one shows the attempt's failure, else `prompt`, else the
+ * The add's four steps, the last one automatic where the pay's approval covers the move. The current one shows the attempt's failure, else `prompt`, else the
  * sweep re-landing while it does, else `line`. A failure or prompt keeps the step's line, and the
  * re-landing shows as a note below.
  */
@@ -91,8 +105,8 @@ export function AddTracker({
   /** What the step asks the user to do. */
   prompt?: StepLine
 }) {
-  const { step, stage, relanding } = screen.progress
-  const approver = approverOf(screen)
+  const { step, relanding, automatic } = screen.progress
+  const [saved, pay, confirm, move] = rowLabels(screen.progress)
   const kept = screen.failure ? failedLine(screen.failure) : prompt
   const shown = kept ?? (relanding ? RELANDING : line)
   // Any action in flight, such as a retry, turns a failed step's ring again.
@@ -107,27 +121,23 @@ export function AddTracker({
         }
       : { state: "todo" }
   const steps: TrackerStep[] = [
-    { label: copy.saved, detail: savedLine(screen.savedIn), state: "done" },
+    { label: saved, detail: savedLine(screen.savedIn), state: "done" },
     step > 2
       ? {
-          label: fmt(copy.approved, { approver }),
+          label: pay,
           // What left the balance, as the pay button named it.
-          detail:
-            screen.paid === undefined
-              ? undefined
-              : fmt(copy.paid, { amount: usdFromCents(addCost(screen.paid).total) }),
+          detail: screen.paid === undefined ? undefined : usdFromCents(addCost(screen.paid).total),
           state: "done",
         }
-      : // The payment is on this step too, so once approved it names the payment and stays current.
-        { label: stage === "sign" ? fmt(copy.approve, { approver }) : copy.pay, ...at(2) },
+      : { label: pay, ...at(2) },
     step > 3
-      ? { label: copy.confirmed, detail: copy.confirmedDetail, state: "done" }
-      : { label: step === 3 ? copy.waiting : copy.wait, ...at(3) },
-    { label: copy.finish, ...at(4) },
+      ? { label: confirm, detail: copy.confirmedDetail, state: "done" }
+      : { label: confirm, ...at(3) },
+    { label: move, ...(automatic && { detail: copy.automatic }), ...at(4) },
   ]
   return (
     <>
-      <StepTracker label={copy.label} progress={fmt(copy.progress, { step })} steps={steps} />
+      <StepTracker label={copy.label} progress={stepCounter(screen.progress)} steps={steps} />
       {shown?.tone && shown.tone !== "progress" && (
         <p className={styles.announce} role="alert">
           {shown.say ?? shown.detail}
