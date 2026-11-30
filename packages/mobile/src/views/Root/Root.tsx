@@ -6,7 +6,7 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
-import { walletAt, walletTitle } from "../../logic/withdraw/withdraw"
+import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
@@ -53,7 +53,7 @@ import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { SendSheet } from "../SendSheet/SendSheet"
-import { WalletScreen } from "../WalletScreen/WalletScreen"
+import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { Shell } from "../Shell/Shell"
@@ -93,7 +93,7 @@ function useTick(on: boolean) {
 }
 
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
-type Over = { kind: "person"; person: Person } | { kind: "wallet"; address: string }
+type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
  * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
@@ -363,7 +363,7 @@ export function Root({
   // Its mark opens whoever the funds moved with, or the wallet they left for or came from, unless
   // its page is already open.
   const them = opened && counterpartyOf(opened)
-  const wallet =
+  const l1Wallet =
     opened?.kind === "withdrawal"
       ? opened.address
       : opened?.kind === "deposit"
@@ -379,12 +379,15 @@ export function Root({
   const contact =
     them && them.tag !== person?.tag
       ? theirPage(`@${them.tag}`, { kind: "person", person: them })
-      : wallet && !(over?.kind === "wallet" && over.address.toLowerCase() === wallet.toLowerCase())
+      : l1Wallet &&
+        !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
       ? theirPage(
-          walletTitle(walletAt(account?.contacts?.wallets, wallet) ?? { address: wallet }),
+          l1WalletTitle(
+            l1WalletAt(account?.contacts?.l1Wallets, l1Wallet) ?? { address: l1Wallet },
+          ),
           {
-            kind: "wallet",
-            address: wallet,
+            kind: "l1Wallet",
+            address: l1Wallet,
           },
         )
       : undefined
@@ -515,8 +518,8 @@ export function Root({
       >
         {(holds) =>
           holds === "person" ? (
-            over?.kind === "wallet" && account ? (
-              <WalletScreen
+            over?.kind === "l1Wallet" && account ? (
+              <L1WalletScreen
                 key={over.address}
                 engine={engine}
                 account={account}
@@ -591,10 +594,10 @@ export function Root({
               {holds === "withdraw" && account && (
                 <WithdrawScreen
                   engine={engine}
-                  wallets={account.contacts?.wallets ?? []}
+                  l1Wallets={account.contacts?.l1Wallets ?? []}
                   onBack={() => open("wallet")}
                   onSend={(address) => pay({ kind: "address", address })}
-                  onWallet={(address) => setOver({ kind: "wallet", address })}
+                  onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
                 />
               )}
               {holds === "request" && account && (

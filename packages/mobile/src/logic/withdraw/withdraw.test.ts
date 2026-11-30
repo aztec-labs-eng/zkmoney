@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { isEthAddress, shortAddress, walletChat } from "./withdraw.ts"
+import { isEthAddress, shortAddress, l1WalletChat } from "./withdraw.ts"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 
 const ADDRESS = "0x7a3F9c21e84B0d5f6A12c3E9b74D08fA6e21C000"
@@ -17,7 +17,7 @@ test("keeps the first six characters and the last four", () => {
 })
 
 test("a wallet's chat holds the withdrawals to it and the deposits from it, oldest first", () => {
-  const wallet = "0xAbC"
+  const l1Wallet = "0xAbC"
   const base = { pending: false, title: "", amount: "$1" }
   const items: ActivityItem[] = [
     {
@@ -33,7 +33,7 @@ test("a wallet's chat holds the withdrawals to it and the deposits from it, olde
     { ...base, id: "other", ts: 3, direction: "in", kind: "deposit", from: "0xdef" },
     { ...base, id: "unread", ts: 4, direction: "in", kind: "deposit" },
   ]
-  const chat = walletChat(items, wallet, 10)
+  const chat = l1WalletChat(items, l1Wallet, 10)
   assert.deepEqual(
     chat.map((line) => [line.item.id, line.side]),
     [
