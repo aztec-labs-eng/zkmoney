@@ -194,33 +194,45 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
     reportId: () => deriveId(RID_DOMAIN, baseId()),
     // Optional analytics must never break the wallet action that fired it.
     event(event, props) {
-      bestEffortSync(() => {
-        if (!enabled()) return
-        post("/events", {
-          event,
-          session_id: sessionId(),
-          platform,
-          app_version: appVersion,
-          props,
-        })
-      }, undefined)
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!enabled()) return
+          post("/events", {
+            event,
+            session_id: sessionId(),
+            platform,
+            app_version: appVersion,
+            props,
+          })
+        },
+        undefined,
+      )
     },
     signupEvent(event, props) {
-      bestEffortSync(() => {
-        if (!url || !live()) return
-        // The cookie stays off: a ping that must carry nothing identifying.
-        post(
-          "/events",
-          { event, platform: signupPlatform, app_version: appVersion, props },
-          { credentials: "omit" },
-        )
-      }, undefined)
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!url || !live()) return
+          // The cookie stays off: a ping that must carry nothing identifying.
+          post(
+            "/events",
+            { event, platform: signupPlatform, app_version: appVersion, props },
+            { credentials: "omit" },
+          )
+        },
+        undefined,
+      )
     },
     paylinkEvent(event) {
-      bestEffortSync(() => {
-        if (!enabled()) return
-        post("/paylink-events", { ...event, app_version: appVersion })
-      }, undefined)
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!enabled()) return
+          post("/paylink-events", { ...event, app_version: appVersion })
+        },
+        undefined,
+      )
     },
     async report({ title, message, error, context, env, origin }) {
       if (!live()) return true

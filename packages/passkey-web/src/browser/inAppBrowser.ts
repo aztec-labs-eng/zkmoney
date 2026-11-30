@@ -52,7 +52,11 @@ function brandNames(brands: unknown): string[] {
   const names: string[] = []
   for (const entry of brands) {
     // A brand that cannot be read is no evidence either way.
-    const brand = bestEffortSync(() => (entry as { brand?: unknown } | null)?.brand, undefined)
+    const brand = bestEffortSync(
+      "unknown",
+      () => (entry as { brand?: unknown } | null)?.brand,
+      undefined,
+    )
     if (typeof brand === "string") names.push(brand)
   }
   return names

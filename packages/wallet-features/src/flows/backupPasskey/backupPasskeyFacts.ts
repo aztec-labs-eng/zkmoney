@@ -81,6 +81,7 @@ export function chainFacts(
   // landed; the labels only tell Main Account from the shares. A throw means no plan over this
   // balance and cap; the entry says so.
   const moves = bestEffortSync<number | undefined>(
+    "unknown",
     () =>
       preauthorizedTransfers({
         pay: { token: "main", amount },

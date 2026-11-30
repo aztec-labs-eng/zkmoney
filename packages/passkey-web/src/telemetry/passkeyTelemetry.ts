@@ -236,7 +236,7 @@ function nameOf(error: unknown): string | undefined {
 
 /** A front's test that throws is logged, and counts as no match. */
 function passes(predicate: PasskeyErrorPredicate, error: unknown): boolean {
-  return bestEffortSync(() => predicate.test(error) === true, false)
+  return bestEffortSync("unknown", () => predicate.test(error) === true, false)
 }
 
 /**
