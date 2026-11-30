@@ -81,10 +81,23 @@ export type ErrorCode =
   | "messaging.failed"
   | "messaging.starting"
   | "passkey.unasked"
-  /** A passkey's answer lacks a field the account's verifier needs, or has the wrong size. */
+  /**
+   * A passkey's answer does not parse, lacks a field the account's verifier needs, or has the wrong
+   * size.
+   */
   | "passkey.responseMalformed"
-  /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
+  /**
+   * The browser has no `crypto.subtle`, which the PRF salt and a backup passkey's envelope need.
+   */
   | "passkey.cryptoUnavailable"
+  /** The browser holds an earlier passkey request through every retry; a reload clears it. */
+  | "passkey.tabWedged"
+  /** The browser resolved a passkey request with no credential; `detail` names the request. */
+  | "passkey.noCredential"
+  /** A new passkey's key is not P-256; `detail` names the algorithm reported and the provider. */
+  | "passkey.unsupportedAlgorithm"
+  /** Two assertions do not recover one shared public key; `detail` counts the shared candidates. */
+  | "passkey.keyUnrecovered"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"
