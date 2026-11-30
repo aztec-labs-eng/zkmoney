@@ -219,7 +219,14 @@ export const LEDGER_AAGUIDS: readonly string[] = [
   LEDGER_NANO_GEN5_AAGUID,
 ]
 
-/** The security keys the wallet accepts by id: the Yubico family and Ledger's devices (FIDO MDS). */
+/**
+ * The one id every FIDO2 Trezor reports (Model T, Safe 3, Safe 5, Safe 7): trezor-firmware hard-codes
+ * it as `_AAGUID` in `core/src/apps/webauthn/fido2.py`, the first 16 bytes of SHA-256("TREZOR 2").
+ * Chromium zeros it; Firefox 153 or later reports it.
+ */
+export const TREZOR_AAGUID = "d6d0bdc3-62ee-c4db-de8d-7a656e4a4487"
+
+/** The security keys the wallet accepts by id: the Yubico family, Trezor and Ledger's devices. */
 export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_SERIES_NFC_AAGUID,
   YUBIKEY_5_USB_A_AAGUID,
@@ -228,6 +235,7 @@ export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_SERIES_AAGUID,
   ...YUBICO_AAGUIDS,
   ...LEDGER_AAGUIDS,
+  TREZOR_AAGUID,
 ])
 
 // ── Field moduli ─────────────────────────────────────────────────────

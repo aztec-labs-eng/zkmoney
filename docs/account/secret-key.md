@@ -77,8 +77,8 @@ engineers who don't need the full harness context.
   Hello on Windows 11 in any browser, Proton Pass on every OS but iOS (on a laptop only through the
   sheet's own Proton Pass option, which calls the extension's wrapper the page-start lock keeps
   aside; on a phone as the system's provider), Samsung Pass on an Android phone in any browser
-  (measured in Google Chrome; not over QR, where it failed for a tester), and recognized YubiKey 5
-  and Ledger security keys. **Refused when the provider surfaces an id we have not measured:** LastPass,
+  (measured in Google Chrome; not over QR, where it failed for a tester), and recognized YubiKey 5,
+  Trezor and Ledger security keys. **Refused when the provider surfaces an id we have not measured:** LastPass,
   Bitwarden, Dashlane, NordPass, Samsung Pass on a laptop, Windows Hello where Client Hints say
   Windows 10, Proton Pass on an iPhone or over QR, … .
   The check runs on the id the provider reports, and an absent or all-zero id is admitted, because
@@ -326,8 +326,8 @@ accounts, and each opens on both routes.
   contextualization is unmeasured, would risk a wallet no browser can ever reproduce — silent,
   unrecoverable fund loss. Creation refuses both rather than guess.
 - **The provider gate is steering, not a security control.** The reported id is admitted only from
-  the measured set (iCloud, GPM, 1Password for a phone passkey; the YubiKey 5 and Ledger set for a
-  security key), and Samsung Pass on the route `samsungPassRouteAdmitted` names: an Android phone in any
+  the measured set (iCloud, GPM, 1Password for a phone passkey; the YubiKey 5, Trezor and Ledger set
+  for a security key), and Samsung Pass on the route `samsungPassRouteAdmitted` names: an Android phone in any
   browser, measured in Google Chrome only. A class and an id that contradict each other are refused
   too. A laptop's refusal of Samsung Pass over QR says to sign up on the phone.
   An absent or all-zero id
@@ -678,7 +678,7 @@ detect-and-fail-closed**.
 | **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. On a computer its browser extension returns **PRF**: a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12), and a Mac extension, an Android app and an iPhone app returned the same pair for one passkey (2026-10-12). Its Windows app, answering in the Windows passkey window, returns **no PRF** (2026-10-10). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari 26.4, a creation with both slots that the same Mac read back (2026-10-13); the Safari extension's creation read the same on an Android phone and an iPhone the same day. In Firefox 153 (2026-10-15, production's related origin) the sheet made a passkey with both slots that the same Mac read back and an iPhone's 1Password read over QR. The Safari sheet's phone read is a release gate; Chromium reaching the sheet is unmeasured. The Mac-browser reads without PRF recorded in 2026-06 and on 2026-10-08 were a harness misread. A laptop sign-in lets either surface answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
 | **Samsung Pass**                                                    | ✅ Phone, any browser    | Admitted as the first passkey on an Android phone in any browser, binding `second`. Measured in Google Chrome; Samsung Internet, Edge, Brave, Firefox and other Android browsers reach the same Samsung Pass and are admitted on the same terms without a run of their own. Over QR it failed for a tester in Safari and in Chrome (see [Real-device results](#real-device-results)), so a laptop that sees its id refuses it right after creation, with a line saying to sign up on the phone, and a wallet made on the phone may not open on a laptop. Creation returns no PRF and the read after it does (Chrome 155, Android 17, a Galaxy SM-F971B, 2026-10-22). It syncs and reports backup-eligible, so the backup gate applies unchanged. A read on a second Galaxy device after sync is unmeasured. Also admitted as a backup passkey on Android — see [Backup passkeys](#backup-passkeys). |
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
-| **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Measured on the key probe from Mac Chrome 155 on 2026-10-21, not signed up in the wallet yet. The Trezor answers as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion; that shape is admitted as a key. Safe 3, Safe 5, Safe 7 and Model T on universal firmware should behave the same; the Model One and Bitcoin-only firmware make no passkey — see [below](#security-keys-yubikey). |
+| **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Measured on the key probe from Mac Chrome 155 on 2026-10-21, not signed up in the wallet yet. The Trezor answers as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion; that shape is admitted as a key. Safe 3, Safe 5, Safe 7 and Model T on universal firmware should behave the same; the Model One and Bitcoin-only firmware make no passkey. Every FIDO2 Trezor reports one id, `d6d0bdc3-62ee-c4db-de8d-7a656e4a4487` (trezor-firmware's `_AAGUID` in `core/src/apps/webauthn/fido2.py`), which Chromium zeros and Firefox 153 or later should report; it is in the key set, named "Trezor" and counted as `trezor`. Firefox with a Trezor, PRF included, is unmeasured — see [below](#security-keys-yubikey). |
 | **FIDO2 security keys (Ledger)**                                    | 🧪 Admitted, unstored    | Ledger's Security Key app stores no passkey: it rebuilds one from the credential id, so a laptop creation that names a security key only prefers a stored passkey instead of requiring one. Such a passkey answers only a sign-in that names its id (a typed tag), never "Show passkeys" or the reminder email's link, and returns no user handle. Chromium zeros its id; Firefox 153 or later reports it, and Ledger's six device ids are in the key set, counted as `ledger`. Nano S Plus in Firefox: refused before this fix (reported 2026-11-30). Firefox with a Ledger, PRF included, is unmeasured — see [below](#security-keys-yubikey). |
 | **Proton Pass**                                                     | ✅ Every OS but iOS      | Admitted as the first passkey on every laptop row but Firefox's, through its browser extension alone: the sheet offers a Proton Pass option where the row names it and the page-start lock kept the extension's wrapper, and only that pick calls the wrapper ([Laptop creation](#laptop-creation)); a Proton answer to any other pick is refused. On an Android phone its app answers as the system's provider and is admitted; on an iPhone its app returns no PRF and the answer is refused right after creation, with copy naming the app; over QR it stays refused. Firefox prints the wrapper as a named native, so the lock keeps nothing there and the Firefox rows withdraw it. The passkey syncs, so its record's backup-eligible flag rates the account's protection as a synced passkey's, though it opens no wallet on an iPhone; binds `second`. Admitted as a backup passkey on every OS but iOS, after its browser extension in Chrome on a Mac and its Android app each gave the same PRF on a read naming the passkey as at creation (2026-10-22) — see [Backup passkeys](#backup-passkeys). |
 | **LastPass**                                                        | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
@@ -720,7 +720,14 @@ What's true about the security-key path on the web:
   of PRF on the chained assertion (the `prf-compat` key probe). The wallet reads that shape as a key
   (below); a wallet sign-up with it is still owed. Safe 3, Safe 5, Safe 7 and Model T on universal
   firmware should behave the same. The Model One is U2F only and Bitcoin-only firmware leaves the
-  passkey app out, so neither makes a passkey.
+  passkey app out, so neither makes a passkey. Every FIDO2 Trezor reports the same id,
+  `d6d0bdc3-62ee-c4db-de8d-7a656e4a4487`: trezor-firmware hard-codes it as `_AAGUID` in
+  [`core/src/apps/webauthn/fido2.py`](https://github.com/trezor/trezor-firmware/blob/main/core/src/apps/webauthn/fido2.py),
+  the first 16 bytes of SHA-256("TREZOR 2"). Chromium zeros it and Firefox 153 or later should
+  report it, so it is in the key set, named "Trezor" and counted as `trezor`. Firefox with a
+  Trezor, PRF included, is unmeasured, and so are its transports there: an empty list beside the
+  reported id would still be classed a phone and refused. A Trezor stores its passkey whatever is
+  asked, so nothing of the Ledger's unstored passkey below applies to it.
 - **Ledger: admitted through an unstored passkey.** Ledger's Security Key app makes no resident
   (discoverable) passkey: Ledger's support page says so, and the app refuses a creation that demands
   one. A laptop creation that names a security key (every sign-up route but 1Password's, and the
@@ -752,7 +759,7 @@ What's true about the security-key path on the web:
   physical transports is a key. An empty list beside an id attested as all zeros is also a key —
   the shape Chrome reported for a Trezor, a heuristic bounded by the browsers measured — while an
   empty list beside a reported id stays a phone.
-  The YubiKey 5 and Ledger AAGUID set is then a best-effort **device-acceptance** gate (a manager
+  The YubiKey 5, Trezor and Ledger AAGUID set is then a best-effort **device-acceptance** gate (a manager
   id on a key, or a key id on a phone passkey, is refused), not the fund-safety oracle. Chromium
   zeros every roaming key's id, so an absent id passes; Firefox 153 or later reports the key's own
   id, which must then be in the set.

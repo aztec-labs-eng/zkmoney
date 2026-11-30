@@ -71,6 +71,7 @@ describe("pickPrfSlot", () => {
     expect(pickPrfSlot("d7781e5d-e353-46aa-afe2-3ca49f13332a")).toBe("first") // YubiKey 5 NFC (empirically proven)
     expect(pickPrfSlot("bada5566-a7aa-401f-bd96-45619a55120d")).toBe("first") // 1Password
     expect(pickPrfSlot("58b44d0b-0a7c-f33a-fd48-f7153c871352")).toBe("first") // Ledger Nano S Plus
+    expect(pickPrfSlot("d6d0bdc3-62ee-c4db-de8d-7a656e4a4487")).toBe("first") // Trezor
   })
 
   it("Google Password Manager → second", () => {
@@ -88,7 +89,7 @@ describe("pickPrfSlot", () => {
     )
     // Bitwarden / Dashlane / etc. — any unmeasured provider must throw.
     expect(() => pickPrfSlot("01020304-0506-0708-090a-0b0c0d0e0f10")).toThrow()
-    // Every Yubico and Ledger key is admitted (core's SECURITY_KEY_AAGUIDS); a key from anyone else is not.
+    // Every Yubico, Ledger and Trezor key is admitted (core's SECURITY_KEY_AAGUIDS); a key from anyone else is not.
     expect(pickPrfSlot("f8a011f3-8c0a-4d15-8006-17111f9edc7d")).toBe("first") // Security Key by Yubico
   })
 

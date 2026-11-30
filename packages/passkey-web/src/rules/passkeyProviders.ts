@@ -9,6 +9,7 @@ import {
   LEDGER_STAX_AAGUID,
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
+  TREZOR_AAGUID,
   YUBIKEY_5_NFC_AAGUID,
   YUBIKEY_5_SERIES_AAGUID,
   YUBIKEY_5_SERIES_NFC_AAGUID,
@@ -101,6 +102,7 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   [LEDGER_FLEX_AAGUID]: { name: "Ledger Flex", slug: "ledger" },
   [LEDGER_STAX_AAGUID]: { name: "Ledger Stax", slug: "ledger" },
   [LEDGER_NANO_GEN5_AAGUID]: { name: "Ledger Nano Gen5", slug: "ledger" },
+  [TREZOR_AAGUID]: { name: "Trezor", slug: "trezor" },
   "531126d6-e717-415c-9320-3d9aa6981239": { name: "Dashlane", slug: "dashlane" },
   [PROTON_PASS_AAGUID]: { name: PROTON_PASS, slug: "proton_pass" },
   [SAMSUNG_PASS_AAGUID]: { name: "Samsung Pass", slug: "samsung_pass" },
@@ -108,8 +110,8 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
 
 /**
  * A provider's name for a refusal message; undefined where naming one would be a guess. Every
- * Ledger id is listed above, and every Yubico id is admitted, so an unlisted one in the key set is
- * still named for what it is.
+ * Ledger and Trezor id is listed above, and every Yubico id is admitted, so an unlisted one in the
+ * key set is still named for what it is.
  */
 export function providerNameFor(aaguid: string | undefined): string | undefined {
   if (!aaguid) return undefined

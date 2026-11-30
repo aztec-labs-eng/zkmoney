@@ -85,6 +85,9 @@ export type BackupAdmissionOptions = {
   candidates?: BackupCandidates
 }
 
+/** The slugs the key set's own ids count under. */
+const KEY_SLUGS: ReadonlySet<PasskeyProvider> = new Set(["yubikey", "ledger", "trezor"])
+
 /** Whether the provider that answered may hold a backup passkey. */
 export function backupProviderAllowed(
   answer: BackupAnswer,
@@ -92,9 +95,7 @@ export function backupProviderAllowed(
 ): boolean {
   const slug = providerSlugFor(answer.aaguid)
   // A security key passes unless its id names a passkey manager; `other` covers some that do.
-  if (answer.securityKey) {
-    return slug === "yubikey" || slug === "ledger" || providerNameFor(answer.aaguid) === undefined
-  }
+  if (answer.securityKey) return KEY_SLUGS.has(slug) || providerNameFor(answer.aaguid) === undefined
   if (providerAllowed(answer.aaguid, false, options.extraProviders)) return true
   const candidates = options.candidates ?? BACKUP_CANDIDATES
   if (!Object.hasOwn(candidates, slug)) return false

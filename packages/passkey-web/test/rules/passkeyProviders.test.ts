@@ -4,6 +4,7 @@ import {
   LEDGER_AAGUIDS,
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
+  TREZOR_AAGUID,
   YUBICO_AAGUIDS,
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
@@ -345,9 +346,9 @@ describe("providerNameFor", () => {
     }
   })
 
-  it("names every Ledger as a Ledger, never a YubiKey", () => {
+  it("names every Ledger and Trezor for what it is, never a YubiKey", () => {
     const yubiKey = providerNameFor(YUBICO_AAGUIDS[0])
-    for (const id of LEDGER_AAGUIDS) {
+    for (const id of [...LEDGER_AAGUIDS, TREZOR_AAGUID]) {
       expect(providerNameFor(id)).toBeTruthy()
       expect(providerNameFor(id)).not.toBe(yubiKey)
     }
@@ -364,10 +365,11 @@ describe("providerSlugFor", () => {
     expect(providerSlugFor(APPLE_ICLOUD_AAGUID.toUpperCase())).toBe("icloud_keychain")
   })
 
-  it("counts every Ledger as a Ledger, and every other measured security key as a YubiKey", () => {
+  it("counts each Ledger and Trezor under its own slug, and every other measured key as a YubiKey", () => {
     const ledgers = new Set(LEDGER_AAGUIDS)
     for (const id of SECURITY_KEY_AAGUIDS) {
-      expect(providerSlugFor(id)).toBe(ledgers.has(id) ? "ledger" : "yubikey")
+      const slug = ledgers.has(id) ? "ledger" : id === TREZOR_AAGUID ? "trezor" : "yubikey"
+      expect(providerSlugFor(id)).toBe(slug)
     }
   })
 
