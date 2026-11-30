@@ -635,12 +635,16 @@ export type UnsettledRecovery = RecoveredCandidates & {
   pubkeyCandidates: readonly string[]
   /** Which device answered the first assertion; a key-settling second one never overwrites it. */
   observed?: Observation
+  /** The name the passkey's user handle carries, a hint for reading its account on L1. */
+  userHandle?: string
   /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
   settle: (
     pubkey?: string,
     attempt?: AbortSignal,
     passkeys?: readonly string[],
   ) => Promise<RecoverResult>
+  /** Settle against an account's installed keys, as `adoptAccountPasskey` does, with no new prompt. */
+  adopt: (account: AccountPasskeys) => Promise<RecoverResult>
 }
 
 export type BeginRecoveryResult = RecoverResult | UnsettledRecovery
