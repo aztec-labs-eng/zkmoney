@@ -10,14 +10,16 @@ import {
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
+  oneKeyBalances,
   bridgeInTracker,
-  createBackupNudges,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
+  backupAddEndingReports,
   claimReversalReports,
   derived,
   ensContactNames,
+  linkStatuses,
   linkVouchers,
   liveStore,
   memoryStore,
@@ -108,9 +110,14 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
-import { selectAccountHistory, type AccountHistory } from "./backupPasskey/accountHistory"
+import {
+  previousMoveOf,
+  selectAccountHistory,
+  type AccountHistory,
+} from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
+import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
 import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
@@ -158,6 +165,7 @@ import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
+import { readLinkStatus, type LinkStatus, type LinkStatuses } from "./paylink/linkStatus"
 import {
   voucherAvailable,
   type PaylinkPage,
@@ -264,6 +272,8 @@ function views(
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
+  // Settings and the bell read it.
+  const history = accountHistory(session)
   const sources = notificationSources(
     base,
     rows,
@@ -272,10 +282,10 @@ function views(
     session.registrations.view,
     session.operations,
     session.savedPreviousAccount.address,
+    derived([history], previousMoveOf),
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
-  let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
     shortLinks: sessionShortLinks(session, requests),
@@ -286,10 +296,7 @@ function views(
     contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, pricing, notifications, session.page.wallClock),
     sources,
-    /** Only Settings reads it, so it is built on first read. */
-    get accountHistory() {
-      return (history ??= accountHistory(session))
-    },
+    accountHistory: history,
   }
 }
 
@@ -429,8 +436,6 @@ export interface FrontPorts {
    * `catchUp` group needs them.
    */
   catchUp?: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
-  /** The account can add a backup passkey from Settings; false when missing. */
-  backupPasskeySettings?: boolean
   /** The demo switch: a claim's verdict skips the upgrade lock while it is on; off when missing. */
   demo?: { active(): boolean }
   /** The groups whose Tasks the session runs; every group when missing. */
@@ -545,6 +550,7 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
+      backupAddEndingReports(sources, notifications),
     ]),
     ...tagged(
       "contacts",
@@ -590,7 +596,7 @@ export function sessionFront(
           const named = record?.status === "ready" ? record.value : undefined
           return (
             (await claimVerdictNow(
-              page,
+              { page, rotationMarks: own.rotationMarks },
               address,
               own.backupRotations,
               front.demo?.active() ?? false,
@@ -708,8 +714,8 @@ export function sessionFront(
                 {
                   savedRotations: (session) => savedRotations(rotationView(session).get()),
                   stillCommitted: (session) => page.platform.session.stillCommitted(session),
-                  saveIdentity: (at, identity, stillOwns) =>
-                    page.platform.session.saveIdentity(at, identity, stillOwns),
+                  saveIdentity: (at, identity, stage, stillOwns) =>
+                    page.platform.session.saveIdentity(at, identity, stage, stillOwns),
                   ...catchUp,
                 },
               ),
@@ -1061,6 +1067,7 @@ export function sessionFront(
           session.registrations.view.subscribe(wakeClaim),
           upgradeStatusStore.subscribe(wakeClaim),
           ...upgradeLockReads.map((store) => store.subscribe(wakeClaim)),
+          session.rotationMarks.view.subscribe(wakeClaim),
         )
       }
     },
@@ -1071,6 +1078,10 @@ export function sessionFront(
       railPending,
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
+      /** A backup add's one-key account balances, read while Home counts them. */
+      oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
+        readOneKeyAccount({ wallet, contractService, chain: page.chain }, account, signal),
+      ),
       /** How the account's L1 metadata record names it; null for a visitor. */
       metadataRecordState,
       /** The account's SIPA keys; null for a visitor. */
@@ -1112,6 +1123,10 @@ export function sessionFront(
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
       /** What a swap between two holdings costs and lands; null for a visitor. */
       vaultSwapQuote: work ? vaultSwapQuotes(page.query, work.ports) : null,
+      /** Each link's status, read again while a page follows it. */
+      linkStatus: linkStatuses<LinkStatus>(page.query, (fragment, held, signal) =>
+        readLinkStatus(session, fragment, held, signal),
+      ),
       /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
       linkVouchers: linkVouchers(page.query, (fragment, token) =>
         linkVoucherUses(session, fragment, token),
@@ -1131,8 +1146,6 @@ export function sessionFront(
       /** The account's sponsored-transaction allowance; null for a visitor. */
       sponsoredAllowance: allowance,
       subscriptionChecks: session.subscriptionChecks,
-      /** When the account's nudges to add a backup passkey were put off; none without the add. */
-      backupNudges: signIn && front.backupPasskeySettings ? createBackupNudges({ db }) : null,
       get requests() {
         return open().requests
       },
@@ -1181,6 +1194,7 @@ export function sessionFront(
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     requests: Requests
+    linkStatus: LinkStatuses
     linkVouchers: ReturnType<typeof linkVouchers>
     voucherAvailable: ReturnType<typeof newLinkVouchers>
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined

@@ -23,6 +23,8 @@ for these concepts. In case of conflict, this document prevails Each term has a 
 explaining it in detail and adding examples pulled from code that exemplifies its "ideal" usage (not
 necessarily up to date with the repo)
 
+When an example contradicts a rule, the rule wins, and the example is a defect.
+
 - **Database**: the persistent storage primitive, backed by SQLite via OPFS in the browser. See
   [Databases](#databases).
 - **Store**: where a value lives. Each value has one owning **Store**, and only that **Store**
@@ -113,9 +115,10 @@ never leaves the cursor ahead of the data.
 A write that gates an irreversible step, such as showing a deposit address or sending a transaction,
 is awaited until it is durable.
 
-A **Store** shows committed records only: there are no optimistic or pending copies, and no
-synchronous reads. A **Store** keeps in memory only what it declares it loads (all its records, a
-window, or one index value), plus the `where` reads someone subscribes to. A new reader that needs
+A **Store** shows committed records only: there are no optimistic or pending copies. Nothing reads
+the **Database** synchronously. A **Store**'s `get()` returns the records it already holds, which
+may not be loaded yet. A **Store** keeps in memory only what it declares it loads (all its records,
+a window, or one index value), plus the `where` reads someone subscribes to. A new reader that needs
 other records gets an index, NEVER a bigger window.
 
 A failed load reports failed, NEVER empty, and saved records are NEVER overwritten after a failed
@@ -151,8 +154,8 @@ A **Store** is one of four kinds:
 - in memory, for values that are rebuilt on every page load anyway, such as a running flag or sync
   progress
 - derived, whose value is a pure function of other **Stores**
-- live, written only by its own source and only while something subscribes, such as the **Page**
-  clock or a **Query**'s entry
+- live, written only by its own source, such as the **Page** clock or a **Query**'s entry. It polls
+  only while something subscribes.
 
 Computed values are never stored.
 
@@ -323,6 +326,7 @@ run: async ({ wallet }) =>
 A **Query** is a remote value, cached by its arguments, such as a token's immutables per portal or
 an L1 balance per address. Each key is a live **Store**, so a view subscribes to it with `useStore`
 and a **Selector** can derive from it. Code outside React reads a fresh value with `read()`.
+`read()` loads and caches the value with no subscriber, but never polls it.
 
 A **Query** can be refreshed in two ways. With `stale`, a value older than `stale` ms is loaded
 again by the next `read()` or subscribe. With `poll`, the **Query** loads it again every `poll` ms
@@ -433,8 +437,8 @@ time comes from the shared **Page** clock.
 
 A remote value that matters only while someone reads it is a **Query**. A **Task** writes to a
 **Store** what must exist when nobody is watching: records, progress such as a scan cursor, and the
-results of its own actions, such as a send or a broadcast. A **Task** may `read()` a **Query**, but
-a **Query** never writes a **Store**.
+results of its own actions, such as a send or a broadcast. A **Task** may `read()` a **Query**. A
+**Query** writes only its own entries: its `load` never writes another **Store**.
 
 Two signs show the wrong choice:
 
@@ -728,9 +732,11 @@ An error is never swallowed (`.catch(() => {})`), and its message never reaches 
 ### Example: errors
 
 The **Operations** **Store** refuses to begin an **Operation** that is already running or already
-sent. It throws a code, and the second argument is debug detail that is never shown:
+sent. It waits for its records to load, so the check never runs on an empty list. It throws a code,
+and the second argument is debug detail that is never shown:
 
 ```ts
+await loadRecords(store.view)
 if (live.get().has(operationId) || beginning.has(operationId))
   throw new WalletError("operation.running", operationId)
 const held = store.view.get().records.find((r) => r.operationId === operationId)
@@ -753,7 +759,7 @@ A screen turns any error into words with one function, so raw error text never r
 
 ```ts
 export function errorMessage(e: unknown): string {
-  return errorCopy(e) ?? (isPasskeyPolicyError(e) ? e.message : copy.unknown)
+  return errorCopy(e) ?? copy.unknown
 }
 ```
 

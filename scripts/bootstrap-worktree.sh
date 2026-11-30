@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Prepares a checkout for builds, tests and deploys: submodule, install, contract artifacts, a root build target
-# (default build:web-deps) and, when asked, the v5 source generation. Laptops, deployctl and the deploy workflows all
-# prepare through it. Contract artifacts and Oxide's forge output are shared across worktrees through caches keyed by
-# their sources and toolchain versions, so only the first worktree pays the Noir and Solidity compiles.
+# (default build:web-deps) and, when asked, the v5 source generation. Laptops, deployctl and the web deploy workflows
+# prepare through it; the Oxide periphery workflows build the deployer alone, with `pnpm build:l1-deployer`. Contract
+# artifacts and Oxide's forge output are shared across worktrees through caches keyed by their sources and toolchain
+# versions, so only the first worktree pays the Noir and Solidity compiles.
 #
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
@@ -54,14 +55,7 @@ export -n OXIDE_PAT GH_TOKEN GITHUB_TOKEN
 step "submodules"
 ${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive
 step "pnpm install"
-install_args=(--frozen-lockfile)
-if [[ -n "${BOOTSTRAP_INSTALL_FILTERS:-}" ]]; then
-  read -r -a install_filters <<< ". $BOOTSTRAP_INSTALL_FILTERS"
-  for filter in "${install_filters[@]}"; do
-    install_args+=(--filter "$filter")
-  done
-fi
-pnpm install "${install_args[@]}"
+pnpm install --frozen-lockfile
 
 CACHE_ROOT=${OBSIDION_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
 # build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.

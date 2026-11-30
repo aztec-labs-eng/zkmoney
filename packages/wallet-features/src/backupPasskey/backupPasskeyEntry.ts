@@ -17,6 +17,8 @@ export interface EntryConditions {
   /** An open paylink the add can't take back itself, so it waits on it. */
   linkHold?: BackupLinkHold
   historicBalance: boolean
+  /** An upgrade run has yet to finish; the add would move the account out from under it. */
+  upgradeUnfinished: boolean
   balance: bigint
   fundingAmount: bigint
   /** The part of the funding that comes back once the backup is active. */
@@ -37,6 +39,7 @@ export type EntryCondition =
   | { id: "savings" }
   | { id: "withdrawal" }
   | { id: "link"; hold: BackupLinkHold }
+  | { id: "upgrade" }
   | { id: "migration" }
   | { id: "balance"; need: bigint; have: bigint }
   /** `send`: the self-send that joins the balance's small pieces. */
@@ -62,7 +65,8 @@ const check = (ok: boolean, condition: EntryCondition, action?: EntryAction) =>
 
 /**
  * Every condition, in the order the first unmet one is named. A Savings move's burn is a withdrawal
- * too, so the withdrawal counts only without one.
+ * too, so the withdrawal counts only without one; an unfinished upgrade run is the upgrade's one
+ * row, so its old funds count only without one.
  */
 export function entryBlocks(c: EntryConditions): EntryBlock[] {
   const hold = c.linkHold
@@ -80,7 +84,8 @@ export function entryBlocks(c: EntryConditions): EntryBlock[] {
     hold
       ? unmet({ id: "link", hold }, hold.kind === "expiry" ? undefined : "activity")
       : met("link"),
-    check(!c.historicBalance, { id: "migration" }, "migration"),
+    check(!c.upgradeUnfinished, { id: "upgrade" }, "migration"),
+    check(c.upgradeUnfinished || !c.historicBalance, { id: "migration" }, "migration"),
     check(enough, { id: "balance", need: c.fundingAmount, have: c.balance }, "deposit"),
     // A balance short of the funding never fits in one piece; its own row says so.
     c.chunk.kind === "short" && enough

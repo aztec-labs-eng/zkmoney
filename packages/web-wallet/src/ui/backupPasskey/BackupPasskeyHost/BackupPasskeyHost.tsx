@@ -55,6 +55,7 @@ import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backup
 import { useBackupEntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
@@ -77,6 +78,7 @@ import {
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
+import { sessionAaguid } from "../useProtection"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
@@ -132,10 +134,13 @@ function EntryReads({
   const device = useStore(page.userAgent)
   const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
   const reach = reachRead.status === "ready" ? reachRead.value : undefined
-  // The page's own reads are taken once, when the probe settles.
+  const signUpAaguid = useStore(session.device, sessionAaguid)
   const place = useMemo(
-    () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),
-    [laptop, reach],
+    () =>
+      laptop && reach
+        ? backupAddSheetOptions({ reach, ...(signUpAaguid && { signUpAaguid }) })
+        : undefined,
+    [laptop, reach, signUpAaguid],
   )
   const entry: EntryInput = {
     allowance: allowance.snapshot,
@@ -244,13 +249,14 @@ export function BackupPasskeyScreens({
   // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record))) setAsking(undefined)
   const funding = useFundingRow(session, record)
+  const addable = backupPasskeySettingsEnabled
   const release = useBackupAddRelease(
     session,
-    timeShows({ keys, saved, start }),
+    timeShows({ addable, keys, saved }),
     fundingBlock(funding),
   )
-  // The intro's figures are for the speed the pay step opens on, so it reads the same offer.
-  const { offer } = useFasterWithdrawal(session, { active: !record && start !== undefined })
+  // The add's figures are for the speed the pay step opens on, so they read the same offer.
+  const { offer } = useFasterWithdrawal(session, { active: entryShows({ addable, keys, saved }) })
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
   const [shown, setShown] = useState(attempt)
@@ -330,6 +336,7 @@ export function BackupPasskeyScreens({
           session,
           owner,
           attempt,
+          upgrade: upgradeStatusStore,
           ...(choice && { choice }),
         })
         await startBackupAdd(deps, open.current?.signal)
@@ -398,7 +405,7 @@ export function BackupPasskeyScreens({
     ...(release && { release }),
     ...(offer && { offer }),
     passkey: session.page.platform.passkey,
-    addable: backupPasskeySettingsEnabled,
+    addable,
     laptop,
     ...(start && { start }),
     ...(picked && { picked }),
