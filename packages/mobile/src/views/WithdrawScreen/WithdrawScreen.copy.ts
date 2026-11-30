@@ -10,6 +10,7 @@ export const copy = {
   /** Beyond the design. */
   invalid: "Enter an Ethereum address",
   l1Wallet: "Ethereum wallet",
+  l1Wallets: "Your wallets",
   private: "Your side stays private",
   firstTime: "First time sending here. Check the address before you send.",
   send: "Send",

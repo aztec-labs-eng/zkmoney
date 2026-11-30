@@ -12,12 +12,8 @@ export const copy = {
     aliasTaken: "Another contact already has this name.",
   },
   renameForm: {
-    name: "Name",
     placeholder: "Contact name",
     blankTag: "Leave blank to show @{tag} instead.",
-    cancel: "Cancel",
-    save: "Save",
-    saving: "Saving…",
   },
   deleteConfirm: {
     title: "Delete {name}?",

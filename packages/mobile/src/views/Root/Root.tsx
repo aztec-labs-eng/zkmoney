@@ -6,6 +6,7 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
+import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
@@ -61,6 +62,7 @@ import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { SendSheet } from "../SendSheet/SendSheet"
+import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
@@ -99,6 +101,9 @@ function useTick(on: boolean) {
     return () => clearInterval(timer)
   }, [on])
 }
+
+/** The page over a tab's page: a contact's, or a saved wallet's by its address. */
+type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
  * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
@@ -140,8 +145,9 @@ export function Root({
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
   const [tab, setTab] = useState<Tab>("wallet")
-  /** The contact page open over the tab, if any. */
-  const [person, setPerson] = useState<Person>()
+  /** The contact or saved wallet page open over the tab, if any. */
+  const [over, setOver] = useState<Over>()
+  const person = over?.kind === "person" ? over.person : undefined
   /** Where Contacts' back goes: the page it was opened from. */
   const [contactsFrom, setContactsFrom] = useState<Opener>("send")
   /** How many rows Activity shows: a page more each time it nears its end. */
@@ -207,7 +213,7 @@ export function Root({
    */
   const toWallet = () => {
     setTab("wallet")
-    setPerson(undefined)
+    setOver(undefined)
     setDetail(undefined)
     setMenu(false)
     setScanning(false)
@@ -338,13 +344,13 @@ export function Root({
   const payOnWallet = useCallback(() => {
     setPaying(undefined)
     setTab("wallet")
-    setPerson(undefined)
+    setOver(undefined)
     setShown(ROWS_PER_PAGE)
   }, [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
-    setPerson(undefined)
+    setOver(undefined)
     setShown(ROWS_PER_PAGE)
   }
   const openSend = (query = "") => {
@@ -359,9 +365,10 @@ export function Root({
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
-  const where: Where = { tab, contactsFrom, person: !!person }
+  const where: Where = { tab, contactsFrom, person: !!over }
+  const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
-  const goBack = (to: Where) => (to.tab === tab ? setPerson(undefined) : open(to.tab))
+  const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
   /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
   const action =
     screen.name === "home"
@@ -410,17 +417,36 @@ export function Root({
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
   const opened = detail && (account?.activity?.items.find(({ id }) => id === detail.id) ?? detail)
-  // Its avatar opens whoever the funds moved with, unless their page is already open.
+  // Its mark opens whoever the funds moved with, or the wallet they left for or came from, unless
+  // its page is already open.
   const them = opened && counterpartyOf(opened)
-  const theirPage =
+  const l1Wallet =
+    opened?.kind === "withdrawal"
+      ? opened.address
+      : opened?.kind === "deposit"
+      ? opened.from
+      : undefined
+  const theirPage = (name: string, next: Over) => ({
+    name,
+    open: () => {
+      setDetail(undefined)
+      setOver(next)
+    },
+  })
+  const contact =
     them && them.tag !== person?.tag
-      ? {
-          tag: them.tag,
-          open: () => {
-            setDetail(undefined)
-            setPerson(them)
+      ? theirPage(`@${them.tag}`, { kind: "person", person: them })
+      : l1Wallet &&
+        !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
+      ? theirPage(
+          l1WalletTitle(
+            l1WalletAt(account?.contacts?.l1Wallets, l1Wallet) ?? { address: l1Wallet },
+          ),
+          {
+            kind: "l1Wallet",
+            address: l1Wallet,
           },
-        }
+        )
       : undefined
   // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
   const sheet =
@@ -451,7 +477,7 @@ export function Root({
         onClose={openedLinks.done}
       />
     ) : opened ? (
-      <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+      <TxDetailSheet item={opened} onClose={closeDetail} contact={contact} />
     ) : account && receiving === "whom" ? (
       <ReceiveSheet
         onYourself={() => setReceiving("addFunds")}
@@ -539,9 +565,9 @@ export function Root({
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
-          tab === "activity" && !person ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
+          tab === "activity" && !over ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
         }
-        onOpen={setPerson}
+        onOpen={openPerson}
         onSend={openSend}
         onPay={(tag, amount) => pay({ kind: "tag", tag, amount })}
         onRequest={openRequest}
@@ -575,18 +601,30 @@ export function Root({
       >
         {(holds) =>
           holds === "person" ? (
-            person &&
-            account && (
-              <ContactScreen
-                key={person.tag}
+            over?.kind === "l1Wallet" && account ? (
+              <L1WalletScreen
+                key={over.address}
                 engine={engine}
                 account={account}
-                person={person}
-                onBack={() => setPerson(undefined)}
-                onRemoved={openContacts}
-                onSend={(tag) => pay({ kind: "tag", tag })}
+                address={over.address}
+                onBack={() => setOver(undefined)}
+                onSend={(address) => pay({ kind: "address", address })}
                 onOpen={setDetail}
               />
+            ) : (
+              person &&
+              account && (
+                <ContactScreen
+                  key={person.tag}
+                  engine={engine}
+                  account={account}
+                  person={person}
+                  onBack={() => setOver(undefined)}
+                  onRemoved={openContacts}
+                  onSend={(tag) => pay({ kind: "tag", tag })}
+                  onOpen={setDetail}
+                />
+              )
             )
           ) : (
             <>
@@ -640,8 +678,10 @@ export function Root({
               {holds === "withdraw" && account && (
                 <WithdrawScreen
                   engine={engine}
+                  l1Wallets={account.contacts?.l1Wallets ?? []}
                   onBack={() => open("wallet")}
                   onSend={(address) => pay({ kind: "address", address })}
+                  onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
                 />
               )}
               {holds === "request" && account && (
@@ -684,7 +724,7 @@ export function Root({
                   engine={engine}
                   account={account}
                   onBack={() => open(contactsFrom)}
-                  onOpen={setPerson}
+                  onOpen={openPerson}
                 />
               )}
             </>
@@ -702,7 +742,7 @@ export function Root({
           }}
           onContact={({ tag, address }) => {
             setScanning(false)
-            setPerson({ tag, address })
+            openPerson({ tag, address })
           }}
           onPaylink={(id) => {
             setScanning(false)

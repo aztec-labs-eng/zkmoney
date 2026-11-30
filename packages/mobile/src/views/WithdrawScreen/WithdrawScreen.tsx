@@ -1,12 +1,15 @@
+import type { EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useState } from "react"
-import { StyleSheet, View } from "react-native"
+import { Pressable, StyleSheet, View } from "react-native"
 import {
   Button,
   Card,
   Disc,
   Field,
+  IconTile,
   Notice,
+  opacity,
   ScreenHeader,
   size,
   space,
@@ -16,19 +19,23 @@ import {
 } from "@obsidion/mobile-ds"
 import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { isEthAddress, shortAddress } from "../../logic/withdraw/withdraw"
+import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./WithdrawScreen.copy"
 
 interface Props {
   engine: EngineClient
+  /** The wallets the account used, the most recent first. */
+  l1Wallets: readonly EngineL1Wallet[]
   onBack(): void
   /** Opens the pay sheet to the address. */
   onSend(address: string): void
+  /** Opens a saved wallet's page. */
+  onL1Wallet(address: string): void
 }
 
 /** Send to yourself: the Ethereum address a withdrawal pays. */
-export function WithdrawScreen({ engine, onBack, onSend }: Props) {
+export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
   const [text, setText] = useState("")
   /** The text came from Paste, so it is checked at once. */
   const [pasted, setPasted] = useState(false)
@@ -82,23 +89,52 @@ export function WithdrawScreen({ engine, onBack, onSend }: Props) {
           )
         }
       />
+      {!text && l1Wallets.length > 0 && (
+        <View style={styles.l1Wallets}>
+          <Text variant="section" accessibilityRole="header">
+            {copy.l1Wallets}
+          </Text>
+          <View style={styles.row}>
+            {l1Wallets.map(({ address, name }) => (
+              <IconTile
+                key={address}
+                icon="wallet"
+                label={name ?? address}
+                accessibilityLabel={name ?? shortAddress(address)}
+                ellipsize={name ? "tail" : "middle"}
+                onPress={() => onL1Wallet(address)}
+              />
+            ))}
+          </View>
+        </View>
+      )}
       {valid && (
         <>
           <View style={styles.about}>
-            <Card padding={space[20]} style={styles.card}>
-              <View style={styles.who}>
-                <Disc icon="wallet" tone="control" size={size.rowMark} />
-                <View>
-                  <Text variant="label">{shortAddress(address)}</Text>
-                  <Text variant="caption" tone="secondary">
-                    {copy.l1Wallet}
-                  </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={copy.send}
+              disabled={!quote?.valid}
+              onPress={() => onSend(address)}
+              style={({ pressed }) => pressed && styles.pressed}
+            >
+              <Card padding={space[20]} style={styles.card}>
+                <View style={styles.who}>
+                  <Disc icon="wallet" tone="control" size={size.rowMark} />
+                  <View>
+                    <Text variant="label">
+                      {l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)}
+                    </Text>
+                    <Text variant="caption" tone="secondary">
+                      {copy.l1Wallet}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-              <View style={styles.badge}>
-                <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
-              </View>
-            </Card>
+                <View style={styles.badge}>
+                  <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
+                </View>
+              </Card>
+            </Pressable>
             {firstTime && <Notice compact icon="alert" tone="warn" title={copy.firstTime} />}
           </View>
           {failure && <FailureMessage failure={failure} reports={engine.reports} onRetry={retry} />}
@@ -114,10 +150,14 @@ export function WithdrawScreen({ engine, onBack, onSend }: Props) {
 }
 
 const styles = StyleSheet.create({
+  // The design sets the list 8 points further from the field than the page's gap.
+  l1Wallets: { gap: space[12], marginTop: space[8] },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: space[16] },
   about: { gap: space[12] },
   card: { gap: space[16] },
   who: { flexDirection: "row", alignItems: "center", gap: space[12] },
   badge: { alignSelf: "flex-start" },
+  pressed: { opacity: opacity.pressed },
   // The button sits at the foot of the page, as the redesign's do.
   foot: { flexGrow: 1, justifyContent: "flex-end" },
 })

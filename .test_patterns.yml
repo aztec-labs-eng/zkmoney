@@ -86,6 +86,14 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2380: cleanupExpired(2) deleted 5 lapsed rows instead of 2 on one CI run of #4716 (CI3 9e13f022f722234a),
+  # which does not touch the account service; #4717, with the same backend code, passed. Remove this entry once
+  # ZKM-2380 is fixed.
+  - regex: 'scripts/run_test\.sh packages/backend/account-service test:pg$'
+    error_regex: "caps how much one sweep deletes"
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
   # ZKM-2327: signInKeySettle's timeout case found one timer still set after its 5 s wait on one CI run of #4723 (CI3
   # 0caebedcda88519e), which doesn't touch onboarding. It passes on grego-box. Remove this entry once the deflake finds
   # whose timer it was.

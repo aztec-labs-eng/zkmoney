@@ -1,15 +1,7 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
-import {
-  Announced,
-  Button,
-  ChatHeader,
-  Field,
-  NoticeRow,
-  space,
-  Text,
-} from "@obsidion/mobile-ds"
+import { Announced, Button, ChatHeader, NoticeRow, space } from "@obsidion/mobile-ds"
 import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
@@ -17,6 +9,7 @@ import { fill } from "../../logic/fill/fill"
 import { ChatList } from "../ChatList/ChatList"
 import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { RenameForm } from "../RenameForm/RenameForm"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
 
@@ -151,44 +144,21 @@ export function ContactScreen({
           <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
         </>
       ) : (
-        <View style={styles.form}>
-          <Text variant="bodyBold">{copy.rename}</Text>
-          <Field
-            label={copy.renameForm.name}
-            placeholder={copy.renameForm.placeholder}
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={() => void rename()}
-            autoFocus
-            error={typeof problem === "string" ? problem : undefined}
-          />
-          <Text variant="caption" tone="secondary">
-            {fill(copy.renameForm.blankTag, { tag })}
-          </Text>
-          {problem && typeof problem !== "string" && (
-            <FailureMessage failure={problem} reports={engine.reports} />
-          )}
-          <View style={styles.buttons}>
-            <View style={styles.button}>
-              <Button
-                buttonStyle="secondary"
-                title={copy.renameForm.cancel}
-                isDisabled={renaming}
-                onPress={() => {
-                  setProblem(undefined)
-                  setDraft(undefined)
-                }}
-              />
-            </View>
-            <View style={styles.button}>
-              <Button
-                title={renaming ? copy.renameForm.saving : copy.renameForm.save}
-                isDisabled={renaming}
-                onPress={() => void rename()}
-              />
-            </View>
-          </View>
-        </View>
+        <RenameForm
+          title={copy.rename}
+          placeholder={copy.renameForm.placeholder}
+          hint={fill(copy.renameForm.blankTag, { tag })}
+          value={draft}
+          onChange={setDraft}
+          saving={renaming}
+          problem={problem}
+          reports={engine.reports}
+          onSave={() => void rename()}
+          onCancel={() => {
+            setProblem(undefined)
+            setDraft(undefined)
+          }}
+        />
       )}
     </>
   )
@@ -203,8 +173,5 @@ function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports 
 }
 
 const styles = StyleSheet.create({
-  form: { gap: space[12] },
   problem: { gap: space[4] },
-  buttons: { flexDirection: "row", gap: space[12] },
-  button: { flex: 1 },
 })
