@@ -188,6 +188,16 @@ const hintedKeyMismatch = () =>
     "The hinted passkey key does not match the passkey that signed",
   )
 
+/** No passkey session on this device: not a refusal, the screen re-enters through `/enter`. */
+const noPasskeySession = () =>
+  new WalletError(
+    "account.noPasskeySession",
+    "no passkey session on this device — enter with your passkey first",
+  )
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
+
 const randomChallenge = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
 
 /** The stored account as a restore compares it: who signs for it and where it lives. */
@@ -917,11 +927,11 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       this.device.get().storageId !== storageId || this.device.get().credentialId !== credentialId
     const provider = await this.getAuthProvider()
     if (!storageId || !credentialId || !(provider instanceof WebAuthnAlphaAuthProvider))
-      throw new WalletError("account.noPasskeySession")
+      throw noPasskeySession()
     // The signer read waits out a commit in flight: one that replaced the session prompts no one.
-    if (moved()) throw new WalletError("account.sessionChanged")
+    if (moved()) throw sessionChanged()
     const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"), opts)
-    if (moved()) throw new WalletError("account.sessionChanged")
+    if (moved()) throw sessionChanged()
     const clientDataJSON =
       typeof result.clientDataJSON === "string"
         ? result.clientDataJSON
@@ -1517,8 +1527,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     const sessionId = this.device.get().credentialId
     const epoch = this.epoch
     const session = sessionId ? await this.identityMap.get(sessionId) : undefined
-    if (!storageId || !sessionId || !session?.l2Address)
-      throw new WalletError("account.noPasskeySession")
+    if (!storageId || !sessionId || !session?.l2Address) throw noPasskeySession()
     const credentialId = asked ?? sessionId
     const record =
       credentialId === sessionId ? session : await this.sameWalletRecord(session, credentialId)
@@ -1560,7 +1569,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       if (!committed) {
         // A cancel that landed inside the commit is the cancel, not a lost session.
         signal?.throwIfAborted()
-        throw new WalletError("account.sessionChanged")
+        throw sessionChanged()
       }
       // The stored signer follows the session. Already committed: if this write fails, the restore
       // still accepts the stored key as another of the wallet's.
