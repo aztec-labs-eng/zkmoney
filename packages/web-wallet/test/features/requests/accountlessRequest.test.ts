@@ -359,9 +359,9 @@ describe("resolveAccountlessRequest", () => {
 
   it("times out a CCIP resolve that never settles", async () => {
     resolveSipaAddressMock.mockImplementationOnce(() => new Promise(() => {}))
-    await expect(resolveAccountlessRequest(packet(), { ...deps(), timeoutMs: 10 })).rejects.toThrow(
-      /timed out/,
-    )
+    await expect(
+      resolveAccountlessRequest(packet(), { ...deps(), timeoutMs: 10 }),
+    ).rejects.toMatchObject({ code: "timeout" })
   })
 
   it("CCIP-resolves a legacy packet without a SIPA", async () => {

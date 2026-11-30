@@ -37,6 +37,7 @@ import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
+import { reloadPage } from "../../../platform/storage/walletStorage"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
@@ -58,6 +59,7 @@ export function ReceiveScreen() {
   const session = useSession()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed(session)
+  const registrationsUnread = useStore(session.registrations.view, (view) => view.failed)
   const contacts = useContactDirectory()
   const tag = useStore(session.identity, (identity) => identity.value?.handle)
   const codes = session.receiveCodes
@@ -203,6 +205,17 @@ export function ReceiveScreen() {
         onClick={() => navigate("/deposit")}
       >
         Your code shows once your name is active.
+      </button>
+    </div>
+  ) : registrationsUnread ? (
+    <div className="ww-receive__card">
+      <span className="ww-receive__eyebrow">Scan to pay</span>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-receive__qr ww-receive__qr--empty"
+        onClick={() => void reloadPage()}
+      >
+        {receiveCodeCopy.unread}
       </button>
     </div>
   ) : (

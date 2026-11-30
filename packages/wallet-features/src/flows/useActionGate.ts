@@ -36,6 +36,7 @@ export function useActionState(session: ActionSession, demo: boolean): ActionSta
   return {
     named: !identity || !!identity.handle,
     claimPending: useNameClaimPending(session),
+    registrationsUnread: useStore(session.registrations.view, (view) => view.failed),
     depositOwed: useRegistrationDepositOwed(session),
     railPending: useSponsoredRailPending(session),
     upgrade: useUpgradeStatus().state,
