@@ -129,7 +129,6 @@ export const errorCatalog = {
   "registration.earnedUnconfirmed": { words: copy["registration.earnedUnconfirmed"] },
   "registration.nameLocked": { words: copy["registration.nameLocked"] },
   "registration.nameConfirmed": { words: copy["registration.nameConfirmed"] },
-  "registration.noBeneficiary": { words: copy["registration.noBeneficiary"] },
   "registration.ticketBelowThreshold": { words: copy["registration.ticketBelowThreshold"] },
   "registration.ticketCannotCover": { words: copy["registration.ticketCannotCover"] },
   "registration.restartWrongWallet": { words: copy["registration.restartWrongWallet"] },

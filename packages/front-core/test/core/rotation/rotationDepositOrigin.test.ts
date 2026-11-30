@@ -4,7 +4,8 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { encodeDeploySIPA } from "@obsidion/l1-contracts/sipa_factory.js"
+import { IntentSIPAFactoryAbi } from "@obsidion/l1-contracts/intent_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { describe, expect, it, vi } from "vitest"
@@ -13,18 +14,32 @@ import { rotationDepositOrigin } from "../../../src/engine/backup/backupRotation
 import { runSipaRecovery, sipaDeployArgCandidates } from "../../../src/oxide/sipaRecovery"
 import { addr, SIPA, storedRotation, word } from "../../__test-helpers__/backupRotation"
 
-const FACTORIES = { sipaFactory: addr(0xfa), accountFactory: addr(0xaf) }
+const INTENT_FACTORY = addr(0xfa)
+const ADD_PASSKEY_FACTORY = addr(0xfb)
+const { deployArgs: INTENT_ARGS } = storedRotation()
+const DEPLOYMENT = {
+  generations: [
+    { sipaFactory: INTENT_FACTORY, forwardingTable: INTENT_ARGS.forwardingTable },
+    {
+      addPasskeySIPAFactory: ADD_PASSKEY_FACTORY,
+      addPasskeySIPAImplementation: INTENT_ARGS.implementation,
+      forwardingTable: addr(0x7b),
+    },
+  ],
+  accountFactory: addr(0xaf),
+}
 const TOKEN = addr(0xd4)
 const TARGET = addr(0xee)
 
 /** A rotation whose deploy args commit to `committed` with its own salt. */
-function rotationFor(committed: Address) {
+function rotationFor(committed: Address, { perType = false } = {}) {
   const salt = Fr.random()
-  const base = storedRotation()
+  const { rollupVersion, forwardingTable, ...args } = storedRotation().deployArgs
   return storedRotation({
     sharedSecretSalt: salt.toString() as Hex,
     deployArgs: {
-      ...base.deployArgs,
+      ...args,
+      ...(perType ? {} : { rollupVersion, forwardingTable }),
       recoveryCommitment: deriveRecoveryCommitment(
         salt,
         EthAddress.fromString(committed),
@@ -40,7 +55,7 @@ function recover(rotation: ReturnType<typeof storedRotation>) {
     messageSecret: rotation.sharedSecretSalt!,
     recoveryAddress: "",
     tokenAddress: TOKEN,
-    origin: rotationDepositOrigin(rotation, FACTORIES),
+    origin: rotationDepositOrigin(rotation, DEPLOYMENT),
   } as SipaDeposit
   const signAccount = vi.fn(async () => `0x${"11".repeat(65)}` as Hex)
   const sendTransaction = vi.fn(async (_to: Address, _data: Hex) => word(0xab))
@@ -74,8 +89,8 @@ describe("rotationDepositOrigin", () => {
     const [calls] = decodeFunctionData({ abi: multicall3Abi, data }).args as [
       { target: Address; callData: Hex }[],
     ]
-    expect(calls.map((c) => c.target)).toEqual([FACTORIES.sipaFactory, SIPA])
-    const deploy = decodeFunctionData({ abi: SIPAFactoryAbi, data: calls[0]!.callData })
+    expect(calls.map((c) => c.target)).toEqual([INTENT_FACTORY, SIPA])
+    const deploy = decodeFunctionData({ abi: IntentSIPAFactoryAbi, data: calls[0]!.callData })
     const { deployArgs } = rotation
     expect(deploy).toMatchObject({
       functionName: "deploySIPA",
@@ -88,6 +103,20 @@ describe("rotationDepositOrigin", () => {
         deployArgs.forwardingTable,
       ],
     })
+  })
+
+  it("deploys a per-type rotation through the add-passkey factory of its implementation", async () => {
+    const rotation = rotationFor(storedRotation().owner, { perType: true })
+    const { run, sendTransaction } = recover(rotation)
+    expect(await run).toBe(word(0xab))
+    const [, data] = sendTransaction.mock.calls[0]!
+    const [calls] = decodeFunctionData({ abi: multicall3Abi, data }).args as [
+      { target: Address; callData: Hex }[],
+    ]
+    expect(calls.map((c) => [c.target, c.callData])).toEqual([
+      [ADD_PASSKEY_FACTORY, encodeDeploySIPA(rotation.deployArgs)],
+      [SIPA, expect.any(String)],
+    ])
   })
 
   it("refuses before any signature when the salt commits to another account", async () => {

@@ -122,13 +122,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
 
   const tableRefs: Record<string, CatalogRef> = {};
   for (const key of Object.keys(selection.tableIds)) {
-    const rowTxHashes: Record<string, string> = {};
-    for (const [rowKey, value] of Object.entries(record(inputs.forwardingRows, 'forwarding rows'))) {
-      const row = record(value, `forwarding row ${rowKey}`);
-      if (row.table !== key) continue;
-      const hash = unit('forwardingRow', rowKey).call?.configure?.transactions.at(-1);
-      if (hash) rowTxHashes[stringField(row.bridge, 'row bridge')] = hash;
-    }
     tableRefs[key] = await publishForwardingTable({
       bucket,
       environment,
@@ -137,7 +130,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       owner: stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address),
       bridges: bridgeRefs,
       unit: unit('forwardingTable', key),
-      rowTxHashes,
     });
   }
 
@@ -151,6 +143,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
         evidence: evidence('nameCore'),
         accounts: accountsRef!,
         forwardingTable: coreTable!,
+        bridges: bridgeRefs,
         channel: channelRef!,
         unit: unit('nameCore', 'main'),
         row: key => unit('nameRow', key),

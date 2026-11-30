@@ -1,3 +1,4 @@
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { beforeEach, expect, it, vi } from "vitest"
 
 const demo = { enabled: true }
@@ -13,7 +14,7 @@ const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixt
 const ROUTE = {
   forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as `0x${string}`,
   token: DEMO_L1_TOKEN,
-  intent: 1,
+  rowKey: SipaIntent.Deposit,
 }
 const panel = () => readSipaPortalTerms(undefined as never, ROUTE)
 

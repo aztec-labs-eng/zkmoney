@@ -175,7 +175,8 @@ export function createChainReads(
       load: async (route, token, signal) => {
         const pinned = await deployment.read(signal)
         return readSipaPortalTerms(client(), {
-          ...route,
+          forwardingTable: route.forwardingTable,
+          rowKey: route.rowKey,
           token: await deps.recordedRowToken(pinned, sipaIntentName(route.intent), token),
         })
       },
@@ -185,7 +186,10 @@ export function createChainReads(
 
   const reads: ChainReads = {
     sipaPortalTerms: (route, token) =>
-      portalTerms({ forwardingTable: route.forwardingTable, intent: route.intent }, token),
+      portalTerms(
+        { forwardingTable: route.forwardingTable, intent: route.intent, rowKey: route.rowKey },
+        token,
+      ),
     bridgeChainClient: deps.bridgeChainClient,
     originChain: rpcOriginChain(deps.bridgeChainClient),
     holdings,

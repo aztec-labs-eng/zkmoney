@@ -77,7 +77,7 @@ export class SkyTipExceedsFundingError extends RangeError {
 export async function quoteSkyEscrowTip(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
   >,
   deployment: SkyEscrowDeployment,
   args: {
@@ -152,7 +152,10 @@ const WITHDRAWAL_FLOW = 0
  * oxide's quote prices its measured gas.
  */
 export async function quoteSkyReleaseTip(
-  client: Pick<PublicClient, "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract">,
+  client: Pick<
+    PublicClient,
+    "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract" | "multicall"
+  >,
   /** The source deployment's withdrawal subsidy, which the release claims. */
   withdrawalSubsidy: Address,
   route: SkyRoute,

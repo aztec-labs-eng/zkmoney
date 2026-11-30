@@ -33,6 +33,7 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   readDepositSIPAImplementation,
+  sipaRowKey,
   readSipaFundingStatus,
   readSipaPortalTerms,
 } from "@obsidion/sdk"
@@ -101,9 +102,11 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const recorded = sipaRecordRoute(record)
+  const intent = sipaRecordIntent(record.intent)
   const route = recorded ?? {
     forwardingTable: manifest.forwardingTable,
-    intent: sipaRecordIntent(record.intent),
+    intent,
+    rowKey: sipaRowKey(tuple, intent),
   }
   // The swept token's own row prices the sweep and caps it, in the table the address was made under.
   const token = record.tokenAddress ?? manifest.token
@@ -120,8 +123,12 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   const [implementation, terms] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
-      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory),
-    readSipaPortalTerms(publicClient, { ...route, token: row.rowToken }),
+      : readDepositSIPAImplementation(publicClient, tuple),
+    readSipaPortalTerms(publicClient, {
+      forwardingTable: route.forwardingTable,
+      rowKey: route.rowKey,
+      token: row.rowToken,
+    }),
   ])
   const cap = terms.txAmountCap
   const channel = await sweepChannel({

@@ -24,14 +24,13 @@ import type { Turn } from "../store/turns"
 import type { Page } from "../page/page"
 import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
-import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
+import { readRegistrationSchedule } from "./registrationTerms"
 import type { OnboardingKeys } from "./onboardingKeys"
 import {
   requireTupleField,
   type RegistrationConfig,
   type RegistrationPage,
 } from "./registrationFacts"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
 import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
@@ -108,7 +107,6 @@ export async function registrationAddressDeps(
     masterSecret: secretKey,
     l2Address,
     accountService: accountServiceFor(page.config, { secretKey }, grantToken),
-    beneficiary: await resolveBeneficiary(page, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationSchedule(page).then((schedule) => schedule.fee),

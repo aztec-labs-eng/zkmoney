@@ -16,6 +16,7 @@ import type {
 } from "@obsidion/core/types"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
+import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
@@ -459,7 +460,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
           source: o.runtime.identity,
           destination: [
             o.destination.portal,
-            o.destination.factory,
+            sipaFactoryOf(o.destination.generation, OxideSipaIntent.Deposit),
             String(o.destination.rollupVersion),
             o.destinationAsset,
             o.registered.user.toString(),
