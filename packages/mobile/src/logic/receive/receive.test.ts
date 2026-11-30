@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
-import { addressParts, depositView, searchTokens, unfunded } from "./receive.ts"
+import { addressParts, depositView, paidRequest, searchTokens, unfunded } from "./receive.ts"
 
 test("an account is unfunded while its balance is $0 and it has no activity, both read in full", () => {
   const account = (atomic: string, items: number, complete = true) =>
@@ -46,4 +47,24 @@ test("picks out an address's first 7 and last 5 characters", () => {
     tail: "96045",
   })
   assert.deepEqual(addressParts("0x1234"), { head: "0x1234", middle: "", tail: "" })
+})
+
+test("a request link is paid once its paying transfer succeeds, or its request is paid", () => {
+  const base = { ts: 0, direction: "in", pending: false, title: "", amount: "+$25.00" } as const
+  const open: ActivityItem = { ...base, id: "r1", kind: "request", paid: false }
+  const paid: ActivityItem = { ...open, paid: true }
+  const transfer: ActivityItem = {
+    ...base,
+    id: "r1",
+    kind: "transfer",
+    state: "success",
+    counterparty: {},
+  }
+  assert.equal(paidRequest([open], "r1"), undefined)
+  assert.equal(paidRequest([paid], "r1"), paid)
+  assert.equal(paidRequest([transfer], "r1"), transfer)
+  assert.equal(paidRequest([transfer], "r2"), undefined)
+  assert.equal(paidRequest([transfer], undefined), undefined)
+  assert.equal(paidRequest([{ ...transfer, state: "pending" }], "r1"), undefined)
+  assert.equal(paidRequest([{ ...transfer, state: "failed" }], "r1"), undefined)
 })
