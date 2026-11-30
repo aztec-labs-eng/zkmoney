@@ -461,6 +461,20 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  it("names the eviction when a second bundled copy of the ceremony evicts the holder", async () => {
+    get.mockImplementationOnce(wedged())
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    const stuck = new BrowserPasskeyCeremony(timing).assert(request).catch((e: unknown) => e)
+
+    vi.resetModules()
+    const copy = await import("../../src/ceremony/passkeyCeremony.js")
+    expect(copy.BrowserPasskeyCeremony).not.toBe(BrowserPasskeyCeremony)
+    expect((await new copy.BrowserPasskeyCeremony(timing).assert(request)).credentialId).toBe(
+      "cred-1",
+    )
+    expect(isEvictedRequestError(await stuck)).toBe(true)
+  })
+
   it("proceeds when a wedged holder ignores its abort", async () => {
     get.mockImplementationOnce(() => new Promise(() => {}))
     get.mockResolvedValueOnce(fakeAssertionCredential())

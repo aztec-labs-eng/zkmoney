@@ -305,9 +305,10 @@ const PENDING_REQUEST_RE = /request is already pending/i
 
 /**
  * Marks the abort a later ceremony evicts a wedged holder with. A non-enumerable symbol, since the
- * reason stays a `DOMException` that every cancel check reads by name.
+ * reason stays a `DOMException` that every cancel check reads by name. From the registry, because
+ * the evicting ceremony can be a second bundled copy of this file sharing the tab slot.
  */
-const EVICTED = Symbol("passkeyEvicted")
+const EVICTED = Symbol.for("zkMoney.passkeyEvicted")
 const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
 const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
 
