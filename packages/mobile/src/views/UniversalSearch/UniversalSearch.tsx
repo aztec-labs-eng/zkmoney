@@ -42,6 +42,7 @@ import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
 import {
   shortAddress,
+  walletNameAsWord,
   walletSpelled,
   walletsNamed,
   walletTitle,
@@ -115,18 +116,19 @@ export function UniversalSearch({
   const shown = typed
     ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
     : []
+  const parsed = walletNameAsWord(query, wallets)
   // "withdraw 20 to etherfi" pays a saved wallet only. A send pays a tag, or a wallet it names.
   const withdrawal = /^\s*withdraw\s/i.test(query)
-    ? searchResults(query.trim().replace(/^withdraw/i, "send"), NO_TARGETS, now).intent
+    ? searchResults(parsed.trim().replace(/^withdraw/i, "send"), NO_TARGETS, now).intent
     : undefined
   const found: SearchResults<EngineContact, (typeof shown)[number]> = withdrawal
     ? { intent: withdrawal, people: [], activity: [], actions: [] }
-    : searchResults(query, { people: recentFirst(contacts, recent), activity: shown }, now)
+    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now)
   const { intent } = found
   const lookup = useTagLookup(
     engine,
     contacts,
-    withdrawal ? "" : registryQuery(query, intent),
+    withdrawal ? "" : registryQuery(parsed, intent),
     ownTag,
   )
   const scanned = useScanned(engine, linkLike(query) ? query.trim() : undefined, contacts)
