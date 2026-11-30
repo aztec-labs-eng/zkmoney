@@ -187,6 +187,8 @@ export async function bootWallet(
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
       reopen: accounts.reopen,
+      drawTag: accounts.drawTag,
+      created: accounts.created,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

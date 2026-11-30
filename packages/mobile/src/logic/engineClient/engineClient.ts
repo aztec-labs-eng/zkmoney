@@ -20,7 +20,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 9
+export const PROTOCOL: ProtocolVersion = 10
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -281,8 +281,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
       // The page could not answer: it has not loaded, or iOS ended its process mid-request.
       return { ok: false, failure: { code: "wallet.notReady", detail: String(e) } }
     } finally {
-      // A development build's recorded sign-in goes this way.
-      if (method === "signIn") reread()
+      // A development build's recorded sign-in goes this way, and a sign-up remembers its account.
+      if (method === "signIn" || method === "signUp") reread()
     }
   }
   const store = <S extends StoreName>(name: S): EngineStore<BridgedStores[S]> => {
