@@ -85,6 +85,19 @@ describe("the device store", () => {
 
     expect(device.get()).toMatchObject({ passkeyMap: "{}", lastCreateRequest: "{}" })
   })
+
+  it("saves the deposits a link's create left parked, for the next load to read", async () => {
+    const db = openDatabase(memoryBackend())
+    const device = deviceState(db)
+    await device.load()
+    const parked = JSON.stringify([{ leafIndex: "7", amount: "100" }])
+
+    await device.setPendingDeposits(parked)
+
+    const reloaded = deviceState(db)
+    await reloaded.load()
+    expect([device.get().pendingDeposits, reloaded.get().pendingDeposits]).toEqual([parked, parked])
+  })
 })
 
 describe("the analytics question", () => {

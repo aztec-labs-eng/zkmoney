@@ -225,12 +225,14 @@ export interface ViewLinkDeps {
   account?: ObsidionAccount
 }
 
-/** Where the e2e funding helper parks the deposits a link's create redeems, in the device's keys. */
-export const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
-
-/** The device's parked funding deposits, as saved. */
+/** The device's funding deposits the e2e funding helper parked for a link's create, as saved. */
 export interface PendingDepositsDevice {
   pendingDeposits: string | null
+}
+
+/** The device keys' parked deposits, with their owner's write of the ones still parked. */
+export interface PendingDepositsKeys extends ReadonlyStore<PendingDepositsDevice> {
+  setPendingDeposits(raw: string): Promise<void>
 }
 
 interface PendingDeposit {
@@ -276,7 +278,7 @@ export function hasPendingDeposits(device: PendingDepositsDevice): boolean {
  * the create tx then claims the deposit lazily.
  */
 async function redeemPendingDeposits(
-  session: Pick<PaylinkSession, "database" | "device">,
+  session: Pick<PaylinkSession, "device">,
   deps: ReadyPaylinkDeps,
 ): Promise<void> {
   const pending = readPendingDeposits(session.device.get())
@@ -297,7 +299,7 @@ async function redeemPendingDeposits(
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  await session.database.write(async (w) => w.put(PENDING_DEPOSITS_KEY, JSON.stringify(remaining)))
+  await session.device.setPendingDeposits(JSON.stringify(remaining))
 }
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
@@ -401,7 +403,7 @@ export type PaylinkSession = Pick<
     page: PaylinkPage
     auth: WithdrawAuth
     database: Database
-    device: ReadonlyStore<PendingDepositsDevice>
+    device: PendingDepositsKeys
     holdBroadcast(address: string): () => void
     /** What a ticket's claim rebuilds its registration's broadcast with: the build's asks and detection deps. */
     registrationFront: RegistrationRebuildFront

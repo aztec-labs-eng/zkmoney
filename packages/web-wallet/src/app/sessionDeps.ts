@@ -471,7 +471,7 @@ declare module "@obsidion/front-core" {
     page: Page
     /** The page's, as are `device` and `sessionLock`. */
     auth: WebAlphaAuthService
-    device: ReadonlyStore<DeviceState>
+    device: ReadonlyStore<DeviceState> & Pick<Device, "setPendingDeposits">
     sessionLock: SessionLock
     claims: Claims
   }
