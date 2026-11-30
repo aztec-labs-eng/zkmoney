@@ -1,5 +1,5 @@
 /** The send-from-wallet sheet's flow: Send switches the wallet's chain when it must, then transfers. */
-import { formatUnits, type Address, type Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { Pace } from "@obsidion/core/cadence"
 import {
   isHoldRefusal,
@@ -17,6 +17,7 @@ import {
   type WalletPrompt,
   type WalletPromptToken,
   amountBucket,
+  l1TokenBalance,
   lapTimer,
   WalletError,
 } from "@obsidion/front-core/headless"
@@ -214,14 +215,8 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         return report(e, "deposit:confirm")
       }
       if (e instanceof WalletError && e.code === "deposit.insufficientBalance") {
-        const { raw, display, symbol, decimals } = e.data!
-        const balance: L1TokenBalance = {
-          raw: BigInt(raw),
-          value: Number(formatUnits(BigInt(raw), Number(decimals))),
-          display,
-          symbol,
-          decimals: Number(decimals),
-        }
+        const { raw, symbol, decimals } = e.data!
+        const balance = l1TokenBalance(BigInt(raw), Number(decimals), symbol)
         return dispatch({
           type: "failed",
           at: "form",

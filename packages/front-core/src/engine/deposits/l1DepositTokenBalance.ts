@@ -60,7 +60,8 @@ export async function readL1DepositTokenBalance(
   return l1TokenBalance(raw, decimals, symbol)
 }
 
-function l1TokenBalance(raw: bigint, decimals: number, symbol: string): L1TokenBalance {
+/** `raw` units of a token at `decimals`, as the funding form reads them. */
+export function l1TokenBalance(raw: bigint, decimals: number, symbol: string): L1TokenBalance {
   const formatted = formatUnits(raw, decimals)
   return {
     raw,

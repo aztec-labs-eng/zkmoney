@@ -188,10 +188,10 @@ describe("a send that stops before any transfer", () => {
   })
 
   it("keeps the wallet's reported balance on the form until a later read", async () => {
-    const short = { raw: 10n ** 17n, value: 0.1, decimals: 18, symbol: "DAI", display: "0.1" }
+    const short = { raw: 10n ** 17n, value: 0.1, decimals: 18, symbol: "DAI", display: "0.1 DAI" }
     const { flow } = world(async () => {
       throw new WalletError("deposit.insufficientBalance", undefined, {
-        data: { raw: String(short.raw), display: "0.1", symbol: "DAI", decimals: "18" },
+        data: { raw: String(short.raw), display: short.display, symbol: "DAI", decimals: "18" },
       })
     })
     await flow.send()
