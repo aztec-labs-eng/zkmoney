@@ -47,7 +47,7 @@ export default {
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
   "registration.walletDisconnected":
-    "Your wallet disconnected during the payment. Connect it again to pay.",
+    "Your wallet disconnected during the payment. Connect it again to continue.",
   "contact.unavailable": "Contact or wallet identity unavailable",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
@@ -84,7 +84,7 @@ export default {
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":
-    "This deposit has already been swept. It will appear in your balance shortly.",
+    "This deposit has already been added. It will appear in your balance shortly.",
   "deposit.untrackedEmpty":
     "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
   "account.unlockWithPasskey": "Unlock your wallet with your passkey and try again.",
@@ -260,7 +260,7 @@ export const titles = {
   "sponsorship.feesTooHigh": "Network fees are too high",
   "sponsorship.allowanceExhausted": "No sponsored transactions left",
   "registration.walletDisconnected": "Wallet disconnected",
-  "deposit.alreadySwept": "Deposit already swept",
+  "deposit.alreadySwept": "Deposit already added",
   "paylink.windowNotOpen": "Not claimable yet",
   "paylink.windowClosed": "Window closed",
   "paylink.alreadySpent": "Already claimed",
