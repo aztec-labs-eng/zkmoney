@@ -1,146 +1,30 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   fixed,
   loadRegistrationTerms,
   peekTicketSignup,
   stashTicketSignup,
 } from "@obsidion/front-core"
-
-import {
-  createPasskeyTelemetry,
-  type PasskeyCeremonyProps,
-  type PasskeyRequestScope,
-} from "@obsidion/passkey-web"
-import {
-  openSignupFlow,
-  type SignupInputs,
-} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
-import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { signupBackup } from "../../../src/app/signupBackup"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import { testCore, closeTestSession } from "../../support/page"
-import {
-  pageHide,
-  passkeyTelemetryHarness,
-  type HeldRequest,
-} from "../../support/passkeyTelemetryHarness"
+import { testCore } from "../../support/page"
+import { pageHide } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
+import { openTestSession } from "../../support/session"
+import {
+  ceremonyEvents,
+  endFlow,
+  flush,
+  heldCreate,
+  openSignup as open,
+  signupFlowHooks,
+} from "../../support/signupFlowHarness"
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-const LAPTOP: GateResult<BrowserPasskey> = {
-  choice: "computer",
-  route: "this-device",
-  reach: "ok",
-  creation: { local: false, chromeTip: false },
-  signal: new AbortController().signal,
-}
-/** The account a create builds; collecting its keys fails, which is no part of these tests. */
-const built = { getAddress: () => ({ toString: () => `0x${"ab".repeat(32)}` }) }
-
-let events: PasskeyCeremonyProps[]
-let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
-let ended: AbortController
-
-beforeEach(async () => {
-  sessionStorage.clear()
-  events = []
-})
-afterEach(() => {
-  ended?.abort()
-  pageHide()
-  closeTestSession()
-})
-
-/** A flow over the test session; every outside call is a spy or the test's own. */
-async function open(
-  drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
-  draftTag?: string,
-  over: Partial<SignupInputs> = {},
-  /** The build offers a backup at sign-up, so a passkey is held until the claim. */
-  backupOffered = false,
-) {
-  const session = openTestSession({
-    wallet: { networkId: "0xnet" },
-    contractService: {},
-    auth: {
-      useLaptopCreation: vi.fn(),
-      recoverFromCache: async () => undefined,
-      recordsStale: () => false,
-      createdFacts: () => ({ securityKey: false }),
-      lockOut: vi.fn(),
-    },
-  })
-  await session.registrations.ready
-  const telemetry = createPasskeyTelemetry({ send: (props) => void events.push(props) })
-  harness = await passkeyTelemetryHarness(telemetry)
-  const io = {
-    telemetry: () => telemetry,
-    fire: vi.fn(),
-    fireOnboarding: vi.fn(),
-    landing: vi.fn(),
-    report: vi.fn(),
-    drawTag,
-    getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
-    makePasskey: vi.fn(),
-    saveMadeAccount: vi.fn(async () => built),
-    claimTag: vi.fn(),
-    reuse: vi.fn(),
-    viewLink: vi.fn(async () => ({ flavor: "direct" })),
-    claimLink: vi.fn(async () => {}),
-    ticketActivation: vi.fn(() => ({ state: "ready", stash: { fragment: "frag" } })),
-  }
-  const gate = { gate: vi.fn(async () => LAPTOP), cancel: vi.fn(), dismiss: vi.fn() }
-  const navigate = vi.fn()
-  /** The screen's latest render. */
-  let inputs: SignupInputs = {
-    navigate,
-    gate,
-    ticketHeld: false,
-    embedded: draftTag !== undefined,
-    draftTag,
-    ticketSignup: false,
-    pathname: "/claim",
-    params: new URLSearchParams(),
-    ...over,
-  }
-  const front = {
-    ...session.page.signupFront(session.page),
-    ...(backupOffered && { signupBackup }),
-    discardPasskey: vi.fn(),
-  }
-  const flow = openSignupFlow({ session, front, io: io as never }, () => inputs)
-  /** A rerender: a new inputs object, as the screen makes each render. */
-  const rerender = (patch: Partial<SignupInputs>) => void (inputs = { ...inputs, ...patch })
-  ended = new AbortController()
-  flow.start(ended.signal)
-  return { flow, io, front, gate, navigate, session, rerender }
-}
-
-/** The next create asks the browser once and waits for the test. */
-function heldCreate(io: { makePasskey: ReturnType<typeof vi.fn> }) {
-  const held: { request?: HeldRequest; signal?: AbortSignal } = {}
-  io.makePasskey.mockImplementationOnce(
-    async (_a: unknown, status: unknown, _h: unknown, opts: { signal: AbortSignal }) => {
-      held.signal = opts.signal
-      held.request = harness.request(
-        "create",
-        undefined,
-        scopeOfStatus(status) as PasskeyRequestScope,
-      )
-      await held.request.settled
-      return { credentialId: "made" }
-    },
-  )
-  return held
-}
+signupFlowHooks()
 
 describe("the signup's passkey attempts", () => {
   it("keep a create cancelled mid-request the user's cancel when the next one finishes first", async () => {
@@ -157,7 +41,7 @@ describe("the signup's passkey attempts", () => {
     await flush()
     first.request!.reject(new DOMException("closed", "NotAllowedError"))
     await flush()
-    expect(events).toEqual([
+    expect(ceremonyEvents()).toEqual([
       expect.objectContaining({ ceremony: "create", outcome: "succeeded", attempt: "2" }),
       expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel", attempt: "1" }),
     ])
@@ -170,7 +54,9 @@ describe("the signup's passkey attempts", () => {
     await flush()
     held.request!.answer()
     await flush()
-    expect(events).toEqual([expect.objectContaining({ outcome: "succeeded", phone_reach: "ok" })])
+    expect(ceremonyEvents()).toEqual([
+      expect.objectContaining({ outcome: "succeeded", phone_reach: "ok" }),
+    ])
   })
 
   it("end with the screen, which reports no failed create whatever the request then throws", async () => {
@@ -183,7 +69,7 @@ describe("the signup's passkey attempts", () => {
     )
     flow.leaveTerms(true)
     await flush()
-    ended.abort()
+    endFlow()
     await flush()
     expect(io.fire.mock.calls.filter(([name]) => name === "action_failed")).toEqual([])
   })
@@ -195,11 +81,11 @@ describe("the signup's passkey attempts", () => {
     await flush()
     flow.leaveTerms(true)
     await flush()
-    expect(events).toEqual([])
+    expect(ceremonyEvents()).toEqual([])
     flow.closeToInvite()
     pageHide()
     await flush()
-    expect(events).toEqual([
+    expect(ceremonyEvents()).toEqual([
       expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel", prompts: "0" }),
     ])
   })
@@ -216,153 +102,12 @@ describe("the signup's passkey attempts", () => {
   })
 })
 
-describe("a passkey made before the claim", () => {
-  it("is held with no account saved, and a new tag gives it up", async () => {
-    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
-    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
-    flow.createChosenAccount()
-    await flush()
-    expect(flow.state.get()).toMatchObject({ step: "ready", rootPasskey: { securityKey: false } })
-    expect(session.device.get().storageId).toBeNull()
-    expect(io.saveMadeAccount).not.toHaveBeenCalled()
-    expect(io.fireOnboarding.mock.calls.map(([name]) => name)).not.toContain(
-      "onboarding_account_created",
-    )
-
-    await flow.rerollDrawnTag()
-    expect(flow.state.get()).toMatchObject({ step: "invite", rootPasskey: undefined })
-    expect(session.device.get().storageId).toBeNull()
-    expect(front.discardPasskey).toHaveBeenCalledWith("made")
-  })
-
-  it("is given up by a pick of the visitor's own tag, even when its manager refuses the delete", async () => {
-    const { flow, io, front } = await open(undefined, "drawn", {}, true)
-    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
-    flow.createChosenAccount()
-    await flush()
-    front.discardPasskey.mockImplementation(() => {
-      throw new Error("refused")
-    })
-    await expect(flow.pickOwnTag("mine")).resolves.toBeUndefined()
-    expect(flow.state.get()).toMatchObject({ step: "invite", rootPasskey: undefined })
-  })
-
-  it("keeps its saved account once a claim ran for it, even one the claim refused", async () => {
-    // The device names the passkey the create below makes, as a saved account's does.
-    await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
-    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
-    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
-    const saved = {
-      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
-      getAuthProvider: () => authProvider,
-    }
-    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
-    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
-    io.saveMadeAccount.mockResolvedValueOnce(saved)
-    io.claimTag.mockRejectedValueOnce(new Error("refused"))
-    flow.createChosenAccount()
-    await flush()
-    flow.activateAccount()
-    await vi.waitFor(() => expect(io.claimTag).toHaveBeenCalledOnce())
-    await flush()
-    await flow.rerollDrawnTag()
-    expect(front.discardPasskey).not.toHaveBeenCalled()
-    // The next claim runs for the same account under the new tag.
-    expect(session.device.get().credentialId).toBe("made")
-    expect(flow.state.get().keys).toBeDefined()
-  })
-
-  it.each([
-    ["commits keeps its account", true],
-    ["fails is given up", false],
-  ])(
-    "waits on a save the busy sheet's close left running: one that %s",
-    async (_, commits) => {
-      // The device names the passkey the create below makes, as a saved account's does.
-      await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
-      const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
-      const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
-      const saved = {
-        getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
-        getAuthProvider: () => authProvider,
-      }
-      Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
-      io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
-      let settle!: () => void
-      io.saveMadeAccount.mockImplementationOnce(
-        () =>
-          new Promise((resolve, reject) => {
-            settle = () => (commits ? resolve(saved) : reject(new Error("save failed")))
-          }),
-      )
-      flow.createChosenAccount()
-      await flush()
-      flow.activateAccount()
-      await vi.waitFor(() => expect(io.saveMadeAccount).toHaveBeenCalledOnce())
-      flow.closeBusySheet(false)
-      const dropped = flow.rerollDrawnTag()
-      await flush()
-      expect(front.discardPasskey).not.toHaveBeenCalled()
-
-      settle()
-      await dropped
-      expect(io.claimTag).not.toHaveBeenCalled()
-      if (commits) {
-        expect(front.discardPasskey).not.toHaveBeenCalled()
-        expect(session.device.get().credentialId).toBe("made")
-        expect(flow.state.get().keys).toBeDefined()
-      } else {
-        expect(front.discardPasskey).toHaveBeenCalledWith("made")
-        expect(flow.state.get()).toMatchObject({ step: "invite", keys: undefined })
-      }
-    },
-  )
-
-  it("is never one an earlier visit made, even after this visit adds its backup", async () => {
-    await writeDeviceKeys(testCore().database, {
-      storageId: "a1",
-      credentialId: "earlier",
-      msk: "0x01",
-    })
-    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
-    const address = `0x${"cd".repeat(32)}`
-    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
-    const account = {
-      getAddress: () => ({ toString: () => address }),
-      getAuthProvider: () => authProvider,
-    }
-    Object.assign(session.auth, {
-      sessionKeys: async () => ({ secretKey: {}, authProvider }),
-      recoverFromCache: async () => ({ expectedAddress: address, credentialId: "earlier" }),
-    })
-    io.reuse.mockResolvedValueOnce({ account })
-    const add = vi.fn(async ({ session: s }: { session: unknown }) => ({
-      account,
-      session: s,
-      passkey: { securityKey: true },
-    }))
-    Object.assign(front, {
-      signupBackup: {
-        ...signupBackup,
-        passkeyOf: () => ({ securityKey: false }),
-        add,
-      },
-    })
-    flow.backupFromHome()
-    await flush()
-    flow.addBackup()
-    await vi.waitFor(() => expect(flow.state.get().backupPasskey).toBeDefined())
-    await flow.rerollDrawnTag()
-    expect(front.discardPasskey).not.toHaveBeenCalled()
-  })
-})
-
 describe("the signup's lifecycle", () => {
   it("takes the tap before boot once, in the start a replay keeps, and reports its landing once", async () => {
     openTestSession().page.preBoot.setCreate(true)
     const { flow, io } = await open()
     // The first start is StrictMode's: aborted before its microtask runs.
-    ended.abort()
+    endFlow()
     const replay = new AbortController()
     flow.start(replay.signal)
     await flush()
@@ -661,6 +406,27 @@ describe("the pending step's exits", () => {
     const completed = io.fireOnboarding.mock.calls.filter(([e]) => e === "onboarding_completed")
     expect(completed).toHaveLength(1)
     expect(navigate).toHaveBeenCalled()
+  })
+})
+
+describe("an activated signup's deposit sheet", () => {
+  it.each([
+    ["asked for when the entry lands on Home", undefined, true],
+    ["not asked for when the entry lands on the page the visit came for", "/pay/abc", false],
+  ])("is %s", async (_, next, asked) => {
+    const { flow, io, session, navigate } = await open(undefined, "drawn", { next })
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockResolvedValueOnce({ kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` })
+    flow.activateAccount()
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(session.page.depositSheet.get()).toBe(asked)
   })
 })
 
