@@ -375,7 +375,9 @@ export function PaySheet({
         />
       )}
       {failure && <FailureMessage failure={failure} reports={engine.reports} />}
-      {quoted.failure && <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={quoted.retry} />}
+      {quoted.failure && (
+        <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={quoted.retry} />
+      )}
       <View style={styles.submit}>
         <Button
           title={
