@@ -630,6 +630,7 @@ type FakeClientMethod =
   | "estimateMaxPriorityFeePerGas"
   | "getCode"
   | "readContract"
+  | "multicall"
   | "getContractEvents"
   | "call"
   | "simulateBlocks"
@@ -698,6 +699,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         if (same(address, FEED))
           return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
         break
+      case "getCurrentBlockTimestamp":
+        return block(chain.head()).timestamp
       case "DAI":
       case "USDS":
         if (same(address, SKY_CONVERTER_ADAPTER)) return functionName === "DAI" ? DAI : USDS
@@ -717,6 +720,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return l1.spentOn(address, args[0] as Hex)
       case "symbol":
       case "decimals":
+        if (functionName === "decimals" && same(address, FEED)) return 8
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
         const funded = stateOverride?.find((o) => same(o.address, address))?.stateDiff?.[0]
@@ -838,6 +842,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         ? "0x60"
         : undefined,
     readContract: (async (request: Read) => read(request)) as PublicClient["readContract"],
+    multicall: (async ({ contracts }: { contracts: readonly Read[] }) =>
+      contracts.map(read)) as unknown as PublicClient["multicall"],
     getContractEvents: (async (query: EventQuery) =>
       events(query)) as unknown as PublicClient["getContractEvents"],
     call: (async ({ to }: { to: Address }) => ({ data: subsidyQuote(to) })) as PublicClient["call"],

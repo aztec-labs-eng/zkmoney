@@ -2,6 +2,7 @@ import React from "react"
 import { createRoot } from "react-dom/client"
 import { missingBrowserFeatures } from "./browserSupport"
 import { prefetchProfile } from "./config/profilePrefetch"
+import { errorMessage } from "./errors/catalog"
 import { captureInboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
 import { captureLanding, type Landing } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
@@ -42,8 +43,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
       return (
         <div style={{ padding: 24, fontFamily: "monospace", color: "#f66" }}>
           <p>zk.money failed to start:</p>
-          {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
-          <pre style={{ whiteSpace: "pre-wrap" }}>{this.state.error.message}</pre>
+          <pre style={{ whiteSpace: "pre-wrap" }}>{errorMessage(this.state.error)}</pre>
         </div>
       )
     }

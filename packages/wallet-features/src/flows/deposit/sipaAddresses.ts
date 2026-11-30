@@ -16,7 +16,9 @@ import {
   epochDay,
   readDepositSIPAImplementation,
   fetchSipaEvents,
+  OxideSipaIntent,
   selfSipaNonce,
+  sipaFactoryOf,
   SipaSelfResolver,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -50,9 +52,10 @@ import {
   type RailQuery,
   l1PublicClient,
   requireTupleField,
+  sipaOriginOf,
   type Page,
 } from "@obsidion/front-core/headless"
-import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
+import { addressesPublishing } from "../../deposit/addressesPublishing"
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 
@@ -97,7 +100,8 @@ export function inSipaPool(
   tuple: OxideEnvTuple,
   oldestDay: number,
 ): boolean {
-  const table = record.origin?.protocol === "account" ? record.origin.forwardingTable : undefined
+  const origin = record.origin
+  const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
   return (
     record.broadcast?.kind === "pool" &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
@@ -166,7 +170,7 @@ export async function deriveSipa(
   const { config } = page
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
   const user = keys.recipient
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Deposit)
   const {
     sipaAddress: address,
     sipaArgs,
@@ -179,30 +183,18 @@ export async function deriveSipa(
     day,
     nonce,
     publicClient: l1PublicClient(config),
-    sipaFactory,
-    forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+    generation: tuple,
     rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
   })
   const meta = await pinnedToken(page, tuple)
   const fields: SipaDepositFields = {
     sipaAddress: address,
     phase: "resolved",
-    origin:
-      "recoveryAddress" in sipaArgs
-        ? {
-            protocol: "legacy-eoa",
-            sipaFactory,
-            ...sipaArgs,
-            rollupVersion: sipaArgs.rollupVersion.toString(),
-          }
-        : {
-            protocol: "account",
-            sipaFactory,
-            ...sipaArgs,
-            rollupVersion: sipaArgs.rollupVersion.toString(),
-            recoveryAccount: resolution.recoveryAccount.toString() as Address,
-            accountFactory: requireTupleField(tuple, "accountFactory") as Address,
-          },
+    origin: sipaOriginOf(sipaFactory, sipaArgs, {
+      recoveryAccount: resolution.recoveryAccount.toString() as Address,
+      accountFactory: requireTupleField(tuple, "accountFactory") as Address,
+      forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+    }),
     recipientL2Address: user.toString(),
     messageSecret: resolution.messageSecret.toString(),
     recipientHash: resolution.recipientHash.toString(),
@@ -284,7 +276,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     const run = deriving.then(async () => {
       const records = await loadRecords(store.view)
       const unpublished = unpublishedSlots(records, keys.recipient.toString(), deps.page.now())
-      if (!shown && unpublished >= SELF_SLOTS.lookahead) throw new AddressesPublishingError()
+      if (!shown && unpublished >= SELF_SLOTS.lookahead)
+        throw new WalletError("deposit.addressesPublishing")
       const day = shown?.day ?? (await chainEpochDay(wallet))
       const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
       const { address, fields } = await deriveSipa(deps.page, wallet, tuple, keys, day, nonce)
@@ -392,7 +385,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     /**
      * A single-use deposit address for this wallet, never one shown before. A fresh derivation
      * waits for the unlocked account's keys, until `signal` aborts, and owes the broadcasts task a
-     * proof. `publishingLimit` refuses a fresh derivation with `AddressesPublishingError`.
+     * proof. `publishingLimit` refuses a fresh derivation with `deposit.addressesPublishing`.
      */
     async depositAddress(
       tag: string,
@@ -417,7 +410,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         opts?.publishingLimit !== undefined &&
         addressesPublishing(broadcastJobs(store.view.get().records)) >= opts.publishingLimit
       )
-        throw new AddressesPublishingError()
+        throw new WalletError("deposit.addressesPublishing")
       const [wallet, keys] = await Promise.all([
         deps.wallet.ready(opts?.signal),
         deps.keys.ready(opts?.signal),
@@ -438,10 +431,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async recordShown(sipa: Address): Promise<boolean> {
       const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
       const tuple = await deps.page.chain.oxideTuple.read()
-      const factory = requireTupleField(tuple, "sipaFactory") as Address
       const implementation = await readDepositSIPAImplementation(
         l1PublicClient(deps.page.config),
-        factory,
+        tuple,
       )
       const deployment = selfDeployment(tuple, implementation, keys.recoveryAccount, [])
       if (!deployment) return false

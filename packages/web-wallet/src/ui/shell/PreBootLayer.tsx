@@ -1,3 +1,4 @@
+import { bestEffortSync } from "@obsidion/core/errors"
 import { type LandingRate, readDrawnOffer, stashClaimLink } from "@obsidion/front-core"
 import { useState } from "react"
 import { createPortal } from "react-dom"
@@ -15,7 +16,7 @@ import type { PreBoot } from "../../session/preBoot"
 import type { Store } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useFirstScreenShown } from "../../app/bootScreen"
-import type { BootPage } from "./PxeBoot"
+import type { BootPage } from "./PxeBoot/PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; fragment: string }
 type PreBootProps = {
@@ -26,28 +27,30 @@ type PreBootProps = {
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(page: LinkPage, demo: DemoMode): PreBootPage | undefined {
-  try {
-    // A dev build's `?mock=` onboarding preview opens its own modals.
-    const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
-    if (demo.active() || preview || readDrawnOffer(tabStash) || hasConnectStash(tabStash))
+  // A link that does not decode waits for its error card.
+  return bestEffortSync(
+    "unknown",
+    (): PreBootPage | undefined => {
+      // A dev build's `?mock=` onboarding preview opens its own modals.
+      const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
+      if (demo.active() || preview || readDrawnOffer(tabStash) || hasConnectStash(tabStash))
+        return undefined
+      const { pathname, search, hash } = location
+      if (pathname === "/") return { kind: "landing" }
+      if (pathname === "/claim") {
+        const params = new URLSearchParams(search)
+        const resumed = params.get("resume") === "1" || params.get("recovery") === "1"
+        return resumed ? undefined : { kind: "landing" }
+      }
+      const fragment = hash.replace(/^#/, "")
+      if (pathname === "/link" && fragment) {
+        decodeLink(page, fragment)
+        return { kind: "link", fragment }
+      }
       return undefined
-    const { pathname, search, hash } = location
-    if (pathname === "/") return { kind: "landing" }
-    if (pathname === "/claim") {
-      const params = new URLSearchParams(search)
-      const resumed = params.get("resume") === "1" || params.get("recovery") === "1"
-      return resumed ? undefined : { kind: "landing" }
-    }
-    const fragment = hash.replace(/^#/, "")
-    if (pathname === "/link" && fragment) {
-      decodeLink(page, fragment)
-      return { kind: "link", fragment }
-    }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // A link that does not decode waits for its error card.
-  }
-  return undefined
+    },
+    undefined,
+  )
 }
 
 /**

@@ -249,6 +249,8 @@ describe("logout gate", () => {
     click("Open menu")
     click("Log out")
   }
+  /** The menu unmounts once its animations have ended: jsdom runs none, so on the next microtask. */
+  const menuClosed = () => act(async () => {})
   /** A claim for the signed-in account under another tag, opened now: it holds logout. */
   const claimInFlight = () => act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS })))
   /** The claim confirms, which the shell re-renders on. */
@@ -258,9 +260,10 @@ describe("logout gate", () => {
   const claimEscalates = () => vi.setSystemTime(Date.now() + ESCALATION_MAX_AGE_MS + 1)
   afterEach(() => vi.useRealTimers())
 
-  it("confirms and logs out when no claim is in flight", () => {
+  it("confirms and logs out when no claim is in flight", async () => {
     render()
     openLogout()
+    await menuClosed()
     expect(menu()).toBeNull()
     expect(dialog("Log out")).not.toBeNull()
     expect(dialog("Registration in progress")).toBeNull()
@@ -272,6 +275,7 @@ describe("logout gate", () => {
     render()
     await claimInFlight()
     openLogout()
+    await menuClosed()
     expect(menu()).toBeNull()
     expect(dialog("Registration in progress")).not.toBeNull()
     expect(dialog("Log out")).toBeNull()

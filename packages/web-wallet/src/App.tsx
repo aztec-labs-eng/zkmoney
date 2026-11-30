@@ -2,7 +2,7 @@ import { setPerfLogFlag } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
-import { ScreeningProvider, useStartAssets, useStore } from "@obsidion/front-core/react"
+import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
   Navigate,
@@ -59,20 +59,16 @@ import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
-import { useSession } from "./session/session"
+import { useSession, useSessionKey } from "./session/session"
 import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
 import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
 import { PreBootRouterBridge, type PreBoot } from "./session/preBoot"
-import {
-  BootStarter,
-  BootSplash,
-  PxeBootProvider,
-  usePxeBoot,
-  type PxeBootTarget,
-} from "./ui/shell/PxeBoot"
+import { BootStarter, BootSplash, PxeBootProvider, usePxeBoot } from "./ui/shell/PxeBoot/PxeBoot"
+import type { PxeBootTarget } from "./platform/wallet"
+import { Opened } from "./ui/parts/useScreenFlow"
 import { WagmiProvider } from "wagmi"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -137,18 +133,19 @@ function useBootReady(): boolean {
   return bootStatus === "ready" && (contractService === "ready" || demoMode.active())
 }
 
-/** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
+/**
+ * Holds a surface until the PXE and the contract service are up. BootStarter wants the wallet on
+ * each route that needs it, and a pay page's "Pay with zk.money" wants it before its signup shows.
+ */
 export function BootHold() {
   const session = useSession()
   const { page } = session
-  const { bootStatus, bootError, retryBoot, startBoot } = usePxeBoot(page)
+  const { bootStatus, bootError, retryBoot } = usePxeBoot(page)
   const ready = useBootReady()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(startBoot, [startBoot])
   if (bootStatus === "error")
     return (
       <BootErrorScreen
-        error={bootError}
+        stopped={bootError}
         onRetry={retryBoot}
         walletOpen
         config={page.config}
@@ -169,10 +166,16 @@ export function BootHold() {
  * They wait for the boot: before the contract service exists the TEE signer source has no oxide
  * client to load from.
  */
-function AssetGate() {
+export function AssetGate() {
   const ready = useBootReady()
-  useStartAssets(useSession(), ready)
-  return <Outlet />
+  const { assetsWanted } = useSession()
+  const sessionKey = useSessionKey()
+  return (
+    <>
+      <Outlet />
+      {ready && <Opened key={sessionKey} fire={() => assetsWanted.set(true)} />}
+    </>
+  )
 }
 
 /**

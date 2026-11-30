@@ -11,6 +11,7 @@
  * is in memory and nothing persistent is touched.
  */
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
@@ -66,13 +67,13 @@ type StoreState = {
   opening?: Promise<void>
   openingTarget?: string
   /** Opens and closes, chained; `lifecycleBusy` counts those not yet settled. */
-  lifecycle: Promise<void>
+  lifecycle: Promise<unknown>
   lifecycleBusy: number
   /** Advances on every close, so late callbacks from a closed store touch nothing. */
   generation: number
   committed: Map<string, string>
   pending: Entry[]
-  chain: Promise<void>
+  chain: Promise<unknown>
   lostWrite?: unknown
   /** The open `batch`, whose writes join one transaction. */
   batch?: Entry
@@ -142,8 +143,7 @@ export function openWalletStore(
 function inLifecycle(task: () => Promise<void>): Promise<void> {
   store.lifecycleBusy++
   const run = store.lifecycle.then(task).finally(() => store.lifecycleBusy--)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  store.lifecycle = run.catch(() => {})
+  store.lifecycle = Promise.allSettled([run])
   return run
 }
 
@@ -182,8 +182,7 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
     testHook?.opened()
   } catch (e) {
     if (store.db === db) resetState()
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    await db.close().catch(() => {})
+    await bestEffort("unknown", db.close())
     throw e
   }
 }
@@ -294,8 +293,7 @@ function commitEntry(entry: Entry): Promise<void> {
         throw e
       },
     )
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  store.chain = settled.catch(() => {})
+  store.chain = Promise.allSettled([settled])
   return settled
 }
 
@@ -392,8 +390,7 @@ export const walletStorage = {
     let settle!: { resolve: () => void; reject: (e: unknown) => void }
     const settled = new Promise<void>((resolve, reject) => (settle = { resolve, reject }))
     // A nested caller that never awaits must not surface as an unhandled rejection.
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    settled.catch(() => {})
+    void bestEffort("unknown", settled)
     const entry: Entry = { ops: [], settled }
     store.pending.push(entry)
     store.batch = entry
@@ -449,8 +446,7 @@ let otherWork: Promise<unknown> = Promise.resolve()
 
 function onOtherDatabases<T>(work: () => Promise<T>): Promise<T> {
   const run = otherWork.then(work, work)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  otherWork = run.catch(() => {})
+  otherWork = Promise.allSettled([run])
   return run
 }
 
@@ -469,8 +465,7 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
       const ops = keys.map((key): WalletOp => [key, null])
       for (const db of opened) await db.apply(ops)
     } finally {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      await Promise.all(opened.map((db) => db.close().catch(() => {})))
+      await Promise.all(opened.map((db) => bestEffort("unknown", db.close())))
     }
   })
 }
@@ -575,8 +570,7 @@ async function visitOtherDatabases<T>(
       if (!isWalletOpenElsewhere(error))
         console.warn(`[wallet-store] could not read wallet_${version}:`, error)
     } finally {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      await db?.close().catch(() => {})
+      if (db) await bestEffort("unknown", db.close())
     }
   }
   return results
@@ -655,11 +649,10 @@ const testHook =
     ? installTestHook()
     : undefined
 
-async function withOther<T>(version: string, use: (db: WalletDb) => Promise<T>): Promise<T> {
+async function withOther<T>(version: string, run: (db: WalletDb) => Promise<T>): Promise<T> {
   const db = await store.backend.open(version, true)
   try {
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1945
-    return await use(db)
+    return await run(db)
   } finally {
     await db.close()
   }

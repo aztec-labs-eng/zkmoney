@@ -34,7 +34,7 @@ The requirement of the signature by the domain owner can be disabled by the owne
 
 The owner of a name is an `OxideAccount`, an ERC-4337 smart account that holds the user's passkeys. `OxideAccountFactory` deploys one clone for each user. Its address follows from the user's bootstrap key, which follows from the user's master secret (MSK) - this allows for recovery just from the MSK.
 
-Registration installs the first passkey. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
+Registration installs the first passkeys: one or two, in one operation that the bootstrap key signs. Thus an account can start with a second passkey on another device. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
 
 The account is a convenience. The contracts could use a hash of the passkey as the owner, move the name when the passkeys change, and emit an event at registration that links the bootstrap key to the owner. The account gives this in one place: the wallet computes its address from the MSK, the address does not change across rollups or passkey changes, and contracts can check its consent with ERC-1271.
 
@@ -46,7 +46,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL and forwarding table), keyed by operator address and written by the operators themselves. A name resolves to the user's SIPA on the forwarding table of the user's operator entry. To move users to a new table, the operator writes its entry again with the new table. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. The contract requires a nonzero operator L2 address, but the operator sends nothing from it: the operator does not notify recipients of their SIPAs. Earlier operators sent SIPA notifications from this address, so a recipient that reads those notifications registers it as a sender.
+It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL and forwarding table), keyed by operator address and written by the operators themselves. The forwarding table of the entry is the table of the deposit SIPA factory that the operator serves. The resolver does not read it: a name resolves to a SIPA of the resolver's deposit SIPA factory. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. The operator L2 address must be the account that sends the SIPA notifications. The operator tags them with a secret from its own and the recipient address keys, so no log names the recipient. A recipient finds them only after it registers this address as a sender.
 
 A recipient finds its SIPAs without the operator. The SIPA salt is an ECDH secret of the recipient key and the operator key, tweaked by the day and a nonce. The gateway gives out the nonces of each user and day in sequence from 0. Thus the wallet derives the salt with its own private key and the operator public key, computes the SIPA of each nonce of a day, and checks which of them hold funds. Then it broadcasts the sweep of each funded SIPA.
 
@@ -73,29 +73,29 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
-The resolver reads the forwarding table from the operator entry. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. It reverts when the `SIPAFactory` did not approve the table. It predicts the deposit SIPA with the factory's current deposit implementation, and with the table in the clone arguments.
+The resolver has no owner. It predicts the deposit SIPA with its deposit SIPA factory, and that factory pins one forwarding table. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. Thus one resolver serves the users of one rollup version. A new table needs a new deposit SIPA factory, and thus a new resolver.
 
 The gateway refuses a name when the table's rollup version differs from the user record. It also refuses a name when no deposit token has a table row whose portal is open on the canonical rollup. An account that did not migrate to the new rollup does not resolve.
 
 ## RegistrationController
 
-The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.
+The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. The registration SIPA does the steps that the user signs: it deploys the account, checks the consent, calls the controller, notifies L2 and installs the passkeys.
 
-The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
+The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`. It accepts a registration only from a SIPA of an allowed factory, and it trusts that SIPA to check the owner's consent.
 
-The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee, the beneficiary and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies them against its schedule or the operator-signed terms. The `NameRegistry` owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its funds.
+The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies the fee against its schedule or the operator-signed terms. The `NameRegistry` owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its remainder.
 
-On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and registration SIPAs settle a USDC or USDT funding into DAI before the controller runs, and the controller checks its schedule against that settled balance minus the table's `beneficiaryFee` (see [ForwardingTable](#forwardingtable)). Thus a nonzero `beneficiaryFee` in the registration row cannot push the bridged amount below the controller's minimum. The controller does not learn which token the payer sent. The quoted figure sits above the floor by more than the swap's maximum slippage of 1 percent, so one quote covers all three tokens. The fee is paid in full from the settled balance, and the conversion loss comes out of the bridged remainder. The swap's min-out rejects a depegged funding before the controller sees it. A domain owner who signs terms for a payer who funds in a stablecoin has to leave the same 1 percent of headroom under the figure they quote.
+On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and registration SIPAs settle a USDC or USDT funding into DAI before the controller runs, and the controller checks its schedule against that settled balance minus the table's `beneficiaryFee` (see [ForwardingTable](#forwardingtable)). Thus a nonzero `beneficiaryFee` in the registration row cannot push the bridged amount below the controller's minimum. The controller does not learn which token the payer sent. The quoted figure sits above the floor by more than the swap's maximum slippage of 1 percent, so one quote covers all three tokens. The fee is paid in full from the settled balance, and the conversion loss comes out of the bridged remainder. The PSM sells USDC at 1:1 less its fee, so a USDC depeg does not change the settled DAI. The minimum amount out of the 3pool swap rejects a depegged USDT funding before the controller sees it. A domain owner who signs terms for a payer who funds in a stablecoin has to leave the same 1 percent of headroom under the figure they quote.
 
-The registration fee pays only a beneficiary the controller allowlists. The allowlist is add-only, keyed by a sequential id, and only the `NameRegistry` owner can add to it. The allowlist is registry configuration, as the controller and resolver pointers are, so the `domainOwner` key only signs name claims and terms. The constructor seeds an initial beneficiary as id 0. Each `FPCFunder` exists only after its deployment, so the deployment adds it with the `NameRegistry` owner key. The manifest publish refuses a version whose funder is not on the allowlist of the controller the `NameRegistry` names, because the wallet asks for id 1 and falls back to the newest allowlisted id when that id is empty.
+The registration fee goes to the beneficiary of the `ForwardingTable` (see [ForwardingTable](#forwardingtable)), which is the `FPCFunder` of the fee token's bridge. The intent does not name a fee recipient, so a payer cannot pay the fee back to themselves. The SIPA reads the beneficiary when it sweeps, so a registration that is not swept yet pays the funder that the table names at that time, also after a new funder or a new controller. The table owner can change the beneficiary, and so can send the fee of a funded registration to another address. The payer pays the same fee in all cases.
 
-The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
+The registration SIPA fixes the `NamePortal`, the account factory and the passkey install gas limits, so a new controller cannot change the steps that the user signed.
 
 ## NamePortal
 
 The name portal tells an L2 recipient which name a user holds. `notify(user, l2Recipient, rollupVersion)` sends `sha256ToField(abi.encodePacked(bootstrap, nameHash))` with the constant public secret. `bootstrap` is the bootstrap address of the user's account, so the recipient can prove ownership with the bootstrap key alone. Anyone can call `notify`.
 
-A new Aztec Registry or inbox format needs a new portal and a new registration controller.
+A new Aztec Registry or inbox format needs a new portal, and new registration and AddPasskey SIPA factories.
 
 ## Metadata updates
 
@@ -103,11 +103,11 @@ An account writes its own record: the `AccountMetadataRegistry` accepts a write 
 
 After the `AccountMetadataRegistry` is replaced, the account keeps its name in `NameRegistry` and writes its record into the new registry the same way. A new deployment on the same rollup requires a record update only when it replaces the `AccountMetadataRegistry`, because the record does not contain the portal address. The operator updates its resolver operator entry when the deployment has a new forwarding table. A same-rollup update keeps the rollup version and the L2 address.
 
-When a new controller uses a different SIPA factory, pending registration SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available.
-
 ### Migration
 
 A migration from a frozen deployment to a new rollup moves the record and the funds in two independent steps. Neither step charges the account a fee or needs a deposit.
+
+The migration moves all users to the new rollup at the same time. When the `NameRegistry` points at the resolver of the new rollup, a name resolves only after its account has done the record update of step 1. Until then, the resolver reverts for that name.
 
 1. The record update. The account writes its own record: the `AccountMetadataRegistry` accepts a write from the account itself. The passkey of the account signs one ERC-4337 user operation that has zero fees and no paymaster. The operation writes the complete record to the current `AccountMetadataRegistry`, in the format of that registry, and then calls the `NamePortal`. The `NamePortal` sends the name notification to the ClaimFPC of the destination rollup. The wallet broadcasts the operation on the destination L2 as an L1 operation with no payout. A relayer submits it through the EntryPoint. This broadcast uses the one sponsored transaction that the ClaimFPC gives an account before its name notification. The notification opens the registered rail of the ClaimFPC, which then pays for the broadcasts of step 2.
 2. The funds. Each refund of the frozen deployment names the `MigrationExecutor` of the destination, which deposits the funds into the new portal in the same L1 transaction. The migration subsidy pays the relayer. An account that has no funds does only step 1.
@@ -124,39 +124,27 @@ The relayer gets no payout for a record update, so only a relayer that runs with
 
 An `AddPasskey` SIPA runs one fixed user operation: it adds one passkey to the account, writes the new record to the current `AccountMetadataRegistry` and notifies the `NamePortal`. The SIPA builds the operation itself, so a relayer runs only that operation, and only for an account of the account factory.
 
-Intent 3 is reserved. A factory that blessed the `UserOp` SIPA, which ran any user operation, keeps it as intent 3, so no new intent uses 3.
+## SIPA factories
 
-## SIPAFactory
+Each SIPA type has its own factory: `DepositSIPAFactory`, `RegistrationSIPAFactory` and `AddPasskeySIPAFactory`. A factory has no owner and deploys its one implementation in its constructor, so a new implementation needs a new factory. The forwarding table, the deposit subsidy, the resolver and the registration controller identify a SIPA by its factory.
 
-The `SIPAFactory` deploys each SIPA as a clone of an intent implementation. The clone arguments are the intent hash, the recovery commitment, the rollup version, the resweepable flag and the forwarding table. The implementations have no portal and no fee. A clone reads its portal and its tip from its table.
+Each factory pins one forwarding table, and gives it to its implementation. The factory deploys each SIPA as a clone of its implementation. The clone arguments are the intent hash, the recovery commitment and the resweepable flag. The implementations have no portal and no fee. A clone reads its portal and its tip from the table of its factory. Thus a contract that trusts a factory also trusts the table of that factory. A new token needs only a new row on the table. A new table needs new factories, and thus new SIPA addresses.
 
-The factory keeps implementations and tables separately:
+`isSIPA` admits a clone only when all these conditions are true:
 
-- `implementationFor[intent]` is the implementation that new SIPAs of an intent use. One implementation serves all approved tables. `blessImplementation(implementation)` reads the intent from the implementation, records it in `intentOf[implementation]`, and points the intent to the implementation. The owner can point an intent to a new implementation.
-- `approvedTable[table]` lists the tables that SIPAs can commit to. `blessTable(table)` approves a table. A new table does not need new implementations.
-
-The factory has no function that removes an implementation or a table. Thus `intentOf` keeps each earlier implementation.
-
-A new pointing changes the deposit address of every user at the same time, because the address of a SIPA comes from its implementation. A SIPA of an earlier implementation stays blessed, and it can still sweep. But `DepositSubsidy.deployAndSweepForSubsidy` deploys only with the current implementation. After a new pointing, a funded SIPA of an earlier implementation that has no code must be deployed with `deploySIPA`, and that deploy gets no subsidy ([OX-2101](https://linear.app/aztec-labs/issue/OX-2101/subsidized-deploy-of-a-sipa-that-uses-an-earlier-implementation)).
-
-`sipaIntentOf` admits a clone only when all these conditions are true:
-
-1. `intentOf` has an intent for the clone's implementation.
+1. The clone's implementation is the factory's implementation.
 2. The clone arguments have the correct length.
-3. The factory deployed the clone at its address with these arguments.
-4. The factory approved the table in the clone arguments.
+3. This factory deployed the clone at its address with these arguments.
 
-Otherwise it returns `None`.
-
-`DepositSubsidy.deployAndSweepForSubsidy` takes the table as an argument, because a SIPA keeps the table that it was created with. It reverts when the factory did not approve the table. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token.
+`DepositSubsidy.deployAndSweepForSubsidy` takes the factory as an argument, because the SIPA has no code before the deploy. The subsidy accepts only a factory that its owner listed, and reverts when the factory does not admit the SIPA. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token. The table of a listed factory is fixed, and the fee cap of the subsidy makes sure that a farmer who relays the sweep of their own SIPA gains nothing.
 
 ## ForwardingTable
 
 The `ForwardingTable` routes the funds at a SIPA to the portal of each token. The contract comment in `ForwardingTable.sol` describes the rows and what the owner can change. [TA-4](../conventions/trust-assumptions.md#ta-4-the-oxide-peripherys-services-and-owners) states what the owner is trusted with.
 
-A sweep reads the row of the swept token for the SIPA's intent. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent names a fee, the SIPA pays the fee minus the `sweepTip` to the fee recipient of the intent. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row.
+A sweep reads the fees of the SIPA's factory in the row of the swept token. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent data of the SIPA names a fee, the SIPA pays the fee minus the `sweepTip` to the beneficiary. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, a cbBTC funding into WBTC, and an ETH funding into WETH, and then reads the row of the swapped token. A swap that returns less than its minimum amount out reverts, and the funds stay in the SIPA.
 
-The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
+The table is pinned to one rollup version, so the SIPAs of a factory serve one rollup version. A new rollup version needs a new table and new factories.
 
 One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The wallet broadcasts one sweep for each token that it finds in a SIPA, and each sweep can go through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
 
@@ -164,8 +152,8 @@ One sweep moves one token. A client that broadcasts a sweep before the funds arr
 
 A contract that needs an address the owner can change reads it through the `NameRegistry` at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
 
-Admission is the exception. The `SIPAFactory` answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
+Admission is the exception. Each SIPA factory answers `isSIPA` itself, so the deposit subsidy and the registration controller ask the factories that they hold directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
 
-That distinction matters because a `NameRegistry` can outlive a contract generation. A deployment env that redeploys its generation and keeps its `NameRegistry` keeps every claimed name and its `ClaimFPC`, and the pointers that the `NameRegistry` carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
+That distinction matters because a `NameRegistry` can outlive a contract generation. A deployment env that redeploys its generation and keeps its `NameRegistry` keeps every claimed name and its `ClaimFPC`. The deploy then points the `resolver` pointer at the module of the new generation. No SIPA implementation reads that pointer, so a funded SIPA of an earlier generation still settles after the pointer moves.
 
-Every reader outside the chain must name the same module: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts. The gateway answers only for the module it is configured with, so a reader that names a different one fails every resolution through it. The deploy owns the ENS record for this reason. It points the record at the module it deploys, and it configures the gateway with that same address, so the record and the gateway cannot disagree after a deploy completes. The operational scripts take the environment contracts from the published manifest entry whose resolution module the ENS record names, and they refuse when no entry names it.
+Every reader outside the chain must name the same module: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts. The gateway answers only for the module it is configured with, so a reader that names a different one fails every resolution through it. A deploy that deploys a new module configures the gateway with the new module, but it does not move the ENS record. ENS resolution fails from that point until an operator moves the record with the ENS cutover operation, which refuses unless the `NameRegistry` already names the new module. The deploy warns when it moves the module. The module moves only when its code, its verifier or its deposit SIPA factory changes, and the deposit SIPA factory changes only with the deposit SIPA code or the forwarding table. These changes are rare, so the cutover is a manual step and not a deploy step. The operational scripts take the environment contracts from the published manifest entry whose resolution module the ENS record names, and they refuse when no entry names it.

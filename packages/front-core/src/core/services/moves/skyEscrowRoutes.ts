@@ -74,6 +74,7 @@ export type SkyEscrowL1 = Pick<
   | "getBlock"
   | "getCode"
   | "readContract"
+  | "multicall"
   | "getContractEvents"
   | "call"
   | "simulateBlocks"

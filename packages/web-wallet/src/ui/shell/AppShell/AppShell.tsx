@@ -32,8 +32,8 @@ import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"
 import { BrandLockup } from "../../parts/BrandLockup"
-import { BootSplash } from "../PxeBoot"
-import { MobileMenu } from "../MobileMenu"
+import { BootSplash } from "../PxeBoot/PxeBoot"
+import { MobileMenu } from "../MobileMenu/MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
@@ -412,6 +412,7 @@ export function SidebarLayout({
                 : "zkm-btn-reset zkm-pressable ww-iconbtn"
             }
             aria-label={copy.closeMenu}
+            data-autofocus
             onClick={() => setOpen(false)}
           >
             {phone ? (

@@ -200,7 +200,7 @@ export function DepositFromWalletModal({
   // MAX sticks: the amount follows the balance and fee until it is edited.
   const [maxed, setMaxed] = useState(false)
   const [aboutLimits, setAboutLimits] = useState(false)
-  const { copied, copy: copyText } = useCopy()
+  const { copied, copy: copyText } = useCopy(page)
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()

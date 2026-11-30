@@ -25,8 +25,10 @@ import {
   useDepositAdmission,
   useDepositShown,
 } from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
-import { openCreationProbe } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
+import {
+  openCeremonyGate,
+  openCreationProbe,
+} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
@@ -108,7 +110,7 @@ import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/sign
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { WebWalletConfig } from "../../../config/env"
-import errorWords from "../../../errors/catalog.copy"
+import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
@@ -223,12 +225,9 @@ export function OnboardingScreen({
   const next = useNextRoute()
   const { config } = rendered.page
   const { pastUser, device } = rendered
-  const {
-    gate,
-    state: gateState,
-    cancel: cancelGate,
-    dismiss: dismissGate,
-  } = useCeremonyGate(rendered)
+  const ceremony = useScreenFlow(rendered, (latest) => openCeremonyGate(latest))
+  const { gate, cancel: cancelGate, dismiss: dismissGate } = ceremony
+  const gateState = useStore(ceremony.state)
   // The paylink's hooks below fill in the ticket signup's hold and speed.
   const inputs: SignupInputs<BrowserPasskey> = {
     navigate,

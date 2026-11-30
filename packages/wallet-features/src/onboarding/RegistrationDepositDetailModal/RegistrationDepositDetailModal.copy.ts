@@ -27,6 +27,8 @@ export default {
   },
   sweepNote:
     "The sweep registers the name and bridges what is left after the fee into this wallet.",
+  retired:
+    "This address belongs to contracts zk.money has since replaced, so no sweep can register the name here. Recover the deposit from its entry in Activity, then register again. Do not send more to this address.",
   admitted: {
     recovered: "This deposit was recovered. Register again at the earned price.",
     recover:

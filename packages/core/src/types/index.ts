@@ -219,8 +219,13 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
+  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment.
+   *  `sipaFactory` is the intent factory, which deploys every SIPA type; a later deployment has a factory per type
+   *  instead. */
   sipaFactory?: string
+  depositSIPAFactory?: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   sipaRecoveryProtocol?: "legacy-eoa" | "account"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
@@ -240,11 +245,12 @@ export interface OxideEnvTuple {
    */
   resolverOperator?: string
   /**
-   * The factory's SIPA implementation for each intent family. Every SIPA address commits to one, and the owner can
-   * point an intent at a new one, so a SIPA records the implementation it was derived against.
+   * The SIPA implementation of each type. Every SIPA address commits to one, and the intent factory's owner can point
+   * an intent at a new one, so a SIPA records the implementation it was derived against.
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /**
    * The ForwardingTable every SIPA of the deployment commits to. Its row for a token and intent names the portal a
    * sweep deposits into and the sweep tip and beneficiary fee it pays.
@@ -304,11 +310,16 @@ export interface OxideEnvTuple {
  * through this factory and sweeps for this subsidy, whatever the deployment serves later.
  */
 export interface SipaGeneration {
-  sipaFactory: string
+  /** The intent factory. A set of per-type factories has none. */
+  sipaFactory?: string
+  depositSIPAFactory?: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   /** Absent on a set from before the forwarding table. */
   forwardingTable?: string
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /** The entry's bridge's subsidy. */
   depositSubsidy?: string
 }

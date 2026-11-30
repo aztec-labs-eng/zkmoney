@@ -10,7 +10,7 @@ import type { Row } from "../../session/contractAddresses"
 import { useSession } from "../../session/session"
 
 function AddressRow({ row }: { row: Row }) {
-  const { copied, copy: copyValue } = useCopy()
+  const { copied, copy: copyValue } = useCopy(useSession().page)
   const head = (
     <span className="ww-addresses__head">
       <span className="ww-addresses__label">{row.label}</span>

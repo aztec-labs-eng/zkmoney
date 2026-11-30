@@ -42,7 +42,8 @@ module "channel" {
   mixer = each.value.mixer
 }
 
-# Names. The accounts are permanent. A forwarding table, a name-core and the rows of its table can be replaced.
+# Names. The accounts are permanent. A forwarding table, a name-core and the deposit subsidies of its rows can be
+# replaced.
 module "accounts" {
   source = "../modules/accounts"
   for_each = var.accounts
@@ -70,12 +71,14 @@ module "forwardingTable" {
   previousBeneficiary = each.value.previousBeneficiary
 }
 
+# The rows that name-core writes on its table, with the fees of its SIPA factories. Each waits for the one before it.
 module "forwardingRow" {
   source = "../modules/forwarding-table/row"
   for_each = var.forwardingRows
   table = module.forwardingTable[each.value.table].forwardingTable
   beneficiary = module.forwardingTable[each.value.table].beneficiary
   portal = module.bridge[each.value.bridge].portal
+  previous = each.value.previous == null ? module.forwardingTable[each.value.table].forwardingTable : module.forwardingRow[each.value.previous].ready
   config = each.value
 }
 
@@ -83,25 +86,27 @@ module "nameCore" {
   source = "../modules/name-core"
   for_each = var.nameCores
   mixer = each.value.mixer
-  owner = each.value.owner
   nameRegistry = module.accounts[each.value.accounts].nameRegistry
   nameRegistryWithMetadata = module.accounts[each.value.accounts].nameRegistryWithMetadata
   accountFactory = module.accounts[each.value.accounts].accountFactory
   forwardingTable = module.forwardingTable[each.value.forwardingTable].forwardingTable
-  feeTokenFunder = module.bridge[each.value.feeTokenBridge].fpcFunder
+  tableReady = each.value.lastForwardingRow == null ? module.forwardingTable[each.value.forwardingTable].forwardingTable : module.forwardingRow[each.value.lastForwardingRow].ready
   feeTokenAddress = each.value.feeTokenAddress
   feeTokenCodeHash = each.value.feeTokenCodeHash
   aztecRegistryAddress = var.registryAddress
   aztecRegistryCodeHash = var.registryCodeHash
-  sipaFactoryGeneration = each.value.sipaFactoryGeneration
+  depositSIPAFactoryCodeHash = each.value.depositSIPAFactoryCodeHash
+  depositSIPAFactoryImplementationCodeHash = each.value.depositSIPAFactoryImplementationCodeHash
+  registrationSIPAFactoryCodeHash = each.value.registrationSIPAFactoryCodeHash
+  registrationSIPAFactoryImplementationCodeHash = each.value.registrationSIPAFactoryImplementationCodeHash
+  addPasskeySIPAFactoryCodeHash = each.value.addPasskeySIPAFactoryCodeHash
+  addPasskeySIPAFactoryImplementationCodeHash = each.value.addPasskeySIPAFactoryImplementationCodeHash
   registrationMin = each.value.registrationMin
   registrationFee = each.value.registrationFee
-  initialBeneficiary = each.value.initialBeneficiary
+  registrationFactories = each.value.registrationFactories
+  lastRegistrationFactory = each.value.lastRegistrationFactory
   previousRegistrationController = each.value.previousRegistrationController
   previousResolver = each.value.previousResolver
-  previousDepositSIPA = each.value.previousDepositSIPA
-  previousRegistrationSIPA = each.value.previousRegistrationSIPA
-  previousAddPasskeySIPA = each.value.previousAddPasskeySIPA
 }
 
 module "nameRow" {
@@ -112,9 +117,10 @@ module "nameRow" {
   portal = module.bridge[each.value.bridge].portal
   constructorPortal = each.value.constructorPortal
   operationExecutor = module.channel[each.value.channel].operationExecutor
-  sipaFactory = module.nameCore[each.value.nameCore].sipaFactory
+  depositSIPAFactory = module.nameCore[each.value.nameCore].depositSIPAFactory
+  registrationSIPAFactory = module.nameCore[each.value.nameCore].registrationSIPAFactory
+  addPasskeySIPAFactory = module.nameCore[each.value.nameCore].addPasskeySIPAFactory
   token = each.value.token
-  rollupVersion = var.rollupVersion
   priceFeedAddress = each.value.priceFeedAddress
   priceFeedCodeHash = each.value.priceFeedCodeHash
   depositConfig = each.value.depositConfig

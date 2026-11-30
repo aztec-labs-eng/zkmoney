@@ -8,7 +8,7 @@ The code is Oxide's deployer at c6806ecc: the app half that oxide#1678 deletes, 
 
 | Path | What |
 | --- | --- |
-| `etherplan/deployment/` | The root. It calls the moved modules with Oxide's call names and keys, so every logical ID, mixer and salt is the one Oxide's root gave ([test_root_reuse](src/test/test_root_reuse.ts)) |
+| `etherplan/deployment/` | The root. It calls the moved modules with Oxide's call names and keys, so every logical ID, mixer and salt is the one Oxide's root gave, apart from the `nameCore`, `nameRow` and `forwardingRow` modules, which deploy one SIPA factory per SIPA type ([test_root_reuse](src/test/test_root_reuse.ts)) |
 | `etherplan/modules/` | The moved modules. Their artifacts come from `@obsidion/l1-contracts` (`packages/l1-contracts/solidity/out`) |
 | `etherplan/.backend/<environment>.json` | The region and the confirmations. The Etherplan table, bucket and KMS key are facts of the environment's deploy target (`iac/oxide-periphery/ssm-facts.tf`) |
 | `environments/deployments/seeds/` | The account, feature, forwarding-table and name-core seeds, byte for byte from Oxide. Their units' catalog records hold their hashes. Bridge seeds stay in `vendor/oxide` |
@@ -93,4 +93,4 @@ The controller holds one schedule. Other schedules, such as the account service'
 pnpm --filter @obsidion/l1-deployer test
 ```
 
-They are Oxide's tests of the moved code, run against `v6-staging`, whose settings match those of Oxide's `dev` profile that they used. `test_root_reuse` loads this root and `vendor/oxide`'s slim root with the inputs in `src/test/fixtures/root-inputs.json`, and checks that together they hold every resource of Oxide's root at c6806ecc (`src/test/fixtures/oxide-c6806ecc-root.json`) under the same logical ID, salt and arguments.
+They are Oxide's tests of the moved code, run against `v6-staging`, whose settings match those of Oxide's `dev` profile that they used. `test_root_reuse` loads this root and `vendor/oxide`'s slim root with the inputs in `src/test/fixtures/root-inputs.json`, and checks that together they hold every resource of Oxide's root at c6806ecc (`src/test/fixtures/oxide-c6806ecc-root.json`) under the same logical ID, salt and arguments. It leaves out the `nameCore`, `nameRow` and `forwardingRow` modules, which Oxide temp-main f7496754 redesigned around one SIPA factory per SIPA type.
