@@ -245,10 +245,12 @@ async function withinBudget<T>(
 /**
  * The backup key of the account the passkey's user handle names, settled and its envelope opened
  * from the one assertion. Undefined when the name reads no account that installed this credential
- * as a backup, or the read fails, times out or is cancelled: the sign-in goes on as a root's. A
- * cancel is reported by the caller's own check.
+ * as a backup, the read fails, times out or is cancelled, or settling on that account fails: the
+ * sign-in goes on as a root's. A cancel is reported by the caller's own check; a passkey cancel
+ * while settling ends the attempt.
  */
 async function backupNamedByHandle(
+  passkey: Pick<WalletPlatform["passkey"], "isCancelled">,
   recovered: UnsettledRecovery,
   userHandle: string,
   lookup: (tag: string) => Promise<PasskeyByTagLookup>,
@@ -265,7 +267,17 @@ async function backupNamedByHandle(
   if (found.kind !== "resolved") return undefined
   if (answeringKey(found.keys, recovered.credentialId)?.by !== "hash") return undefined
   const { account, l2Address, keys } = found
-  return recovered.adopt({ account, l2Address, keys })
+  try {
+    return await recovered.adopt({ account, l2Address, keys })
+  } catch (err) {
+    if (isGateCancelled(err) || passkey.isCancelled(err)) throw err
+    // The error's text can carry the account, so only its class is logged.
+    const name = err instanceof Error ? err.name : "unknown"
+    console.warn(
+      `[oxideOnboarding] backup by user handle: adopt-failed (${name}); asking the passkey again`,
+    )
+    return undefined
+  }
 }
 
 /**
@@ -587,7 +599,7 @@ async function enterOnce(
     const { userHandle } = begun
     if (installed === "none" && userHandle) {
       const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
-      backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
+      backupKey = await backupNamedByHandle(platform.passkey, begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
   }

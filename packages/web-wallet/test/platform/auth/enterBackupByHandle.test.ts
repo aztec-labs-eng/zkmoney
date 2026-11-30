@@ -98,26 +98,54 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
     })
   })
 
-  it.each([
-    ["names no account", async () => ({ kind: "notFound" as const })],
-    ["lists the credential as a root", null],
-    ["cannot be read", async () => Promise.reject(new Error("rpc down"))],
-  ])("a root whose handle %s keeps its second assertion", async (_, read) => {
-    const { ceremony, created, wallet } = await freshBrowserWithPasskey()
-    const asRoot = resolvedTo([
-      listed(created.pubkey, credentialIdToMetadata(created.credentialId)),
-    ])
-    const result = await enterWithPasskey(wallet as never, page, undefined, {
-      signIn: signInDeps,
-      contractService: {} as never,
-      gate: gateFor().gate,
-      tiers: masterKeyOnly(created.secretKey),
-      chooser: true,
-      lookup: read ?? asRoot,
-    })
-    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-    expect(ceremony.asserts).toHaveLength(2)
-  })
+  type Created = Awaited<ReturnType<typeof freshBrowserWithPasskey>>["created"]
+  type Lookup = NonNullable<Parameters<typeof enterWithPasskey>[3]["lookup"]>
+  const rootLookups: [string, (created: Created) => Promise<Lookup>][] = [
+    ["names no account", async () => async () => ({ kind: "notFound" as const })],
+    [
+      "lists the credential as a root",
+      async (created) =>
+        resolvedTo([listed(created.pubkey, credentialIdToMetadata(created.credentialId))]),
+    ],
+    ["cannot be read", async () => async () => Promise.reject(new Error("rpc down"))],
+    [
+      "names an account whose envelope for it does not open",
+      async (created) => {
+        const { sealMasterKey } = await import("@obsidion/front-core")
+        const { backupKeyEntry } = await import("@obsidion/sdk")
+        const envelope = await sealMasterKey({
+          masterKey: new Uint8Array(created.secretKey.toBuffer()),
+          prfOutput: new Uint8Array(32).fill(9),
+          slot: "first",
+          account: OXIDE_ACCOUNT,
+          credentialId: created.credentialId,
+        })
+        const { metadata } = backupKeyEntry({
+          pubkey: { qx: `0x${created.pubkey.slice(0, 64)}`, qy: `0x${created.pubkey.slice(64)}` },
+          credentialId: credentialIdToMetadata(created.credentialId),
+          envelope: `0x${Buffer.from(envelope).toString("hex")}`,
+        })
+        return resolvedTo([listed(created.pubkey, metadata)])
+      },
+    ],
+  ]
+
+  it.each(rootLookups)(
+    "a root whose handle %s keeps its second assertion",
+    async (_, lookupFor) => {
+      const { ceremony, created, wallet } = await freshBrowserWithPasskey()
+      const result = await enterWithPasskey(wallet as never, page, undefined, {
+        signIn: signInDeps,
+        contractService: {} as never,
+        gate: gateFor().gate,
+        tiers: masterKeyOnly(created.secretKey),
+        chooser: true,
+        lookup: await lookupFor(created),
+      })
+      expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+      expect(ceremony.asserts).toHaveLength(2)
+    },
+  )
 
   it("a root whose handle's lookup never answers keeps its second assertion once the wait runs out", async () => {
     const { ceremony, created, wallet } = await freshBrowserWithPasskey()
