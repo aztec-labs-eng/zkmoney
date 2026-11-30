@@ -45,6 +45,10 @@ interface Props {
   onAnotherPasskey(): void
   /** Forgets the remembered account, so the phone greets nobody. */
   onForget(): void
+  /** Opens the sign-up. */
+  onCreate(): void
+  /** Closes the first-run sheet to a guest's Wallet. */
+  onGuest(): void
   /** Answers the page's ask for the account's @tag with what the person typed. */
   onConfirmTag(typed: string): Promise<unknown>
   /** Ends the sign-in that asks for the @tag. */
@@ -110,6 +114,8 @@ export function WayInSheet({
   onUnlock,
   onAnotherPasskey,
   onForget,
+  onCreate,
+  onGuest,
   onConfirmTag,
   onCancelTag,
   onDemo,
@@ -117,10 +123,15 @@ export function WayInSheet({
   const held = useRef(false)
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
-  const create = () => Alert.alert(copy.signUp.title, copy.signUp.body)
   const notYou = (tag: string) =>
     Alert.alert(fill(copy.notYou.title, { tag }), fill(copy.notYou.body, { tag }), [
-      { text: copy.create, onPress: create },
+      {
+        text: copy.create,
+        onPress: () => {
+          onForget()
+          onCreate()
+        },
+      },
       { text: fill(copy.notYou.forget, { tag }), style: "destructive", onPress: onForget },
       { text: copy.notYou.cancel, style: "cancel" },
     ])
@@ -130,6 +141,7 @@ export function WayInSheet({
   let failure: EngineFailure | undefined
   let closed = false
   let legal = false
+  let close: (() => void) | undefined
   switch (sheet.kind) {
     case "welcomeBack": {
       const { tag, unlock } = sheet
@@ -182,7 +194,7 @@ export function WayInSheet({
             tag ? (
               <TextButton key="as" label={fill(copy.logInAs, { tag })} onPress={onLogIn} />
             ) : (
-              <TextButton key="create" label={copy.create} onPress={create} />
+              <TextButton key="create" label={copy.create} onPress={onCreate} />
             ),
           )}
           <Debug text={debugText(sheet.failure)} />
@@ -200,17 +212,19 @@ export function WayInSheet({
       break
     }
     case "firstRun":
+      close = onGuest
       head = (
         <SheetHead
           mark={<BrandTile size={size.sheetAvatar} />}
           title={copy.title}
           subtitle={copy.lead}
+          onClose={onGuest}
         />
       )
       actions = (
         <>
           <Button title={copy.logIn} isDisabled={off} onPress={onLogIn} />
-          <Button buttonStyle="secondary" title={copy.create} onPress={create} />
+          <Button buttonStyle="secondary" title={copy.create} onPress={onCreate} />
         </>
       )
       failure = sheet.failure
@@ -227,7 +241,7 @@ export function WayInSheet({
       )
       actions = (
         <>
-          <Button title={copy.create} onPress={create} />
+          <Button title={copy.create} onPress={onCreate} />
           <Button
             buttonStyle="secondary"
             title={copy.otherDevice}
@@ -252,7 +266,7 @@ export function WayInSheet({
       break
   }
   return (
-    <Sheet>
+    <Sheet onClose={close}>
       {onDemo && DEMO_ENTRY.kind === "hold" ? (
         // Nothing shows the hold: the App Review notes describe it. The phone taps once when the
         // hold registers, and the demo opens as the finger lifts: a sheet taken down under a touch

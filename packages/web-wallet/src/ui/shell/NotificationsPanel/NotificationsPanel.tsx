@@ -8,7 +8,6 @@ import {
   type NotificationEntry,
   type NotificationState,
   type OperationRecord,
-  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
@@ -23,11 +22,9 @@ import type { Bell } from "@obsidion/wallet-features/notifications/notifications
 import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
-import {
-  openTicketClaimReview,
-  pendingTicketRegistration,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../../operations/TabLine"
+import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 
 /** Panel visibility, the page's, so any flow can open what the bell owns. */
@@ -48,81 +45,7 @@ const ICON: Record<string, string> = {
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
-}
-
-export interface NotificationRoute {
-  /** Where the tap lands; unset when it opens something over the current screen. */
-  to?: string
-  /** Router state the activity feed opens a detail modal from. */
-  state?: Record<string, string>
-  /** Open the pending name's claim review on Home. */
-  activate?: boolean
-  /** Open the migration dialog, at the residuals' list for their row. */
-  migration?: "residuals" | "run"
-  /** A sent link's detail: ask the chain whether it was claimed since the last sweep. */
-  recheckLinks?: boolean
-}
-
-/**
- * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
- * dialog, a request link's publish its sheet, everything else the matching activity detail.
- */
-export function notificationRoute(
-  entry: NotificationEntry,
-  session: Pick<Session, "registrations"> & Partial<Pick<Session, "page">>,
-): NotificationRoute | null {
-  const t = entry.target as {
-    type: string
-    run?: string
-    txHash?: string
-    bridgeKind?: string
-    sourceId?: string
-    contactId?: string
-  }
-  if (t.type === "contact.added") {
-    return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
-  }
-  if (t.type === "request.share") {
-    const requestId = (entry.target as { requestId?: string }).requestId
-    return requestId ? { to: "/activity", state: { openRequestId: requestId } } : null
-  }
-  if (t.type === "migration.residuals") return { migration: "residuals" }
-  if (t.type === "migration.run") return { migration: "run" }
-  if (t.type === "withdraw.oldVersion") return { to: "/activity" }
-  if (t.type === "registration.pending") {
-    // A payment link's registration is Home's: its claim runs there and its review reports it, so
-    // the wizard's deposit ask is never the place to land.
-    if (pendingTicketRegistration(session)) return { to: "/", activate: true }
-    const tag = (entry.target as { tag?: string }).tag
-    return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
-  }
-  const bridge = session.page && acrossBridge(session.page.config)
-  const notice = fmt(copy.panel.toast, notificationText(entry, bridge))
-  // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. A
-  // withdrawal's failed entry is one; "Funds not sent", an error on the same target, is not.
-  const failure =
-    t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
-  const noticeStale: Record<string, string> =
-    failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
-  if (t.type === "bridgeIn.detail") {
-    const id = (entry.target as { id?: string }).id
-    return id ? { to: "/activity", state: { openBridgeIn: id, notice } } : null
-  }
-  if (t.type === "upgrade.run" && t.run) {
-    return { to: "/activity", state: { openUpgradeRun: t.run, notice } }
-  }
-  if (t.type === "bridge.txDetail" && t.sourceId) {
-    return {
-      to: "/activity",
-      state:
-        t.bridgeKind === "withdrawal"
-          ? { openWithdrawalId: t.sourceId, notice, ...noticeStale }
-          : { openDepositAddress: t.sourceId, notice },
-    }
-  }
-  if (!t.txHash) return null
-  const route = { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
-  return t.type.startsWith("paylink.") ? { ...route, recheckLinks: true } : route
+  "key": "passkey",
 }
 
 /** What opening an entry does; null when it has nothing to open here. */

@@ -13,6 +13,8 @@ import { useAfter, useStore } from "@obsidion/front-core/react"
 import { gatedLinks } from "../../backupPasskey/backupEntryGate"
 import { upgradeMovedFunds, type oldVersionHoldings } from "../migration/oldVersionBalance"
 import type { CheckedLock, UpgradeLockPage } from "../migration/upgradeLock"
+import { upgradeRunUnfinished } from "../../migration/upgradeState"
+import { useUpgradeStatus } from "../migration/useMigrationDialog"
 import {
   chainFacts,
   readChainReads,
@@ -54,8 +56,8 @@ function useBackupLinks(
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
 /**
- * The entry's facts for the signed-in account: the chain's read once the device has synced,
- * whenever Main's balance changes and on `refresh`; the rest kept current and gated by
+ * The entry's facts for the signed-in account, while `active`: the chain's read once the device has
+ * synced, whenever Main's balance changes and on `refresh`; the rest kept current and gated by
  * `gatedLinks`. `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
  * unreadable until the page reloads. The caller reads what the old versions hold and the upgrade
  * lock's state.
@@ -97,6 +99,7 @@ export function useBackupEntryFacts(
   const contracts = useStore(session.contractService, serviceStatus)
   const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(session.identity, (s) => s.value?.address)
+  const upgradeState = useUpgradeStatus().state
   const links = useBackupLinks(
     session,
     identity,
@@ -108,7 +111,9 @@ export function useBackupEntryFacts(
   const balance = useStore(session.balances.view, (view) => view.main?.atomic)
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
-    if (!active || !built || !synced) return
+    // Each tap of Add reads afresh: an earlier tap's figures may have gone stale.
+    if (!active) return setChain("checking")
+    if (!built || !synced) return
     let stale = false
     setChain("checking")
     readChainReads(session).then(
@@ -154,6 +159,7 @@ export function useBackupEntryFacts(
         (!!identity &&
           upgradeMovedFunds(session.page, identity) === true &&
           holdings.recordedMain + holdings.recordedSavings > 0n),
+      upgradeUnfinished: upgradeRunUnfinished(upgradeState, upgrade),
     },
     refresh,
   }

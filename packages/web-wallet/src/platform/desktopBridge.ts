@@ -9,6 +9,7 @@
  * MetaMask lives), and the app polls until the helper reports the tx hash.
  */
 import type { Hex } from "viem"
+import { bestEffort } from "@obsidion/core/errors"
 import type { HelperPageTransfer } from "@obsidion/front-core"
 
 /** Where the launcher serves its settings page, which a desktop build renders from its own code. */
@@ -243,17 +244,17 @@ async function answerCheck(
   onApprove: () => void,
 ): Promise<CheckAnswer> {
   const post = (body: object) =>
-    byDeadline(
-      deadline,
-      (signal) =>
+    bestEffort(
+      "unknown",
+      byDeadline(deadline, (signal) =>
         fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ check, ...body }),
           signal,
         }),
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    ).catch(() => {})
+      ),
+    )
   let timer: ReturnType<typeof setTimeout> | undefined
   const budget = new Promise<CheckAnswer>((resolve) => {
     timer = setTimeout(

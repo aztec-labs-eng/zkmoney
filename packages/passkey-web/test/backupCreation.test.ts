@@ -164,6 +164,24 @@ describe("runBackupPasskeyCreation", () => {
     expect(unnamed.securityKey).toBe(false)
   })
 
+  it("refuses a backup in the sign-up passkey's manager, forgets it, and admits another manager or a key", async () => {
+    const same = backup(
+      { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
+      { signUpAaguid: APPLE_ICLOUD_AAGUID },
+    )
+    await expect(same.run).rejects.toEqual(refused("same-manager"))
+    expect(same.ceremony.assertRequests).toHaveLength(0)
+    expect(signalled).toHaveLength(1)
+
+    const other = await backup(
+      { route: "local", aaguid: GPM_AAGUID },
+      { signUpAaguid: APPLE_ICLOUD_AAGUID },
+    ).run
+    expect(other.facts.provider).toBe("google_password_manager")
+    const sameKeyModel = await backup(key(), { signUpAaguid: YUBIKEY_5_USB_A_AAGUID }).run
+    expect(sameKeyModel.securityKey).toBe(true)
+  })
+
   it("admits a device-bound local passkey, and a one-salt provider on the slot it filled", async () => {
     const bound = await backup({ route: "local", aaguid: GPM_AAGUID, backupEligible: false }).run
     expect(bound.slot).toBe("second")

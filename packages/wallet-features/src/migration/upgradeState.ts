@@ -1,4 +1,5 @@
 import type { MetadataMigrationPhase } from "@obsidion/front-core/headless"
+import type { UpgradeLock } from "../flows/migration/upgradeLock"
 
 /**
  * - `checking`: what the account holds on old versions, or whether it must upgrade, is not known yet.
@@ -24,3 +25,7 @@ export interface UpgradeStatus {
   /** The upgrade also updates the account's registration for this version. */
   registration: boolean
 }
+
+/** A run of the account's upgrade has yet to finish: it is going, waits for the user, or holds the lock. */
+export const upgradeRunUnfinished = (state: UpgradeState, lock: UpgradeLock["state"]): boolean =>
+  state === "running" || state === "stopped" || lock === "held"
