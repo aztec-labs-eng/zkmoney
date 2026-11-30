@@ -14,6 +14,7 @@ import {
   derived,
   fixed,
   keyedService,
+  linkStatuses,
   memoryStore,
   mergedRows,
   oneKeyBalances,
@@ -69,6 +70,11 @@ import {
   feedSources,
 } from "@obsidion/wallet-features/flows/feedSources"
 import { slotGrids } from "@obsidion/wallet-features/flows/pageChain"
+import {
+  readLinkStatus,
+  type LinkStatus,
+  type LinkStatuses,
+} from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type {
   PaylinkSession,
@@ -100,6 +106,8 @@ declare module "@obsidion/front-core/headless" {
     requests: Requests
     /** The page's claims of paylinks, which a claim flow reads (`src/app/linkClaim.ts`). */
     claims: Claims
+    /** The page's reads of each paylink's status, which a claim flow follows. */
+    linkStatus: LinkStatuses
     // A paylink's claim names these for a claim that funds a registration, which the page never makes.
     signup: PaylinkSession["signup"]
     registrationPayloads: PaylinkSession["registrationPayloads"]
@@ -162,7 +170,7 @@ export function mobilePage(
     async () => null,
   )
   const speedupEstimator = pageSpeedupEstimator(wallet, config)
-  return {
+  const mobile = {
     ...page,
     // The page holds no Savings and reads no retired rollup.
     config: {
@@ -194,6 +202,19 @@ export function mobilePage(
       threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
     }),
   }
+  /**
+   * Each paylink's status, read again while the claim sheet follows it. The page reads it on its own
+   * wallet, before a sign-in and in the account's Session alike.
+   */
+  const linkStatus: LinkStatuses = linkStatuses<LinkStatus>(query, (fragment, held, signal) =>
+    readLinkStatus(
+      { wallet, contractService: page.contractService, page: mobile },
+      fragment,
+      held,
+      signal,
+    ),
+  )
+  return { ...mobile, linkStatus }
 }
 
 /** The page keeps no deposit while a sweep processes it. */
@@ -417,6 +438,7 @@ const mobileFront =
         device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
         requests,
         claims: createClaims(),
+        linkStatus: page.linkStatus,
         signup: absent("signup"),
         // The page registers no name, so it signs no registration broadcast.
         registrationPayloads: new Map(),
