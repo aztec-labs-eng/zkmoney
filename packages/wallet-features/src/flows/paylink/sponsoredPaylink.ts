@@ -102,6 +102,7 @@ import {
   type ObsidionAccount,
   type PaylinkNoteView,
   type PaylinkParams,
+  type PreauthorizedIntents,
   type ObsidionWallet,
   type RegisteredTeeSigner,
   type TokenService,
@@ -1710,6 +1711,7 @@ export async function recoverSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   /** Runs at the submit boundary before the rows learn the hash; a throw aborts the send. */
   onTxHash?: TxHashCallback,
+  covered?: CoveredRefund,
 ): Promise<string> {
   const params = decodePaylinkInline(fragment)
   const deps = await readyPaylinkDeps(input)
@@ -1723,8 +1725,28 @@ export async function recoverSponsoredLink(
       // The link reads as refunding from the tap.
       ...(await payout(deps, "paylink-refund", params, undefined)),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, params, onStage, onTxHash),
+    (op) => recoverSponsoredLinkFlow(op, deps, fragment, params, onStage, onTxHash, covered),
     (txHash) => txHash,
+  )
+}
+
+/** A refund an earlier signature covers: its authwit nonce and the intents that signature holds. */
+export interface CoveredRefund {
+  authwitNonce: Fr
+  preauthorized: PreauthorizedIntents
+}
+
+/** The intent `recoverSponsoredLink` has the link's creator sign, through `fpc` under `authwitNonce`. */
+export async function recoverLinkIntent(
+  input: SponsoredPaylinkDeps,
+  fragment: string,
+  fpc: AztecAddress,
+  authwitNonce: Fr,
+): Promise<Fr> {
+  return service(await readyPaylinkDeps(input)).sponsoredRefundIntent(
+    decodePaylinkInline(fragment),
+    { fpcAddress: fpc },
+    authwitNonce,
   )
 }
 
@@ -1786,6 +1808,7 @@ async function recoverSponsoredLinkFlow(
   params: PaylinkParams,
   onStage?: (stage: CreateStage) => void,
   onTxHash?: TxHashCallback,
+  covered?: CoveredRefund,
 ): Promise<string> {
   onStage?.("building")
   const flavor: LinkFlavor =
@@ -1829,6 +1852,7 @@ async function recoverSponsoredLinkFlow(
   try {
     txHash = await svc.refundSponsoredPaylink(params, sponsor, {
       operationId,
+      ...covered,
       // The creator row learns of the refund before submit too: after a reload the claim
       // reconciler would otherwise read the spent note as a recipient's claim.
       onTxHash: async (hash, tx) => {

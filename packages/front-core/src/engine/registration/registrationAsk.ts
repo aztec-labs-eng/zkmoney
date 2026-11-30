@@ -4,9 +4,11 @@
  * Hermes call the same quote rules, so they stay there until they move to `@obsidion/core`.
  */
 import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { WalletIdentity } from "../account/identity"
 import type { SipaDeposit, SipaDeposits } from "../deposits/sipaDeposits"
 import type { QueryEntry } from "../runtime/query"
 import type { Session } from "../session/session"
+import type { RecordSet } from "../store/persistentStore"
 import { liveStore } from "../store/liveStore"
 import { derived, type ReadonlyStore } from "../store/store"
 import {
@@ -16,8 +18,8 @@ import {
   type RegistrationTerms,
 } from "./registrationRecord"
 import {
-  isTagPresentationPending,
-  loadedRegistrations,
+  loadedRecordsOf,
+  tagPresentationPendingOf,
   registrationAddressPublished,
 } from "./registrationReads"
 import { currentRegistration } from "./registrations"
@@ -30,10 +32,17 @@ import { claimRecord, quoteExpired } from "./registrationTerms"
 export function openRegistrationRecord(
   own: Pick<Session, "registrations" | "identity">,
 ): PendingRegistrationRecord | null {
-  const identity = own.identity.get().value
-  if (!identity || own.registrations.view.get().failed) return null
-  const record = currentRegistration(loadedRegistrations(own.registrations))
-  if (!isTagPresentationPending(own.registrations, identity) || !record) return null
+  return openRegistrationRecordOf(own.registrations.view.get(), own.identity.get().value)
+}
+
+/** `openRegistrationRecord` over the records and the identity the **Session** holds. */
+export function openRegistrationRecordOf(
+  registrations: RecordSet<PendingRegistrationRecord>,
+  identity: WalletIdentity | null,
+): PendingRegistrationRecord | null {
+  if (!identity || registrations.failed) return null
+  const record = currentRegistration(loadedRecordsOf(registrations))
+  if (!tagPresentationPendingOf(registrations, identity) || !record) return null
   if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
   return record
 }

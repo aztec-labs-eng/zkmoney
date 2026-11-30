@@ -36,6 +36,19 @@ describe("createClock", () => {
     off()
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it("stops when its last reader leaves on the tick it is told of", () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const clock = createClock(1_000, () => Date.now())
+    const seen: number[] = []
+    const off = clock.subscribe(() => {
+      seen.push(clock.get())
+      off()
+    })
+    vi.advanceTimersByTime(1_000)
+    expect(seen).toEqual([2_000])
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })
 
 describe("legacyRecords", () => {
