@@ -64,7 +64,13 @@ export interface KeyStatusRowProps {
 }
 
 /** One passkey on the account: key icon, name and where it lives, then a tick or a warning. */
-export function KeyStatusRow({ name, detail, status, icon = "passkey", action }: KeyStatusRowProps) {
+export function KeyStatusRow({
+  name,
+  detail,
+  status,
+  icon = "passkey",
+  action,
+}: KeyStatusRowProps) {
   return (
     <div className="zkm-key-status-row">
       {status === "empty" && action ? (
