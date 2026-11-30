@@ -5,6 +5,7 @@
 import type { Address, Hex, PublicClient } from "viem"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
 import { observeSipas } from "../../../oxide/sipaObservation"
+import { WalletError } from "../../../engine/errors"
 
 /** The minimum secret-bearing identity needed to find refundable value on L1. */
 export interface RefundableSipaSource {
@@ -82,20 +83,19 @@ export async function scanRefundableDeposits(
     })),
   })
   if (strays.length)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "scan.incomplete",
       `${strays.length} portal deposit(s) to this account came from SIPAs it did not derive`,
     )
   const deposits: RefundableDeposit[] = []
   const inTransit: InTransitSipaDeposit[] = []
   for (const source of sources) {
     const seen = observed.get(source.sipaAddress.toLowerCase())
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!seen) throw new Error(`${source.sipaAddress} was not observed`)
+    if (!seen) throw new WalletError("scan.incomplete", `${source.sipaAddress} was not observed`)
     if (!source.direct) {
       const balance = seen.balances?.get(target.token.toLowerCase())
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (balance === undefined) throw new Error(`${source.sipaAddress}'s balance was not read`)
+      if (balance === undefined)
+        throw new WalletError("scan.incomplete", `${source.sipaAddress}'s balance was not read`)
       if (balance > 0n) inTransit.push({ source, balance })
     }
     for (const sweep of seen.sweeps)

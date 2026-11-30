@@ -77,8 +77,8 @@ async function buildResolver(
 }
 
 /**
- * Resolve a bare tag to its Registry record, scoped to the live rollup. Throws `TagValidationError`
- * on invalid input and rethrows RPC/transport failures; a confirmed unregistered name is `notFound`,
+ * Resolve a bare tag to its Registry record, scoped to the live rollup. Throws `name.invalid` on
+ * invalid input and rethrows RPC/transport failures; a confirmed unregistered name is `notFound`,
  * a record on another rollup is `staleRollup` unless `retiredRollupVersions` lists it.
  */
 export async function resolveTagViaRegistry(

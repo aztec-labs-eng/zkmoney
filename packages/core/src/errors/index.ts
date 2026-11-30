@@ -21,6 +21,12 @@ export type ErrorCode =
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
   | "account.locked"
+  /** The account changed while a job ran, so the job stopped before it wrote. */
+  | "account.changed"
+  /** A security-key recovery returned no key to open the wallet with. */
+  | "account.noRecoveryCandidate"
+  /** A recovery has no stored address to verify its key against: its record has not synced. */
+  | "account.recoveryUnsynced"
   /** The page runs an account the tag's record has moved past; a reload opens the current one. */
   | "account.outdated"
   | "account.noPasskeyCredential"
@@ -68,6 +74,8 @@ export type ErrorCode =
   | "request.undelivered"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
+  /** A positive amount that rounds to zero at its token's decimals. */
+  | "amount.belowUnit"
   | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
@@ -78,6 +86,10 @@ export type ErrorCode =
   /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
   | "passkey.cryptoUnavailable"
   | "deposit.registrationMoved"
+  /** A migration found no name claim of the account's to carry over. */
+  | "migration.nameClaimMissing"
+  /** The identity spent its first sponsored transaction, and a metadata change does not renew it. */
+  | "migration.allowanceSpent"
   | "migration.noResolverRegistry"
   /** A direct migration batch's commitment does not derive from its coordinates. */
   | "migration.batchMismatch"
@@ -97,6 +109,8 @@ export type ErrorCode =
   | "bridge.statusMalformed"
   /** A token's USD price could not be read, or its feed is stale. */
   | "price.unavailable"
+  /** The screening service gave no attestation; `detail` holds its HTTP status. */
+  | "screening.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
   | "withdraw.escrowRan"
@@ -106,6 +120,10 @@ export type ErrorCode =
   | "withdraw.gasShareToContract"
   /** A swapped payout has no fee quote, so nothing prices its swap. */
   | "withdraw.swapFeeUnavailable"
+  /** An earlier withdrawal spends the same notes and is pending again; `data.txHash` names it. */
+  | "withdraw.earlierPending"
+  /** A pending transaction spends the same notes; `data.txHash` names it. */
+  | "withdraw.notesHeld"
   /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
   | "withdraw.detailsUnstored"
   /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
@@ -204,6 +222,8 @@ export type ErrorCode =
   | "paylink.claimLoading"
   /** A link's cancel or reclaim was tapped before the wallet loaded. */
   | "paylink.recoverLoading"
+  /** Chain time has left the window a link's action needs, such as a cancel past its grace. */
+  | "paylink.windowClosed"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
@@ -273,6 +293,8 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** The node disagrees with L1 on `data.field`; `data.expected` is L1's, `data.got` the node's. */
+  | "node.identityMismatch"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   | "timeout"
