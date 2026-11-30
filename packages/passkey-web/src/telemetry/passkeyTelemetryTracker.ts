@@ -4,7 +4,7 @@
  * the user was doing and how it ended. Nothing here throws into, waits on, or changes a ceremony.
  */
 
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,
@@ -246,12 +246,9 @@ const UNKNOWN_ENVIRONMENT: PasskeyTelemetryEnvironment = {
 const listed = <T extends string>(values: readonly T[], value: unknown): value is T =>
   (values as readonly unknown[]).includes(value)
 
+/** Tracker work never reaches a ceremony: a throw is logged and yields nothing. */
 function quiet<T>(action: () => T): T | undefined {
-  try {
-    return action()
-  } catch {
-    return undefined
-  }
+  return bestEffortSync(action, undefined)
 }
 
 const defaultNow = () => (typeof performance === "undefined" ? Date.now() : performance.now())

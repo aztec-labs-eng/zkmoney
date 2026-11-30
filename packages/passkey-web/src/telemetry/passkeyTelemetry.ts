@@ -5,6 +5,7 @@
  * `other` provider by its AAGUID.
  */
 
+import { bestEffortSync } from "@obsidion/core/errors"
 import {
   type PasskeyAnswerEvidence,
   type PasskeyRequestSignal,
@@ -233,12 +234,9 @@ function nameOf(error: unknown): string | undefined {
   }
 }
 
+/** A front's test that throws is logged, and counts as no match. */
 function passes(predicate: PasskeyErrorPredicate, error: unknown): boolean {
-  try {
-    return predicate.test(error) === true
-  } catch {
-    return false
-  }
+  return bestEffortSync(() => predicate.test(error) === true, false)
 }
 
 /**
