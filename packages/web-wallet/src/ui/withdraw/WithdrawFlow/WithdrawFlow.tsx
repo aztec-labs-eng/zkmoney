@@ -122,7 +122,8 @@ import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
-import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
+import { useSwapSimulation } from "../withdrawQuote"
+import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { mainTransferAsset, receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
 import {
@@ -583,7 +584,7 @@ export function WithdrawFlow({
         <Warning
           title={
             v.direct || networkHasSwapStack(config.network)
-              ? FEE_UNAVAILABLE_COPY
+              ? quoteCopy.feeUnavailable
               : copy.amount.noSwapStack
           }
         />
