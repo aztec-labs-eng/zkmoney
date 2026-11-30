@@ -1,7 +1,17 @@
-/** The contact search's Selectors: what the panel knows of a tag, and the failure the field shows. */
+/** The contacts Selectors: what the search panel knows of a tag, the failure its field shows, and whether a contact has upgraded. */
 import { describe, expect, it } from "vitest"
-import type { Lookup, NameProbe, RegistryTagResolution } from "@obsidion/front-core/headless"
-import { contactSaveError, inlineResolution, reservedAnswer } from "../../src/contacts/contactsView"
+import type {
+  Lookup,
+  NameProbe,
+  QueryState,
+  RegistryTagResolution,
+} from "@obsidion/front-core/headless"
+import {
+  contactSaveError,
+  inlineResolution,
+  reservedAnswer,
+  selectRecipientUpgraded,
+} from "../../src/contacts/contactsView"
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
@@ -92,5 +102,28 @@ describe("contactSaveError", () => {
     ["a dismiss since", { generation: 2, saving: false, failure: failed }, "alice", false],
   ] as const)("shows a failure for %s: %s", (_, s, query, shown) => {
     expect(contactSaveError(s, query) !== "").toBe(shown)
+  })
+})
+
+describe("selectRecipientUpgraded", () => {
+  const ready = (
+    value: RegistryTagResolution,
+    held: object = {},
+  ): QueryState<RegistryTagResolution> => ({
+    status: "ready",
+    refreshing: false,
+    value,
+    ...held,
+  })
+  it.each([
+    ["a read on its way", { status: "pending", refreshing: true }, undefined],
+    ["an answer read again", ready({ status: "staleRollup" }, { refreshing: true }), undefined],
+    ["a retired rollup", ready({ status: "staleRollup" }), false],
+    ["an upgraded tag", ready(resolved), true],
+    ["no one", ready({ status: "notFound" }), true],
+    ["a failed read", { status: "failed", refreshing: false, error: new Error("down") }, true],
+    ["a failed read again", ready({ status: "staleRollup" }, { error: new Error("down") }), true],
+  ] as const)("answers %s with %s", (_, read, expected) => {
+    expect(selectRecipientUpgraded(read as QueryState<RegistryTagResolution>)).toBe(expected)
   })
 })
