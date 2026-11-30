@@ -233,7 +233,7 @@ export function RegistrationDepositDetailModal({
               {truncateMiddle(record.sipaAddress, 12)}
             </span>
           ) : (
-            <CopyableValue text={record.sipaAddress} />
+            <CopyableValue clock={session.page} text={record.sipaAddress} />
           )
         }
       />

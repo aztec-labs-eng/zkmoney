@@ -80,7 +80,7 @@ export function ManualExitSheet({
   const { page } = useSession()
   const { config, pace, demo } = page
   const { l1TxUrl } = l1Links({ config, demo })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(page)
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const ready = bridgeMode || (!!l1.account && !l1.wrongChain)

@@ -85,7 +85,12 @@ export function ReceiveScreen() {
     copied,
     copy: copyLink,
     share,
-  } = useLinkSharing(shortLink.url, copy.shareTitle, requestShareText(code?.amount ?? 0))
+  } = useLinkSharing(
+    session.page,
+    shortLink.url,
+    copy.shareTitle,
+    requestShareText(code?.amount ?? 0),
+  )
   const [full, setFull] = useState(false)
   useWakeLock(!!code && !payment)
 

@@ -532,6 +532,7 @@ function DepositScreenBody({
       action={
         checkAgain && (
           <CheckAgainPill
+            clock={session.page}
             checking={capacityEligibility.kind === "checking"}
             onClick={capacity.retry}
             testId="funding-capacity-retry"
