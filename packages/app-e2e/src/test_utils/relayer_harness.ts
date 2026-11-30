@@ -27,7 +27,7 @@ import type { Hex } from 'viem';
 import { expect } from 'vitest';
 
 import type { Portal } from './portal/portal.js';
-import type { RollupSetup } from './rollup/rollup_setup.js';
+import type { AppRollupRoot } from './rollup/rollup_setup.js';
 
 /** What the relayer decided about an operation it evaluated: executed it, or deferred it below its profit floor. */
 export type RelayerDecision = 'executed' | 'unprofitable';
@@ -53,7 +53,7 @@ export interface RelayerHarnessDeployment {
 }
 
 export interface RelayerHarnessStartArgs {
-  rollupSetup: RollupSetup;
+  rollupSetup: AppRollupRoot;
   tempDirPrefix: string;
   relayerPrivateKey: Hex;
   /** The deployment that the relayer is pinned to. `store` reads its state. */
@@ -335,7 +335,7 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
  */
 export function relayerDeploymentAt(
   portal: string,
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   overrides: Partial<RelayerHarnessDeployment> & Pick<RelayerHarnessDeployment, 'token'>,
 ): RelayerHarnessDeployment {
   const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
@@ -356,7 +356,7 @@ export function relayerDeploymentAt(
  */
 export function relayerDeploymentFor(
   portal: Portal,
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   overrides: Partial<RelayerHarnessDeployment> = {},
 ): RelayerHarnessDeployment {
   return relayerDeploymentAt(portal.portal.address.toString(), rollupSetup, {
