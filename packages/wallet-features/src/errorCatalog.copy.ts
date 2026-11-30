@@ -5,6 +5,10 @@ export default {
     "This device already has a wallet. Recovering a different security key here would replace it — " +
     "confirm 'replace this device's wallet' to proceed.",
   "account.locked": "the wallet is locked",
+  "account.recoveryUnsynced":
+    "Cannot verify the recovered wallet: no stored account address (the recovery " +
+    "record has not synced to this device yet). Retry once iCloud sync completes, " +
+    "or recover on the original device.",
   "account.outdated":
     "This page is running an outdated account for your wallet. Refresh the page to continue.",
   "account.noPasskeyCredential":
@@ -181,6 +185,10 @@ export default {
   "paylink.claimLoading": "The wallet is still loading — try again in a moment",
   "paylink.recoverLoading": "The wallet is still loading. Try again in a moment.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
+  "withdraw.earlierPending":
+    "An earlier withdrawal of these funds is still pending. It is back in your activity.",
+  "withdraw.notesHeld":
+    "These funds are held by a transaction that is still pending. Try again once it finishes.",
   // Proposed copy for the bridge refusals, pending review.
   "bridge.belowFee": "This amount is too small to cover the bridge fee.",
   "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",

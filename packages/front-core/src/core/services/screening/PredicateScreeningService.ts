@@ -1,4 +1,5 @@
 import type { Query, QueryFactory } from "../../../engine/runtime/query"
+import { WalletError } from "../../../engine/errors"
 import { PREDICATE_CHAINS } from "./predicateChains"
 
 const PREDICATE_BASE_URL = "https://api.predicate.io"
@@ -77,8 +78,10 @@ export class PredicateScreeningService implements AddressScreener {
       signal: AbortSignal.timeout(this.timeoutMs),
     })
     if (!response.ok) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(`Predicate attestation returned ${response.status}`)
+      throw new WalletError(
+        "screening.unavailable",
+        `Predicate attestation returned ${response.status}`,
+      )
     }
     const body = (await response.json()) as PredicateAttestationResponse
     return body.is_compliant ? { compliant: true } : { compliant: false, reason: body.reason }

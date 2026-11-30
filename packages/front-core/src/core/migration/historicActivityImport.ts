@@ -30,6 +30,7 @@ import {
 } from "../../storageMigrations/savingsMoves"
 import { scannedNetworks } from "../services/transactions/TransferEventScanner"
 import { logger } from "../../utils/logger"
+import { WalletError } from "../../engine/errors"
 
 export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v2"
 
@@ -112,8 +113,7 @@ export async function importHistoricActivity(
   const snapshots = await deps.readOtherDatabases(snapshotOf)
   const assertOwner = () => {
     if (deps.ownsStorage && !deps.ownsStorage()) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("the account changed during the import")
+      throw new WalletError("account.changed", "the account changed during the import")
     }
   }
   const writes = async (): Promise<HistoricActivityImported> => {
