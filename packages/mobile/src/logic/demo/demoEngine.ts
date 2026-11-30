@@ -269,7 +269,10 @@ export function createDemoEngineClient(
       )
       return { txHash, url: demoLink("paylink", id) }
     },
-    createRequestLink: async () => ({ url: demoLink("request", ++made) }),
+    createRequestLink: async () => {
+      const id = ++made
+      return { url: demoLink("request", id), id: `demo-request-${id}` }
+    },
     // The demo keeps nothing past the app's life, so a restart drops no queued payment.
     queueAction: async () => null,
     async addContact({ tag, address }) {
