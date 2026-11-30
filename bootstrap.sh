@@ -253,7 +253,7 @@ function build_oxide_build {
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
   # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs, which the E2E
-  # world's deploy runs again, compares the two, and would emit every dest once more under the tests that read it.
+  # world's deploy runs again, compares the two, and would compile every dest once more beside the tests.
   find $(oxide_dests) -type f -exec touch {} +
 }
 
