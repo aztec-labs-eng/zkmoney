@@ -75,7 +75,7 @@ const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
-const NOBODY: EngineContacts = { all: [], wallets: [], recent: [], complete: true }
+const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
 const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({ list })
 
@@ -112,7 +112,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     addContact: () => Promise.resolve("added"),
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
-    renameWallet: () => Promise.resolve(null),
+    renameL1Wallet: () => Promise.resolve(null),
   },
   deposits: {
     tokens: () => Promise.resolve([]),
