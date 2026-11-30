@@ -11,8 +11,6 @@ export const copy = {
     aliasIsAddress: "Use a name, not an address.",
     aliasTaken: "Another contact already has this name.",
   },
-  /** The app can only send to a contact, so the web's "Send or request funds" names the one. */
-  empty: { title: "No transactions yet", body: "Send funds" },
   renameForm: {
     name: "Name",
     placeholder: "Contact name",

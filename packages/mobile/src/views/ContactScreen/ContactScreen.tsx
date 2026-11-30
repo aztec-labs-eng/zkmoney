@@ -1,12 +1,10 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { Fragment, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
   Announced,
   Button,
-  ChatBubble,
   ChatHeader,
-  EmptyState,
   Field,
   NoticeRow,
   space,
@@ -16,6 +14,7 @@ import { chatOf, givenName, headWords, personOf, type Person } from "../../logic
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import { ChatList } from "../ChatList/ChatList"
 import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -145,32 +144,7 @@ export function ContactScreen({
           )}
         </View>
       )}
-      {chat.length === 0 ? (
-        <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
-      ) : (
-        <View style={styles.chat}>
-          {chat.map((line, i) => (
-            <Fragment key={line.item.id}>
-              {chat[i - 1]?.day !== line.day && (
-                <Text variant="captionMed" tone="secondary" align="center">
-                  {line.day}
-                </Text>
-              )}
-              <ChatBubble
-                side={line.side}
-                state={line.state}
-                label={line.label}
-                amount={line.amount}
-                memo={line.memo}
-                time={line.time}
-                avatar={line.side === "right" ? me : avatar}
-                accessibilityLabel={contactsCopy.chat.open}
-                onPress={() => onOpen(line.item)}
-              />
-            </Fragment>
-          ))}
-        </View>
-      )}
+      <ChatList chat={chat} me={me} them={avatar} onOpen={onOpen} />
       {draft === undefined ? (
         <>
           {problem && <ProblemLine problem={problem} reports={engine.reports} />}
@@ -229,7 +203,6 @@ function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports 
 }
 
 const styles = StyleSheet.create({
-  chat: { flexGrow: 1, gap: space[24] },
   form: { gap: space[12] },
   problem: { gap: space[4] },
   buttons: { flexDirection: "row", gap: space[12] },
