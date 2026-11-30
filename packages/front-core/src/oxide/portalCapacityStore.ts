@@ -9,6 +9,7 @@ import {
   type PortalCapacitySnapshot,
   type PortalCapacityUnsupportedReason,
 } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 import type { QueryFactory } from "../engine/runtime/query"
 import { memoryStore } from "../engine/store/store"
 
@@ -40,13 +41,17 @@ export function portalCapacityKey(source: {
       ? Number(source.chainId)
       : source.chainId
   if (typeof chainId !== "number" || !Number.isSafeInteger(chainId) || chainId <= 0) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`portal capacity key: invalid chainId ${JSON.stringify(source.chainId)}`)
+    throw new WalletError(
+      "config.invalid",
+      `portal capacity key: invalid chainId ${JSON.stringify(source.chainId)}`,
+    )
   }
   for (const field of ["portal", "token"] as const) {
     if (typeof source[field] !== "string" || !L1_ADDRESS.test(source[field])) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(`portal capacity key: invalid ${field} ${JSON.stringify(source[field])}`)
+      throw new WalletError(
+        "config.invalid",
+        `portal capacity key: invalid ${field} ${JSON.stringify(source[field])}`,
+      )
     }
   }
   return {
@@ -99,13 +104,14 @@ function checkedPolicy(policy: PortalCapacityPolicy): PortalCapacityPolicy {
   ] as const) {
     const value = policy[field]
     if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMER_MS) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(`portal capacity policy: invalid ${field} ${value}`)
+      throw new WalletError("config.invalid", `portal capacity policy: invalid ${field} ${value}`)
     }
   }
   if (Number.isNaN(policy.maxHeadAgeMs) || policy.maxHeadAgeMs < 0) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`portal capacity policy: invalid maxHeadAgeMs ${policy.maxHeadAgeMs}`)
+    throw new WalletError(
+      "config.invalid",
+      `portal capacity policy: invalid maxHeadAgeMs ${policy.maxHeadAgeMs}`,
+    )
   }
   return policy
 }
@@ -143,16 +149,8 @@ export type PortalCapacityReference = () => Promise<{
 export type PortalCapacityReferenceFailure = "failed" | "unsynced" | "invalid" | "chain-mismatch"
 
 /** A configured reference could not bound the read; the read is not current. */
-export class PortalCapacityReferenceError extends Error {
-  constructor(
-    readonly reason: PortalCapacityReferenceFailure,
-    message: string,
-    options?: { cause?: unknown },
-  ) {
-    super(message, options)
-    this.name = "PortalCapacityReferenceError"
-  }
-}
+const unbounded = (reason: PortalCapacityReferenceFailure, detail: string, cause?: unknown) =>
+  new WalletError("deposit.capacityUnbounded", detail, { cause, data: { reason } })
 
 interface ReferenceTime {
   chainId: number
@@ -163,8 +161,7 @@ interface ReferenceTime {
 const MAX_REFERENCE_SECONDS = BigInt(Math.floor(Number.MAX_SAFE_INTEGER / 1000))
 
 function checkedReference(raw: unknown): ReferenceTime {
-  const invalid = (detail: string) =>
-    new PortalCapacityReferenceError("invalid", `reference L1 time: ${detail}`)
+  const invalid = (detail: string) => unbounded("invalid", `reference L1 time: ${detail}`)
   if (typeof raw !== "object" || raw === null) throw invalid("not an object")
   const { l1ChainId, l1Timestamp } = raw as Record<string, unknown>
   const chainId =
@@ -175,10 +172,7 @@ function checkedReference(raw: unknown): ReferenceTime {
     throw invalid(`invalid l1ChainId ${String(l1ChainId)}`)
   }
   if (l1Timestamp === undefined || l1Timestamp === null) {
-    throw new PortalCapacityReferenceError(
-      "unsynced",
-      "reference L1 time: the follower has not synced L1 yet",
-    )
+    throw unbounded("unsynced", "reference L1 time: the follower has not synced L1 yet")
   }
   const seconds =
     typeof l1Timestamp === "bigint"
@@ -211,12 +205,12 @@ function referenceSource(
       const time = new Promise<unknown>((resolve) => resolve(fetch())).then(
         checkedReference,
         (error) => {
-          throw new PortalCapacityReferenceError(
+          throw unbounded(
             "failed",
             `reference L1 time could not be read: ${
               error instanceof Error ? error.message : String(error)
             }`,
-            { cause: error },
+            error,
           )
         },
       )
@@ -235,13 +229,6 @@ const defaultMonotonic = (): (() => number) =>
   typeof performance !== "undefined" && typeof performance.now === "function"
     ? () => performance.now()
     : Date.now
-
-export class PortalCapacityReadTimeoutError extends Error {
-  constructor(readonly timeoutMs: number) {
-    super(`capacity read did not finish within ${timeoutMs} ms`)
-    this.name = "PortalCapacityReadTimeoutError"
-  }
-}
 
 interface Observation {
   snapshot: PortalCapacitySnapshot
@@ -457,7 +444,7 @@ function storeFor(
     if (!source || policy.maxHeadAgeMs === Infinity) return undefined
     return source.get(force).then((time) => {
       if (time.chainId !== key.chainId) {
-        throw new PortalCapacityReferenceError(
+        throw unbounded(
           "chain-mismatch",
           `reference L1 time is for chain ${time.chainId}, not ${key.chainId}`,
         )
@@ -492,7 +479,13 @@ function storeFor(
       observed,
       new Promise<never>((_, reject) => {
         deadline = setTimeout(
-          () => reject(new PortalCapacityReadTimeoutError(policy.readTimeoutMs)),
+          () =>
+            reject(
+              new WalletError(
+                "timeout",
+                `capacity read did not finish within ${policy.readTimeoutMs} ms`,
+              ),
+            ),
           policy.readTimeoutMs,
         )
       }),

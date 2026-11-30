@@ -24,6 +24,24 @@ export type ErrorCode =
   /** The page runs an account the tag's record has moved past; a reload opens the current one. */
   | "account.outdated"
   | "account.noPasskeyCredential"
+  /** The account has no passkey installed yet, so nothing signs with one. */
+  | "account.passkeyUnset"
+  /** The account's installed passkey is not unlocked in this session. */
+  | "account.passkeyLocked"
+  /** The passkey's signature over a user operation does not verify against its installed key. */
+  | "account.assertionUnverified"
+  /** Only the account's first passkey signs this change, and the session's is another. */
+  | "account.firstPasskeyRequired"
+  /** account-service refused a request: `data` has `status`, `error`, `reason`, `retryAfterSec`. */
+  | "accountService.refused"
+  /** account-service answered with a body the wallet cannot read; `detail` names the route. */
+  | "accountService.malformed"
+  /** The key owns more than one registered account; `detail` names them. */
+  | "identity.ambiguous"
+  /** This device cannot tell which account the key owns; `detail` says why. */
+  | "identity.unavailable"
+  /** The key holds a registered account this device cannot confirm; `detail` names it. */
+  | "identity.unverified"
   | "wallet.notReady"
   | "wallet.missing"
   | "onboarding.signupUnsaved"
@@ -55,8 +73,14 @@ export type ErrorCode =
   | "messaging.failed"
   | "messaging.starting"
   | "passkey.unasked"
+  /** A passkey's answer lacks a field the account's verifier needs, or has the wrong size. */
+  | "passkey.responseMalformed"
+  /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
+  | "passkey.cryptoUnavailable"
   | "deposit.registrationMoved"
   | "migration.noResolverRegistry"
+  /** A direct migration batch's commitment does not derive from its coordinates. */
+  | "migration.batchMismatch"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
@@ -86,6 +110,8 @@ export type ErrorCode =
   | "withdraw.detailsUnstored"
   /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
   | "withdraw.escrowUnstored"
+  /** This wallet's account does not open an escrow's recovery commitment; `data.owner` names it. */
+  | "escrow.recoveryAccountMismatch"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -98,6 +124,8 @@ export type ErrorCode =
   | "deposit.feeChanged"
   /** A new capacity read cannot take the deposit; nothing was sent. `detail` is the eligibility's kind. */
   | "deposit.capacityChanged"
+  /** No reference L1 time bounds a capacity read; `data.reason` says why. */
+  | "deposit.capacityUnbounded"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"
@@ -114,6 +142,10 @@ export type ErrorCode =
   | "recovery.notErc20"
   | "recovery.noDepositAnyVersion"
   | "recovery.previousVersionUnreadable"
+  /** The recovery signs with a passkey the recovery account has not installed. */
+  | "recovery.passkeyNotInstalled"
+  /** A deposit address with no code whose deployment cannot be rebuilt, so nothing recovers it. */
+  | "recovery.deployUnknown"
   | "sweep.detailsPending"
   | "sweep.addressMismatch"
   | "sweep.reverted"
@@ -163,6 +195,8 @@ export type ErrorCode =
   | "refund.notRecovered"
   | "refund.incomplete"
   | "refund.receiptUnread"
+  /** A Savings deposit's event lacks a field its refund needs. */
+  | "refund.inputsIncomplete"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
@@ -192,6 +226,8 @@ export type ErrorCode =
    */
   | "backupPasskey.moveIntentUnbuilt"
   | "config.invalid"
+  /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
+  | "config.unread"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"
   /** A holding feature binds a bridge its deployment does not list. */
@@ -239,7 +275,7 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
-  /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read or write. */
+  /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   | "timeout"
   | "aborted"

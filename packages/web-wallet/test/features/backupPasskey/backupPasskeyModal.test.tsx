@@ -105,7 +105,7 @@ import {
   loadRecords,
   memoryBackend,
   memoryStore,
-  RootPasskeyRequiredError,
+  WalletError,
   type AllowanceSnapshot,
   type BackupAddRelease,
   type BackupRotations,
@@ -991,7 +991,7 @@ describe("the Passkeys sheet's sign-out", () => {
   it("opens the logout prompt from B4 when only the first passkey can approve, and backs out", async () => {
     await rotations.put(createdRecord())
     const flow = makeFlowDeps({ store: rotations }).deps
-    vi.mocked(flow.prepare).mockRejectedValueOnce(new RootPasskeyRequiredError())
+    vi.mocked(flow.prepare).mockRejectedValueOnce(new WalletError("account.firstPasskeyRequired"))
     h.flowDeps = flow
     await mount(
       <MemoryRouter>

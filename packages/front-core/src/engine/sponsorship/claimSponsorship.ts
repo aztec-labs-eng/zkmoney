@@ -15,7 +15,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import {
-  UnverifiedOxideIdentityError,
   requireVerifiedIdentity,
   resolveOxideIdentity,
   type IdentityGeneration,
@@ -396,8 +395,8 @@ async function verifiedIdentityFor(
   try {
     return requireVerifiedIdentity(outcome)
   } catch (err) {
-    if (err instanceof UnverifiedOxideIdentityError)
-      throw new WalletError("account.outdated", err.message, { cause: err })
+    if (err instanceof WalletError && err.code === "identity.unverified")
+      throw new WalletError("account.outdated", err.detail, { cause: err })
     throw err
   }
 }

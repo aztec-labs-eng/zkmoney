@@ -20,7 +20,7 @@ import {
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
-import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
 import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
@@ -263,6 +263,29 @@ describe("startOxideRegistrationSession", () => {
     expect((await at(SIPA))?.backup).toEqual(BACKUP)
   })
 
+  it.each([
+    [
+      "keeps the saved backup when a re-entry comes without one",
+      BACKUP,
+      undefined,
+      [R1KEY, BACKUP.pubkey],
+    ],
+    [
+      "installs no backup the saved record lacks when a re-entry brings one",
+      undefined,
+      BACKUP,
+      [R1KEY],
+    ],
+  ])("%s", async (_, first, again, installed) => {
+    const { deps, at } = sessionDeps(first ? { backup: first } : {})
+    await startOxideRegistrationSession(deps)
+    Object.assign(deps, { backup: again })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
+    expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
   it("installs the backup with the envelope a backup opens the wallet with", async () => {
     const { deps } = sessionDeps({ backup: BACKUP })
     const out = await startOxideRegistrationSession(deps)
@@ -293,7 +316,9 @@ describe("startOxideRegistrationSession", () => {
   it("writes no record and reports taken when the claim server refuses a reserved name", async () => {
     const { deps, at, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
+      new WalletError("accountService.refused", "reserved", {
+        data: { status: "409", reason: "name_reserved" },
+      }),
     )
     const out = await startOxideRegistrationSession(deps)
     // The refusals lead different places, so which one it was survives the outcome.
@@ -304,7 +329,9 @@ describe("startOxideRegistrationSession", () => {
   it("distinguishes a blocked name from a reserved one", async () => {
     const { deps, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(403, "blocked", { reason: "name_blocked" }),
+      new WalletError("accountService.refused", "blocked", {
+        data: { status: "403", reason: "name_blocked" },
+      }),
     )
     expect(await startOxideRegistrationSession(deps)).toMatchObject({
       status: "taken",

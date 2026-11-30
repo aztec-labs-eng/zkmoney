@@ -243,7 +243,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
    */
   private close(attempt: Attempt<T>): Promise<boolean> {
     attempt.closing ??= bestEffort(
-      "unknown",
+      "storage.unavailable",
       (attempt.opening ?? Promise.resolve(undefined)).then(async (opened) => {
         await opened?.close()
         return true

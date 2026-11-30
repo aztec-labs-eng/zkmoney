@@ -182,7 +182,7 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
     testHook?.opened()
   } catch (e) {
     if (store.db === db) resetState()
-    await bestEffort("unknown", db.close())
+    await bestEffort("storage.unavailable", db.close())
     throw e
   }
 }
@@ -465,7 +465,7 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
       const ops = keys.map((key): WalletOp => [key, null])
       for (const db of opened) await db.apply(ops)
     } finally {
-      await Promise.all(opened.map((db) => bestEffort("unknown", db.close())))
+      await Promise.all(opened.map((db) => bestEffort("storage.unavailable", db.close())))
     }
   })
 }
@@ -570,7 +570,7 @@ async function visitOtherDatabases<T>(
       if (!isWalletOpenElsewhere(error))
         console.warn(`[wallet-store] could not read wallet_${version}:`, error)
     } finally {
-      if (db) await bestEffort("unknown", db.close())
+      if (db) await bestEffort("storage.unavailable", db.close())
     }
   }
   return results

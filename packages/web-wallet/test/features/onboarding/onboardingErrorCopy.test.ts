@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { AccountServiceError } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { NameTakenError } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { browserHost } from "../../../src/app/browserHost"
@@ -12,10 +12,11 @@ const { claimErrorMessage } = onboardingErrors({
 })
 
 const SERVER_MESSAGE = "a still-live NameClaim binds this device/name to another address"
-const conflict = new AccountServiceError(409, SERVER_MESSAGE, {
-  error: SERVER_MESSAGE,
-  reason: "claim_conflict",
-})
+/** An account-service refusal as the client throws it: the body's `error` is its detail. */
+const refusal = (status: number, body: { error?: string; reason?: string }, detail = body.error) =>
+  new WalletError("accountService.refused", detail, { data: { status: String(status), ...body } })
+
+const conflict = refusal(409, { error: SERVER_MESSAGE, reason: "claim_conflict" })
 
 describe("claimErrorMessage", () => {
   it("a retryable witness failure says the payment is not visible yet, and invites a retry", () => {
@@ -74,9 +75,7 @@ describe("claimErrorMessage", () => {
   })
 
   it("names the tag whose attempts budget is spent instead of inviting a retry", () => {
-    const spent = new AccountServiceError(429, "no attempts left", {
-      reason: "claim_attempts_exhausted",
-    })
+    const spent = refusal(429, { reason: "claim_attempts_exhausted" }, "no attempts left")
 
     expect(claimErrorMessage(spent, { tag: "taga" })).toBe(
       "This device has used up its claim attempts on @taga. Pick a different tag to carry on.",
@@ -85,7 +84,7 @@ describe("claimErrorMessage", () => {
 
   it("keeps the retry lead for every other failure", () => {
     expect(claimErrorMessage(new Error("boom"))).toBe("Couldn't claim your tag. boom. Try again.")
-    const inflight = new AccountServiceError(409, "in flight", { reason: "claim_inflight" })
+    const inflight = refusal(409, { reason: "claim_inflight" }, "in flight")
     expect(claimErrorMessage(inflight, { until: 1 })).toBe(
       "Couldn't claim your tag. in flight. Try again.",
     )
@@ -125,17 +124,11 @@ describe("claimErrorMessage", () => {
   })
 
   it("says what the service's class-pair refusals mean, never the raw code", () => {
-    const unreviewed = claimErrorMessage(
-      new AccountServiceError(400, "ticket_class_unreviewed", { error: "ticket_class_unreviewed" }),
-    )
+    const unreviewed = claimErrorMessage(refusal(400, { error: "ticket_class_unreviewed" }))
     expect(unreviewed).toBe(
       "Couldn't finish signup with this payment. Its link was made with another version of the app.",
     )
-    const unavailable = claimErrorMessage(
-      new AccountServiceError(503, "ticket_classes_unavailable", {
-        error: "ticket_classes_unavailable",
-      }),
-    )
+    const unavailable = claimErrorMessage(refusal(503, { error: "ticket_classes_unavailable" }))
     expect(unavailable).toBe(
       "Couldn't finish signup with this payment right now. Try again in a moment.",
     )

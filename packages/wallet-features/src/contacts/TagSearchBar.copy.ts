@@ -1,0 +1,15 @@
+export default {
+  search: "Search @tag",
+  suffix: ".zk.money",
+  results: "Contact search results",
+  lookingUp: "Looking up…",
+  open: "Open @{tag}",
+  zkMoney: "zk.money",
+  notContact: "Not a contact",
+  notFound: "User not found",
+  notFoundHint: "To find a user type full @tag",
+  reserved: "@{tag} is reserved",
+  reservedHint: "Not active yet, so it can't receive payments",
+  seeAll: "See all contacts",
+  seeAllHint: "Your contacts list",
+} as const

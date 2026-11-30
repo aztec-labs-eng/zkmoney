@@ -55,7 +55,7 @@ import { loadRecords } from "../engine/store/persistentStore"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
 import {
-  AccountServiceError,
+  accountServiceRefusal,
   isClaimAttemptsExhausted,
   isNameBlocked,
   isNameReserved,
@@ -251,9 +251,8 @@ const ZERO_HASH_RE = /^0x0+$/
 
 /** Back off for at least the server's Retry-After (429/503) but never below our own floor. */
 function retryDelayMs(err: unknown, floorMs: number): number {
-  return err instanceof AccountServiceError && err.retryAfterSec !== undefined
-    ? Math.max(floorMs, err.retryAfterSec * 1000)
-    : floorMs
+  const asked = accountServiceRefusal(err)?.retryAfterSec
+  return asked === undefined ? floorMs : Math.max(floorMs, Number(asked) * 1000)
 }
 
 // Detection cadences. Confirmation (registry read) opens the in-app gate, so ticks run seconds
@@ -651,8 +650,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // Durable checkpoint BEFORE the consent: a crash in the signing leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record at the same address is a re-entry: it keeps its
   // deposit bookmarks and takes the renewed terms. The account's other open records close as
-  // replaced, and stay recoverable.
-  await registrations.start({
+  // replaced, and stay recoverable. The install signs the record's backup, as the rebuild and the
+  // sweep do, so a re-entry that brings another backup cannot sign keys the record doesn't hold.
+  const started = await registrations.start({
     type: "started",
     record: {
       account: oxideAccount,
@@ -692,7 +692,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     deps.r1Key,
     deps.credentialId,
     derivation.sipaArgs.implementation,
-    deps.backup,
+    started.backup,
   )
   const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
 
