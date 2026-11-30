@@ -144,11 +144,12 @@ through the **Old network node URL** endpoint. If zk.money's old network node st
 can serve the old network from your own computer instead.
 
 A copy of the frozen v5 chain is stored permanently and immutably on Arweave, with the software that
-serves it and a guide. Open the guide at
-<https://arweave.ar.io/JQytSdGc_AuFG79DJtA80tJIkLkQHbNJPJW-3apTQfE/README.md>. If that address does
-not load, replace `arweave.ar.io` with another Arweave gateway, such as `ar.anyone.tech`.
+serves it and a guide. Its file list is at
+<https://arweave.ar.io/MVo3KqBjIuJgZYSmvkZU2_atf1PRKoxQ6DOb4R0DnLI/>. If that address does not load,
+replace `arweave.ar.io` with another Arweave gateway, such as `ardrive.net`. Start with the guide,
+`README.md`.
 
-Download every file the guide lists into one folder, check them with `SHA256SUMS`, and run
+Download every file on the list into one folder, check them with `SHA256SUMS`, and run
 `recover.sh`. When it prints a local address, paste that address into **Old network node URL** and
 save. Keep `recover.sh` running until your refund or withdrawal is done.
 
