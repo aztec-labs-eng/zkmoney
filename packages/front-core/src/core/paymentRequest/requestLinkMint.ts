@@ -7,6 +7,7 @@ import { encodePacked, keccak256, type Address } from "viem"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { StoredRequest } from "../../engine/messaging/requests"
 import type { SipaOrigin } from "../../engine/deposits/sipaDeposits"
+import { WalletError } from "../../engine/errors"
 import { encodeRequestInline, type SipaLinkPreimage } from "./requestInlineCodec"
 
 /** The payee's pay page carrying this request: `<wallet origin>/pay/<tag>#<fragment>`. */
@@ -75,13 +76,6 @@ export interface MintedRequestLink {
   note?: string
 }
 
-export class RequestLinkMintError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "RequestLinkMintError"
-  }
-}
-
 /**
  * Rebuild a shareable URL from a persisted outgoing link request. The mint-time tag wins so a
  * later rename cannot change the original request identity; `currentRequesterTag` supports older
@@ -119,7 +113,7 @@ export function buildRequestShareUrl(
   }
 }
 
-/** Throws RequestLinkMintError for an unparseable non-empty amount. */
+/** Throws `invariant` for an unparseable non-empty amount. */
 export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
   let human = 0
   let amountAtomic = "0"
@@ -131,7 +125,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
         amountAtomic = escrow.atomic.toString()
       }
     } catch {
-      throw new RequestLinkMintError(`invalid amount: ${args.amountInput}`)
+      throw new WalletError("invariant", `invalid amount: ${args.amountInput}`)
     }
   }
 

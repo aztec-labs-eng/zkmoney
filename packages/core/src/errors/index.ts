@@ -50,6 +50,8 @@ export type ErrorCode =
   | "request.undelivered"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
+  /** A request link or code that is malformed, tampered, or of an unknown format. */
+  | "request.linkInvalid"
   | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"

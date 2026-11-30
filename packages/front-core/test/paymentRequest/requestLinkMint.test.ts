@@ -4,10 +4,10 @@ import {
   decodeRequestInline,
   mintRequestLink,
   randomCodeRequestId,
-  RequestLinkMintError,
   type MintRequestLinkArgs,
   type PaymentRequest,
 } from "../../src/index.js"
+import type { Failure } from "../../src/engine/errors"
 
 const NOW = 1_800_000_000_000
 const FIELD_ID = `0x${"0a".repeat(32)}`
@@ -109,8 +109,11 @@ describe("mintRequestLink", () => {
     expect(mintRequestLink(args({ amountInput: "1250" })).row.amount).toBe(1250)
   })
 
-  it("throws RequestLinkMintError on an unparseable non-empty amount", () => {
-    expect(() => mintRequestLink(args({ amountInput: "12,3,4" }))).toThrow(RequestLinkMintError)
+  it("throws invariant on an unparseable non-empty amount", () => {
+    const failure: Failure = { code: "invariant", detail: "invalid amount: 12,3,4" }
+    expect(() => mintRequestLink(args({ amountInput: "12,3,4" }))).toThrow(
+      expect.objectContaining(failure),
+    )
   })
 
   it("omits a blank note", () => {

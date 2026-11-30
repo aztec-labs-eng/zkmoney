@@ -48,6 +48,7 @@ export const errorCatalog = {
   "connect.tagMismatch": { words: copy["connect.tagMismatch"] },
   "request.undelivered": { words: copy["request.undelivered"] },
   "request.invalidAmount": { words: copy["request.invalidAmount"] },
+  "request.linkInvalid": {},
   "messaging.anotherTab": { words: copy["messaging.anotherTab"] },
   "messaging.unsupported": { words: copy["messaging.unsupported"] },
   "messaging.failed": { words: copy["messaging.failed"] },
