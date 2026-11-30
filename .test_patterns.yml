@@ -63,14 +63,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2305: the web wallet's auth service tests failed on one CI run (CI3 792791482d9b319d) for a PR that does not
-  # touch platform/auth, and they pass locally. That log can't be read without credentials, so this entry has no
-  # error_regex and retries any failure of this one command. Add one once a failure's log is read; remove this entry
-  # when ZKM-2305 is fixed.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/platform/auth/webAlphaAuthService\.test\.ts$'
-    retry: true
-    channel: *ci_channel
-    owners: [*joe]
   # ZKM-2229: sipaClaim fails 3 times while PXE syncs, leaving the Crediting badge stuck for 300 s with no further L2
   # blocks mined. Remove this entry once the spec passes 20 runs in a row on main with no flake post.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/bridge/(deposit|withdraw)\.spec\.ts'
