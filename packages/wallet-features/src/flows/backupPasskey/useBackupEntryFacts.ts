@@ -65,8 +65,8 @@ const chainRead = (s: QueryState<ChainReads & { token: string }>) =>
     : s.value
 
 /**
- * The entry's facts for the signed-in account: the chain's read once the device has synced,
- * whenever Main's balance changes and on `refresh`; the rest kept current and gated by
+ * The entry's facts for the signed-in account, while `active`: the chain's read once the device has
+ * synced, whenever Main's balance changes and on `refresh`; the rest kept current and gated by
  * `gatedLinks`. `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
  * unreadable until the page reloads. The caller reads what the old versions hold and the upgrade
  * lock's state.

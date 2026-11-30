@@ -167,6 +167,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
       [
+        "backup_intro_answered",
+        "its Continue is the tap that sends the ready check the backup funnels read; back-outs and eta read ad hoc",
+      ],
+      [
         "onboarding_tag_custody",
         "no current build sends it; listed only to match the hourly index",
       ],

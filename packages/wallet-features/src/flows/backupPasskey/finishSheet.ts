@@ -83,7 +83,7 @@ function finishSteps(screen: Finish, line?: StepLine, prompt?: StepLine): Finish
   }
 }
 
-/** B10's line under Moving your money: the balances it moves, then the paylinks taken back. */
+/** B10's line under Backup confirmed: the balances it moves, then the paylinks taken back. */
 export function movingLine({ rows = [] }: Finish["progress"]): StepLine | undefined {
   const auto = copy.automatic
   const names = [
