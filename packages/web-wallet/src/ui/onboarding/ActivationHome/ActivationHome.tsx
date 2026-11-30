@@ -52,6 +52,8 @@ import { collectOnboardingKeys } from "../../../session/account"
 import { fmt } from "../../../lib/fmt"
 import { showReportableError } from "../../../errors/errorModal"
 import { ModalSteps } from "../../parts/Modal"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import { depositSheetFlow } from "./depositSheetFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
 import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
 
@@ -495,6 +497,9 @@ export function ActivationHome() {
   const nowMs = useStore(session.page.wallClock)
   const asked = useStore(session.page.depositSheet)
   const askDeposit = session.page.depositSheet.set
+  useScreenFlow(session.page.depositSheet, (sheet) =>
+    depositSheetFlow(sheet(), () => window.location.pathname),
+  )
   // The page's overlay holds its loader while the re-sign runs.
   const [renewing, setRenewing] = useState(false)
   const depositTokens = useDepositTokensRead(session, "registration")
