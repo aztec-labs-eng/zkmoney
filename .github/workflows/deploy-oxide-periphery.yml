@@ -87,11 +87,9 @@ concurrency:
 env:
   AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
-  BOOTSTRAP_INSTALL_FILTERS: >-
-    @obsidion/l1-deployer...
-    @oxide/oxide-client...
-    @oxide/tee-enclave...
-    @oxide/telemetry...
+  # What `pnpm build:l1-deployer` needs installed: the deployer, and @obsidion/l1-contracts alone for the
+  # libraries its forge project compiles against.
+  DEPLOYER_INSTALL_ARGS: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
   DEPLOYER: packages/tooling/l1-deployer
@@ -231,13 +229,13 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
         with:
-          install: "false"
+          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
           foundry: required
       - name: Build the deployer and the contracts it reads
-        run: pnpm bootstrap build:l1-deployer
+        run: pnpm build:l1-deployer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
@@ -373,22 +371,20 @@ jobs:
             ${{ env.NAMES_DIR }}/plans/*-ref.json
           if-no-files-found: ignore
 
-  # Step 4 of the bring-up, and every later gateway release: the image, the gateway, and the operator's entry on chain.
-  operator:
-    name: Deploy the resolver operator
-    needs: [preflight, root, resolver_foundation]
+  # The resolver image, beside the root and the foundation: it needs neither. The operator job reads it through the
+  # reference that this job publishes.
+  resolver_image:
+    name: Build and publish the resolver image
+    needs: preflight
+    # Oxide's builder runner: the image build runs out of disk on a hosted one.
     runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
     environment: oxide-periphery-${{ inputs.target }}
-    timeout-minutes: 120
+    timeout-minutes: 60
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
     env:
       TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
       NAMES_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/names
-      ACCOUNTS_REFERENCE: ${{ needs.root.outputs.accounts_ref }}
-      NAME_CORE_REFERENCE: ${{ needs.root.outputs.name_core_ref }}
-      FORWARDING_TABLE_REFERENCE: ${{ needs.root.outputs.forwarding_table_ref }}
-      CHANNEL_REFERENCE: ${{ needs.root.outputs.channel_ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -400,7 +396,78 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
         with:
-          install: "false"
+          install-args: --filter '@obsidion/l1-deployer...'
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the deployer CLI
+        run: pnpm --filter @obsidion/l1-deployer build
+      - name: Check the environment's role, region and ref
+        run: |
+          set -euo pipefail
+          target="targets/$DEPLOY_TARGET.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
+          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Load deployment settings
+        run: |
+          cd "$DEPLOYER"
+          node dist/cli.js load_aws_params --github-env NAMES_RELEASE_BUCKET=RELEASE_BUCKET RESOLVER_ECR_REPOSITORY
+      - name: Build, smoke test and publish the resolver image
+        run: |
+          set -euo pipefail
+          cd "$DEPLOYER"
+          node dist/cli.js build_resolver_image "$NAMES_DIR/resolver-image-build.json"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${RESOLVER_ECR_REPOSITORY%%/*}"
+          node dist/cli.js publish_resolver_image "$NAMES_DIR/resolver-image-build.json" "$RESOLVER_ECR_REPOSITORY" \
+            "${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$NAMES_DIR/resolver-image.json"
+          node dist/cli.js publish_operator_image "$NAMES_DIR/resolver-image.json" \
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$NAMES_DIR/image-ref.json"
+      - name: Export the image receipt
+        id: receipt
+        run: bash "$DEPLOYER/bash/shared/write_ref_output.sh" "$NAMES_DIR/image-ref.json" ref
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: oxide-periphery-resolver-image-${{ inputs.target }}-${{ github.run_id }}
+          path: |
+            ${{ env.NAMES_DIR }}/*-ref.json
+            ${{ env.NAMES_DIR }}/resolver-image.json
+          if-no-files-found: ignore
+
+  # Step 4 of the bring-up, and every later gateway release: the gateway on the image that the image job published,
+  # and the operator's entry on chain.
+  operator:
+    name: Deploy the resolver operator
+    needs: [preflight, root, resolver_foundation, resolver_image]
+    runs-on: ubuntu-24.04
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 120
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+      NAMES_DIR: ${{ github.workspace }}/packages/tooling/l1-deployer/out/names
+      ACCOUNTS_REFERENCE: ${{ needs.root.outputs.accounts_ref }}
+      NAME_CORE_REFERENCE: ${{ needs.root.outputs.name_core_ref }}
+      FORWARDING_TABLE_REFERENCE: ${{ needs.root.outputs.forwarding_table_ref }}
+      CHANNEL_REFERENCE: ${{ needs.root.outputs.channel_ref }}
+      IMAGE_REFERENCE: ${{ needs.resolver_image.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
@@ -409,9 +476,8 @@ jobs:
         with:
           terraform_version: "1.10.5"
           terraform_wrapper: false
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the deployer and the contracts it reads
-        run: pnpm bootstrap build:l1-deployer
+        run: pnpm build:l1-deployer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
@@ -440,6 +506,7 @@ jobs:
           write_ref name-core "$NAME_CORE_REFERENCE"
           write_ref forwarding-table "$FORWARDING_TABLE_REFERENCE"
           write_ref channel "$CHANNEL_REFERENCE"
+          write_ref image "$IMAGE_REFERENCE"
           node dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$NAMES_DIR/forwarding-table-ref.json"
       - name: Prepare the operator inputs and read the foundation
         run: |
@@ -449,17 +516,11 @@ jobs:
             "$NAMES_DIR/forwarding-table-ref.json" "$NAMES_DIR/channel-ref.json" \
             "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$NAMES_DIR"
           node dist/cli.js read_resolver_foundation "$NAMES_DIR/resolver-foundation.json"
-      - name: Build, smoke test and publish the resolver image
+      - name: Read the published image
         run: |
-          set -euo pipefail
           cd "$DEPLOYER"
-          node dist/cli.js build_resolver_image "$NAMES_DIR/resolver-image-build.json"
-          repository=$(jq -er '.repository_url.value' "$NAMES_DIR/resolver-foundation.json")
-          aws ecr get-login-password | docker login --username AWS --password-stdin "${repository%%/*}"
-          node dist/cli.js publish_resolver_image "$NAMES_DIR/resolver-image-build.json" \
-            "$repository" "${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$NAMES_DIR/resolver-image.json"
-          node dist/cli.js publish_operator_image "$NAMES_DIR/resolver-image.json" \
-            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$NAMES_DIR/image-ref.json"
+          node dist/cli.js read_operator_image "$NAMES_DIR/image-ref.json" \
+            "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$OPERATOR_ID" "$NAMES_DIR"
       - name: Release the gateway
         run: |
           set -euo pipefail
@@ -533,13 +594,13 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
       - uses: ./.github/actions/setup-pnpm
         with:
-          install: "false"
+          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
           foundry: required
       - name: Build the deployer and the contracts it reads
-        run: pnpm bootstrap build:l1-deployer
+        run: pnpm build:l1-deployer
       - name: Check the environment's role, region and ref
         run: |
           set -euo pipefail
