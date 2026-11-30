@@ -17,7 +17,7 @@ export async function waitForTx(
   node: Pick<AztecNode, "getTxReceipt">,
   txHash: TxHash,
   opts: WaitOpts | undefined,
-  pace: Pick<Pace, "wait">,
+  pace: Pick<Pace, "wait" | "mark">,
 ): Promise<TxReceipt> {
   const ignoreDroppedFor =
     opts?.ignoreDroppedReceiptsFor ?? DefaultWaitOpts.ignoreDroppedReceiptsFor
@@ -29,11 +29,13 @@ export async function waitForTx(
   const startTime = Date.now()
   let receipt: TxReceipt
   for (;;) {
+    // Marked before the read: a wake that comes while the read is in flight ends the wait after it.
+    const since = pace.mark()
     receipt = await node.getTxReceipt(txHash)
     if (receipt.isDropped()) {
       if (!ignoreDroppedFor || (Date.now() - startTime) / 1000 > ignoreDroppedFor) break
     } else if (!receipt.isPending() && reached(receipt, waitForStatus)) break
-    await pace.wait(intervalMs)
+    await pace.wait(intervalMs, undefined, since)
     if (deadline !== undefined && Date.now() > deadline)
       throw new TimeoutError("Timeout awaiting isMined")
   }

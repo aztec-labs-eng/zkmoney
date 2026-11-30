@@ -396,12 +396,15 @@ export function openClaimFlow(
       if (running() && !latest().requested) return latest().onDone()
       shown = true
       set({ link, seedOnly: readBefore(session.page, fragment) })
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-      const detect = setTimeout(
-        () => latest().detecting && set({ detectExpired: true }),
-        DETECT_BUDGET_MS,
-      )
+      const detectEnds = session.page.seconds.get() + DETECT_BUDGET_MS
+      let detectPassed = false
+      const detected = () => {
+        if (detectPassed || session.page.seconds.get() < detectEnds) return
+        detectPassed = true
+        if (latest().detecting) set({ detectExpired: true })
+      }
       const stops = [
+        session.page.seconds.subscribe(detected),
         session.page.seconds.subscribe(stalled),
         session.withdrawals.list.subscribe(react),
         session.registrations.view.subscribe(react),
@@ -414,7 +417,6 @@ export function openClaimFlow(
         session.claims.fund(latest().funding)
         shown = false
         stopWatch?.()
-        clearTimeout(detect)
         for (const stop of stops) stop()
       })
     },
@@ -437,7 +439,7 @@ export function openClaimFlow(
         return false
       const deps = latest().claimDeps
       if (!deps) {
-        platform.errors.report(new Error(copy.loading), "paylink:claim")
+        platform.errors.report(new WalletError("paylink.claimLoading"), "paylink:claim")
         return false
       }
       begin()
@@ -468,7 +470,7 @@ export function openClaimFlow(
       if (!link || running()) return Promise.resolve()
       if (!claimable(link)) return Promise.reject(new WalletError("invariant", copy.notClaimable))
       const deps = latest().claimDeps
-      if (!deps) return Promise.reject(new WalletError("invariant", copy.loading))
+      if (!deps) return Promise.reject(new WalletError("paylink.claimLoading"))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
       begin()

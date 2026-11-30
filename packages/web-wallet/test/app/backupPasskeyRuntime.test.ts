@@ -877,12 +877,15 @@ describe("the funding", () => {
     try {
       fakes.readSpendShape.mockImplementation(() => new Promise(() => {}))
       const { deps } = await fundDeps(PLAN)
-      const settled = deps.fundable().then(
-        () => "answered",
-        () => "failed",
+      let settled: string | undefined
+      void deps.fundable().then(
+        () => (settled = "answered"),
+        () => (settled = "failed"),
       )
-      await vi.advanceTimersByTimeAsync(15_000)
-      expect(await settled).toBe("failed")
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(settled).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toBe("failed")
     } finally {
       vi.useRealTimers()
       fakes.readSpendShape.mockResolvedValue({ notes: [], depositTotal: 0n, balance: 0n })

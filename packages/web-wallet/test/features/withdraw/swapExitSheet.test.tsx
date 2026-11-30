@@ -206,7 +206,7 @@ describe("SwapExitModal", () => {
     })
 
     it("offers a way back after 30 seconds at the wallet prompt, and swallows a late rejection", async () => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
       try {
         const held = {} as { reject: (e: unknown) => void }
         h.executeSwapWithdrawal.mockImplementationOnce(
@@ -217,7 +217,8 @@ describe("SwapExitModal", () => {
         )
         await act(async () => button(/^Run the swap now$/)!.click())
         expect(container.textContent).toContain("Approve the swap in your wallet")
-        await act(async () => vi.advanceTimersByTime(30_000))
+        // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+        await act(async () => vi.advanceTimersByTime(31_000))
         const note = container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')!
         expect(note.textContent).toContain("Still waiting for your wallet.")
         await act(async () => note.querySelector("button")!.click())
