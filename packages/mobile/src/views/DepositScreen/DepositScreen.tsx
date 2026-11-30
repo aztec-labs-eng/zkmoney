@@ -149,7 +149,11 @@ export function DepositScreen({ engine, token, onBack }: Props) {
               title={view === "added" ? copy.steps.moved : copy.steps.moving}
               line={view === "arriving" ? fill(copy.minutesLeft, { minutes }) : undefined}
             />
-            <ProgressStep state={view === "added" ? "done" : "next"} title={copy.steps.inWallet} last />
+            <ProgressStep
+              state={view === "added" ? "done" : "next"}
+              title={copy.steps.inWallet}
+              last
+            />
           </View>
           <View style={styles.button}>
             <Button title={copy.backToWallet} onPress={onBack} />
