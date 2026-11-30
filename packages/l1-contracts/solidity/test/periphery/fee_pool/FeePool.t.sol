@@ -557,6 +557,22 @@ contract FeePoolTest is Test {
     pool.release(fpcFunder);
   }
 
+  function test_isListedFollowsAppendRenounceAndRelease() public {
+    assertFalse(pool.isListed(fpcFunder));
+
+    _append(fpcFunder, 0, NO_CAP);
+    _append(subsidyManager, 0, NO_CAP);
+    assertTrue(pool.isListed(fpcFunder));
+
+    vm.prank(fpcFunder);
+    pool.renounce();
+    assertFalse(pool.isListed(fpcFunder));
+
+    skip(IDLE_TIMEOUT + 1);
+    pool.release(subsidyManager);
+    assertFalse(pool.isListed(subsidyManager));
+  }
+
   function test_renounceUpdatesTheProtectedReservesOfLaterSpenders() public {
     _append(fpcFunder, 10 ether, NO_CAP);
     _append(subsidyManager, 15 ether, NO_CAP);

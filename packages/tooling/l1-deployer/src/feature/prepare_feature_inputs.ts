@@ -3,8 +3,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
-import { requireValue } from '../lib/commands.js';
+import { requireValue, run } from '../lib/commands.js';
 import { environmentChain } from '../lib/environment.js';
+import { l1Rpc } from '../lib/l2.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { type FeaturePins, pinVariables } from './feature_pins.js';
@@ -14,6 +15,7 @@ import {
   featureModuleDirectory,
   parseMigrationSubsidyConfig,
   readFeatureSeedFile,
+  requireFeePoolSpenderTerms,
   withFeatureBridges,
 } from './feature_seed.js';
 
@@ -30,7 +32,7 @@ export function featureInputs(
   parseUnitId('feature', id);
   const file = readFeatureSeedFile(environment, id);
   requireValue(
-    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'].includes(file.project),
+    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky', 'fee-pool'].includes(file.project),
     `feature ${id} has no root module`,
   );
   const directory = featureModuleDirectory(file.project);
@@ -57,6 +59,7 @@ export function featureInputs(
     );
   }
   const configure = seed.project === 'migration' ? parseMigrationSubsidyConfig(seed.variables) : {};
+  if (seed.project === 'fee-pool') requireFeePoolSpenderTerms(seed.variables);
   const declared = declaredVariables(directory);
   // Carry the module's declared zero pin defaults while a fork measures them. Final root preparation requires a
   // matching measured pin for every pinned contract; these defaults can never become final preparation evidence.
@@ -90,6 +93,8 @@ export function featureInputs(
   for (const [role, key] of Object.entries(file.bridges)) {
     const name = `${role}Underlying`;
     if (declared.has(name)) variables[name] = bridges[key]!.variables.underlyingAddress;
+    const fpc = `${role}FpcBeneficiary`;
+    if (declared.has(fpc)) variables[fpc] = bridges[key]!.variables.fpcBeneficiary;
   }
   if (seed.project === 'migration') {
     requireValue(Object.keys(file.bridges).join(',') === 'destination', 'migration must bind the destination bridge');
@@ -123,6 +128,14 @@ export function featureInputs(
       converter === undefined ? null : { address: converter, codeHash: seed.variables.skyDaiUsdsCodeHash };
     delete variables.skyDaiUsdsAddress;
     delete variables.skyDaiUsdsCodeHash;
+  } else if (seed.project === 'fee-pool') {
+    requireValue(Object.keys(file.bridges).join(',') === 'funded', 'fee-pool must bind the funded bridge');
+    const feeAsset = run('cast', ['call', common.rollup, 'getFeeAsset()(address)', '--rpc-url', l1Rpc()]).stdout;
+    requireValue(
+      feeAsset.trim().toLowerCase() === String(seed.variables.feeAssetAddress).toLowerCase(),
+      `feature ${id} pools another token than the rollup's fee asset`,
+    );
+    variables.rollup = common.rollup;
   } else requireValue(Object.keys(file.bridges).join(',') === 'dai', `${seed.project} must bind the dai bridge`);
   return {
     project: seed.project,
@@ -132,7 +145,7 @@ export function featureInputs(
       seed,
       previous: current?.ref ?? null,
       pins,
-      configure: seed.project === 'migration' ? { owner: common.portalOwner, ...configure } : {},
+      configure,
     },
   };
 }

@@ -32,13 +32,19 @@ export const bridgeVariableSuffixes = [
   'Underlying',
   'PlainWithdrawalExecutor',
   'FpcFunder',
+  'FpcBeneficiary',
 ] as const;
 
 // The root supplies these shared inputs. A seed must not set them.
-export const reservedVariables = ['chainId', 'mixer', 'owner', 'rollupVersion', 'rollup'] as const;
+export const reservedVariables = ['chainId', 'mixer', 'owner', 'rollupVersion', 'rollup', 'registry'] as const;
 
 export function featureModuleDirectory(project: string): string {
   return path.join(root, 'etherplan/modules/features', project);
+}
+
+// The root's module call of a project: `fee-pool` becomes `feePool`.
+export function featureModuleCallName(project: string): string {
+  return project.replace(/-([a-z0-9])/g, (_, next: string) => next.toUpperCase());
 }
 
 // The name of a contract that the constructor of `contract` created, after its getter: `<id><Getter>`. A getter in
@@ -147,13 +153,31 @@ export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables'])
     migrationSubsidyConfigVariables.map(name => {
       const value = variables[name];
       requireValue(value !== undefined, `the migration feature seed sets no ${name}`);
-      requireValue(
-        typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) < 2n ** 128n,
-        `feature variable ${name} must be a decimal string that fits uint128`,
-      );
-      return [name, value];
+      requireUintDecimal(variables, name, 128);
+      return [name, value as string];
     }),
   );
+}
+
+// The spender terms of the fee-pool funder. A rate cap below the minimum leaves the funder unable to fund, so the run
+// stops before apply.
+export function requireFeePoolSpenderTerms(variables: FeatureSeed['variables']): void {
+  const minimum = requireUintDecimal(variables, 'minFundableBalance', 256);
+  const rateCap = requireUintDecimal(variables, 'amountPerPeriod', 192);
+  const period = requireUintDecimal(variables, 'period', 64);
+  const idleTimeout = requireUintDecimal(variables, 'idleTimeout', 64);
+  const activeUntil = requireUintDecimal(variables, 'activeUntil', 64);
+  requireUintDecimal(variables, 'reserve', 192);
+  requireValue(minimum > 0n, 'feature variable minFundableBalance must be nonzero');
+  requireValue(activeUntil < 2n ** 64n - 1n, 'feature variable activeUntil must be below the uint64 maximum');
+  requireValue(
+    activeUntil > BigInt(Math.floor(Date.now() / 1000)),
+    'feature variable activeUntil must be in the future',
+  );
+  requireValue(period > 0n, 'feature variable period must be nonzero');
+  requireValue(idleTimeout > 0n, 'feature variable idleTimeout must be nonzero');
+  requireValue(rateCap >= period, 'feature variable amountPerPeriod must refill at least one wei per second of period');
+  requireValue(rateCap >= minimum, 'feature variable amountPerPeriod must be at least minFundableBalance');
 }
 
 // The seed file of one feature.
@@ -187,4 +211,13 @@ export function withFeatureBridges(file: FeatureSeedFile, bridges: Record<string
     return [role, bridges[key]!];
   });
   return parseFeatureSeed({ ...file, bridges: Object.fromEntries(ids) });
+}
+
+function requireUintDecimal(variables: FeatureSeed['variables'], name: string, bits: number): bigint {
+  const raw = variables[name];
+  requireValue(
+    typeof raw === 'string' && /^(0|[1-9][0-9]*)$/.test(raw) && BigInt(raw) < 2n ** BigInt(bits),
+    `feature variable ${name} must be a decimal string that fits uint${bits}`,
+  );
+  return BigInt(raw);
 }
