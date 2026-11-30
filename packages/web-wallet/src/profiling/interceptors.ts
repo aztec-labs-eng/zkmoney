@@ -49,7 +49,7 @@ function describeRequest(
 
   // Parse only a body that opens as JSON: a plain one would log a throw on every request.
   if (typeof body === "string" && (body.startsWith("{") || body.startsWith("["))) {
-    const parsed = bestEffortSync(() => JSON.parse(body), undefined)
+    const parsed = bestEffortSync("unknown", () => JSON.parse(body), undefined)
     if (Array.isArray(parsed)) {
       return {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
@@ -176,11 +176,15 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
         if (!Class) continue
 
         // `getSingleton` throws until the singleton is initialized.
-        bestEffortSync(() => {
-          const existing = Class.getSingleton()
-          if (existing?.backend)
-            restores.push(wrapBackendCall(existing.backend, profiler, fallbackName))
-        }, undefined)
+        bestEffortSync(
+          "unknown",
+          () => {
+            const existing = Class.getSingleton()
+            if (existing?.backend)
+              restores.push(wrapBackendCall(existing.backend, profiler, fallbackName))
+          },
+          undefined,
+        )
 
         if (Class.initSingleton && !Class.initSingleton.__profiled) {
           const orig = Class.initSingleton.bind(Class)

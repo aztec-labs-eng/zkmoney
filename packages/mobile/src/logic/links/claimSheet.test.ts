@@ -5,7 +5,7 @@ import type { EnginePayment } from "../payment/payment.ts"
 import { claimStep, type ClaimContext } from "./claimSheet.ts"
 
 const NOW = 1_000_000
-/** A link whose window the chain's time has not opened, or has not been read. */
+/** A link whose window the page has yet to place by the chain's time. */
 const SHUT: LinkClaim = {
   id: "l1",
   reading: false,
@@ -30,8 +30,10 @@ test("places the paylink the page shows at the claim sheet's step", () => {
     [{ ...OPEN, signedIn: false }, {}, { kind: "logIn" }],
     [{ ...OPEN, signedIn: false }, { remembered: false }, { kind: "noAccount" }],
     [{ ...SHUT, opensAt: NOW + 60_000 }, {}, { kind: "waiting", opensAt: NOW + 60_000 }],
-    [OPEN, {}, { kind: "ready", windowUnread: false, waitsForLast: false }],
-    [{ ...SHUT, noteMissed: true }, {}, { kind: "ready", windowUnread: true, waitsForLast: false }],
+    [SHUT, {}, { kind: "checking" }],
+    [OPEN, {}, { kind: "ready", waitsForLast: false }],
+    [{ ...SHUT, noteMissed: true }, {}, { kind: "unread" }],
+    [{ ...SHUT, noteMissed: true, signedIn: false }, {}, { kind: "logIn" }],
     [{ ...OPEN, claim: { state: "running" } }, {}, { kind: "claiming", beat: "preparing" }],
     [
       { ...OPEN, claim: { state: "running" } },
@@ -45,11 +47,7 @@ test("places the paylink the page shows at the claim sheet's step", () => {
       { kind: "failed", failure: FAILURE },
     ],
     [OPEN, { refusal: FAILURE }, { kind: "failed", failure: FAILURE }],
-    [
-      OPEN,
-      { refusal: { code: "aborted" } },
-      { kind: "ready", windowUnread: false, waitsForLast: false },
-    ],
+    [OPEN, { refusal: { code: "aborted" } }, { kind: "ready", waitsForLast: false }],
     [
       { ...OPEN, claim: { state: "failed", failure: FAILURE } },
       { asking: true },
@@ -66,7 +64,6 @@ test("keeps Claim off until the chain's time opens the window, past the countdow
   assert.deepEqual(claimStep(late, context), { kind: "waiting", opensAt: NOW - 5_000 })
   assert.deepEqual(claimStep({ ...late, open: true }, context), {
     kind: "ready",
-    windowUnread: false,
     waitsForLast: false,
   })
 })
@@ -101,12 +98,10 @@ test("keeps Claim off while the last payment has yet to land", () => {
   const landed: EnginePayment = { ...send, step: "settled", txHash: "0x2", inBlock: true }
   assert.deepEqual(claimStep(OPEN, { ...context, payment: landing }), {
     kind: "ready",
-    windowUnread: false,
     waitsForLast: true,
   })
   assert.deepEqual(claimStep(OPEN, { ...context, payment: landed }), {
     kind: "ready",
-    windowUnread: false,
     waitsForLast: false,
   })
 })

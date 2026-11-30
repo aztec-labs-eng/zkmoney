@@ -38,6 +38,29 @@ The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier
 
 Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
 
+## Repository rename to zkmoney
+
+The wallet's GitHub OIDC roles, including Oxide periphery deploys and static-site publishers, use `github_repo = "aztec-labs-eng/zkmoney"` and `github_sub_claim_prefix = "repo:aztec-labs-eng@278675722/zkmoney@880588873"`. The IDs are the existing organization's and repository's; [GitHub switches renamed repositories to immutable subjects](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims). Each role keeps its existing environment or pull-request suffix and matches the complete subject exactly.
+
+1. Merge the rename PR, then rename the GitHub repository to `zkmoney`.
+2. Run `gh api repos/aztec-labs-eng/zkmoney/actions/oidc/customization/sub` and verify that `sub_claim_prefix` matches the value above. Update any local `terraform.tfvars` overrides of `github_repo` or `github_sub_claim_prefix` to match.
+3. Log in with AWS SSO and plan/apply the roots below from a workstation, following each root's Apply instructions. In dev, retain the documented targets while the state migration is pending.
+
+   | Root | SSO profile | Roles updated |
+   | --- | --- | --- |
+   | `accounts/dev` | `zkmoney-dev` | App deploy, playground deploy, feature-config publish, Oxide periphery deploy (dev, devnext) |
+   | `accounts/staging` | `zkmoney-staging` | App deploy, infra plan, preview, marketing, maintenance, feature-config publish, Oxide periphery deploy, static-site publish |
+   | `accounts/prod` | `zkmoney-prod` | App deploy, marketing, maintenance, feature-config publish, Oxide periphery deploy, static-site publish |
+   | `zkmoney-app` as staging | `zkmoney-staging` | Prod-backed wallet preview publish |
+
+   The account roots own the periphery and static-site role policies. Include `module.oxide_periphery_deploy` and, in staging/prod, `module.static_sites` when targeting those account plans/applies.
+
+   For the staging app root's preview role, run `iac/scripts/tf.sh staging zkmoney-app init`, then plan/apply with `-target=module.web_wallet_prod_preview_publish`.
+
+4. Verify that the deployment and staging PR-plan workflows can assume their roles again.
+
+Actions using these roles cannot authenticate between the rename and these applies; use SSO for the applies. The trust policies update in place, so existing role ARN secrets and variables remain valid.
+
 ## Set up your workstation
 
 Tools: Terraform `>= 1.10` (CI pins `1.10.5`), AWS CLI v2, the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), `jq`, `psql`.

@@ -24,7 +24,10 @@ import {
   readRegistrationController,
   readUserAddress,
 } from "@obsidion/l1-contracts/name_registry.js"
-import { readR1InstallGas } from "@obsidion/l1-contracts/registration_controller.js"
+import {
+  readR1InstallGas,
+  readRegistrationSipaFactory,
+} from "@obsidion/l1-contracts/registration_controller.js"
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
@@ -227,6 +230,27 @@ export async function registrationCommitments(
 }
 
 /**
+ * Refuses a manifest whose SIPA factory the live controller does not sweep from. While a redeploy
+ * moves the controller before the manifest, every address derived here would revert its sweep with
+ * `CallerNotSIPA` and hold its deposit until recovered. The registry names the live controller; the
+ * manifest's own pin is stale in exactly that window.
+ */
+async function acceptedFactory(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+  sipaFactory: Address,
+): Promise<void> {
+  const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
+  const controller = await readRegistrationController(publicClient, registry)
+  const accepted = await readRegistrationSipaFactory(publicClient, controller)
+  if (accepted.toLowerCase() !== sipaFactory.toLowerCase())
+    throw new WalletError(
+      "registration.deploymentMoving",
+      `controller ${controller} sweeps from ${accepted}, the manifest names ${sipaFactory}`,
+    )
+}
+
+/**
  * The registration SIPA deriver: it self-resolves from the wallet's own keys and commits the SIPA to
  * `keccak256(registrationData)`, deriving non-resweepable (a registration is one-shot). The user
  * record names `env.resolverOperator`, the operator `fetchSignupResolverOperator` selected.
@@ -237,6 +261,9 @@ export function createRegistrationSipaDeriver(deps: {
   tuple: OxideEnvTuple
   /** The SIPA factory's address predictions; a test passes fakes. */
   predict?: { legacy: typeof predictLegacySIPA; sipa: typeof predictSIPA }
+  /** It derives addresses a deposit will be asked for, so it first checks that the live controller
+   *  sweeps from the manifest's factory. Re-deriving or recovering a committed address never asks. */
+  mints?: true
 }): RegistrationSipaDeriver {
   const predict = deps.predict ?? { legacy: predictLegacySIPA, sipa: predictSIPA }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
@@ -247,10 +274,9 @@ export function createRegistrationSipaDeriver(deps: {
   // One read serves every derivation this deriver makes.
   let implementationRead: Promise<Address> | undefined
   const registrationImplementation = () => {
-    const read = (implementationRead ??= readRegistrationSIPAImplementation(
-      deps.publicClient,
-      sipaFactory,
-    ))
+    const read = (implementationRead ??= (
+      deps.mints ? acceptedFactory(deps.publicClient, deps.tuple, sipaFactory) : Promise.resolve()
+    ).then(() => readRegistrationSIPAImplementation(deps.publicClient, sipaFactory)))
     void bestEffort("unknown", read).then((implementation) => {
       if (implementation === undefined && implementationRead === read)
         implementationRead = undefined

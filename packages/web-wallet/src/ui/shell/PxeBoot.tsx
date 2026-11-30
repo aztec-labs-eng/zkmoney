@@ -23,6 +23,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo } from "
 import type { WebWalletConfig } from "../../config/env"
 import { useBootScreen } from "../../app/bootScreen"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { errorMessage } from "../../errors/catalog"
 import { outOfMemoryCopy, showReportableError } from "../../errors/errorModal"
 import { useOpenSession } from "../../session/session"
 import { networkHasSwapStack } from "@obsidion/front-core"
@@ -248,8 +249,7 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
   return {
     kind: "other",
     title: "zk.money failed to start",
-    // eslint-disable-next-line local/message-in-state -- ZKM-1895
-    message: e instanceof Error ? e.message : String(e),
+    message: errorMessage(e),
   }
 }
 
@@ -271,8 +271,7 @@ export function reportBootFailure(
     attempts,
   })
   // The inline copy names no cause; devtools keeps the transport error.
-  // eslint-disable-next-line local/message-in-state -- ZKM-1895
-  if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
+  if (e instanceof NodeUnreachableError) console.error(e)
   // The identity refusals render in place with their exits.
   if (kind === "other")
     showReportableError(e, "pxe:boot", {

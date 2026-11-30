@@ -276,16 +276,17 @@ describe("WithdrawalExitModal", () => {
       return held
     }
 
-    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }))
     afterEach(() => vi.useRealTimers())
 
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
       expect(container.textContent).toContain("Approve the transaction in your wallet")
-      await act(async () => vi.advanceTimersByTime(29_999))
+      // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+      await act(async () => vi.advanceTimersByTime(30_000))
       expect(note()).toBeNull()
-      await act(async () => vi.advanceTimersByTime(1))
+      await act(async () => vi.advanceTimersByTime(1_000))
       expect(note()!.textContent).toContain("Still waiting for MetaMask.")
       await cancel()
       expect(note()).toBeNull()
@@ -298,7 +299,7 @@ describe("WithdrawalExitModal", () => {
     it("refuses a second release while the wallet holds the first, then lands its late hash", async () => {
       const held = atPrompt()
       await finalize()
-      await act(async () => vi.advanceTimersByTime(30_000))
+      await act(async () => vi.advanceTimersByTime(31_000))
       await cancel()
       await finalize()
       expect(h.selfFinalize).toHaveBeenCalledTimes(1)
