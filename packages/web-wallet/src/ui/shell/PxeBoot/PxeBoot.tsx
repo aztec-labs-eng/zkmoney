@@ -57,11 +57,11 @@ export function usePxeBoot({ config, wallet, walletWanted, wantWallet }: BootPag
 /** Reports a failed boot of the page wallet once; `pxeBoot` is the store the active tab opened. */
 export function PxeBootProvider({
   pxeBoot,
-  page: { config, wallet, analytics },
+  page: { config, wallet, analytics, now },
   children,
 }: {
   pxeBoot: PxeBootTarget
-  page: BootPage & Pick<Session["page"], "analytics">
+  page: BootPage & Pick<Session["page"], "analytics" | "now">
   children: ReactNode
 }) {
   const state = useStore(wallet)
@@ -71,7 +71,7 @@ export function PxeBootProvider({
       {state.status === "failed" && pxeBoot.kind === "pxe" && (
         <Opened
           fire={() =>
-            reportBootFailure(analytics, state.error, config, pxeBoot, showReportableError)
+            reportBootFailure(analytics, state.error, config, pxeBoot, now, showReportableError)
           }
         />
       )}

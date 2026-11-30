@@ -294,7 +294,7 @@ describe("WebAlphaAuthService user handle", () => {
     const created = await service.createPasskey("alice")
     await record(service, created, "0xabc")
     const handle = bytesToBase64Url(ceremony.creds.get(created.credentialId)!.handle)
-    const map = new WebPasskeyIdentityMap(storage, "localhost")
+    const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
     expect((await map.get(created.credentialId))?.userHandle).toBe(handle)
   })
 
@@ -302,14 +302,16 @@ describe("WebAlphaAuthService user handle", () => {
     const { service, storage } = laptop(KEY)
     const created = await service.createPasskey("alice")
     await record(service, created, "0xabc")
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry?.securityKey).toBe(true)
     expect(entry?.authenticatorType).toBeUndefined()
 
     const synced = phone()
     const other = await synced.service.createPasskey("alice")
     await record(synced.service, other, "0xabc")
-    const map = new WebPasskeyIdentityMap(synced.storage, "localhost")
+    const map = new WebPasskeyIdentityMap(synced.storage, "localhost", () => Date.now())
     expect((await map.get(other.credentialId))?.securityKey).toBeUndefined()
   })
 })
@@ -635,7 +637,9 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
 
   it("records the backup flag unset, so the account reads as poorly protected", async () => {
     const { storage, created } = await signUp()
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry?.backupEligible).toBe(false)
     expect(entry && protectionLevel(recordProtection(entry))).toBe("poor")
   })
@@ -738,7 +742,9 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
   it("sends the pick to the kept wrapper, steered to this device, and records a synced passkey", async () => {
     const { ceremony, storage, created } = await signUp()
     expect(ceremony.creates[0]).toMatchObject({ extensionAllowed: true, hints: ["client-device"] })
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
     expect(poor(entry)).toBe(false)
   })
@@ -751,7 +757,9 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     const adopted = await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(adopted.candidates.second?.toString()).toBe(created.secretKey.toString())
     await service.recordRecoveryMetadata(signedIn(recovered))
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
     expect(poor(entry)).toBe(false)
   })
@@ -763,7 +771,9 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     const recovered = await fresh.recoverPasskey({})
     expect(recovered.candidates.second?.toString()).toBe(created.secretKey.toString())
     await fresh.recordRecoveryMetadata(signedIn(recovered))
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry).toMatchObject({ backupEligible: true })
     expect(entry?.prfAaguid).toBeUndefined()
     expect(poor(entry)).toBe(false)
@@ -2035,7 +2045,7 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     const { WebPasskeyIdentityMap } = await import(
       "../../../src/platform/auth/WebPasskeyIdentityMap"
     )
-    await new WebPasskeyIdentityMap(storage, "localhost").setInferredTransports(
+    await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).setInferredTransports(
       created.credentialId,
       ["usb"],
     )
@@ -2839,7 +2849,7 @@ describe("WebAlphaAuthService a chosen key", () => {
       const { service, storage } = phone()
       const created = await service.createPasskey("@alice")
       await record(service, created, ADDR)
-      const map = new WebPasskeyIdentityMap(storage, "localhost")
+      const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
       const usedAt = async () =>
         ((await map.get(created.credentialId)) as { usedAt?: number }).usedAt
       expect(
@@ -3094,10 +3104,10 @@ describe("WebAlphaAuthService cached key restore", () => {
         const { WebPasskeyIdentityMap } = await import(
           "../../../src/platform/auth/WebPasskeyIdentityMap"
         )
-        const map = new WebPasskeyIdentityMap(storage, "localhost")
+        const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
         if (shape === "missing") await map.clear()
         if (shape === "wrong-rp") {
-          await new WebPasskeyIdentityMap(storage, "auth.zk.money").upsert({
+          await new WebPasskeyIdentityMap(storage, "auth.zk.money", () => Date.now()).upsert({
             credentialId: created.credentialId,
             l2Address: ADDR,
             pubkey: created.pubkey,
@@ -4375,7 +4385,7 @@ describe("WebAlphaAuthService.createBackupPasskey", () => {
       backup: { account: ACCOUNT, envelope: "00".repeat(62) },
     })
     const handle = bytesToBase64Url(ceremony.creds.get(creation.created.credentialId)!.handle)
-    const map = new WebPasskeyIdentityMap(storage, "localhost")
+    const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
     expect((await map.get(creation.created.credentialId))?.userHandle).toBe(handle)
   })
 

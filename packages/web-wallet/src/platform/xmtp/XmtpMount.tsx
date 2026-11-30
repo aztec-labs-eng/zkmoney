@@ -42,7 +42,7 @@ async function createLeaderClient(
     contacts,
     xmtpCursors,
     xmtpInbox,
-    page: { config, verifyTag, now },
+    page: { config, verifyTag, now, seconds },
   }: Pick<Session, "auth" | "device" | "identity" | "page"> & AccountStores,
 ): Promise<XmtpClientHandle> {
   const msk = await auth.getSecretKey()
@@ -53,6 +53,7 @@ async function createLeaderClient(
     dbEncryptionKey,
     env: config.xmtpEnv,
     inbox: xmtpInbox,
+    clock: { now, seconds },
     signal,
   })
   if (signal.aborted) {

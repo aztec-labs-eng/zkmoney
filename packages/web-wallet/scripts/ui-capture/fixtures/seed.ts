@@ -65,7 +65,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
   const session = captureSession()
   const { config } = boot
   if (scenario === "onboarding")
-    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
+    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId, seeded.now))
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)
@@ -103,7 +103,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
   // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()
   if (backup) {
-    const records = new WebPasskeyIdentityMap(seeded.database, config.rpId)
+    const records = new WebPasskeyIdentityMap(seeded.database, config.rpId, seeded.now)
     await writeDeviceKeys(seeded.database, { credentialId: DEMO_CREDENTIAL_ID })
     if (backup.oneDevice) await records.setBackupEligible(DEMO_CREDENTIAL_ID, false)
     if (typeof backup.keys === "object") {

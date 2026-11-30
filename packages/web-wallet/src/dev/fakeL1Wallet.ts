@@ -1,9 +1,8 @@
 /** The demo's connected L1 wallet: the page's `L1Wallet` over a memory Store that it writes. */
 import { createWalletClient, custom, type EIP1193Provider, type Hex } from "viem"
 import type { Config } from "wagmi"
-import type { Pace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
-import { memoryStore } from "@obsidion/front-core"
+import { clockPasses, memoryStore, type Page } from "@obsidion/front-core"
 import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { DEMO_L1_ACCOUNT } from "./fakeL1Rpc"
 import type { L1Wallet, L1WalletView } from "@obsidion/front-core"
@@ -20,16 +19,19 @@ export interface FakeL1WalletOptions {
   connected?: boolean
   /** The demo's injected provider, once installed: `clients()` signs over it. */
   provider?: () => EIP1193Provider | undefined
+  /** The page's clock, which times the wallet's answers; read once the page exists. */
+  clock: () => Pick<Page, "now" | "seconds">
 }
 
 export function fakeL1Wallet(
-  { pace, wagmi }: { pace: Pace; wagmi: Config },
+  { wagmi }: { wagmi: Config },
   {
     chainId,
     account = DEMO_L1_ACCOUNT,
     walletName = "MetaMask",
     connected = false,
     provider,
+    clock,
   }: FakeL1WalletOptions,
 ): L1Wallet {
   const disconnected: L1WalletView = {
@@ -50,7 +52,10 @@ export function fakeL1Wallet(
   })
   const state = memoryStore<L1WalletView>(connected ? on(chainId) : disconnected)
   const set = (change: Partial<L1WalletView>) => state.update((s) => ({ ...s, ...change }))
-  const answered = () => pace.wait(ANSWER_MS)
+  const answered = () => {
+    const { now, seconds } = clock()
+    return clockPasses(seconds, now() + ANSWER_MS)
+  }
   let attempts = 0
 
   return {

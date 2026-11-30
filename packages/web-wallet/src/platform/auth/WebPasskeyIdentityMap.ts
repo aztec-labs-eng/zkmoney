@@ -342,7 +342,12 @@ export function rememberUsertag(
  * RP they were registered under and ignored when read under a different RP.
  */
 export class WebPasskeyIdentityMap {
-  constructor(private readonly db: Database, private readonly rpId: string) {}
+  constructor(
+    private readonly db: Database,
+    private readonly rpId: string,
+    /** The page's clock, which stamps when a passkey was saved and last used. */
+    private readonly now: () => number,
+  ) {}
 
   private async load(): Promise<StoredMap> {
     return writable(await this.db.get(MAP_KEY))
@@ -394,7 +399,7 @@ export class WebPasskeyIdentityMap {
       ...(backupEligible !== undefined ? { backupEligible } : {}),
       ...(meta.backup ? { backup: meta.backup, isMskRoot: false } : {}),
       rpId: this.rpId,
-      createdAt: Date.now(),
+      createdAt: this.now(),
     }
   }
 
@@ -462,7 +467,7 @@ export class WebPasskeyIdentityMap {
 
   /** Stamp the passkey as the one a session just committed with, on an entry that exists for this RP. */
   async setUsed(credentialId: string): Promise<void> {
-    await editEntry(this.db, this.rpId, credentialId, (entry) => ({ ...entry, usedAt: Date.now() }))
+    await editEntry(this.db, this.rpId, credentialId, (entry) => ({ ...entry, usedAt: this.now() }))
   }
 
   /**

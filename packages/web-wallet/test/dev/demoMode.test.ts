@@ -354,7 +354,9 @@ describe("existing wallet guard", () => {
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
     // Half-onboarded: the passkey exists and holds the account key, the handle never landed. The
     // identity record alone would read this origin as empty and seed over a real wallet's key.
-    await new WebPasskeyIdentityMap(openDatabase(opfsBackend), config.rpId).upsert({
+    await new WebPasskeyIdentityMap(openDatabase(opfsBackend), config.rpId, () =>
+      Date.now(),
+    ).upsert({
       credentialId: "alice-credential",
       l2Address: `0x${"a1".repeat(32)}`,
       pubkey: "ff".repeat(64),

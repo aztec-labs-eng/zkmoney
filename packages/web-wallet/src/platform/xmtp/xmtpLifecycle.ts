@@ -14,6 +14,7 @@ import {
   type ErrorCode,
   type IXmtpSender,
   memoryStore,
+  within,
 } from "@obsidion/front-core"
 import words from "@obsidion/wallet-features/errorCatalog.copy"
 import type { InboxState } from "@obsidion/wallet-features/flows/contacts/inbox"
@@ -129,21 +130,6 @@ export interface XmtpLifecycleDeps {
   log?(message: string, ...args: unknown[]): void
 }
 
-export async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new WalletError("timeout", `${label} timed out after ${ms}ms`)),
-      ms,
-    )
-  })
-  try {
-    return await Promise.race([promise, timeout])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 export class XmtpLifecycle {
   private stopped = false
   private errored = false
@@ -221,11 +207,9 @@ export class XmtpLifecycle {
         throw new WalletError("invariant", `xmtp db key must be 32 bytes, got ${key.length}`)
       if (this.stopped) return
       pending = this.deps.createClient(key, construction.signal)
-      this.client = await withTimeout(
-        pending,
-        XMTP_CREATE_CLIENT_TIMEOUT_MS,
-        "xmtp client construction",
-      )
+      this.client = await within(pending, "xmtp client construction", {
+        ms: XMTP_CREATE_CLIENT_TIMEOUT_MS,
+      })
     } catch (err) {
       // The lock is released on return: tell the attempt to start nothing more.
       construction.abort()

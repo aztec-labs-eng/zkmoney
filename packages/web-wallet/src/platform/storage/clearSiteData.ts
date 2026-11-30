@@ -1,4 +1,6 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { within } from "@obsidion/front-core"
+import { noEventWait } from "../noEventWait"
 
 /**
  * Something the wipe could not clear: held by another tab or page, queued behind another tab's open
@@ -34,7 +36,8 @@ const browserDeps: ClearSiteDataDeps = {
   sessionStorage: () => sessionStorage,
 }
 
-// A page that just closed releases its OPFS handles and pool lock a moment later.
+// A page that just closed releases its OPFS handles and pool lock a moment later, and nothing marks
+// the release: kv-store takes the pool lock only if it is available and exposes no wait on it.
 const TRANSIENT: ReadonlySet<string> = new Set([
   "SqlitePoolBusyError",
   "NoModificationAllowedError",
@@ -46,16 +49,7 @@ export const DB_DELETE_DEADLINE_MS = 3_000
 export const FILES_DEADLINE_MS = 15_000
 
 const errorName = (e: unknown) => (e as { name?: unknown } | null)?.name
-
-async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<"timeout">((resolve) => (timer = setTimeout(resolve, ms, "timeout")))
-  try {
-    return await Promise.race([work, timeout])
-  } finally {
-    clearTimeout(timer)
-  }
-}
+const timedOut = (e: unknown) => e instanceof WalletError && e.code === "timeout"
 
 async function withRetry(remove: () => Promise<void>, stop: AbortSignal): Promise<Outcome> {
   for (let attempt = 0; ; attempt++) {
@@ -67,7 +61,7 @@ async function withRetry(remove: () => Promise<void>, stop: AbortSignal): Promis
       if (errorName(e) === "NotFoundError") return "cleared"
       if (!TRANSIENT.has(String(errorName(e)))) return "unavailable"
       if (attempt >= RETRIES) return "busy"
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+      await noEventWait(RETRY_MS, stop)
     }
   }
 }
@@ -76,24 +70,20 @@ async function withRetry(remove: () => Promise<void>, stop: AbortSignal): Promis
  * The deadline runs from the request: a delete queued behind an open connection may never fire an
  * event.
  */
-function deleteDatabase(idb: IDBFactory, name: string): Promise<Outcome> {
-  return new Promise((resolve) => {
-    let request: IDBOpenDBRequest | undefined
-    const settle = (outcome: Outcome) => {
-      clearTimeout(timer)
-      if (request) request.onsuccess = request.onerror = null
-      resolve(outcome)
-    }
-    const timer = setTimeout(() => settle("pending"), DB_DELETE_DEADLINE_MS)
-    try {
-      request = idb.deleteDatabase(name)
-    } catch {
-      settle("unavailable")
-      return
-    }
-    request.onsuccess = () => settle("cleared")
-    request.onerror = () => settle("unavailable")
+async function deleteDatabase(idb: IDBFactory, name: string): Promise<Outcome> {
+  let request: IDBOpenDBRequest | undefined
+  const deleted = new Promise<Outcome>((resolve) => {
+    request = idb.deleteDatabase(name)
+    request.onsuccess = () => resolve("cleared")
+    request.onerror = () => resolve("unavailable")
   })
+  try {
+    return await within(deleted, `deleting ${name}`, { ms: DB_DELETE_DEADLINE_MS })
+  } catch (e) {
+    return timedOut(e) ? "pending" : "unavailable"
+  } finally {
+    if (request) request.onsuccess = request.onerror = null
+  }
 }
 
 async function clearOpfs(
@@ -144,14 +134,10 @@ export async function clearSiteData(deps: ClearSiteDataDeps = browserDeps): Prom
   const files: Leftover[] = []
   const stop = new AbortController()
   try {
-    if (
-      (await withDeadline(clearOpfs(deps, files, stop.signal), FILES_DEADLINE_MS)) === "timeout"
-    ) {
-      stop.abort()
-      files.push({ kind: "files", item: "*", reason: "busy" })
-    }
-  } catch {
-    files.push({ kind: "files", item: "*", reason: "unavailable" })
+    await within(clearOpfs(deps, files, stop.signal), "clearing files", { ms: FILES_DEADLINE_MS })
+  } catch (e) {
+    if (timedOut(e)) stop.abort()
+    files.push({ kind: "files", item: "*", reason: timedOut(e) ? "busy" : "unavailable" })
   }
   left.push(...files)
   try {

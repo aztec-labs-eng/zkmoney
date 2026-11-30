@@ -14,6 +14,7 @@ import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
+import { noEventWait } from "../noEventWait"
 import { isStoreKey } from "./storageKeys"
 
 /** One write: a value, or `null` for a removal. */
@@ -595,24 +596,30 @@ export async function reloadPage(): Promise<void> {
 const EXIT_STALL_MS = 5_000
 
 async function flushForExit(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let stall!: () => void
-  const stalled = new Promise<never>((_, reject) => {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
-  })
-  const arm = () => {
-    clearTimeout(timer)
-    timer = setTimeout(stall, EXIT_STALL_MS)
-  }
-  const off = walletStorage.onCommit(arm)
-  arm()
+  const flushed = walletStorage.flush().then(() => "flushed" as const)
+  let saved = () => {}
+  const off = walletStorage.onCommit(() => saved())
   try {
-    await Promise.race([walletStorage.flush(), stalled])
+    for (;;) {
+      const spell = new AbortController()
+      const commit = new Promise<"saved">((resolve) => (saved = () => resolve("saved")))
+      // A stalled database sends no event: only a spell with no saved write marks it, and each
+      // saved write starts the spell again.
+      const quiet = noEventWait(EXIT_STALL_MS, spell.signal).then(() => "stalled" as const)
+      const next = await Promise.race([flushed, commit, quiet])
+      spell.abort()
+      if (next === "flushed") return
+      if (next === "stalled") {
+        console.error(
+          "[walletStorage] leaving with a lost write:",
+          `no write saved for ${EXIT_STALL_MS}ms`,
+        )
+        return
+      }
+    }
   } catch (e) {
     console.error("[walletStorage] leaving with a lost write:", e)
   } finally {
-    clearTimeout(timer)
     off()
   }
 }

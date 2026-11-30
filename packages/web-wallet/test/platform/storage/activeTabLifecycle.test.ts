@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createClock } from "@obsidion/front-core"
 import {
   ACTIVE_TAB_LOCK,
   ActiveTabLifecycle,
@@ -61,6 +62,7 @@ function createTab(locks: FakeLocks | undefined, db: Database, options: TabOptio
   const stores: FakeStore[] = []
   const deps: ActiveTabDeps<FakeStore> = {
     locks,
+    clock: { now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) },
     open: vi.fn(async () => {
       maxOpening = Math.max(maxOpening, ++opening)
       try {
@@ -104,7 +106,8 @@ let locks: FakeLocks
 let db: Database
 
 beforeEach(() => {
-  vi.useFakeTimers()
+  // On a whole second, so the page clock's ticks fall on the bounds the tests advance by.
+  vi.useFakeTimers({ now: 1_700_000_000_000 })
   locks = new FakeLocks()
   db = new Database()
 })

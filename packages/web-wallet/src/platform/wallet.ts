@@ -31,7 +31,7 @@ export type PxeBootTarget =
       store: AztecSQLiteOPFSStore
       /** Checked against L1 before the store opened; the wallet is pinned to it. */
       identity: ChainIdentity
-      /** `performance.now()` when the boot began, for the boot's duration. */
+      /** The Page's `now` when the boot began, for the boot's duration. */
       bootStartedAt: number
       /** Opens of the store it took. */
       attempts: number
@@ -120,11 +120,12 @@ async function boot(
   contractService: ContractServiceFactory,
   tab: ReadonlyStore<TabState>,
   analytics: Analytics,
+  now: () => number,
 ) {
   try {
     const wallet = await create(node, target, barretenbergWasm(), contractService)
     analytics.fireEvent("pxe_boot_completed", {
-      duration_ms: Math.round(performance.now() - target.bootStartedAt),
+      duration_ms: Math.round(now() - target.bootStartedAt),
       attempts: target.attempts,
       ...provingDevice(),
     })
@@ -143,7 +144,8 @@ async function boot(
 
 /**
  * The page wallet's boot over the active tab's `target`, the wallet built by `create`; `tab` says
- * whether this page still runs the wallet, and `analytics` hears that it booted.
+ * whether this page still runs the wallet, `analytics` hears that it booted, and the page's `now`
+ * times it.
  */
 export const pxeBoot =
   (
@@ -152,6 +154,7 @@ export const pxeBoot =
     create: CreateWallet,
     tab: ReadonlyStore<TabState>,
     analytics: Analytics,
+    now: () => number,
   ): OpenWallet =>
   (contractService) =>
-    boot(node, target, create, contractService, tab, analytics)
+    boot(node, target, create, contractService, tab, analytics, now)

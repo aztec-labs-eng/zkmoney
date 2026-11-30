@@ -47,8 +47,8 @@ describe("noirProver", () => {
 
   it("proves on the page-wide instance and never destroys it", async () => {
     const { initNoirWasm, proveNoirCircuit } = await import("../../src/platform/noirProver")
-    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm })
-    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm })
+    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm, now: () => 0 })
+    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm, now: () => 0 })
     expect(h.backends).toEqual([h.api, h.api])
     expect(h.newInstance).not.toHaveBeenCalled()
     expect(h.api.destroy).not.toHaveBeenCalled()
@@ -60,7 +60,9 @@ describe("noirProver", () => {
     const { proveNoirCircuit, warmNoirProver } = await import("../../src/platform/noirProver")
     const wasm = (await import("../../src/platform/noirWasmStart")).pageNoirWasm()
     await expect(warmNoirProver(wasm)).rejects.toBe(failed)
-    await expect(proveNoirCircuit(CIRCUIT, {}, "test", { wasm })).resolves.toMatchObject({
+    await expect(
+      proveNoirCircuit(CIRCUIT, {}, "test", { wasm, now: () => 0 }),
+    ).resolves.toMatchObject({
       publicInputs: ["0x1"],
     })
     expect(h.initACVM).toHaveBeenCalledTimes(2)

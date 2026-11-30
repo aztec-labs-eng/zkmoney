@@ -69,7 +69,14 @@ async function page(create: CreateWallet) {
   const tab = memoryStore<TabState>("active")
   const pageWallet = createPageWallet({ contractService: {} as never })
   pageWallet.openWallet(
-    wallet.pxeBoot({} as AztecNode, TARGET, create, tab, createAnalytics({} as never, testDemo())),
+    wallet.pxeBoot(
+      {} as AztecNode,
+      TARGET,
+      create,
+      tab,
+      createAnalytics({} as never, testDemo()),
+      () => Date.now(),
+    ),
   )
   pageWallet.wantWallet()
   return {

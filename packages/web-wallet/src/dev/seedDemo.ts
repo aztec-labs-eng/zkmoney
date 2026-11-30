@@ -104,7 +104,7 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   const scope = { auth: page.auth, device: page.device, page }
   const committed = await commitSecret(scope, unlocked, () => true)
   if (!committed) throw new WalletError("wallet.notReady", "the demo commit did not land")
-  await new WebPasskeyIdentityMap(page.database, rpId).upsert({
+  await new WebPasskeyIdentityMap(page.database, rpId, page.now).upsert({
     credentialId: DEMO_CREDENTIAL_ID,
     l2Address: DEMO_L2_ADDRESS,
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
@@ -117,7 +117,7 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   })
   await saveIdentity(
     page,
-    { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() },
+    { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: page.now() },
     STAGE_NOTHING,
   )
   return committed.session
@@ -211,7 +211,7 @@ async function foreignWalletState(page: Page, rpId: string): Promise<string | nu
   if (identity && identity.address !== DEMO_L2_ADDRESS) {
     return `a wallet identity ("${identity.handle}")`
   }
-  const opening = await new WebPasskeyIdentityMap(page.database, rpId).getOpeningRecord()
+  const opening = await new WebPasskeyIdentityMap(page.database, rpId, page.now).getOpeningRecord()
   if (opening && opening.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
 }
@@ -235,14 +235,18 @@ function demoHelp(): string {
   ].join("\n")
 }
 
-/** The `/dev/mock/<area>/<name>` page this URL opens; undefined anywhere else. */
-function urlMock(config: WebWalletConfig): DemoMock | undefined {
+/**
+ * The `/dev/mock/<area>/<name>` page this URL opens over the page `page` returns once it exists;
+ * undefined anywhere else.
+ */
+function urlMock(config: WebWalletConfig, page: () => Page): DemoMock | undefined {
   const route = devMockRoute(window.location.pathname, window.location.search)
   if (!route) return undefined
   const { area, name, query } = route
-  if (area === "deposit") return depositMock(name, query, config)
-  if (area === "withdraw") return withdrawMock(name, config)
-  return payMock(name, query, config)
+  const now = () => page().now()
+  if (area === "deposit") return depositMock(name, query, config, now)
+  if (area === "withdraw") return withdrawMock(name, config, page)
+  return payMock(name, query, config, now)
 }
 
 /**
@@ -259,7 +263,7 @@ export async function seedDemo(
   analytics?: Analytics,
 ): Promise<Page | null> {
   const { config } = boot
-  const mock = urlMock(config)
+  const mock = urlMock(config, () => page)
   // Filled once the mock's records are seeded: a start names the records it opens on.
   const screens: PageScreens = {}
   const page = openPage(boot, {
@@ -270,10 +274,10 @@ export async function seedDemo(
     demo,
     analytics,
     ...(mock && { screens }),
-    bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
+    bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(() => page.now()),
     loaders: {
-      bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask),
-      resolveTag: (tag, { fresh }) => demoContactResolution(demo, tag, fresh),
+      bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask, page),
+      resolveTag: (tag, { fresh }) => demoContactResolution(demo, tag, fresh, page),
       ...mock?.loaders,
     },
     l1Wallet: (deps) =>
@@ -281,6 +285,7 @@ export async function seedDemo(
         chainId: config.l1ChainId,
         connected: mock?.connected,
         provider: () => window.ethereum,
+        clock: () => page,
       }),
   })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
@@ -298,7 +303,7 @@ export async function seedDemo(
 
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
   activateTab(page.tabState)
-  const now = Date.now()
+  const now = page.now()
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())
 
@@ -310,11 +315,11 @@ export async function seedDemo(
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {
-    installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
+    installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId, page.now))
     return page
   }
   const predictions: SipaPredictions = new Map()
-  installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId, predictions))
+  installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId, page.now, predictions))
 
   const session = await seedIdentity(page, config.rpId)
   await seedBalance(session, config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)

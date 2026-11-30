@@ -282,9 +282,9 @@ export function openPage(
   const host = browserHost(current, analytics)
   const platform = browserPlatform(config.network, pace, {
     ...host,
-    provers: browserProvers(noirWasm, host.telemetry),
+    provers: browserProvers(noirWasm, host.telemetry, () => engine),
     l1Wallet: browserL1Wallet(wagmi),
-    l1: browserL1Exits(config, wagmi, pace),
+    l1: browserL1Exits(config, wagmi, pace, () => engine),
   })
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
@@ -298,7 +298,7 @@ export function openPage(
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics },
+    { ...core, signing: prover.signing, analytics, now },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
