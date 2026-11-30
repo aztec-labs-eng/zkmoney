@@ -18,6 +18,7 @@
  * unread source never reads as an empty one.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { bestEffortSync } from "@obsidion/core/errors"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import type { Account } from "@aztec-labs/aztec.js/account"
@@ -254,7 +255,8 @@ export async function probeHistoricResiduals(
       const lockedPaylinks: PaylinkTransaction[] = []
       const paylinkCandidates: PaylinkTransaction[] = []
       const frozenLinks: PaylinkTransaction[] = []
-      try {
+      // A throw under-reports; next boot retries.
+      bestEffortSync(() => {
         for (const row of deps.rows) {
           const p = row as PaylinkTransaction
           if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
@@ -272,10 +274,7 @@ export async function probeHistoricResiduals(
           if (eligible) paylinkEscrows++
           else if (reason === "within-window") lockedPaylinks.push(p)
         }
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        // Under-report; next boot retries.
-      }
+      }, undefined)
 
       console.info(
         `[migration] probe ${tuple.l2Token.slice(

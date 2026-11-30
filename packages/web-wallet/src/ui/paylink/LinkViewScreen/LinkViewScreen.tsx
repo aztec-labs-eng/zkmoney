@@ -2,14 +2,15 @@ import { useMemo } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { chainOf } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { WalletError } from "@obsidion/core/errors"
 import {
   decodeLinkFragment,
   encodePaylinkInline,
-  LINK_CLASS_REFUSAL,
   LinkKind,
   resolveShortPaylink,
 } from "@obsidion/sdk"
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
+import { errorMessage } from "../../../errors/catalog"
 import { enteredIdentity } from "../../../session/account"
 import { OnboardingLayout } from "../../parts/OnboardingLayout"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
@@ -58,8 +59,9 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
             return params && encodePaylinkInline(params)
           },
           refusal: (e) =>
-            // eslint-disable-next-line local/message-in-state -- ZKM-1895
-            e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined,
+            e instanceof WalletError && e.code === "paylink.otherVersion"
+              ? errorMessage(e)
+              : undefined,
         },
         latest,
       ),

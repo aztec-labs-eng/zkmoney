@@ -12,6 +12,7 @@ import {
 import { L1RpcSimulationUnsupportedError } from "@obsidion/core/oxide"
 import { SqliteCorruptionError } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { WebWalletConfig } from "../config/env"
+import { errorMessage } from "../errors/catalog"
 import { outOfMemoryCopy, type showReportableError } from "../errors/errorModal"
 import type { Analytics } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -122,7 +123,7 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
   return {
     kind: "other",
     title: "zk.money failed to start",
-    message: e instanceof Error ? e.message : String(e),
+    message: errorMessage(e),
   }
 }
 
@@ -146,7 +147,7 @@ export function reportBootFailure(
     attempts,
   })
   // The inline copy names no cause; devtools keeps the transport error.
-  if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
+  if (e instanceof NodeUnreachableError) console.error(e)
   // The identity refusals render in place with their exits.
   if (kind === "other")
     report(e, "pxe:boot", {

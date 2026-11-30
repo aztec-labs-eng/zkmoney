@@ -44,7 +44,9 @@ const creation = (): BackupKeyCreation => ({
  * An add over an in-memory store whose creation hands over `creation` and reports the attempt once
  * its save settles, as the front's does.
  */
-function makeAddDeps(opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBackend } = {}) {
+function makeAddDeps(
+  opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBackend; upgradeUnfinished?: boolean } = {},
+) {
   const backend = opts.backend ?? memoryBackend()
   const store = createBackupRotations({ db: openDatabase(backend) })
   const handed: BackupKeyCreation[] = []
@@ -67,6 +69,7 @@ function makeAddDeps(opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBacke
     },
     passkey: { base64Url },
     store,
+    upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
     ...(opts.seal ? { seal: opts.seal } : {}),
     now: () => ++now,
     attemptId: () => "attempt-1",
@@ -107,6 +110,15 @@ describe("starting a backup add", () => {
     const kept = await store.get(OWNER)
     expect(kept?.attemptId).toBe("attempt-1")
     expect(kept?.backup.credentialId).toBe(first.backup.credentialId)
+  })
+
+  it("refuses to start while an upgrade run has yet to finish, before any prompt", async () => {
+    const { deps, store, outcomes } = makeAddDeps({ upgradeUnfinished: true })
+    await expect(startBackupAdd(deps)).rejects.toMatchObject({
+      code: "backupPasskey.upgradeUnfinished",
+    })
+    expect(outcomes).toEqual([])
+    expect(await store.get(OWNER)).toBeNull()
   })
 
   it("an add ended while the store was being read saves nothing", async () => {

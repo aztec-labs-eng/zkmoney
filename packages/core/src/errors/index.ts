@@ -48,6 +48,8 @@ export type ErrorCode =
    */
   | "connect.tagMismatch"
   | "request.undelivered"
+  /** A request's amount does not parse to a positive amount. */
+  | "request.invalidAmount"
   | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
@@ -61,10 +63,14 @@ export type ErrorCode =
   | "deposit.broadcastFailed"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
+  /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
+  | "deposit.addressesPublishing"
   | "deposit.belowFee"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
+  /** Across answered a deposit status without the transaction it reports; `detail` names which. */
+  | "bridge.statusMalformed"
   /** A token's USD price could not be read, or its feed is stale. */
   | "price.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
@@ -78,6 +84,8 @@ export type ErrorCode =
   | "withdraw.swapFeeUnavailable"
   /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
   | "withdraw.detailsUnstored"
+  /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
+  | "withdraw.escrowUnstored"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -156,7 +164,31 @@ export type ErrorCode =
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
+  /** The link's escrow class is none this wallet's contracts list: another app version made it. */
+  | "paylink.otherVersion"
+  /** A link's claim was tapped before the wallet loaded. */
+  | "paylink.claimLoading"
+  /** A link's cancel or reclaim was tapped before the wallet loaded. */
+  | "paylink.recoverLoading"
   | "backupPasskey.changeMismatch"
+  /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
+  | "backupPasskey.upgradeUnfinished"
+  /** Only the account's first passkey signs on an older network, and the session's is a backup. */
+  | "backupPasskey.firstPasskeyRequired"
+  /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
+  | "backupPasskey.coverSpent"
+  /**
+   * A simulation refused a move send's envelope: a balance spent elsewhere since the run was
+   * planned, or gas the envelope does not fit.
+   */
+  | "backupPasskey.envelopeRefused"
+  /** The node refused a move's send for a reason no new proof clears; `detail` holds its reasons. */
+  | "backupPasskey.sendRefused"
+  /**
+   * A move the backup add's pay would authorize could not be built: a paylink's escrow refund or a
+   * transfer's intent. The move asks for its own approval later.
+   */
+  | "backupPasskey.moveIntentUnbuilt"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

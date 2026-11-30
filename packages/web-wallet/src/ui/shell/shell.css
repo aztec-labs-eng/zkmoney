@@ -291,24 +291,6 @@
   gap: 16px;
   flex: none;
 }
-.ww-menu-dialog {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-}
-.ww-menu-dialog::backdrop {
-  background: rgba(var(--canvas-rgb), 0.65);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-}
 
 .ww-main {
   flex: 1;
@@ -1635,32 +1617,6 @@ dialog.ww-modal-overlay[data-closing] {
     transform: translateY(100%);
   }
 }
-/* The phone menu is a drawer: it slides in from the menu button's edge once shown, and back out. */
-@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
-  .ww-menu-dialog .ww-sidebar {
-    transform: translateX(100%);
-    transition: transform 0.25s cubic-bezier(0, 0, 0.2, 1);
-  }
-  .ww-menu-dialog[data-shown] .ww-sidebar {
-    transform: none;
-  }
-  .ww-menu-dialog[data-closing] .ww-sidebar {
-    transform: translateX(100%);
-    transition-duration: 0.2s;
-    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
-  }
-  .ww-menu-dialog::backdrop {
-    animation: ww-fade-in 0.25s ease-out;
-  }
-  .ww-menu-dialog[data-closing]::backdrop {
-    animation: ww-fade-out 0.2s ease-in forwards;
-  }
-}
-@keyframes ww-fade-out {
-  to {
-    opacity: 0;
-  }
-}
 
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
@@ -1690,43 +1646,6 @@ dialog.ww-modal-overlay[data-closing] {
     flex-direction: column;
     /* The glow is wider than the screen. clip, not hidden, so the header can stick. */
     overflow-x: clip;
-  }
-  /* clip, not hidden: opening focuses a button on the off-screen panel, and a hidden overflow still
-     scrolls to reveal it, so the slide would start from the wrong side. */
-  .ww-menu-dialog {
-    overflow: clip;
-  }
-  /* The panel covers the screen, so a blur would only show while it slides, at a full repaint a frame. */
-  .ww-menu-dialog::backdrop {
-    background: rgba(var(--canvas-rgb), 0.5);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  .ww-menu-dialog .ww-sidebar {
-    position: static;
-    width: 100%;
-    height: 100%;
-    padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
-    border-right: 0;
-    background: var(--ww-surface-menu);
-    overscroll-behavior: contain;
-    gap: 24px;
-  }
-  .ww-menu-dialog .ww-sidebar > * {
-    flex-shrink: 0;
-  }
-  .ww-menu-dialog .ww-divider {
-    overflow: visible;
-    position: relative;
-    height: 0;
-  }
-  .ww-menu-dialog .ww-divider::after {
-    content: "";
-    position: absolute;
-    inset: -1px 0 auto;
-    height: 1px;
-    background: rgba(var(--ink-rgb), 0.1);
   }
   .ww-sidebar__menu {
     flex: none;
@@ -5524,13 +5443,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__tiprow .ww-tiprow__tip p + p {
   margin-top: 6px;
 }
-/* Beside a sheet link in a picker card: the row spans the card so the tip, padding and all, can. */
-.ww-phone-steps__tiprow--link {
-  align-self: stretch;
-}
-.ww-phone-steps__tiprow--link .ww-tiprow__tip {
-  box-sizing: border-box;
-}
 /* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {
   margin: 0;
@@ -6043,6 +5955,14 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-panel--settings .ww-contacts__section {
   width: 100%;
+}
+.ww-panel--settings .ww-contacts__group {
+  padding: 16px 20px;
+}
+@media (max-width: 640px) {
+  .ww-panel--settings .ww-panel__scroll {
+    padding-inline: 20px;
+  }
 }
 .ww-settings__user {
   display: flex;

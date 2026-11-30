@@ -355,7 +355,7 @@ describe("reportBootFailure", () => {
     h.getNodeInfo.mockRejectedValue(cause)
     await report((await check()).thrown)
     expect(bootFailedCode()).toBe("unreachable")
-    expect(consoleError).toHaveBeenCalledWith(expect.any(String), cause)
+    expect(consoleError).toHaveBeenCalledWith(expect.objectContaining({ cause }))
   })
 
   it("any other failure is reportable", async () => {

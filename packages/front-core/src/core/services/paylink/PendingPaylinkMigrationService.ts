@@ -55,11 +55,7 @@ const storeWork = new WeakMap<PendingPaylinkMigrationStore, Promise<unknown>>()
 
 function exclusive<T>(store: PendingPaylinkMigrationStore, work: () => Promise<T>): Promise<T> {
   const run = (storeWork.get(store) ?? Promise.resolve()).then(work, work)
-  storeWork.set(
-    store,
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    run.catch(() => {}),
-  )
+  storeWork.set(store, Promise.allSettled([run]))
   return run
 }
 
