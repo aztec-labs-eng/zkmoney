@@ -209,8 +209,9 @@ describe("DepositScreen with the address sheet", () => {
     )
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
 
-    // The pill spins for a moment after a press before it takes another.
-    await tick(800)
+    // The pill spins for a moment after a press before it takes another: up to 1.7 s on the page's
+    // whole-second clock.
+    await tick(1_700)
     const passes = check.mock.calls.length
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(check).toHaveBeenCalledTimes(passes + 1)

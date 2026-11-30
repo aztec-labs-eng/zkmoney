@@ -1,6 +1,7 @@
 import { bestEffort } from "@obsidion/core/errors"
 import {
   type Claims,
+  commitRegistrationProverTip,
   currentRegistration,
   feeField,
   fundsIn,
@@ -20,8 +21,10 @@ import {
   type TicketDevice,
   type TicketSignupStash,
   updateRegistrationTerms,
+  updateTicketSignup,
 } from "@obsidion/front-core/headless"
 import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { SpeedDecision } from "../../paylink/registrationSpeed"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import { readRegistrationStage } from "../registration/registrationStage"
 import { linkIdentity } from "./linkIdentity"
@@ -180,6 +183,23 @@ export function bindLinkDeposit(
     speed,
     ...feeField(withdrawalFee),
   })
+}
+
+/** A tap's speed: the stash keeps it until the terms take it, then the terms. */
+export async function commitTicketSpeed(
+  tabStash: TabStash,
+  registrations: Session["registrations"],
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms"> | null,
+  decided: SpeedDecision | undefined,
+): Promise<void> {
+  if (!decided) return
+  const { tip, speed, withdrawalFee } = decided
+  updateTicketSignup(tabStash, {
+    proverTip: tip.toString(),
+    speed,
+    ...feeField(withdrawalFee),
+  })
+  if (record) await commitRegistrationProverTip(registrations, record, tip, speed, withdrawalFee)
 }
 
 /** An address a replacement derived after the account's one broadcast was spent: unpublished, and

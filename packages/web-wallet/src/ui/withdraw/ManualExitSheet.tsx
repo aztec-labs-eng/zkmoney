@@ -19,6 +19,7 @@ import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import type { L1ExitStage } from "@obsidion/front-core"
 import { WalletPromptOpenError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
+import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 const STAGE_LABEL: Record<L1ExitStage, string> = {
   "signing": "Approve the transaction in your wallet",
@@ -80,7 +81,7 @@ export function ManualExitSheet({
   const { page } = useSession()
   const { config, pace, demo } = page
   const { l1TxUrl } = l1Links({ config, demo })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(page)
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const ready = bridgeMode || (!!l1.account && !l1.wrongChain)
@@ -135,8 +136,7 @@ export function ManualExitSheet({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setRefused(e.message)
+        setRefused(promptCopy.walletPromptOpen)
         return
       }
       if (prompt.cancelled(request) || isWalletRejection(e)) return

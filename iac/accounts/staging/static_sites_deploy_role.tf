@@ -4,6 +4,7 @@ module "static_sites" {
   env                        = "staging"
   role_name                  = "github-actions-static-sites-staging"
   repo                       = var.github_repo
+  sub_claim_prefix           = var.github_sub_claim_prefix
   allowed_refs               = ["environment:sites-staging"]
   existing_oidc_provider_arn = local.oidc_provider_arn
 

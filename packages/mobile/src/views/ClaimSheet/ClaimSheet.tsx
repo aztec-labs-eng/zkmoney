@@ -97,6 +97,7 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
           openInBrowser={request.openInBrowser}
           reports={engine.reports}
           onClaim={() => void claim()}
+          onReadAgain={() => void engine.request("readLinkAgain", { id: request.id })}
           onLogIn={onLogIn}
           onClose={onClose}
         />
@@ -115,6 +116,7 @@ function Body({
   openInBrowser,
   reports,
   onClaim,
+  onReadAgain,
   onLogIn,
   onClose,
 }: {
@@ -127,6 +129,7 @@ function Body({
   openInBrowser: (() => void) | undefined
   reports: EngineClient["reports"]
   onClaim(): void
+  onReadAgain(): void
   onLogIn(): void
   onClose(): void
 }) {
@@ -167,10 +170,23 @@ function Body({
           <Button title={claimTitle} isDisabled onPress={onClaim} />
         </>
       )
+    case "checking":
+      return (
+        <>
+          <NoteLine icon="clock" label={copy.windowChecking} />
+          <Button title={claimTitle} isDisabled onPress={onClaim} />
+        </>
+      )
+    case "unread":
+      return (
+        <>
+          <NoteLine icon="info" label={copy.windowUnread} />
+          <Button title={copy.readAgain} onPress={onReadAgain} />
+        </>
+      )
     case "ready":
       return (
         <>
-          {step.windowUnread && <NoteLine icon="info" label={copy.windowUnread} />}
           {step.waitsForLast && <NoteLine icon="clock" label={copy.beat.landing} />}
           <Button title={claimTitle} isDisabled={step.waitsForLast} onPress={onClaim} />
         </>

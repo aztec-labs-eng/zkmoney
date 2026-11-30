@@ -1,5 +1,8 @@
 // @vitest-environment node
-/** A link read shows the creator's tag only when the name registry puts that tag on the funding transfer's sender. */
+/**
+ * A link read shows the creator's tag only when the name registry puts that tag on the funding
+ * transfer's sender, and a note read that never answers leaves the link unclaimed without its note.
+ */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testAnalytics } from "../../support/analytics"
@@ -11,7 +14,7 @@ const TAG = "river"
 const CHAIN = sandboxProfile().shared.l1ChainId
 const ROLLUP_VERSION = Number(sandboxProfile().shared.rollupVersion)
 
-const resolved = vi.hoisted(() => ({ senderTag: undefined as string | undefined }))
+const resolved = vi.hoisted(() => ({ senderTag: undefined as string | undefined, hang: false }))
 const resolveTagViaRegistry = vi.fn()
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
@@ -25,7 +28,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
   PaylinkService: class {
     isPaylinkClaimed = async () => false
-    resolveLink = async () => ({
+    resolveLink = async () => (resolved.hang ? new Promise<never>(() => {}) : this.note())
+    note = () => ({
       note: { amount: 5n * 10n ** 18n, tokenAddress: { toString: () => "0xtoken" } },
       commitment: { toString: () => "0x0" },
       memo: MEMO,
@@ -36,6 +40,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { viewLink } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
+const { readLinkStatus } = await import("@obsidion/wallet-features/flows/paylink/linkStatus")
+const { fixed } = await import("@obsidion/front-core")
 const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
@@ -48,7 +54,9 @@ const deps = { session: { page }, wallet: {}, contractService: {} } as never
 describe("viewLink's sender tag", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.useRealTimers()
     resolved.senderTag = TAG
+    resolved.hang = false
   })
 
   it("keeps a tag the registry resolves to the funding transfer's sender", async () => {
@@ -70,5 +78,49 @@ describe("viewLink's sender tag", () => {
     const link = await viewLink(deps, "frag")
     expect(link.memo).toBe(MEMO)
     expect(link.senderTag).toBeUndefined()
+  })
+
+  it("drops a tag whose check never answers", async () => {
+    vi.useFakeTimers()
+    resolveTagViaRegistry.mockReturnValue(new Promise<never>(() => {}))
+    const link = viewLink(deps, "frag")
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await link).toMatchObject({ memo: MEMO, senderTag: undefined })
+  })
+})
+
+describe("viewLink's note read", () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    resolved.hang = true
+  })
+
+  it("shows the link unclaimed without its note once the note read never answers", async () => {
+    vi.useFakeTimers()
+    const link = viewLink(deps, "frag")
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(await link).toMatchObject({ status: "unclaimed", amount: undefined })
+  })
+
+  it("lets go of the note read at once when the read is aborted", async () => {
+    const aborted = new AbortController()
+    const link = viewLink(deps, "frag", aborted.signal)
+    aborted.abort()
+    expect(await link).toMatchObject({ status: "unclaimed", amount: undefined })
+  })
+
+  it("lets go of a status read's note read at once when that read is aborted", async () => {
+    const aborted = new AbortController()
+    // This suite has no sessionStorage, so the tab keeps nothing.
+    const tabStash = { get: () => null, set: () => {}, remove: () => {} }
+    const session = {
+      page: { ...page, platform: { ...page.platform, storage: { tabStash } } },
+      wallet: fixed("wallet", {}),
+      contractService: fixed("contractService", {}),
+    }
+    const read = readLinkStatus(session as never, "frag", undefined, aborted.signal)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    aborted.abort()
+    expect(await read).toMatchObject({ missed: true, link: { status: "unclaimed" } })
   })
 })

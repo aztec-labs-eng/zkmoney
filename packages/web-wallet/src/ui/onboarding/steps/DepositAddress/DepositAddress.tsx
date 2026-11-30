@@ -144,7 +144,7 @@ export function DepositAddressRow({
   /** Said on every copy while capacity is zero or unconfirmed. */
   capacityWarning?: string
 }) {
-  const { copied, copy: copyAddress } = useCopy()
+  const { copied, copy: copyAddress } = useCopy(useSession().page)
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.

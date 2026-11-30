@@ -14,15 +14,3 @@ export function addressesPublishing(jobs: readonly BroadcastJob[]): number {
       job.failures < 2,
   ).length
 }
-
-/**
- * Refuses a fresh deposit address while too many shown, unfunded ones still wait on their
- * broadcast: each fresh one costs another proof.
- */
-export class AddressesPublishingError extends Error {
-  constructor() {
-    // Proposed copy, pending review.
-    super("Your last addresses are still being published. A new one is ready once one lands.")
-    this.name = "AddressesPublishingError"
-  }
-}

@@ -186,7 +186,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 11
+const PROTOCOL: ProtocolVersion = 12
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -693,7 +693,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const before = prefs.get()
       const next = { ...before, ...changes }
       prefs.set(next)
-      bestEffortSync(() => deps.prefs.write(next), undefined)
+      bestEffortSync("storage.unavailable", () => deps.prefs.write(next), undefined)
       if (next.biometricUnlock !== before.biometricUnlock) await keepFor(opened.get())
       return null
     },
@@ -707,6 +707,10 @@ export function createEngine(deps: EngineDeps): Engine {
     openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
     async closeLink({ id }) {
       inbox.close(id)
+      return null
+    },
+    async readLinkAgain({ id }) {
+      links.readAgain(id)
       return null
     },
     async sendReport({ failure, title }) {

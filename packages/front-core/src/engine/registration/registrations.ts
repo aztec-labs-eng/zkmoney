@@ -149,6 +149,39 @@ export async function submissionGone(
   return confirmed > nonce
 }
 
+/**
+ * The start, carrying the account's spent one-shot rail. An earlier address of the account that
+ * broadcast, closed or not, spent it: this one can only be swept by hand. A record the wallet closed
+ * itself, such as one whose address stopped deriving, reaches the next start as nobody's
+ * predecessor, so the start reads the records rather than trust the session to name it. Its
+ * broadcast would also be the same `SIPA` event this address's broadcast check looks for.
+ */
+function inheritSpentRail(
+  records: readonly PendingRegistrationRecord[],
+  event: Extract<RegistrationEvent, { type: "started" }>,
+): Extract<RegistrationEvent, { type: "started" }> {
+  const { account, sipaAddress, replaced } = event.record
+  if (replaced?.broadcastSpent) return event
+  const spender = records.find(
+    (r) =>
+      sameAddress(r.account, account) &&
+      !sameAddress(r.sipaAddress, sipaAddress) &&
+      (r.broadcast || r.replaced?.broadcastSpent === true),
+  )
+  if (!spender) return event
+  return {
+    ...event,
+    record: {
+      ...event.record,
+      replaced: {
+        sipaAddress: replaced?.sipaAddress ?? spender.sipaAddress,
+        refunded: replaced?.refunded ?? false,
+        broadcastSpent: true,
+      },
+    },
+  }
+}
+
 /** Whether a write that confirms the tag owes the address's broadcast. */
 function owesBroadcast(record: PendingRegistrationRecord): boolean {
   return (
@@ -339,7 +372,11 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         const replaced = others(store, account, sipaAddress).map(
           (r) => [r.sipaAddress, { type: "replaced" }] as const,
         )
-        const changes = await applied(store, [...replaced, [sipaAddress, event]], w)
+        const changes = await applied(
+          store,
+          [...replaced, [sipaAddress, inheritSpentRail(store.view.get().records, event)]],
+          w,
+        )
         started = await store.get(registrationId(sipaAddress), w)
         if (started && routeConfirmsTag(started.route) && owesBroadcast(started))
           await owe(started, w)
