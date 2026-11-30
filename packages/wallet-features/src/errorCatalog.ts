@@ -183,6 +183,7 @@ export const errorCatalog = {
   "move.overNetworkLimit": { words: copy["move.overNetworkLimit"] },
   "move.overspent": { words: copy["move.overspent"] },
   "move.signerUnreachable": { words: copy["move.signerUnreachable"] },
+  "storage.unavailable": {},
   "timeout": {},
   "aborted": {},
   "invariant": {},
