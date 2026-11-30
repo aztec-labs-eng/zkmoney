@@ -22,3 +22,12 @@ output "auth_web" {
     hosted_zone_id      = module.auth_web[0].hosted_zone_id
   } : null
 }
+
+output "desktop_download_web" {
+  description = "Download and docs hosting and publication destinations."
+  value = {
+    bucket              = module.desktop_download_web.bucket_id
+    distribution_id     = module.desktop_download_web.distribution_id
+    distribution_domain = module.desktop_download_web.distribution_domain
+  }
+}
