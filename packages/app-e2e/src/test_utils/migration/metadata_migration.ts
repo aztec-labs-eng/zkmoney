@@ -4,7 +4,6 @@ import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/f
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { RegistryContract } from '@aztec-labs/ethereum/contracts';
 import type { ViemClient } from '@aztec-labs/ethereum/types';
-import { SecretValue } from '@aztec-labs/foundation/config';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
@@ -72,7 +71,11 @@ import {
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
 import { readMetadataStateHash, setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
+import {
+  DEFAULT_FLASHBOTS_BLOCK_RANGE,
+  LogCursorSources,
+  type SqliteStateStore,
+} from '@obsidion/oxide-relayer/index.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import {
   type Address,
@@ -106,7 +109,8 @@ import {
   SECONDS_PER_DAY,
   USER_PUBLIC_KEY,
 } from '../resolver/name_resolution.js';
-import { RollupSetup } from '../rollup/rollup_setup.js';
+import { LightRollupSetup } from '../rollup/light_rollup_setup.js';
+import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 
 export const DOMAIN_OWNER = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
 const RELAYER_KEY = getL1PrivateKey(9);
@@ -162,7 +166,7 @@ export interface NameSource {
 }
 
 /** A tag-only account: a name and a source deployment that holds no funds of the user. */
-export type RecordMigrationFixture = NameRecord & { sourceRollup: RollupSetup; source: Portal };
+export type RecordMigrationFixture = NameRecord & { sourceRollup: AppRollupRoot; source: Portal };
 
 type SourceLayout = Pick<
   NameRecord,
@@ -234,12 +238,12 @@ export function waitForOperationStatus(
   );
 }
 
-function sourceAztecRegistry(sourceSetup: RollupSetup): Address {
+function sourceAztecRegistry(sourceSetup: AppRollupRoot): Address {
   return sourceSetup.context.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address;
 }
 
-async function stopSetups(setup: RollupSetup | undefined, sourceSetup: RollupSetup): Promise<void> {
-  // The source setup owns the shared Anvil, so it stops last.
+async function stopSetups(setup: AppRollupRoot | undefined, sourceSetup: AppRollupRoot): Promise<void> {
+  // The source setup owns the shared L1, so it stops last.
   try {
     await setup?.teardown();
   } finally {
@@ -248,7 +252,7 @@ async function stopSetups(setup: RollupSetup | undefined, sourceSetup: RollupSet
 }
 
 /**
- * Two rollups on one Anvil in the production registry layout: a source rollup that the Aztec Registry no longer
+ * Two rollups on one L1 in the production registry layout: a source rollup that the Aztec Registry no longer
  * points at, and a canonical destination rollup. The NameRegistry comes from the source setup. A same-rollup scenario
  * deploys its source on the destination rollup.
  */
@@ -256,8 +260,8 @@ export class MetadataMigrationHarness {
   private resolver?: Promise<Address>;
 
   private constructor(
-    readonly sourceSetup: RollupSetup,
-    readonly setup: RollupSetup,
+    readonly sourceSetup: AppRollupRoot,
+    readonly setup: AppRollupRoot,
     readonly publicClient: PublicClient,
     readonly chainId: bigint,
     readonly rollupVersion: bigint,
@@ -273,23 +277,12 @@ export class MetadataMigrationHarness {
   ) {}
 
   static async create(): Promise<MetadataMigrationHarness> {
-    // Every case has its own account index. Automine does not prove, so with the default one-epoch proof window the
-    // archiver prunes each chain mid-suite.
-    const sourceSetup = await RollupSetup.create({
-      accounts: { amount: 6 },
-      setupOptions: { aztecProofSubmissionEpochs: 16 },
-    });
-    let setup: RollupSetup | undefined;
+    // Both rollups run on one light world: the source on its first rollup, the destination on its second. Every case
+    // has its own account index.
+    const sourceSetup = await LightRollupSetup.start({ accounts: { amount: 6 } });
+    let setup: LightRollupSetup | undefined;
     try {
-      setup = await RollupSetup.create({
-        accounts: { amount: 6 },
-        setupOptions: {
-          l1RpcUrls: [getL1RpcUrl(sourceSetup)],
-          // Both rollups share one Anvil. Without its own key, this publisher also uses account 0 and races on nonces.
-          sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(8))],
-          aztecProofSubmissionEpochs: 16,
-        },
-      });
+      setup = await sourceSetup.otherRollup({ accounts: { amount: 6 } });
       expect(setup.context.deployL1ContractsValues.rollupVersion).not.toBe(
         sourceSetup.context.deployL1ContractsValues.rollupVersion,
       );
@@ -316,11 +309,11 @@ export class MetadataMigrationHarness {
   /**
    * A harness whose destination rollup is `setup`, for a source that runs elsewhere.
    */
-  static forDestination(setup: RollupSetup, aztecRegistry: Address): Promise<MetadataMigrationHarness> {
+  static forDestination(setup: AppRollupRoot, aztecRegistry: Address): Promise<MetadataMigrationHarness> {
     return MetadataMigrationHarness.deploy(setup, setup, aztecRegistry);
   }
 
-  private static publicClientOf(setup: RollupSetup): PublicClient {
+  private static publicClientOf(setup: AppRollupRoot): PublicClient {
     return createPublicClient({
       chain: setup.context.deployL1ContractsValues.l1Client.chain,
       transport: http(getL1RpcUrl(setup)),
@@ -330,8 +323,8 @@ export class MetadataMigrationHarness {
 
   /** Deploys the L2 broadcaster, the name notification contract, the account factory and the SIPA factories. */
   private static async deploy(
-    sourceSetup: RollupSetup,
-    setup: RollupSetup,
+    sourceSetup: AppRollupRoot,
+    setup: AppRollupRoot,
     aztecRegistry: Address,
   ): Promise<MetadataMigrationHarness> {
     const { accounts, wallet, deployL1ContractsValues } = setup.context;
@@ -366,7 +359,7 @@ export class MetadataMigrationHarness {
         forwardingTable,
       }),
     };
-    // A passkey install and a record update run through the canonical EntryPoint. The rollups share one Anvil.
+    // A passkey install and a record update run through the canonical EntryPoint. The rollups share one L1.
     const entryPointCode = await publicClient.getCode({ address: CANONICAL_ENTRY_POINT_V08 });
     if (!entryPointCode || entryPointCode === '0x') {
       await deployCanonicalEntryPoint(deployL1ContractsValues.l1Client, publicClient);
@@ -543,7 +536,7 @@ export class MetadataMigrationHarness {
     fixture: Pick<RecordMigrationFixture, 'source' | 'destination' | 'destinationRegistry' | 'executor'>,
   ): Promise<RelayerHarness> {
     const { source, destination, destinationRegistry, executor } = fixture;
-    return await RelayerHarness.start({
+    const relayer = await RelayerHarness.start({
       rollupSetup: this.setup,
       tempDirPrefix: 'oxide-metadata-migration-',
       relayerPrivateKey: RELAYER_KEY,
@@ -568,6 +561,21 @@ export class MetadataMigrationHarness {
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
+    // A new relayer starts to read broadcasts after the proven tip. The light node proves each block at once, so a
+    // broadcast before the relayer's first read would be behind its cursor and never run.
+    const cursorKey = { source: LogCursorSources.l1OperationBroadcaster, address: this.broadcaster.address };
+    try {
+      await retryUntil(
+        async () => (await relayer.store.getL2Cursor(cursorKey)) !== undefined,
+        "the relayer's first read of broadcasts",
+        30,
+        0.1,
+      );
+    } catch (err) {
+      await relayer.stop();
+      throw err;
+    }
+    return relayer;
   }
 
   /** The NamePortal notifications for the fixture's owner. */

@@ -73,7 +73,7 @@ const backupPasskeyDeps = {
   },
 }
 
-import { memoryBackend, RootPasskeyRequiredError, type BackupRotations } from "@obsidion/front-core"
+import { memoryBackend, type BackupRotations, WalletError } from "@obsidion/front-core"
 import {
   OWNER,
   createdRecord,
@@ -194,7 +194,9 @@ describe("the Passkeys modal with the backup flag off", () => {
 
   it("keeps today's panel when only the first passkey can approve", async () => {
     await rotations.put(createdRecord())
-    vi.mocked(flow.deps.prepare).mockRejectedValueOnce(new RootPasskeyRequiredError())
+    vi.mocked(flow.deps.prepare).mockRejectedValueOnce(
+      new WalletError("account.firstPasskeyRequired"),
+    )
     await render(<PasskeysModal onClose={() => {}} />)
     await act(async () => byTestId("backup-approve")!.click())
     await flush(3)

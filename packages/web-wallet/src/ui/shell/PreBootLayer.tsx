@@ -16,7 +16,7 @@ import type { PreBoot } from "../../session/preBoot"
 import type { Store } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useFirstScreenShown } from "../../app/bootScreen"
-import type { BootPage } from "./PxeBoot"
+import type { BootPage } from "./PxeBoot/PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; fragment: string }
 type PreBootProps = {
@@ -95,7 +95,6 @@ function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
           landingRate={landingRate}
           onCreate={() => preBoot.setCreate(true)}
           onLogIn={() => navigate("/enter", { replace: true })}
-          onCancel={() => preBoot.setCreate(false)}
         />
       </InvitationChrome>
     </ShellRoot>

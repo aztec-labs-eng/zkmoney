@@ -13,6 +13,7 @@ import {
   type SipaFundingTransfer,
   type TokenTransfer,
 } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 
 /** An L1 ERC-20 a SIPA can be funded with. */
 export interface SipaFundingToken {
@@ -98,14 +99,17 @@ export async function readSipaFunding(
     balances?: ReadonlyMap<string, bigint>
   },
 ): Promise<SipaFunding> {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!params.routes.length) throw new Error("A SIPA funding read needs at least one token")
+  if (!params.routes.length)
+    throw new WalletError("invariant", "A SIPA funding read needs at least one token")
   const decided = params.decided ?? true
   const read = async (route: SipaFundingRoute) => {
     const settlesIn = route.settlesIn ?? route.token
     const shift = settlesIn.decimals - route.token.decimals
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (shift < 0) throw new Error(`${route.token.symbol} swaps into a token of fewer decimals`)
+    if (shift < 0)
+      throw new WalletError(
+        "config.invalid",
+        `${route.token.symbol} swaps into a token of fewer decimals`,
+      )
     const status = await readSipaFundingStatus(publicClient as never, {
       sipa: params.sipa as never,
       token: route.token.address as never,

@@ -121,16 +121,22 @@ export function retainedRootPins(
   return pins;
 }
 
-// The address of each forwarding table of the root, by module key, at which name-core reads the rows that its factories
-// need.
-export function forwardingTableAddresses(spec: ParsedSpec, resources: PreparedResource[]): Record<string, string> {
+// The address of one contract in each instance of a root module, by module key: the forwarding table, at which
+// name-core reads the rows that its factories need, and the deposit subsidy of each name row, which keeps its recorded
+// config and ceilings only while its address is the recorded one.
+export function moduleContractAddresses(
+  spec: ParsedSpec,
+  resources: PreparedResource[],
+  module: 'forwardingTable' | 'nameRow',
+  contract: string,
+): Record<string, string> {
   const addresses: Record<string, string> = {};
   for (const instance of spec.modules!.instances) {
-    if (instance.path[0] !== 'forwardingTable' || instance.path.length !== 2) continue;
-    const id = instance.resources.contract!.forwardingTable!;
-    const table = resources.find(item => item.id === id);
-    requireValue(table?.kind === 'contract', `missing forwarding-table contract ${id}`);
-    addresses[(instance.path[1] as { key: string }).key] = table.address.toLowerCase();
+    if (instance.path[0] !== module || instance.path.length !== 2) continue;
+    const id = instance.resources.contract?.[contract];
+    const resource = resources.find(item => item.id === id);
+    requireValue(resource?.kind === 'contract', `missing ${module} contract ${contract}`);
+    addresses[(instance.path[1] as { key: string }).key] = resource.address.toLowerCase();
   }
   return addresses;
 }
@@ -254,6 +260,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       features: {} as Record<string, FeaturePins>,
       nameCores: {} as Record<string, FeaturePins>,
       forwardingTables: {} as Record<string, string>,
+      depositSubsidies: {} as Record<string, string>,
     };
     const prepared = await rootInputs(selection, bindings, bucket);
     const vars = path.join(temporary, 'root.ethpvars');
@@ -270,7 +277,8 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       ));
     bindings.features = measured.features;
     bindings.nameCores = measured.nameCores;
-    bindings.forwardingTables = forwardingTableAddresses(spec, resources);
+    bindings.forwardingTables = moduleContractAddresses(spec, resources, 'forwardingTable', 'forwardingTable');
+    bindings.depositSubsidies = moduleContractAddresses(spec, resources, 'nameRow', 'depositSubsidy');
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
   } finally {
     rmSync(temporary, { recursive: true, force: true });

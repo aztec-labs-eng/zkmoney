@@ -7,7 +7,6 @@ import {
   fundingLocalId,
   memoryStore,
   persistedRotation,
-  RootPasskeyRequiredError,
   type Session,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
@@ -419,10 +418,9 @@ describe("signedChangeFor", () => {
 
   it("refuses a session signed in with another passkey", () => {
     const other = `${word(21).slice(2)}${word(22).slice(2)}`
-    expect(() => signedChangeFor(rotation, other)).toThrow(RootPasskeyRequiredError)
-    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow(
-      RootPasskeyRequiredError,
-    )
+    const firstPasskey = expect.objectContaining({ code: "account.firstPasskeyRequired" })
+    expect(() => signedChangeFor(rotation, other)).toThrow(firstPasskey)
+    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow(firstPasskey)
   })
 
   it("refuses a record with nothing signed", () => {

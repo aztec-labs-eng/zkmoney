@@ -1,6 +1,7 @@
 import {
   GradientInitialAvatar,
   Icon,
+  PrimaryGradientButton,
   TabBar,
   ZkMoneyRoot,
   type IconName,
@@ -27,12 +28,14 @@ import { useTagPresentationPending } from "@obsidion/wallet-features/flows/regis
 import { useOpenSession, useSession } from "../../../session/session"
 import { getDesktopL1Bridge } from "../../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../../platform/storage/theme"
-import { ScannerModal } from "../../scan/ScannerModal"
+import { ScannerModal } from "../../scan/ScannerModal/ScannerModal"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"
 import { BrandLockup } from "../../parts/BrandLockup"
-import { BootSplash } from "../PxeBoot"
+import { BootSplash } from "../PxeBoot/PxeBoot"
+import { BOOT_ERROR_LAYOUT } from "../BootErrorScreen"
+import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import { MobileMenu } from "../MobileMenu/MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
@@ -61,8 +64,31 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
     <ShellRoot>
       {notice}
-      {open ? <Outlet /> : <BootSplash />}
+      {open ? <LeaveHold /> : <BootSplash />}
     </ShellRoot>
+  )
+}
+
+/**
+ * The routes, off screen from a sign-out's commit to the reload: none may react to it. A shutdown
+ * that gave up shows its own retry, which stays once its report is dismissed.
+ */
+function LeaveHold() {
+  const { leaving } = useSession()
+  const state = useStore(leaving)
+  if (state === "no") return <Outlet />
+  if (state !== "stuck") return <BootSplash />
+  return (
+    <div role="alert" data-testid="leave-stuck" style={BOOT_ERROR_LAYOUT}>
+      <span className="zkm-type-body" style={{ color: "var(--text-secondary)" }}>
+        {logoutCopy.failed}
+      </span>
+      <PrimaryGradientButton
+        title={logoutCopy.retry}
+        testId="leave-retry"
+        onClick={() => leaving.set("stopping")}
+      />
+    </div>
   )
 }
 
@@ -248,7 +274,7 @@ export function SidebarLayout({
       const opener = captureOpener(event?.currentTarget)
       setOpen(false)
       setNotificationsOpen(false)
-      openScanShare("scan", opener)
+      openScanShare(opener)
     },
     [scannerAvailable, setNotificationsOpen, openScanShare],
   )
@@ -529,7 +555,7 @@ export function SidebarLayout({
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
-        {scanShare.session?.surface === "scan" && (
+        {scanShare.session && (
           <ScannerModal
             key={scanShare.session.id}
             onClose={() => scanShare.close(scanShare.session!.id)}

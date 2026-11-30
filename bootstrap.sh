@@ -96,9 +96,9 @@ function web_deps_patterns {
   for d in $(web_deps_dirs); do echo "^$d/"; done
   printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
-# What packages/oxide-build builds the vendored oxide packages from: the pin, its own script and the export manifest.
+# What packages/oxide-build builds the vendored oxide packages from: the pin and its own script.
 function oxide_build_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' '^EXPORT-MANIFEST\.json$' "${not_inputs[@]}"
+  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' "${not_inputs[@]}"
 }
 # The E2E world reads every package but the web wallet's own (generate.ts runs the sandbox's services and deploys).
 function e2e_world_patterns {
@@ -253,7 +253,7 @@ function build_oxide_build {
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
   # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs, which the E2E
-  # world's deploy runs again, compares the two, and would emit every dest once more under the tests that read it.
+  # world's deploy runs again, compares the two, and would compile every dest once more beside the tests.
   find $(oxide_dests) -type f -exec touch {} +
 }
 

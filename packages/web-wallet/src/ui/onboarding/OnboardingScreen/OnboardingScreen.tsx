@@ -1,4 +1,6 @@
-import { ModalFrame } from "../../parts/Modal"
+import { HostedFrame } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { useStepDir } from "../../parts/flow/useFlowSteps"
 import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
@@ -53,6 +55,7 @@ import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThres
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
+import { backupPasskeySignupEnabled } from "../../../config/features"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { InvitationChrome } from "../InvitationChrome"
@@ -78,6 +81,9 @@ import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSi
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
+import { AccountReadyStep } from "../steps/SignupBackup/AccountReadyStep/AccountReadyStep"
+import { BackupPickStep } from "../steps/SignupBackup/BackupPickStep/BackupPickStep"
+import { PasskeyReadyStep } from "../steps/SignupBackup/PasskeyReadyStep/PasskeyReadyStep"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
@@ -92,6 +98,7 @@ import {
   signedWithoutSchedule,
   termsUnpriced,
 } from "@obsidion/wallet-features/registration/registrationAsk"
+import { pastUserPickFree } from "@obsidion/wallet-features/registration/pastUser"
 import { admissionRules, askedTotal, askRules } from "../../../app/askRules"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
@@ -105,13 +112,16 @@ import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import styles from "./OnboardingScreen.module.css"
-import { retryChoiceFor } from "@obsidion/wallet-features/flows/onboarding/createFailure"
+import {
+  reopenChoiceFor,
+  retryChoiceFor,
+} from "@obsidion/wallet-features/flows/onboarding/createFailure"
 import {
   openSignupFlow,
   type SignupInputs,
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
-import type { InviteNote } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
+import type { InviteNote, Step } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { WebWalletConfig } from "../../../config/env"
@@ -136,6 +146,18 @@ function depositChainLabel(config: WebWalletConfig): string {
   return config.network === Network.SANDBOX ? "the sandbox L1" : config.l1Chain.name
 }
 
+/** The sheets' order: a card slides in forward from a shallower step, back from a deeper one. */
+const STEP_DEPTH: Record<Step, number> = {
+  invite: 0,
+  terms: 1,
+  tag: 2,
+  create: 3,
+  ready: 4,
+  backup: 5,
+  accountReady: 6,
+  claim: 7,
+  pending: 8,
+}
 /** What a paylink signup's claim is doing after the passkey, from the stage it last reached. */
 function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string {
   switch (stage) {
@@ -259,7 +281,7 @@ export function OnboardingScreen({
       {
         session: rendered,
         front: rendered.page.signupFront(rendered.page),
-        mock: rendered.onboardingMock?.(),
+        mock: rendered.page.onboardingMock?.(),
       },
       latest,
     ),
@@ -609,6 +631,13 @@ export function OnboardingScreen({
   // The sheet's button stays beside a refusal card only where it is not a second retry: the in-app
   // card borrows it as its retry, and a payment-link signup starts another passkey with it.
   const refusalKeepsActions = !!refusalRow?.retry && (inAppRefusal || fromPaylink)
+  // Elsewhere the card's one way on is the picker again, and nothing starts until a pick.
+  const refusalToPicker = step === "create" && !!modalRefusal && !inAppRefusal && !fromPaylink
+  // A payment link's sheet keeps its own picker or button under the card: that is the one way on.
+  const refusalOverSheet =
+    step === "create" && !!modalRefusal && fromPaylink && !inAppRefusal && refusalKeepsActions
+  const chooseAgain = () =>
+    flow.backFromRefusal(modalRefusal ? reopenChoiceFor(modalRefusal) : undefined)
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
@@ -648,7 +677,22 @@ export function OnboardingScreen({
           </p>
         )}
       {step === "create" && <IosFloorNotice />}
-      {step === "create" && modalRefusal && (
+      {refusalToPicker && (
+        <PasskeyRefusal
+          error={modalRefusal}
+          primary={{
+            title: copy.chooseAnother,
+            onClick: chooseAgain,
+            testId: "create-choose-again",
+          }}
+          reportContext="onboarding"
+          testId="create-refused"
+        />
+      )}
+      {refusalOverSheet && (
+        <PasskeyRefusal error={modalRefusal} reportContext="onboarding" testId="create-refused" />
+      )}
+      {step === "create" && modalRefusal && !refusalToPicker && !refusalOverSheet && (
         <PasskeyRefusal
           error={modalRefusal}
           // The sheet's own button is the in-app card's retry: it also restarts an interrupted
@@ -801,6 +845,8 @@ export function OnboardingScreen({
     s.busyPhase === "passkey" && gateState.kind === "idle" && !resumingTicket
       ? s.creationWarning
       : undefined
+  // A dev preview's laptop sheet: the probes it names, else this browser's own.
+  const mockSheet = step === "create" ? mock?.sheet : undefined
   // Where this computer can't reach a phone, its sheet hands the sign-up, a paylink's included, over.
   const phoneLink = phoneLinkFor({
     tab: tabStash,
@@ -810,7 +856,17 @@ export function OnboardingScreen({
   })
   // Cancel closes the sheet; a link's signup keeps its own way back.
   const termsActions =
-    termsBusy && gateState.kind === "awaiting-action" ? (
+    mockSheet?.reach && mockSheet.creation ? (
+      <PhoneSteps
+        reach={mockSheet.reach}
+        creation={mockSheet.creation}
+        reopened={mockSheet.reopened}
+        tag={handle}
+        onChoose={flow.chooseOnSheet}
+      />
+    ) : mockSheet ? (
+      <TicketSheet reopened={mockSheet.reopened} tag={handle} onChoose={flow.chooseOnSheet} />
+    ) : termsBusy && gateState.kind === "awaiting-action" ? (
       <GateStep
         state={gateState}
         details={ticketSplit}
@@ -824,6 +880,7 @@ export function OnboardingScreen({
         busy={busyLabel}
         warning={runningWarning}
         tag={handle}
+        {...(s.busyPhase === "claim" && { title: copy.createAccount })}
         onChoose={() => {}}
       />
     ) : termsBusy || inAppWait ? (
@@ -892,8 +949,19 @@ export function OnboardingScreen({
       : termsBusy
       ? closeBusySheet
       : undefined
+  // A ticket signup holds its link's binding, so its backup sheets close only through their buttons.
+  const backupClose = fromPaylink || s.backupBusy ? undefined : flow.closeToInvite
+  const signupContinueLabel = fromPaylink ? copy.claimPayment : copy.activate
+  // The creation sheet running the claim is the deposit's first step: it comes in forward.
+  const activating = step === "create" && s.modalBusy && s.busyPhase === "claim"
+  const stepDir = useStepDir(step, STEP_DEPTH[activating ? "claim" : step])
   const modals = step !== "invite" && (
-    <ModalFrame label={copy.sheetLabel} onClose={sheetClose}>
+    <HostedFrame
+      label={copy.sheetLabel}
+      className={flowStyles.stepped}
+      dir={stepDir}
+      onClose={sheetClose}
+    >
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") &&
@@ -913,7 +981,7 @@ export function OnboardingScreen({
             tag={handle}
             // The passkey prompt carries its own heading.
             title={
-              (termsBusy && gateState.kind === "awaiting-action") || draftBusy
+              (termsBusy && gateState.kind === "awaiting-action") || draftBusy || mockSheet
                 ? undefined
                 : draftTag
                 ? copy.draftTitle
@@ -922,7 +990,13 @@ export function OnboardingScreen({
                 : copy.instantAccess
             }
             onClose={termsDismissible ? flow.closeToInvite : termsBusy ? closeBusySheet : undefined}
-            onBack={draftTag && termsDismissible ? flow.backFromTerms : undefined}
+            onBack={
+              refusalToPicker
+                ? chooseAgain
+                : draftTag && termsDismissible
+                ? flow.backFromTerms
+                : undefined
+            }
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
             payment={
@@ -967,6 +1041,42 @@ export function OnboardingScreen({
           onLogIn={flow.logIn}
           onCancel={flow.cancelUnlock}
           onClose={() => onExit?.()}
+        />
+      )}
+      {step === "ready" && s.rootPasskey && (
+        <PasskeyReadyStep
+          passkey={s.rootPasskey}
+          busy={s.modalBusy}
+          continueLabel={signupContinueLabel}
+          onAdd={flow.pickBackup}
+          onContinue={flow.readyContinue}
+          // A held passkey can be given up for another; a saved account's cannot.
+          onBack={s.keys ? undefined : flow.backFromReady}
+          onClose={backupClose}
+        />
+      )}
+      {step === "backup" && s.rootPasskey && (
+        <BackupPickStep
+          root={s.rootPasskey}
+          tag={handle}
+          refused={s.backupRefused}
+          refusal={s.backupRefusal}
+          error={modalError}
+          busy={s.backupBusy === true}
+          onAdd={flow.addBackup}
+          onBack={flow.backFromBackup}
+          onChooseAgain={flow.backFromBackupRefusal}
+          onClose={backupClose}
+        />
+      )}
+      {step === "accountReady" && s.rootPasskey && s.backupPasskey && (
+        <AccountReadyStep
+          root={s.rootPasskey}
+          backup={s.backupPasskey}
+          busy={s.modalBusy}
+          continueLabel={signupContinueLabel}
+          onContinue={flow.readyContinue}
+          onClose={backupClose}
         />
       )}
       {step === "claim" && (
@@ -1187,7 +1297,7 @@ export function OnboardingScreen({
           }
         />
       )}
-    </ModalFrame>
+    </HostedFrame>
   )
 
   // The invitation page stays as the backdrop behind every modal step. A ticket-funded signup
@@ -1202,7 +1312,7 @@ export function OnboardingScreen({
       )}
       {s.pickingName && !verifying && (
         <OwnTagSheet
-          free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
+          free={pastUserPickFree(pastUserVerified)}
           submitLabel={copy.continue}
           onVerify={() => pastUser.setOpen(true)}
           onClose={() => flow.picking(false)}
@@ -1218,6 +1328,10 @@ export function OnboardingScreen({
           onKeep={flow.keepDrawnTag}
           onChooseOwn={() => flow.picking(true)}
           onCreate={flow.createChosenAccount}
+          onActivate={flow.activateAccount}
+          onAddBackup={backupPasskeySignupEnabled ? flow.backupFromHome : undefined}
+          madePasskey={s.rootPasskey}
+          madeBackup={s.backupPasskey}
           onReroll={flow.rerollDrawnTag}
           onBack={flow.dropDraft}
         />
@@ -1228,7 +1342,6 @@ export function OnboardingScreen({
           notice={step === "invite" ? inviteNotice : undefined}
           onCreate={() => void flow.createDrawnWallet()}
           onLogIn={flow.logIn}
-          onCancel={flow.cancelUnlock}
         />
       ) : (
         <InvitationStep

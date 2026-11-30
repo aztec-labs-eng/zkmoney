@@ -7,7 +7,7 @@ import {
   type CapacityEligibility,
   type CapacityEligibilityInput,
 } from "../../oxide/portalCapacityEligibility"
-import { PortalCapacityReferenceError } from "../../oxide/portalCapacityStore"
+import { WalletError } from "../errors"
 
 /**
  * What capacity establishes about new funding. `unknown`: no current read, a portal without capacity getters, or a
@@ -31,8 +31,9 @@ export function capacityFinding(eligibility: CapacityEligibility): CapacityFindi
     case "stale":
       return "unknown"
     case "unavailable":
-      return eligibility.error instanceof PortalCapacityReferenceError &&
-        eligibility.error.reason === "chain-mismatch"
+      return eligibility.error instanceof WalletError &&
+        eligibility.error.code === "deposit.capacityUnbounded" &&
+        eligibility.error.data?.reason === "chain-mismatch"
         ? "unsupported"
         : "unknown"
     case "amount-unknown":

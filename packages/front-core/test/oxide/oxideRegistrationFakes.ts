@@ -65,6 +65,15 @@ export const ENV: OxideRegistrationEnv = {
 
 export const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex }
 export const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
+export const BACKUP = {
+  pubkey: { qx: `0x${"b1".repeat(32)}` as Hex, qy: `0x${"b2".repeat(32)}` as Hex },
+  credentialId: `0x${"c3".repeat(20)}` as Hex,
+  envelope: `0x01${"e4".repeat(61)}` as Hex,
+}
+/** The backup's credential id as its own session names it (base64url). */
+export const BACKUP_CREDENTIAL = Buffer.from(BACKUP.credentialId.slice(2), "hex").toString(
+  "base64url",
+)
 /** A registration SIPA implementation built before oxide raised the R1 install limits. */
 export const EARLIER_R1_GAS = {
   verification: 50_000n,
@@ -115,6 +124,8 @@ export const recordAt = (
   tag: "alice",
   nameHash: RECORD.nameHash,
   l2Address: L2,
+  r1Key: R1KEY,
+  credentialId: CREDENTIAL_ID,
   l1ChainId: 31337,
   sipaAddress: SIPA,
   fee: "1",

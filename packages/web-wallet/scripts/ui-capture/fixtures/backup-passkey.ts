@@ -1,6 +1,5 @@
 import {
   fundingLocalId,
-  RootPasskeyRequiredError,
   WalletError,
   type AllowanceSnapshot,
   type BackupAddRelease,
@@ -460,7 +459,7 @@ export const BACKUP_FIXTURES = {
   "first-passkey-raised": {
     screen: "firstPasskey",
     keys: ELSEWHERE,
-    input: approveFailed(new RootPasskeyRequiredError()),
+    input: approveFailed(new WalletError("account.firstPasskeyRequired")),
   },
   // A4, the pay step, C3
   "approve": { screen: "approve", keys: [SIGN_UP], input: saved(created(), null) },
