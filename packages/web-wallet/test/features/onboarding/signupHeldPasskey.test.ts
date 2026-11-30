@@ -108,16 +108,21 @@ describe("a passkey made before the claim", () => {
     }
   })
 
-  it("goes back to the picker, refused, when its backup's credential id is longer than a backup key carries", async () => {
+  const sameManager = new Error("the backup landed beside the sign-up passkey")
+  it.each([
+    // What the make throws for a 129-byte credential id, before anything is written.
+    { refusal: "credential-too-long", error: new BackupCredentialIdLengthError(129) },
+    { refusal: "same-manager", error: sameManager },
+  ] as const)("goes back to the picker, refused as $refusal", async ({ refusal, error }) => {
     const { flow, io, front } = await open(undefined, "drawn", {}, true)
     io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
     Object.assign(front, {
       signupBackup: {
         ...signupBackup,
-        // What the make throws for a 129-byte credential id, before anything is written.
         make: async () => {
-          throw new BackupCredentialIdLengthError(129)
+          throw error
         },
+        sameManager: (err: unknown) => err === sameManager,
       },
     })
     flow.createChosenAccount()
@@ -128,7 +133,7 @@ describe("a passkey made before the claim", () => {
     await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
     expect(flow.state.get()).toMatchObject({
       step: "backup",
-      backupRefused: "credential-too-long",
+      backupRefused: refusal,
       modalError: undefined,
     })
   })

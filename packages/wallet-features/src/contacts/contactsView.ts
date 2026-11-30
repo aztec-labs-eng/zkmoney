@@ -12,8 +12,11 @@ import {
   type Contact,
   type ContactRow,
   type InlineResolveResult,
+  type Lookup,
+  type NameProbe,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
+import type { ContactSearchState } from "../flows/contacts/contactSearchTransition"
 import { shortenAddressSm } from "../shortenAddr"
 import copy from "./contactsView.copy"
 
@@ -90,6 +93,37 @@ export function inlinePanelState(
   if (lastResolved.status === "not_upgraded") return { kind: "not-upgraded", tag }
   if (held === null) return { kind: "looking-up", tag }
   return held ? { kind: "reserved", tag } : { kind: "no-user-found", tag }
+}
+
+/**
+ * What the inline search knows of `tag`: the Registry's answer, else its last answer for the same
+ * tag while that is read again. A failed read finds nobody.
+ */
+export function inlineResolution(
+  tag: string | null,
+  read: Lookup<RegistryTagResolution>,
+  last?: { tag: string; value: RegistryTagResolution },
+): InlineResolveResult | null {
+  if (!tag) return null
+  if (read.status === "failed") return { tag, status: "not_found" }
+  const value = read.status === "answered" ? read.value : last?.tag === tag ? last.value : undefined
+  if (!value) return { tag, status: "resolving" }
+  if (value.status === "resolved") return { tag, status: "found", address: value.l2Address }
+  return { tag, status: value.status === "staleRollup" ? "not_upgraded" : "not_found" }
+}
+
+/** Whether the claim server holds a tag the Registry doesn't know; null until it answers. */
+export function reservedAnswer(read: Lookup<NameProbe>): boolean | null {
+  if (read.status === "answered")
+    return read.value.status === "reserved" || read.value.status === "blocked-reserved"
+  return read.status === "failed" ? false : null
+}
+
+/** The contact search's save failure, while the query it was for stands and no dismiss followed. */
+export function contactSaveError(s: ContactSearchState, query: string): string {
+  const failure = s.failure
+  if (!failure || failure.generation !== s.generation || failure.query !== query) return ""
+  return copy.saveFailures[failure.code]
 }
 
 /** Resolve a detail-route param (directory row id, tag, or address) to its stored entry. */

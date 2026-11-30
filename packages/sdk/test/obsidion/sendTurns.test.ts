@@ -150,6 +150,7 @@ function sendsOverFakeChain(expiresInS = 0) {
   const wallet = new ObsidionWallet(pxe as never, node as never, "0xrollup", {
     prover: { turn: (send) => turns.turn(() => send(progress)) },
     pace: {
+      mark: () => 0,
       wait: async (ms) => {
         vi.setSystemTime(Date.now() + ms)
         await flush()

@@ -21,12 +21,6 @@ const lint = migrated({
     "src/ui/cutover/parts.tsx",
     "src/ui/cutover/withdrawSheets.tsx",
     "src/ui/migration/OldVersionLeftoversNotice.tsx",
-    // ZKM-1942
-    "src/ui/paylink/ClaimProgressModal.tsx",
-    "src/ui/paylink/LinkRecoverModal.tsx",
-    "src/ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
-    "src/ui/paylink/PaylinkInfoModal.tsx",
-    "src/ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.tsx",
     // ZKM-1943
     "src/ui/contacts/ConnectPendingNotice.tsx",
     "src/ui/contacts/PayAmountForm.tsx",
@@ -75,7 +69,6 @@ const lint = migrated({
     "src/ui/parts/LogoutBlockedModal.tsx",
     "src/ui/parts/LogoutModal.tsx",
     "src/ui/parts/OnboardingLayout.tsx",
-    "src/ui/shell/PxeBoot.tsx",
     "src/ui/shell/ResetScreen.tsx",
     "src/ui/shell/UnsupportedBrowser.tsx",
     "src/ui/parts/Warning.tsx",

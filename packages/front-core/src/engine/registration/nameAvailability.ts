@@ -115,6 +115,14 @@ const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: f
 /** What a tag check reads: the probe's page and its query constructor. */
 export type ProbePage = NamePage & { query: QueryFactory }
 
+/** The claim server's answer for a tag and grant. Each new reader probes afresh. */
+export function nameProbes(page: ProbePage) {
+  return page.query<[string, string | undefined], NameProbe>("nameProbe", {
+    load: (handle, grantToken) => probeNameAvailability(page, handle, grantToken),
+    stale: 0,
+  })
+}
+
 /**
  * The probe of the tag being typed; `key` is undefined while there is nothing to check. `check`
  * reads "checking" from a key's change until its own answer lands, so the debounce and the request
@@ -124,10 +132,7 @@ export function nameCheck(page: ProbePage, key: ReadonlyStore<NameKey | undefine
   const same = (a?: NameKey, b?: NameKey) =>
     a?.handle === b?.handle && a?.grantToken === b?.grantToken
   const stable = derived([key], (k) => k, same)
-  const probes = page.query<[string, string | undefined], NameProbe>("nameProbe", {
-    load: (handle, grantToken) => probeNameAvailability(page, handle, grantToken),
-    stale: 0,
-  })
+  const probes = nameProbes(page)
   const probe = lookup(stable, (k) => probes(k.handle, k.grantToken), { delayMs: DEBOUNCE_MS })
   const answer = derived([probe], (p) =>
     p.status === "answered" && p.key ? { key: p.key, probe: p.value } : undefined,

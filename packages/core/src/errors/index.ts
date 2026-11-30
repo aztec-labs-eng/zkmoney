@@ -129,7 +129,8 @@ export type ErrorCode =
   | "sweep.noRouteUnnamed"
   | "sweep.addressBlocked"
   | "sweep.addressRefused"
-  | "registration.sweepAddressMismatch"
+  | "registration.addressRetired"
+  | "registration.deploymentMoving"
   | "registration.priceCommitted"
   | "registration.quoteUnusable"
   | "registration.capUnread"
@@ -144,7 +145,6 @@ export type ErrorCode =
   | "registration.earnedUnconfirmed"
   | "registration.nameLocked"
   | "registration.nameConfirmed"
-  | "registration.noBeneficiary"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
   | "registration.restartWrongWallet"
@@ -239,6 +239,8 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read or write. */
+  | "storage.unavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
@@ -333,12 +335,12 @@ export function scrubErrorText(text: string): string {
   ).replace(AMOUNT, (_match, token?: string) => token ?? "[number]")
 }
 
-/** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
-export function bestEffortSync<T>(fn: () => T, fallback: T): T {
+/** `bestEffort` for synchronous work: a throw is logged under `code` and `fallback` returned. */
+export function bestEffortSync<T>(code: ErrorCode, fn: () => T, fallback: T): T {
   try {
     return fn()
   } catch (e) {
-    console.warn("[bestEffort]", e)
+    console.warn(`[${code}]`, e)
     return fallback
   }
 }

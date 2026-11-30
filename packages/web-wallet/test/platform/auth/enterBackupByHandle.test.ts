@@ -22,6 +22,7 @@ import {
   signInHooks,
 } from "../../support/freshBrowserSignIn"
 import { openTestSession } from "../../support/session"
+import type { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 
 const { enterWithPasskey } = await import(
   "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
@@ -152,6 +153,28 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
       expect(ceremony.asserts).toHaveLength(2)
     },
   )
+
+  it("an adopt that fails for any other reason ends the sign-in with that error", async () => {
+    const { ceremony, created, wallet } = await freshBrowserWithPasskey()
+    const service = h.service as WebAlphaAuthService
+    const begin = service.beginRecovery.bind(service)
+    const failure = new Error("account store unavailable")
+    vi.spyOn(service, "beginRecovery").mockImplementation(async (...request) => {
+      const begun = await begin(...request)
+      return "adopt" in begun ? { ...begun, adopt: () => Promise.reject(failure) } : begun
+    })
+    await expect(
+      enterWithPasskey(wallet as never, page, undefined, {
+        signIn: signInDeps,
+        contractService: {} as never,
+        gate: gateFor().gate,
+        tiers: masterKeyOnly(created.secretKey),
+        chooser: true,
+        lookup: resolvedTo([await backupListing(created, created.pubkey)]),
+      }),
+    ).rejects.toBe(failure)
+    expect(ceremony.asserts).toHaveLength(1)
+  })
 
   it("a root whose handle's lookup never answers keeps its second assertion once the wait runs out", async () => {
     const { ceremony, created, wallet } = await freshBrowserWithPasskey()

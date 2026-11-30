@@ -55,10 +55,10 @@ export interface PendingRegistrationRecord {
   // ── registration SIPA custody ──────────────────────────────────────────
   /** The registration SIPA a sender funds — the deposit address whose sweep registers the name. */
   sipaAddress: string
-  /** The exact fee (base units, decimal string) and the allowlisted funder the SIPA address commits
-   *  to; the sweep pays exactly these. */
+  /** The exact fee (base units, decimal string) the SIPA address commits to; the sweep pays it. */
   fee: string
-  beneficiary: Hex
+  /** Written by older builds; nothing reads it. */
+  beneficiary?: Hex
   /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
   /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
@@ -102,6 +102,10 @@ export interface PendingRegistrationRecord {
   notice?: { recovery?: true; acknowledged?: true }
   /** The quote ran out with the deposit still owed. */
   lapsedAt?: number
+  /** ms epoch the wallet last re-derived another address from this record's committed intent: the
+   *  deployment that minted it was replaced, so no sweep this wallet signs lands there and its
+   *  deposit is only recovered. Cleared when the derivation lands here again. */
+  retiredAt?: number
 }
 
 /** A transaction this wallet sent, with its sender and nonce when the node reported them. */

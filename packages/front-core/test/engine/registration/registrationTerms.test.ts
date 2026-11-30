@@ -1,8 +1,7 @@
 // @vitest-environment node
 /** A registration's terms: what a claim states, the stored quote, and the writes that change it. */
 import { describe, expect, it } from "vitest"
-import type { NameClaimResponse, OxideEnvTuple } from "@obsidion/core/types"
-import type { RegistrationFacts } from "../../../src/engine/registration/registrationFacts"
+import type { NameClaimResponse } from "@obsidion/core/types"
 import { createSipaDeposits } from "../../../src/engine/deposits/sipaDeposits"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -20,7 +19,6 @@ import {
   registrationDepositCredit,
   registrationDepositGross,
   reservedUntil,
-  resolveBeneficiary,
 } from "../../../src/engine/registration/registrationTerms"
 import type { RegistrationTerms } from "../../../src/engine/registration/registrationRecord"
 
@@ -193,21 +191,5 @@ describe("the terms actions", () => {
     expect(loadRegistrationTerms(registrations, ACCOUNT, "taga")).toEqual({ deadline: 1 })
     expect(loadRegistrationTerms(registrations, ACCOUNT, "tagb")).toEqual({ deadline: 2 })
     expect(loadRegistrationTerms(registrations, undefined, "taga")).toBeNull()
-  })
-})
-
-describe("resolveBeneficiary", () => {
-  it("reads the fee beneficiary off the deployment's forwarding table", async () => {
-    const table = "0x00000000000000000000000000000000000000f7"
-    const beneficiary = "0x00000000000000000000000000000000000000b6"
-    const tuple = { forwardingTable: table } as OxideEnvTuple
-    const readContract = async (call: { address: string; functionName: string }) => {
-      if (call.address !== table || call.functionName !== "$beneficiary") throw new Error("revert")
-      return beneficiary
-    }
-    const page = {
-      chain: { oxideTuple: { read: async () => tuple }, l1Client: () => ({ readContract }) },
-    } as unknown as RegistrationFacts
-    await expect(resolveBeneficiary(page)).resolves.toBe(beneficiary)
   })
 })

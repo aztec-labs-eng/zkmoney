@@ -35,10 +35,14 @@ export async function candidatePubkeys(assertion: PasskeyAssertResult): Promise<
   const candidates: string[] = []
   for (const recoveryBit of [0, 1]) {
     // A recovery bit can be invalid for a given r — skip it.
-    bestEffortSync(() => {
-      const point = signature.addRecoveryBit(recoveryBit).recoverPublicKey(digest)
-      candidates.push(bytesToHex(point.toRawBytes(false).slice(1)))
-    }, undefined)
+    bestEffortSync(
+      "unknown",
+      () => {
+        const point = signature.addRecoveryBit(recoveryBit).recoverPublicKey(digest)
+        candidates.push(bytesToHex(point.toRawBytes(false).slice(1)))
+      },
+      undefined,
+    )
   }
   return candidates
 }

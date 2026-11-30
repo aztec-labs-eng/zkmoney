@@ -27,6 +27,7 @@ import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import copy from "@obsidion/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
 import {
   recoverSponsoredLink,
@@ -39,33 +40,6 @@ import {
 import { useOpenSession, useSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
-
-const ALREADY_SPENT_TITLE = "Already claimed"
-
-const COPY: Record<
-  CreatorLinkAction,
-  {
-    title: string
-    explainer: string
-    cta: string
-    windowLabel: string
-  }
-> = {
-  reclaim: {
-    title: "Reclaim funds",
-    explainer:
-      "The claim window on this link has closed and nobody claimed it. Reclaim it and the funds come back to your balance. If a claim landed in the final moments, this fails harmlessly and those funds stay with whoever claimed them.",
-    cta: "Reclaim funds",
-    windowLabel: "Claim window closed",
-  },
-  cancel: {
-    title: "Cancel link",
-    explainer:
-      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance.",
-    cta: "Cancel link",
-    windowLabel: "Cancellable until",
-  },
-}
 
 const ACTION_TAG: Record<CreatorLinkAction, string> = {
   reclaim: "paylink:reclaim",
@@ -94,7 +68,7 @@ export function LinkRecoverModal({
   onClose: () => void
 }) {
   const analytics = useAnalytics()
-  const copy = COPY[action]
+  const words = copy.actions[action]
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
@@ -125,13 +99,13 @@ export function LinkRecoverModal({
       setPhase("form")
       if (isPaylinkAlreadySpentRevert(e)) {
         showErrorModal({
-          title: ALREADY_SPENT_TITLE,
+          title: copy.alreadySpentTitle,
           message: PAYLINK_ALREADY_SPENT_MESSAGE,
           context: ACTION_TAG[action],
         })
       } else if (isPaylinkWindowRevert(e)) {
         showErrorModal({
-          title: "Window closed",
+          title: claimWindowCopy.windowClosedTitle,
           message: claimWindowCopy.windowClosed,
           context: ACTION_TAG[action],
         })
@@ -142,7 +116,7 @@ export function LinkRecoverModal({
   }
 
   return (
-    <Modal variant="bare" label={copy.title} onClose={phase === "working" ? undefined : onClose}>
+    <Modal variant="bare" label={words.title} onClose={phase === "working" ? undefined : onClose}>
       {phase === "working" ? (
         <OperationHandOff onLeave={leave} />
       ) : (
@@ -156,27 +130,27 @@ export function LinkRecoverModal({
             }}
           >
             <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-              {copy.title}
+              {words.title}
             </span>
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {copy.explainer}
+              {words.explainer}
             </p>
             <div>
-              <ConfirmationSheetDetailRow label="Amount" value={amount} />
-              <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
+              <ConfirmationSheetDetailRow label={copy.amount} value={amount} />
+              <ConfirmationSheetDetailRow label={copy.linkCreated} value={whenLabel(createdMs)} />
               {windowSec != null && (
                 <ConfirmationSheetDetailRow
-                  label={copy.windowLabel}
+                  label={words.windowLabel}
                   value={whenLabel(windowSec * 1000)}
                 />
               )}
             </div>
             <PrimaryGradientButton
-              title={busy ? busyLabel : copy.cta}
+              title={busy ? busyLabel : words.cta}
               isDisabled={busy}
               onClick={() => void submit()}
             />

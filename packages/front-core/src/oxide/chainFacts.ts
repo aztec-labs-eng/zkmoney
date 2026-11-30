@@ -19,6 +19,7 @@ import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } fro
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
 import { withTimeout } from "../utils/withTimeout"
 import { bridgeOfToken, portalContract, readTokenImmutables, readWithRetry } from "./oxideToken"
+import { isNativeEth, NATIVE_ETH } from "./sipaFunding"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
@@ -272,6 +273,7 @@ export function createChainFacts(
     tokenImmutablesOf,
     tokenMetadata: query<[Address], { symbol: string; decimals: number }>("tokenMetadata", {
       load: async (token) => {
+        if (isNativeEth(token)) return { symbol: NATIVE_ETH.symbol, decimals: NATIVE_ETH.decimals }
         const publicClient = client()
         const [symbol, decimals] = await Promise.all([
           publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
