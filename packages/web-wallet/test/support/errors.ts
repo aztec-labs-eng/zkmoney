@@ -9,20 +9,17 @@ import { testAnalytics } from "./analytics"
 /** Survives a suite that imports the wallet's modules afresh, as the page core does. */
 const SUITE_ERRORS = Symbol.for("zk.money/test-errors")
 
-type SuiteErrors = ErrorModal & {
-  report: Mock<ErrorModal["report"]>
-  notice: Mock<ErrorModal["notice"]>
-}
+type SuiteErrors = ErrorModal & { report: Mock<ErrorModal["report"]> }
 
 /**
  * The suite's error modal, built on first use, as the wallet entry builds one per page. Its
- * `report` and `notice` are spies, so a suite reads what its views and flows raised.
+ * `report` is a spy, so a suite reads what its views and flows reported.
  */
 export function testErrors(): SuiteErrors {
   const holder = globalThis as { [SUITE_ERRORS]?: SuiteErrors }
   return (holder[SUITE_ERRORS] ??= (() => {
     const modal = createErrorModal(testAnalytics().passkeys.tracker)
-    return { ...modal, report: vi.fn(modal.report), notice: vi.fn(modal.notice) }
+    return { ...modal, report: vi.fn(modal.report) }
   })())
 }
 

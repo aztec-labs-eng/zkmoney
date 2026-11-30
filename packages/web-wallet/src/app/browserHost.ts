@@ -32,6 +32,7 @@ import {
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import { toFailure, WalletError } from "@obsidion/core/errors"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import { registrationAsks } from "./askRules"
@@ -97,7 +98,7 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
 export function browserHost(
   current: CurrentSession,
   analytics: Analytics,
-  { report, notice }: Pick<PlatformErrors, "report" | "notice">,
+  report: PlatformErrors["report"],
 ): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   return {
     registrationAsks,
@@ -162,14 +163,14 @@ export function browserHost(
     storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>
-        report(error, "identity:logout", {
-          message: logoutCopy.failed,
-          ...(retry ? { retry: { label: logoutCopy.retry, run: retry } } : {}),
-        }),
+        report(
+          new WalletError("identity.logoutFailed", toFailure(error).detail, { cause: error }),
+          "identity:logout",
+          retry ? { retry: { label: logoutCopy.retry, run: retry } } : {},
+        ),
       sessionChanged: () => new SessionChangedError(),
       passkeyMismatch: () => new PasskeyMismatchError(),
       report,
-      notice,
       send: (report) =>
         sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics),
       message: (error) => errorMessage(error),

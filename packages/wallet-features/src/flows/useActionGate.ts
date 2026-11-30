@@ -3,11 +3,12 @@
  * that starts one. The policy is `actionGate`.
  */
 import { useCallback, useEffect, useRef } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import type { RailQuery, WalletPlatform } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import {
   actionVerdict,
-  actionWaitNotice,
+  actionWaitCode,
   type ActionState,
   type ActionVerdict,
   type WalletAction,
@@ -63,8 +64,8 @@ export function useActionVerdict(
  * action; while that is not known the sheet holds the action and starts it if no upgrade is needed,
  * unless the screen that pressed it is gone. A navigation press passes `hold: false` and never
  * waits in the sheet: it goes at once, and its route, or each way out of the Send picker, waits for
- * the check. A balance move, or an add that has yet to switch the account, says why the action
- * waits, through the platform's notice. Anything else the action's own route answers.
+ * the check. A balance move, or an add that has yet to switch the account, reports the code that
+ * says why the action waits. Anything else the action's own route answers.
  */
 export function useActionGuard(
   session: ActionSession & { page: { platform: Pick<WalletPlatform, "errors"> } },
@@ -84,11 +85,11 @@ export function useActionGuard(
   return useCallback(
     (action, run, { hold = true } = {}) => {
       const verdict = actionVerdict(action, state.current)
-      const notice = actionWaitNotice(action, verdict)
+      const wait = actionWaitCode(action, verdict)
       if (verdict === "upgrade") openMigrationDialog({ action })
       else if (verdict === "holding" && hold)
         openMigrationDialog({ action, then: () => mounted.current && run() })
-      else if (notice) errors.notice(notice)
+      else if (wait) errors.report(new WalletError(wait), "action:wait")
       else run()
     },
     [errors],

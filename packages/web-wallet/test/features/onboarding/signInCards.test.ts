@@ -36,7 +36,7 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
 }
 const platform = {
-  ...browserHost(currentSession(), testAnalytics(), testErrors()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   authErrors: browserAuthErrors,
 }
 const classify = (e: unknown, kind: SignInKind = "enter") =>

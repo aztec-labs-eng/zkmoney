@@ -174,7 +174,10 @@ describe("an exit's run", () => {
     const failing = world({ exits: { recover: () => Promise.reject(new Error("rpc down")) } })
     await failing.flow.run("recover")
     expect(failing.closed).not.toHaveBeenCalled()
-    expect(reported.map((p) => p.context)).toEqual([undefined, "deposit:recovery"])
+    expect(reported.map((p) => [p.context, !!p.showReport])).toEqual([
+      ["deposit:sweep", false],
+      ["deposit:recovery", true],
+    ])
   })
 
   it("runs nothing until the paid address is ready", async () => {

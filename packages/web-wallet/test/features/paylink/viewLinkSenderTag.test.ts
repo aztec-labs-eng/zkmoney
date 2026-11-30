@@ -47,7 +47,7 @@ const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
   config,
-  platform: browserHost(currentSession(), testAnalytics(), testErrors()),
+  platform: browserHost(currentSession(), testAnalytics(), testErrors().report),
   chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never

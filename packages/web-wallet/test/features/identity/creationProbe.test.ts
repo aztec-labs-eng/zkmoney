@@ -10,7 +10,7 @@ import { PHONE_CREATION } from "../../../src/platform/auth/signUpSheetOptions"
 import { testAuth } from "../../support/page"
 import { testAnalytics } from "../../support/analytics"
 
-const { passkey } = browserHost(currentSession(), testAnalytics(), testErrors())
+const { passkey } = browserHost(currentSession(), testAnalytics(), testErrors().report)
 
 const ROW: LaptopCreation = {
   local: true,

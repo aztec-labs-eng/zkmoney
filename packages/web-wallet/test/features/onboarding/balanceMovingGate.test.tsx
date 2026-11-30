@@ -58,7 +58,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     openTestSession({ backupRotations: rotations })
     await setIdentity({ address: TWO_KEY, handle: "taga" })
     setUpgradeStatus({ state: "none", registration: false })
-    vi.mocked(testErrors().notice).mockClear()
+    vi.mocked(testErrors().report).mockClear()
     host = document.createElement("div")
     document.body.appendChild(host)
     root = pageRoot(host)
@@ -140,9 +140,10 @@ describe("sponsored spends during a backup passkey's balance move", () => {
       act(() => guard(action, run))
     }
     expect(run).not.toHaveBeenCalled()
-    expect(testErrors().notice).toHaveBeenCalledTimes(5)
-    expect(testErrors().notice).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: "Moving your balance" }),
+    expect(testErrors().report).toHaveBeenCalledTimes(5)
+    expect(testErrors().report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "backupPasskey.balanceMoving" }),
+      "action:wait",
     )
     act(() => guard("deposit", run))
     expect(run).toHaveBeenCalledOnce()
@@ -161,8 +162,9 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     const run = vi.fn()
     act(() => guard("savings", run))
     expect(run).not.toHaveBeenCalled()
-    expect(testErrors().notice).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Finish adding your backup passkey" }),
+    expect(testErrors().report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "backupPasskey.savingsWaits" }),
+      "action:wait",
     )
     await save(record({ phase: "rerooted", reroot: { switched: true } }))
     await setIdentity({ address: TWO_KEY, handle: "taga" })
@@ -182,8 +184,9 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     const run = vi.fn()
     act(() => pause(run))
     expect(run).not.toHaveBeenCalled()
-    expect(testErrors().notice).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Moving your balance" }),
+    expect(testErrors().report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "backupPasskey.balanceMoving" }),
+      "action:wait",
     )
     await save(record({ phase: "done" }))
     act(() => pause(run))

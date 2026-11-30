@@ -50,6 +50,15 @@ describe("errorPayload", () => {
     expect(payload.title).toBe(errorCatalog["sponsorship.feesTooHigh"].title)
   })
 
+  it("keeps the frames of each cause a failure wraps in its detail", () => {
+    const closed = new Error("socket closed")
+    const down = new Error("network down", { cause: closed })
+    const failed = new WalletError("identity.logoutFailed", undefined, { cause: down })
+    expect(errorPayload(failed, "identity:logout").detail).toBe(
+      [failed.stack, `Caused by: ${down.stack}`, `Caused by: ${closed.stack}`].join("\n"),
+    )
+  })
+
   it("shows a wedged passkey request as a known error with a reload, not a report", async () => {
     const reloadPage = vi.fn()
     vi.stubGlobal("location", { reload: reloadPage })

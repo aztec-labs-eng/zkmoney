@@ -96,7 +96,7 @@ describe("the sign-in's own IO", () => {
     const analytics = testAnalytics()
     const begin = vi.spyOn(analytics.passkeys.tracker, "begin")
     const io = signInIo({
-      ...browserHost(currentSession(), analytics, testErrors()),
+      ...browserHost(currentSession(), analytics, testErrors().report),
       identityMap: browserIdentityMap,
     })
     io.telemetry().begin({ ceremony: "sign_in", flow: "enter" })

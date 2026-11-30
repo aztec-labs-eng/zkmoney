@@ -15,7 +15,6 @@ import {
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import type { ConnectStash } from "../../connectStash"
-import copy from "../../contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import {
   confirmConnect,
   previewConnect,
@@ -102,7 +101,10 @@ export function openConnectReceiveFlow(
       dispatch({ type: "previewed", result })
     } catch (error) {
       if (shown?.aborted) return
-      errors.report(error, "contacts:connect-preview", { message: copy.unreadable })
+      const unreadable = new WalletError("connect.unreadable", toFailure(error).detail, {
+        cause: error,
+      })
+      errors.report(unreadable, "contacts:connect-preview")
       dispatch({ type: "previewed", result: { kind: "error", code: toFailure(error).code } })
     }
   }

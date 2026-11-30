@@ -48,11 +48,15 @@ export type ErrorCode =
   | "identity.unavailable"
   /** The key holds a registered account this device cannot confirm; `detail` names it. */
   | "identity.unverified"
+  /** A sign-out failed before the page left. */
+  | "identity.logoutFailed"
   | "wallet.notReady"
   | "wallet.missing"
   | "onboarding.signupUnsaved"
   | "onboarding.linkMissing"
   | "registration.ticketRefused"
+  /** The connected wallet disconnected while it paid a registration. */
+  | "registration.walletDisconnected"
   | "registration.replaceWaiting"
   | "contact.unavailable"
   | "contact.unregistered"
@@ -71,6 +75,8 @@ export type ErrorCode =
    * tag the registry doesn't know is not a mismatch.
    */
   | "connect.tagMismatch"
+  /** A connect landing's preview failed to read its code. */
+  | "connect.unreadable"
   | "request.undelivered"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
@@ -224,7 +230,17 @@ export type ErrorCode =
   | "paylink.recoverLoading"
   /** Chain time has left the window a link's action needs, such as a cancel past its grace. */
   | "paylink.windowClosed"
+  /** The escrow's time gate refused a claim whose window has yet to open. */
+  | "paylink.windowNotOpen"
+  /** A link's cancel or reclaim found its escrow already claimed or refunded. */
+  | "paylink.alreadySpent"
   | "backupPasskey.changeMismatch"
+  /** A backup passkey's rotation is moving the balance, so a sponsored spend waits. */
+  | "backupPasskey.balanceMoving"
+  /** A Savings move waits for the backup passkey being added. */
+  | "backupPasskey.savingsWaits"
+  /** A new paylink waits for the backup passkey being added. */
+  | "backupPasskey.linkWaits"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
   /** Only the account's first passkey signs on an older network, and the session's is a backup. */

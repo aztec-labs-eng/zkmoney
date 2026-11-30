@@ -16,7 +16,7 @@ import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { testAnalytics } from "../../support/analytics"
 
-const { storage } = browserHost(currentSession(), testAnalytics(), testErrors())
+const { storage } = browserHost(currentSession(), testAnalytics(), testErrors().report)
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 

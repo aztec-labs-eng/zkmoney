@@ -7,7 +7,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useActionGuard, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
-import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
@@ -236,7 +236,7 @@ export function ClaimLinkSheet({
     windowState === "checking"
       ? copy.windowChecking
       : windowState === "notYet"
-      ? claimWindowCopy.notClaimableYet
+      ? errorCatalog["paylink.windowNotOpen"].words
       : undefined
   // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>
@@ -369,7 +369,9 @@ export function ClaimLinkSheet({
       countdown={countdown}
       loading={loading}
       mustUpgrade={claimVerdict === "upgrade"}
-      waiting={claimVerdict === "moving" ? balanceMovingCopy.message : undefined}
+      waiting={
+        claimVerdict === "moving" ? errorCatalog["backupPasskey.balanceMoving"].words : undefined
+      }
       onRetryRead={offerRetry ? flow.retryRead : undefined}
       onClose={flow.dismiss}
       onClaim={onClaim}

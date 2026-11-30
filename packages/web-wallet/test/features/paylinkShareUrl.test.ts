@@ -25,7 +25,7 @@ it("shares a seeded link as its short link, and one that does not decode as it i
     fallbackKeyHash: Fr.random(),
     seed,
   })}`
-  const { links } = browserHost(currentSession(), testAnalytics(), testErrors())
+  const { links } = browserHost(currentSession(), testAnalytics(), testErrors().report)
   const shared = paylinkRowShareUrl(links, seeded, defaultConfig.network)
   expect(decodeLinkFragment(shared.slice(shared.indexOf("#") + 1))).toEqual({
     kind: LinkKind.Paylink,
@@ -38,7 +38,7 @@ it("shares a seeded link as its short link, and one that does not decode as it i
 it("shares a request's short link on the request path, carrying its seed", async () => {
   const seed = Uint8Array.from({ length: 16 }, (_, i) => i + 1)
   const url = shortRequestUrl(
-    browserHost(currentSession(), testAnalytics(), testErrors()).links,
+    browserHost(currentSession(), testAnalytics(), testErrors().report).links,
     seed,
     defaultConfig.network,
   )

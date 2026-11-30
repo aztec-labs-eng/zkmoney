@@ -23,7 +23,7 @@ const { testErrors } = await import("../../support/errors")
 const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
   currentSession(),
   analytics,
-  testErrors(),
+  testErrors().report,
 )
 const { backupTransitions, reportAddChecked, reportAddTapped, reportDelayed, reportMoveEnded } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")

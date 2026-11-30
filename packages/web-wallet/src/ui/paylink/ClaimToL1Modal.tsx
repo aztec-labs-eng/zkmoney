@@ -8,6 +8,7 @@ import {
   swapFloorAtomic,
   withdrawalFeeDisplay,
   paylinkWindowRevert,
+  WalletError,
 } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
@@ -39,7 +40,7 @@ import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIc
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
-import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import {
@@ -297,9 +298,11 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
-      if (windowCopy) page.platform.errors.notice(windowCopy)
-      else page.platform.errors.report(e, "paylink:claim-l1")
+      const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
+      page.platform.errors.report(
+        windowCode ? new WalletError(windowCode, undefined, { cause: e }) : e,
+        "paylink:claim-l1",
+      )
       setPhase("confirm")
     } finally {
       submitting.current = false

@@ -114,7 +114,10 @@ describe("the connect landing", () => {
       name: "a failed read",
       end: (w: ReturnType<typeof world>) => w.previewing.reject(DOWN),
       sheet: { kind: "error", code: "unknown" },
-      report: { context: "contacts:connect-preview", error: DOWN },
+      report: {
+        context: "contacts:connect-preview",
+        error: { code: "connect.unreadable", cause: DOWN },
+      },
     },
   ])("reports $name and leaves through the error sheet", async ({ end, sheet, report }) => {
     const w = world()

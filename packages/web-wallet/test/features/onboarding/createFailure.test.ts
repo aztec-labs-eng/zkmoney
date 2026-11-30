@@ -21,7 +21,7 @@ import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionSt
 import { testAnalytics } from "../../support/analytics"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics(), testErrors()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 }
 

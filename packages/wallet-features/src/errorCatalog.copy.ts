@@ -46,12 +46,15 @@ export default {
   // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
+  "registration.walletDisconnected":
+    "Your wallet disconnected during the payment. Connect it again to pay.",
   "contact.unavailable": "Contact or wallet identity unavailable",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
+  "connect.unreadable": "Couldn't read this code",
   "request.undelivered": "Request delivery failed: {reason}",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
@@ -192,6 +195,10 @@ export default {
   "paylink.otherVersion": "This link was made with another version of the app",
   "paylink.claimLoading": "The wallet is still loading — try again in a moment",
   "paylink.recoverLoading": "The wallet is still loading. Try again in a moment.",
+  "paylink.windowNotOpen": "This link isn't claimable yet. Try again in a moment.",
+  "paylink.windowClosed":
+    "The window for this action has closed. Refresh the link to see what it offers now.",
+  "paylink.alreadySpent": "This paylink has already been claimed or refunded.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   "withdraw.earlierPending":
     "An earlier withdrawal of these funds is still pending. It is back in your activity.",
@@ -232,6 +239,14 @@ export default {
   // Proposed copy, pending review.
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
+  "backupPasskey.balanceMoving":
+    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits":
+    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+  "backupPasskey.linkWaits":
+    "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
+  "identity.logoutFailed": "Couldn't sign out. Try again.",
   "browser.outOfMemory":
     "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
   "unknown": "Something went wrong. Try again.",
@@ -242,6 +257,15 @@ export const titles = {
   "sponsorship.paused": "Sponsored transactions paused",
   "sponsorship.feesTooHigh": "Network fees are too high",
   "sponsorship.allowanceExhausted": "No sponsored transactions left",
+  "registration.walletDisconnected": "Wallet disconnected",
+  "deposit.alreadySwept": "Deposit already swept",
+  "paylink.windowNotOpen": "Not claimable yet",
+  "paylink.windowClosed": "Window closed",
+  "paylink.alreadySpent": "Already claimed",
+  "backupPasskey.balanceMoving": "Moving your balance",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits": "Finish adding your backup passkey",
+  "backupPasskey.linkWaits": "Finish adding your backup passkey",
   "browser.outOfMemory": "Not enough memory",
 } as const
 

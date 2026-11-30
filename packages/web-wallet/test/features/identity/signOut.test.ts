@@ -19,7 +19,7 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testPage, committed, testCore } from "../../support/page"
 import { savedIdentity, setIdentity } from "../../support/identity"
 
-const platform = browserHost(testCore().current, testCore().analytics, testErrors())
+const platform = browserHost(testCore().current, testCore().analytics, testErrors().report)
 
 const deviceDb = testPage().database
 const lockOut = vi.fn()

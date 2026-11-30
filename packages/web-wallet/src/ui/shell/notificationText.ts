@@ -36,7 +36,8 @@ import {
   operationText,
   type FailureWords,
 } from "@obsidion/wallet-features/operations/operationEntries"
-import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { fmt } from "../../lib/fmt"
 import { shortL1Addr, tokenFigure, usdAtomicFloor } from "../parts/format"
@@ -73,10 +74,10 @@ const ROW_INTERRUPTED: Partial<Record<string, string>> = {
 /** What an ended operation's failure repeats of other domains' words. */
 const FAILURE_WORDS: FailureWords = {
   interrupted: (flow) => ROW_INTERRUPTED[flow],
-  named: (flow, error) =>
-    flow === "paylink-claim"
-      ? claimWindowRevertCopy(paylinkWindowRevert(error))?.message
-      : undefined,
+  named: (flow, error) => {
+    const windowCode = flow === "paylink-claim" && claimWindowRevertCode(paylinkWindowRevert(error))
+    return windowCode ? errorCatalog[windowCode].words : undefined
+  },
   refused: (error, context) => sponsorshipErrorWords(error, context),
 }
 

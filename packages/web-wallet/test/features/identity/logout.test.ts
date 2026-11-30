@@ -119,7 +119,10 @@ describe("logout", () => {
     expect(committed().storageId).toBeNull()
     expect(page.leaving.get()).toBe(true)
     expect(reports).toEqual([
-      expect.objectContaining({ context: "identity:logout", detail: failure.stack }),
+      expect.objectContaining({
+        context: "identity:logout",
+        error: expect.objectContaining({ code: "identity.logoutFailed", cause: failure }),
+      }),
     ])
     expect(assign).not.toHaveBeenCalled()
 

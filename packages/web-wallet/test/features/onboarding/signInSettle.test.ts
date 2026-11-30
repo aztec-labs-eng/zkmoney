@@ -20,7 +20,7 @@ import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { testAnalytics } from "../../support/analytics"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics(), testErrors()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   authErrors: browserAuthErrors,
 }
 

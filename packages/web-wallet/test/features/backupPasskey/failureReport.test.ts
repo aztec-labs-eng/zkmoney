@@ -51,7 +51,7 @@ describe("a backup bug report", () => {
     )
     expect(
       await sendFailureReport(
-        browserHost(currentSession(), testAnalytics(), testErrors()).errors,
+        browserHost(currentSession(), testAnalytics(), testErrors().report).errors,
         failure,
       ),
     ).toBe(true)

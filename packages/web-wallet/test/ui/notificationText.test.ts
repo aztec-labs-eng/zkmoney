@@ -12,7 +12,8 @@ import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { describe, expect, it } from "vitest"
 import { sponsorshipErrorWords } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
-import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/shell/notifications.copy"
 import { notificationText } from "../../src/ui/shell/notificationText"
@@ -113,7 +114,7 @@ describe("an operation's entry", () => {
   it("words a claim outside its window as the claim screen does, without its summary", () => {
     const error = "Assertion failed: window not open"
     expect(ended({ flow: "paylink-claim", error }).description).toBe(
-      claimWindowRevertCopy(paylinkWindowRevert(error))!.message,
+      errorCatalog[claimWindowRevertCode(paylinkWindowRevert(error))!].words,
     )
   })
 })

@@ -13,7 +13,6 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
-  PAYLINK_ALREADY_SPENT_MESSAGE,
   TxInFlightError,
 } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
@@ -25,7 +24,6 @@ import {
 } from "@obsidion/web-ds"
 import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
-import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import copy from "@obsidion/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
 import {
@@ -97,16 +95,12 @@ export function LinkRecoverModal({
       analytics.fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
       if (left.current) return
       setPhase("form")
-      if (isPaylinkAlreadySpentRevert(e)) {
-        errors.notice({ title: copy.alreadySpentTitle, message: PAYLINK_ALREADY_SPENT_MESSAGE })
-      } else if (isPaylinkWindowRevert(e)) {
-        errors.notice({
-          title: claimWindowCopy.windowClosedTitle,
-          message: claimWindowCopy.windowClosed,
-        })
-      } else {
-        errors.report(e, ACTION_TAG[action])
-      }
+      const code = isPaylinkAlreadySpentRevert(e)
+        ? "paylink.alreadySpent"
+        : isPaylinkWindowRevert(e)
+        ? "paylink.windowClosed"
+        : undefined
+      errors.report(code ? new WalletError(code, undefined, { cause: e }) : e, ACTION_TAG[action])
     }
   }
 

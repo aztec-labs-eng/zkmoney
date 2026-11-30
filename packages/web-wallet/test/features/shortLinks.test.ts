@@ -11,7 +11,7 @@ vi.stubGlobal("location", { origin: "https://wallet.zk.money" })
 const { paylinkRowShareUrl } = await import("@obsidion/wallet-features/flows/shortLinks")
 const { browserHost } = await import("../../src/app/browserHost")
 const { currentSession } = await import("../../src/session/currentSession")
-const { links } = browserHost(currentSession(), testAnalytics(), testErrors())
+const { links } = browserHost(currentSession(), testAnalytics(), testErrors().report)
 
 const params = {
   secret: Fr.random(),

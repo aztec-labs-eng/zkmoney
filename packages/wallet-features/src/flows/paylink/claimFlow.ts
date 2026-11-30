@@ -27,7 +27,8 @@ import { fmt } from "../../fmt"
 import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import { claimWindowRevertCopy } from "../../paylink/claimWindowRevert"
+import { claimWindowRevertCode } from "../../paylink/claimWindowRevert"
+import { errorCatalog } from "../../errorCatalog"
 import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"
 import {
   LINK_READ_BUDGET_MS,
@@ -171,8 +172,9 @@ const cancelled = (platform: Pick<ClaimPlatform, "passkey">, e: unknown) =>
 /** Why a claim failed, for its review; undefined for a cancel, which says nothing. */
 export function claimFailureReason(e: unknown, platform: ClaimPlatform): string | undefined {
   if (cancelled(platform, e)) return undefined
+  const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
   return (
-    claimWindowRevertCopy(paylinkWindowRevert(e))?.message ??
+    (windowCode && errorCatalog[windowCode].words) ??
     fundingRefusalCopy(e) ??
     (e instanceof Error ? platform.errors.message(e) : copy.unknownFailure)
   )
@@ -184,9 +186,9 @@ export function showClaimFailure(
   reason: string,
   platform: Pick<WalletPlatform, "errors">,
 ): void {
-  const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
-  if (windowCopy) {
-    platform.errors.notice(windowCopy)
+  const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
+  if (windowCode) {
+    platform.errors.report(new WalletError(windowCode, undefined, { cause: e }), "paylink:claim")
   } else {
     platform.errors.report(e, "paylink:claim", { title: copy.claimFailed, message: reason })
   }

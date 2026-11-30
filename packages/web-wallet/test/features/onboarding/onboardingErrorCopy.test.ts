@@ -8,7 +8,7 @@ import { currentSession } from "../../../src/session/currentSession"
 import { testAnalytics } from "../../support/analytics"
 
 const { claimErrorMessage } = onboardingErrors({
-  ...browserHost(currentSession(), testAnalytics(), testErrors()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 })
 

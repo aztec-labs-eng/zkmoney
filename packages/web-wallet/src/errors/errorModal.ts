@@ -40,7 +40,6 @@ export interface ErrorModal {
   /** Closes the failure on screen; the next one waiting takes its place. */
   dismiss(): void
   report: PlatformErrors["report"]
-  notice: PlatformErrors["notice"]
 }
 
 /**
@@ -54,7 +53,6 @@ export function createErrorModal(tracker: PasskeyTelemetry): ErrorModal {
     dismiss: queue.dismiss,
     report: (raw, context, options) =>
       queue.raise({ ...errorPayload(raw, context, options), env: reportEnv(tracker) }),
-    notice: (notice) => queue.raise({ ...notice, env: reportEnv(tracker) }),
   }
 }
 
@@ -112,9 +110,22 @@ export function errorPayload(
         }),
     context,
     ...(entry.link && { link: { label: entry.link, href: LIMITS_DOCS_URL } }),
-    ...(entry.severity === "failure" && { detail: error.stack, error, showReport: true }),
+    ...(entry.severity === "failure" && {
+      detail: stackWithCauses(error),
+      error,
+      showReport: true,
+    }),
     ...(retry && { retry }),
   }
+}
+
+/** The error's stack, then each cause's after "Caused by:", so a wrapped failure keeps its frames. */
+function stackWithCauses(error: Error): string | undefined {
+  const causes: string[] = []
+  for (let cause = error.cause; cause instanceof Error && causes.length < 5; cause = cause.cause) {
+    causes.push(`Caused by: ${cause.stack ?? cause.message}`)
+  }
+  return causes.length ? [error.stack ?? error.message, ...causes].join("\n") : error.stack
 }
 
 function nonErrorMessage(raw: unknown): string {
