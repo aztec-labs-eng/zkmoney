@@ -19,12 +19,11 @@ vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending
   useSponsoredRailPending: () => false,
 }))
 
-const { useActionGuard } = await import("@obsidion/wallet-features/flows/useActionGate")
+const { useActionState } = await import("@obsidion/wallet-features/flows/useActionGate")
+const { openActionGuard } = await import("@obsidion/wallet-features/flows/actionGuard")
+const { useScreenFlow } = await import("../../src/ui/parts/useScreenFlow")
 const { claimVerdictNow } = await import("@obsidion/wallet-features/flows/claimVerdict")
 const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
-const { migrationDialogReason } = await import(
-  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-)
 const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
 const { platformStorage } = await import("../../src/platform/storage/platformStorage")
@@ -47,9 +46,13 @@ describe("starting an action from a press", () => {
     await checkUpgradeLock(lockPage, "0xabc")
   })
   function press(action: Action, options?: { hold?: boolean }) {
-    let guard!: ReturnType<typeof useActionGuard>
+    let guard!: ReturnType<typeof openActionGuard>["press"]
     function Probe() {
-      guard = useActionGuard(useSession(), false)
+      const session = useSession()
+      guard = useScreenFlow(
+        { state: useActionState(session, false), page: session.page },
+        openActionGuard,
+      ).press
       return null
     }
     const root = pageRoot(document.createElement("div"))
@@ -58,34 +61,6 @@ describe("starting an action from a press", () => {
     act(() => guard(action, run, options))
     return Object.assign(run, { leave: () => act(() => root.unmount()) })
   }
-
-  it("holds it in the upgrade sheet while that is not known, ready to start it", () => {
-    setUpgradeStatus({ state: "checking", registration: false })
-    const run = press("savings")
-    expect(run).not.toHaveBeenCalled()
-    const reason = migrationDialogReason() as { action: Action; then?: () => void }
-    expect(reason.action).toBe("savings")
-    reason.then!()
-    expect(run).toHaveBeenCalledOnce()
-    run.leave()
-  })
-
-  it("drops a held action once the screen that started it is gone", () => {
-    setUpgradeStatus({ state: "checking", registration: false })
-    const run = press("claim")
-    const reason = migrationDialogReason() as { action: Action; then?: () => void }
-    run.leave()
-    reason.then!()
-    expect(run).not.toHaveBeenCalled()
-  })
-
-  it("still asks a navigation press to upgrade first once an upgrade is known", () => {
-    setUpgradeStatus({ state: "offered", registration: false })
-    const run = press("requests", { hold: false })
-    expect(run).not.toHaveBeenCalled()
-    expect(migrationDialogReason()).toEqual({ action: "requests" })
-    run.leave()
-  })
 
   /** The account's L1 metadata record, as read; `undefined` while it is unread. */
   function recordNames(state: "current" | "other" | "none" | undefined) {

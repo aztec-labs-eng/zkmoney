@@ -1,6 +1,6 @@
 import { setPerfLogFlag } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
+import { lazy, Suspense, useState, type ReactNode } from "react"
 import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
 import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import {
@@ -286,9 +286,12 @@ export function ActionGate({ action }: { action: WalletAction }) {
 
 /** Leaves an action's route for `to`, asking for the upgrade first. */
 function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => openMigrationDialog({ action }), [action])
-  return <Navigate to={to} replace />
+  return (
+    <>
+      <Navigate to={to} replace />
+      <Opened key={action} fire={() => openMigrationDialog({ action })} />
+    </>
+  )
 }
 
 /**

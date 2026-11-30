@@ -34,7 +34,9 @@ import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { RegisterNameCard } from "../../onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -116,7 +118,10 @@ const QUICK_SLIDES = [
 function QuickActions() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    openActionGuard,
+  ).press
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable(session) === true
   const savings = useSavings(session)
@@ -309,7 +314,10 @@ function Home() {
     | "calculator"
     | null
   >(null)
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    openActionGuard,
+  ).press
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
