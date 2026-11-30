@@ -57,6 +57,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 })
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
+const { ModalSteps } = await import("../../../src/ui/parts/Modal")
 const noClaim = () => async () => {}
 const { setIdentity } = await import("../../support/identity")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
@@ -222,6 +223,36 @@ describe("DepositScreen limits in the address sheet", () => {
       )
       expect(capacity.rowTokens).toContain(ROW_USDC)
     })
+  })
+
+  it("over Home's steps, About limits takes the card's place and gives it back", async () => {
+    loadDepositFacts()
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+            <ModalSteps label="Deposit">
+              <DepositScreen claimName={noClaim} onClose={() => {}} />
+            </ModalSteps>
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+    const cards = () => [...document.querySelectorAll("dialog .ww-modal")]
+    const shown = () =>
+      cards().map((card) => !!card.querySelector("[data-testid='about-limits-sheet']"))
+    expect(shown()).toEqual([false])
+    expect(byTestId("deposit-fee")).not.toBeNull()
+
+    await act(async () => byTestId("about-limits-link")!.click())
+    expect(shown()).toEqual([true])
+    expect(byTestId("deposit-fee")).toBeNull()
+
+    await act(async () =>
+      cards()[0]!.querySelector<HTMLButtonElement>("button[aria-label='Close']")!.click(),
+    )
+    expect(shown()).toEqual([false])
+    expect(byTestId("deposit-fee")).not.toBeNull()
   })
 
   it("offers nothing to deposit when Main is offered no row", async () => {
