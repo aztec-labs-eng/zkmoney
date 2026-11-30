@@ -1,22 +1,11 @@
 import { Pressable, View } from "react-native"
 import { Avatar } from "./Avatar"
-import { Button } from "./Button"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
 import { GradientSpinner } from "./Spinner"
 import { Text } from "./Text"
 import { radius, size, space, type } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
-
-/** One of an open request's buttons. */
-export interface ChatBubbleAction {
-  label: string
-  onPress(): void
-  /** The quieter of the two. The last one is the main action unless it is secondary. */
-  secondary?: boolean
-  disabled?: boolean
-  busy?: boolean
-}
 
 export interface ChatBubbleProps {
   /** `right` is the user's own; `left` is the other person's. */
@@ -31,7 +20,7 @@ export interface ChatBubbleProps {
   /** Signed dollars, or a request's unsigned. */
   amount: string
   memo?: string
-  /** When it was made, or its state's word. An open request shows its buttons instead. */
+  /** When it was made, or its state's word. */
   time: string
   /** By the time: a spinner while the proof runs, one tick once the node has it, two once mined. */
   tick: "none" | "proving" | "sent" | "mined"
@@ -39,10 +28,8 @@ export interface ChatBubbleProps {
   avatar: { name: string }
   /** What VoiceOver says for a bubble that opens its detail. Another reads its words. */
   accessibilityLabel?: string
-  /** Opens its detail. A bubble without one opens nothing. */
+  /** Opens its detail, or an open request's sheet. A bubble without one opens nothing. */
   onPress?(): void
-  /** An open request's buttons, which take the time's place. */
-  actions?: ChatBubbleAction[]
 }
 
 /** A transfer or a request in a contact's chat: the web's `ChatBubble`. */
@@ -59,7 +46,6 @@ export function ChatBubble({
   avatar,
   accessibilityLabel,
   onPress,
-  actions,
 }: ChatBubbleProps) {
   const styles = useStyles()
   const { badge, color } = usePalette()
@@ -86,20 +72,16 @@ export function ChatBubble({
           {memo}
         </Text>
       )}
-      {!actions?.length && (
-        <View style={styles.time}>
-          <Text variant="fineMed" tone="secondary">
-            {time}
-          </Text>
-          {tick === "proving" && <GradientSpinner size={size.hashIcon} />}
-          {tick === "sent" && (
-            <Icon name="check" size={size.hashIcon} color={color.textSecondary} />
-          )}
-          {tick === "mined" && (
-            <Icon name={right ? "double-check" : "check"} size={size.hashIcon} color={color.good} />
-          )}
-        </View>
-      )}
+      <View style={styles.time}>
+        <Text variant="fineMed" tone="secondary">
+          {time}
+        </Text>
+        {tick === "proving" && <GradientSpinner size={size.hashIcon} />}
+        {tick === "sent" && <Icon name="check" size={size.hashIcon} color={color.textSecondary} />}
+        {tick === "mined" && (
+          <Icon name={right ? "double-check" : "check"} size={size.hashIcon} color={color.good} />
+        )}
+      </View>
     </>
   )
   return (
@@ -126,21 +108,6 @@ export function ChatBubble({
             style={[styles.body, right && styles.bodyRight]}
           >
             {body}
-          </View>
-        )}
-        {!!actions?.length && (
-          <View style={styles.actions}>
-            {actions.map((a, i) => (
-              <View key={a.label} style={styles.action}>
-                <Button
-                  title={a.label}
-                  buttonStyle={i === actions.length - 1 && !a.secondary ? "gradient" : "secondary"}
-                  isDisabled={a.disabled}
-                  busy={a.busy}
-                  onPress={a.onPress}
-                />
-              </View>
-            ))}
           </View>
         )}
       </View>
@@ -180,6 +147,4 @@ const useStyles = themedStyles(({ color }) => ({
   amount: { color: color.textPrimary },
   struck: { textDecorationLine: "line-through" },
   time: { flexDirection: "row", alignItems: "center", gap: space[8] },
-  actions: { flexDirection: "row", gap: space[8] },
-  action: { flex: 1 },
 }))

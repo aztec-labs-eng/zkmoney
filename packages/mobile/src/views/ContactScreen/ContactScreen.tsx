@@ -1,14 +1,6 @@
-import type {
-  ActivityItem,
-  ChatLine,
-  ChatRequest,
-  EngineFailure,
-} from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, ChatLine, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
-import requestCopy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
-import { remindState, without } from "@obsidion/wallet-features/contacts/remind"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { Fragment, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
@@ -21,7 +13,6 @@ import {
   NoticeRow,
   space,
   Text,
-  type ChatBubbleAction,
 } from "@obsidion/mobile-ds"
 import { givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
@@ -31,6 +22,7 @@ import { amountProblem, amountText, contactRequest, shownAmount } from "../../lo
 import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
+import type { OpenedRequest } from "../RequestSheet/RequestSheet"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
 
@@ -45,6 +37,8 @@ interface Props {
   onSend(tag: string, request?: PaidRequest): void
   /** Opens a transfer's detail sheet. */
   onOpen(item: ActivityItem): void
+  /** Opens an open request's sheet, where it is answered. */
+  onOpenRequest(request: OpenedRequest): void
 }
 
 /** A draft's problem: the words the page shows, or the page's failure. */
@@ -56,8 +50,8 @@ const toneOf = (line: ChatLine) =>
 
 /**
  * The web's contact page: who they are, the chat the page builds of the transfers and requests with
- * them, Send, and Request, which asks them for an amount over XMTP. An open request is answered in
- * its bubble, as the web's is: Decline or Send one they sent, Cancel or Remind one the user sent.
+ * them, Send, and Request, which asks them for an amount over XMTP. An open request's bubble opens
+ * its sheet, where it is answered: Decline or Send one they sent, Cancel or Remind one the user sent.
  * Someone the user has not saved can be added; a saved contact can be renamed or deleted.
  */
 export function ContactScreen({
@@ -68,6 +62,7 @@ export function ContactScreen({
   onRemoved,
   onSend,
   onOpen,
+  onOpenRequest,
 }: Props) {
   const { tag } = person
   const { contact, saved, address } = personOf(account.contacts, person)
@@ -90,14 +85,6 @@ export function ContactScreen({
   const asked = ask && contactRequest(ask, tag)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
-  /** The requests whose Decline, Cancel or Remind is on its way, one each at a time. */
-  const answering = useRef(new Set<string>())
-  const [declining, setDeclining] = useState<ReadonlySet<string>>(new Set())
-  const [reminding, setReminding] = useState<ReadonlySet<string>>(new Set())
-  const [remindFailed, setRemindFailed] = useState<ReadonlySet<string>>(new Set())
-  /** Reminded here, before the page's chat says so. */
-  const [reminded, setReminded] = useState<ReadonlySet<string>>(new Set())
-  const formOpen = ask !== undefined || draft !== undefined
 
   const add = async () => {
     if (!address || adding) return
@@ -166,106 +153,6 @@ export function ContactScreen({
     ])
   }
 
-  const once = async (id: string, work: () => Promise<void>) => {
-    if (answering.current.has(id)) return
-    answering.current.add(id)
-    setProblem(undefined)
-    setRequested(undefined)
-    await work()
-    answering.current.delete(id)
-  }
-
-  const answer = (method: "declineRequest" | "cancelRequest", id: string) =>
-    once(id, async () => {
-      setDeclining((s) => new Set(s).add(id))
-      const reply =
-        method === "declineRequest"
-          ? await engine.request("declineRequest", { id })
-          : await engine.request("cancelRequest", { id })
-      setDeclining((s) => without(s, id))
-      if (!reply.ok) setProblem(reply.failure)
-      else if (!reply.value)
-        setProblem(
-          method === "declineRequest" ? copy.errors.declineFailed : copy.errors.cancelFailed,
-        )
-    })
-
-  const remind = (id: string) =>
-    once(id, async () => {
-      setReminding((s) => new Set(s).add(id))
-      setRemindFailed((s) => without(s, id))
-      const reply = await engine.request("remindRequest", { id })
-      setReminding((s) => without(s, id))
-      if (reply.ok && reply.value) setReminded((s) => new Set(s).add(id))
-      else setRemindFailed((s) => new Set(s).add(id))
-    })
-
-  const confirmCancel = (id: string) => {
-    if (asking.current) return
-    asking.current = true
-    const answered = () => {
-      asking.current = false
-    }
-    Alert.alert(requestCopy.cancel.title, undefined, [
-      { text: copy.cancelConfirm.keep, style: "cancel", onPress: answered },
-      {
-        text: requestCopy.cancel.action,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          void answer("cancelRequest", id)
-        },
-      },
-    ])
-  }
-
-  // The web's buttons: Decline or Send a request they sent, Cancel or Remind one the user sent. They
-  // wait while a form is open, so an answer's problem never lands in a form.
-  const actionsOf = (open: ChatRequest): ChatBubbleAction[] => {
-    const busy = declining.has(open.id)
-    const off = formOpen || busy || reminding.has(open.id)
-    if (open.incoming)
-      return [
-        {
-          label: detailCopy.actions.decline,
-          secondary: true,
-          disabled: off,
-          busy,
-          onPress: () => void answer("declineRequest", open.id),
-        },
-        {
-          label: detailCopy.actions.send,
-          disabled: off || !address,
-          onPress: () =>
-            onSend(tag, {
-              id: open.id,
-              amount: open.amount,
-              ...(open.note && { note: open.note }),
-            }),
-        },
-      ]
-    const state = remindState(
-      open.id,
-      { sending: reminding, failed: remindFailed },
-      open.reminded || reminded.has(open.id),
-    )
-    return [
-      {
-        label: detailCopy.actions.cancel,
-        secondary: true,
-        disabled: off,
-        busy,
-        onPress: () => confirmCancel(open.id),
-      },
-      {
-        label: remindCopy[state],
-        disabled: off || state === "sent",
-        busy: state === "sending",
-        onPress: () => void remind(open.id),
-      },
-    ]
-  }
-
   // The header's actions wait while a request is being written, so its form never hides another.
   const action = (label: string, onPress: () => void) =>
     saved && !ask ? { label, onPress } : undefined
@@ -312,6 +199,7 @@ export function ContactScreen({
         <View style={styles.chat}>
           {chat.map((line, i) => {
             const item = line.activity && items.find((it) => it.id === line.activity)
+            const open = line.request
             return (
               <Fragment key={line.id}>
                 {chat[i - 1]?.day !== line.day && (
@@ -334,7 +222,16 @@ export function ContactScreen({
                     accessibilityLabel: chatCopy.aria.transaction,
                     onPress: () => onOpen(item),
                   })}
-                  {...(line.request && { actions: actionsOf(line.request) })}
+                  {...(open && {
+                    accessibilityLabel: chatCopy.aria.request,
+                    onPress: () =>
+                      onOpenRequest({
+                        tag,
+                        id: open.id,
+                        who: { title: words.title, initial: words.initial },
+                        canPay: !!address,
+                      }),
+                  })}
                 />
               </Fragment>
             )

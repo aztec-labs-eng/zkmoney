@@ -57,11 +57,7 @@ export const OwesYou: Story = {
     tone: "request",
     amount: "$10.00",
     tick: "none",
-    onPress: undefined,
-    actions: [
-      { label: "Cancel", onPress: action("cancel") },
-      { label: "Remind", onPress: action("remind") },
-    ],
+    accessibilityLabel: "Request details",
   },
 }
 
@@ -75,11 +71,7 @@ export const YouOwe: Story = {
     memo: "Pizza",
     tick: "none",
     avatar: { name: "Bo" },
-    onPress: undefined,
-    actions: [
-      { label: "Decline", onPress: action("decline"), secondary: true },
-      { label: "Send", onPress: action("send") },
-    ],
+    accessibilityLabel: "Request details",
   },
 }
 

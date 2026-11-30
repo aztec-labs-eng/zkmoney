@@ -63,6 +63,7 @@ import { SendScreen } from "../SendScreen/SendScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
 import { Shell } from "../Shell/Shell"
+import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
@@ -148,6 +149,8 @@ export function Root({
   const [paying, setPaying] = useState<{ to: PayTo; account: WalletAccount }>()
   /** The activity item whose detail is open. */
   const [detail, setDetail] = useState<ActivityItem>()
+  /** The open request whose sheet shows, from its bubble. */
+  const [asked, setAsked] = useState<OpenedRequest>()
   /** The shell's menu is open. */
   const [menu, setMenu] = useState(false)
   /** The scanner is open. */
@@ -205,6 +208,7 @@ export function Root({
     setTab("wallet")
     setPerson(undefined)
     setDetail(undefined)
+    setAsked(undefined)
     setMenu(false)
     setScanning(false)
     setReceiving(undefined)
@@ -361,7 +365,7 @@ export function Root({
     screen.name === "home"
       ? backAction(where, {
           menu,
-          sheet: !!(paying || detail || scanning || receiving || signUp),
+          sheet: !!(paying || detail || asked || scanning || receiving || signUp),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -416,6 +420,10 @@ export function Root({
           },
         }
       : undefined
+  // The request's sheet follows its bubble, and goes once the request is no longer open.
+  const askedLine =
+    asked &&
+    account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
   const sheet =
     claiming && state?.signIn?.step !== "needsTag" ? (
@@ -446,6 +454,19 @@ export function Root({
       />
     ) : opened ? (
       <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+    ) : asked && askedLine?.request ? (
+      <RequestSheet
+        engine={engine}
+        line={askedLine}
+        request={askedLine.request}
+        who={asked.who}
+        canPay={asked.canPay}
+        onPay={(request) => {
+          setAsked(undefined)
+          pay({ kind: "tag", tag: asked.tag, request })
+        }}
+        onClose={() => setAsked(undefined)}
+      />
     ) : account && receiving === "whom" ? (
       <ReceiveSheet
         onYourself={() => setReceiving("addFunds")}
@@ -569,6 +590,7 @@ export function Root({
                 onRemoved={openContacts}
                 onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
                 onOpen={setDetail}
+                onOpenRequest={setAsked}
               />
             )
           ) : (
