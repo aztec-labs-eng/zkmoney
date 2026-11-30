@@ -25,7 +25,14 @@ import {
   type KeptTurn,
 } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
-import { afterSignUp, OFFERED, reach, trying, type SignUp } from "../../logic/signUp/signUp"
+import {
+  afterSignUp,
+  closable,
+  OFFERED,
+  reach,
+  trying,
+  type SignUp,
+} from "../../logic/signUp/signUp"
 import {
   back,
   backAction,
@@ -472,7 +479,7 @@ export function Root({
         reports={engine.reports}
         canAsk={route?.kind === "prompt"}
         onContinue={() => void onSignUp()}
-        onClose={signUp.busy ? undefined : () => setSignUp(undefined)}
+        onClose={closable(signUp) ? () => setSignUp(undefined) : undefined}
       />
     ) : !account && page.sheet ? (
       <WayInSheet

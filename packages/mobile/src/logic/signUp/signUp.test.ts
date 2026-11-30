@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { afterSignUp, OFFERED, reach, troubleOf, trying } from "./signUp.ts"
+import { afterSignUp, closable, OFFERED, reach, troubleOf, trying } from "./signUp.ts"
 
 const DOWN = { code: "network.unreachable", unreachable: true } as const
 const REFUSED = { code: "passkey.refused", refusal: { name: "NoPrfError", message: "No PRF." } }
@@ -45,4 +45,13 @@ test("a failure once the account opens says the passkey is saved, on every later
 test("passkey-web's refusal keeps its own words", () => {
   const refused = afterSignUp(reach(trying(OFFERED), "creating"), REFUSED)
   assert.deepEqual(troubleOf(refused), { kind: "refused", failure: REFUSED })
+})
+
+test("the sheet closes until the page opens the account, and stays up from then on", () => {
+  assert.equal(closable(OFFERED), true)
+  assert.equal(closable(trying(OFFERED)), false)
+  assert.equal(closable(afterSignUp(reach(trying(OFFERED), "opening"), DOWN)), true)
+  const claiming = afterSignUp(reach(trying(OFFERED), "claiming"), DOWN)
+  assert.equal(closable(claiming), false)
+  assert.equal(closable(afterSignUp(trying(claiming), DOWN)), false)
 })

@@ -50,7 +50,7 @@ export type * from "./protocol/stores"
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
  * Version 9 adds the sign-up, which an app built before it never asks for, and the account's
- * `registering`.
+ * `registering` and `unregistered`.
  */
 export type ProtocolVersion = 9
 
@@ -81,6 +81,12 @@ export interface EngineAccount extends SignedInAccount {
    * passkey can't log back in to the account on a phone without its data. Absent once it has.
    */
   registering?: true
+  /**
+   * The account's @tag never registered, and nothing holds Log out any more: its registration
+   * stopped after its retries or 48 hours, or failed. Logging out loses the account. Absent while
+   * `registering` is set, and once the tag has registered.
+   */
+  unregistered?: true
   /**
    * A payment the person queued behind the last one, which a restart of the page or the app dropped
    * before it went. Absent once the app asks for a payment.
