@@ -206,6 +206,6 @@ export function demoState(now: number): WalletState {
       activity: { items, complete: true },
       contacts: { all, wallets: [], recent: recentTags(items, all), complete: true },
     },
-    prefs: { hideBalances: false },
+    prefs: { hideBalances: false, biometricUnlock: true },
   }
 }

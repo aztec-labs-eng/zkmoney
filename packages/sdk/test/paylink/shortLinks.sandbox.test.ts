@@ -170,7 +170,6 @@ describe("short links (e2e)", () => {
       user,
       await TokenService.create(wallet, user, tokenContract.address, teeSigner),
       contractService,
-      undefined,
       teeSigner,
     )
 
@@ -263,7 +262,6 @@ describe("short links (e2e)", () => {
         creator,
         sandbox.tokenService,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
       const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)

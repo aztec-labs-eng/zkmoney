@@ -156,7 +156,7 @@ export async function verifiedIdentity(
   return assertProfileAgrees(analytics, config, identity)
 }
 
-/** Default RPCs are checked at build and publish; custom RPCs must pass at boot. */
+/** The profile's RPC is checked when the profile is published; a custom RPC must pass at boot. */
 export async function assertCustomL1RpcSimulates(config: WebWalletConfig): Promise<void> {
   if (config.endpoints.l1Rpc.isDefault || !networkHasSwapStack(config.network)) return
   await assertL1RpcSimulates(config.l1RpcUrl)

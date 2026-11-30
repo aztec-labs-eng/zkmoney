@@ -27,6 +27,7 @@ export function watchForFreeze(
     stop()
     onFrozen()
   }
+  // eslint-disable-next-line local/timer-in-view -- ZKM-1625
   const id = pace.every(intervalMs, poll)
   const stop = () => {
     stopped = true
@@ -58,6 +59,7 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
       clearTimeout(timer)
       reject(signal!.reason)
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const timer = setTimeout(done, ms)
     if (signal?.aborted) stop()
     else signal?.addEventListener("abort", stop, { once: true })
@@ -90,6 +92,7 @@ export function watchForFeature(
       reading = false
     }
   }
+  // eslint-disable-next-line local/timer-in-view -- ZKM-1625
   const id = pace.every(intervalMs, poll)
   return () => {
     stopped = true

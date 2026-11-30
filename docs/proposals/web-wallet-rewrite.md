@@ -293,7 +293,7 @@ Where the v6 branch stands against this model:
 |---|---|---|
 | Holds | One driver; funds through the deposit pipeline; artifacts by class id and sha256; pinned bundle; per-pass verification; generations passed in (sdk, front-core) | `advanceMetadataMigration`, `directMigrationDeposits`, `generation-v5` |
 | Cheap | Worker around the typed bundle session; one transition kind for both flows; registry grown from `WalletSourceRollup`; web-wallet globals into a session object; migrate-at-open for run records | seams exist |
-| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); freeze from the registry, not `FREEZE_AT`; `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into one `db.write` | future slices |
+| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into one `db.write` | future slices |
 
 ### 4.3 Persistence
 

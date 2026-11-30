@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/metrics-policy": "workspace:*",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.19.6",
     "buffer": "^6.0.3",

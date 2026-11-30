@@ -69,8 +69,6 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
       telemetry: {
         event: (name: string, props?: object) => void events.push({ name, props }),
         firstInPage: () => true,
-        lapTimer: () => () => 10,
-        failureCode: () => "unknown",
       },
       errors: { report: (error: unknown) => void reported.push(error) },
       passkey: { isCancelled: (error: unknown) => error === PASSKEY_CLOSED },

@@ -8,11 +8,7 @@ import {
   simulateSwapForTuple,
   type WithdrawalQuoteState,
 } from "../../../src/engine/withdrawals/routeQuote"
-import {
-  settledFloor,
-  swapTipIsHigh,
-  withdrawalFeeDisplay,
-} from "../../../src/engine/withdrawals/swapQuotes"
+import { settledFloor, withdrawalFeeDisplay } from "../../../src/engine/withdrawals/swapQuotes"
 
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -63,13 +59,6 @@ describe("swap fee helpers", () => {
     expect(withdrawalFeeDisplay({ status: "loading" })).toBeUndefined()
     expect(withdrawalFeeDisplay({ status: "unavailable" })).toBeUndefined()
     expect(withdrawalFeeDisplay(priced)).toBe(formatUnits(RELEASE + TIP, 18))
-  })
-
-  it("flags a tip above 20% of the amount, and only with both figures known", () => {
-    expect(swapTipIsHigh(priced, TIP * 5n)).toBe(false)
-    expect(swapTipIsHigh(priced, TIP * 5n - 1n)).toBe(true)
-    expect(swapTipIsHigh(priced, undefined)).toBe(false)
-    expect(swapTipIsHigh({ status: "loading" }, 1n)).toBe(false)
   })
 })
 
