@@ -97,6 +97,9 @@ import { uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
 import { testDemo } from "./demo"
 import type { Analytics } from "../../src/lib/analytics"
+import { installNodeWebStorage } from "./nodeWebStorage"
+
+installNodeWebStorage()
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
