@@ -42,6 +42,8 @@ import type {
   SignedInAccount,
   SignInStep,
   SignUpStep,
+  WithdrawQuote,
+  WithdrawTo,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
@@ -90,6 +92,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
   kept: KeptAccount
+  /** What a withdrawal to an address costs, and whether the account sent there before. */
+  quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
@@ -182,7 +186,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 9
+const PROTOCOL: ProtocolVersion = 12
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -383,9 +387,17 @@ export function createEngine(deps: EngineDeps): Engine {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
-      const { amount, tag: typed } = about?.() ?? (params as { amount: string; tag?: unknown })
+      type Paid = { amount: string; tag?: unknown; address?: unknown }
+      const { amount, tag: typed, address }: Paid = about?.() ?? (params as Paid)
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
-      deps.payment.hear({ kind: "begin", work: kind, flow, amount, ...(tag && { tag }) })
+      deps.payment.hear({
+        kind: "begin",
+        work: kind,
+        flow,
+        amount,
+        ...(tag && { tag }),
+        ...(typeof address === "string" && { address }),
+      })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
       const handed = new AbortController()
       // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
@@ -433,6 +445,7 @@ export function createEngine(deps: EngineDeps): Engine {
               run: ({ id }) => links.claim(id),
               about: links.about,
             }),
+            withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
           },
         }
       )
@@ -662,7 +675,9 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
+    renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     async queueAction(params) {
       const { queued } = signedIn()
       if (params.action === "forget") {
@@ -678,7 +693,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const before = prefs.get()
       const next = { ...before, ...changes }
       prefs.set(next)
-      bestEffortSync(() => deps.prefs.write(next), undefined)
+      bestEffortSync("storage.unavailable", () => deps.prefs.write(next), undefined)
       if (next.biometricUnlock !== before.biometricUnlock) await keepFor(opened.get())
       return null
     },
@@ -692,6 +707,10 @@ export function createEngine(deps: EngineDeps): Engine {
     openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
     async closeLink({ id }) {
       inbox.close(id)
+      return null
+    },
+    async readLinkAgain({ id }) {
+      links.readAgain(id)
       return null
     },
     async sendReport({ failure, title }) {

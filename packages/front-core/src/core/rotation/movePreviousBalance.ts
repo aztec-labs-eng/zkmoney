@@ -11,9 +11,6 @@ import type { TxOutcome } from "./backupRotationFlow"
 import { planMove, unreadDeposits } from "./planMove"
 import { isDust } from "./previousAccount"
 
-/** How long a run waits before reading the chunk in flight again. */
-export const PREVIOUS_MOVE_POLL_MS = 15_000
-
 export interface PreviousMoveDeps {
   saved: Pick<SavedPreviousAccount, "move" | "saveMove" | "clearMove">
   /** The previous account, which the move sends from. */
@@ -30,11 +27,10 @@ export interface PreviousMoveDeps {
    * an abort seen before the signing call throws with nothing sent.
    */
   send(amount: bigint, onTxHash: TxHashCallback, signal: AbortSignal): Promise<void>
-  /** `txOutcome` over the node and the wallet's clock. */
-  outcome(txHash: string, expiresAtMs: number): Promise<TxOutcome>
+  /** The chunk's outcome once {@link chunkSettled} accepts it; undefined once `signal` aborts first. */
+  settled(txHash: string, expiresAtMs: number, signal: AbortSignal): Promise<TxOutcome | undefined>
   /** Whether the destination is still the session's verified account. */
   destinationOk(): Promise<boolean>
-  sleep(ms: number): Promise<void>
   now(): number
 }
 
@@ -56,7 +52,7 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
  * Checkpointed or final, whether the transfer took effect or not: either way the next chunk is cut
  * from the live shape.
  */
-function settled(outcome: TxOutcome): boolean {
+export function chunkSettled(outcome: TxOutcome): boolean {
   switch (outcome.kind) {
     case "included":
       return outcome.checkpointed
@@ -80,11 +76,7 @@ export async function movePreviousBalance(
   for (;;) {
     const move = await deps.saved.move(deps.address)
     if (move) {
-      if (!settled(await deps.outcome(move.txHash, move.expiresAtMs))) {
-        if (signal.aborted) return STOPPED
-        await deps.sleep(PREVIOUS_MOVE_POLL_MS)
-        continue
-      }
+      if (!(await deps.settled(move.txHash, move.expiresAtMs, signal))) return STOPPED
       await deps.saved.clearMove(deps.address, move.txHash)
       // An earlier session's chunk: this session's account was never checked as its destination.
       if (!sameAddress(move.destination, deps.destination))

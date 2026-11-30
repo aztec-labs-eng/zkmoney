@@ -100,12 +100,8 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
 }))
 const reported = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
-import {
-  MoveFundsSheet,
-  sharesFor,
-  sheetQuote,
-  vaultSwapSheetQuote,
-} from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
+import { MoveFundsSheet, sharesFor } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
+import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
@@ -911,6 +907,52 @@ describe("MoveFundsSheet, confirm step", () => {
       await session.withdrawals.create({ ...SEED, operationId })
     })
     expect(button("Cancel")).toBeUndefined()
+  })
+
+  it("shows the fee taken again when the move refuses a changed quote, and prices from it after", async () => {
+    building = () => Promise.reject(new WalletError("move.quoteChanged"))
+    await review()
+    accept()
+    expect(host.textContent).toContain(usdAtomic(2n * ONE))
+    const quoted = state.quote.getMockImplementation()!
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
+      ...(await quoted(direction, amount)),
+      net: amount - 3n * ONE,
+      fee: 3n * ONE,
+    }))
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(reported).not.toHaveBeenCalled()
+    expect(button("Confirm move")).toBeTruthy()
+    expect(host.textContent).toContain(usdAtomic(3n * ONE))
+    expect(host.textContent).not.toContain(usdAtomic(2n * ONE))
+
+    act(() => root.render(<></>))
+    await review()
+    expect(host.textContent).toContain(usdAtomic(3n * ONE))
+    expect(host.textContent).not.toContain(usdAtomic(2n * ONE))
+  })
+
+  it("prices a refused move again at the burn it confirmed, each time it is refused", async () => {
+    building = () => Promise.reject(new WalletError("move.quoteChanged"))
+    await review()
+    accept()
+    const quoted = state.quote.getMockImplementation()!
+    const feeOf = (fee: bigint) =>
+      state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
+        ...(await quoted(direction, amount)),
+        net: amount - fee,
+        fee,
+      }))
+    feeOf(3n * ONE)
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(host.textContent).toContain(usdAtomic(9n * ONE))
+    feeOf(4n * ONE)
+    await act(async () => button("Confirm move").click())
+    await settle()
+    expect(host.textContent).toContain(usdAtomic(4n * ONE))
+    expect(host.textContent).not.toContain(usdAtomic(3n * ONE))
   })
 
   it("forgets the acceptance when the sheet is closed and opened again", async () => {

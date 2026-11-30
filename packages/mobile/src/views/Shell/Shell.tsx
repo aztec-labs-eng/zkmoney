@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -37,6 +38,7 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import type { Reports } from "../../logic/report/report"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
@@ -45,6 +47,7 @@ const bare = (page: Page) =>
   page === "request" ||
   page === "deposit" ||
   page === "send" ||
+  page === "withdraw" ||
   page === "contacts" ||
   page === "settings"
 
@@ -70,7 +73,7 @@ interface Props {
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
   /** Opens the pay sheet for a send typed into the search. */
-  onPay(tag: string, amount: string): void
+  onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
   /** Opens an activity item the search found. */
@@ -106,8 +109,6 @@ interface Props {
   sheet?: ReactNode
   /** Called once per page length as the open page nears its end, so a long list can show more. */
   onEnd?(): void
-  /** The open page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
-  toEnd?: boolean
 }
 
 /**
@@ -140,7 +141,6 @@ export function Shell({
   children,
   sheet,
   onEnd,
-  toEnd,
 }: Props) {
   const styles = useStyles()
   const open = pages[0]
@@ -224,6 +224,7 @@ export function Shell({
         key={account?.tag}
         engine={engine}
         contacts={account?.contacts?.all ?? NONE}
+        l1Wallets={account?.contacts?.l1Wallets ?? NONE}
         recent={account?.contacts?.complete ? account.contacts.recent : undefined}
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
@@ -266,9 +267,9 @@ export function Shell({
                   page: (
                     <Page
                       bare={bare(page)}
+                      fixed={page === "person"}
                       demo={!!onLeaveDemo}
                       onEnd={on ? onEnd : undefined}
-                      toEnd={on && !!toEnd}
                       topBar={bare(page) ? undefined : topBar}
                     >
                       {children(page)}
@@ -302,21 +303,23 @@ export function Shell({
 /**
  * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
- * The top bar is the page's own, so it leaves with the page.
+ * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
+ * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
+ * rename form over a small phone's keyboard, and then keeps its foot in view.
  */
 function Page({
   bare,
+  fixed,
   demo,
   onEnd,
-  toEnd,
   topBar,
   children,
 }: {
   bare: boolean
+  fixed: boolean
   /** The demo runs: the page opens with its pill. */
   demo: boolean
   onEnd?(): void
-  toEnd: boolean
   topBar?(
     scrolled: boolean,
     searching: boolean,
@@ -331,54 +334,81 @@ function Page({
   const [scrolled, setScrolled] = useState(false)
   const [searching, setSearching] = useState(false)
   const endedAt = useRef(0)
-  const scroll = useRef<ScrollViewInstance>(null)
+  const fixedScroll = useRef<ScrollViewInstance>(null)
+  const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
+  const body = [
+    styles.pageBody,
+    {
+      paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
+      paddingBottom: insets.bottom + space[24],
+      paddingLeft: sides.left,
+      paddingRight: sides.right,
+    },
+  ]
+  // The search's panel covers the page.
+  const hidden = {
+    accessibilityElementsHidden: searching,
+    importantForAccessibility: searching ? ("no-hide-descendants" as const) : ("auto" as const),
+  }
+  const content = (
+    <>
+      {demo && (
+        <View style={styles.demo}>
+          <Pill label={copy.demo} />
+        </View>
+      )}
+      {children}
+    </>
+  )
   return (
     <>
       <Backdrop />
-      <ScrollView
-        ref={scroll}
-        // The search's panel covers the page.
-        accessibilityElementsHidden={searching}
-        importantForAccessibility={searching ? "no-hide-descendants" : "auto"}
-        style={[styles.page, { marginBottom: keyboard }]}
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        scrollEventThrottle={16}
-        onLayout={() => {
-          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-        }}
-        onContentSizeChange={(_, height) => {
-          // A shorter page, such as another page or filter, starts the paging over.
-          if (height < endedAt.current) endedAt.current = 0
-          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-        }}
-        onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-          setScrolled(contentOffset.y > 8)
-          // Within a screen of the end, once per length: the rows it adds move the end away.
-          const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-          if (!onEnd || !near || endedAt.current === contentSize.height) return
-          endedAt.current = contentSize.height
-          onEnd()
-        }}
-        contentContainerStyle={[
-          styles.pageBody,
-          {
-            paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
-            paddingBottom: insets.bottom + space[24],
-            paddingLeft: sides.left,
-            paddingRight: sides.right,
-          },
-        ]}
-      >
-        {demo && (
-          <View style={styles.demo}>
-            <Pill label={copy.demo} />
-          </View>
-        )}
-        {children}
-      </ScrollView>
+      {fixed ? (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          // The body's own bottom padding already clears the tab bar the keyboard covers.
+          keyboardVerticalOffset={insets.bottom}
+          {...hidden}
+          style={[styles.page, { marginBottom: keyboard }]}
+        >
+          <ScrollView
+            ref={fixedScroll}
+            style={styles.page}
+            contentContainerStyle={body}
+            alwaysBounceVertical={false}
+            keyboardShouldPersistTaps="handled"
+            onLayout={toEnd}
+            onContentSizeChange={toEnd}
+          >
+            {content}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      ) : (
+        <ScrollView
+          {...hidden}
+          style={[styles.page, { marginBottom: keyboard }]}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          scrollEventThrottle={16}
+          onContentSizeChange={(_, height) => {
+            // A shorter page, such as another page or filter, starts the paging over.
+            if (height < endedAt.current) endedAt.current = 0
+          }}
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+            setScrolled(contentOffset.y > 8)
+            // Within a screen of the end, once per length: the rows it adds move the end away.
+            const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+            if (!onEnd || !near || endedAt.current === contentSize.height) return
+            endedAt.current = contentSize.height
+            onEnd()
+          }}
+          contentContainerStyle={body}
+        >
+          {content}
+        </ScrollView>
+      )}
       {searching && (
         <Pressable
           style={StyleSheet.absoluteFill}

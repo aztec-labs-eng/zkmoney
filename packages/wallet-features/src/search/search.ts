@@ -145,16 +145,13 @@ function matchActivity<A extends SearchActivity>(activity: readonly A[], q: stri
     .split(" ")
     .filter(Boolean)
     .map((word) => word.replace(/^@/, ""))
-  const month = words.some((word) => monthOf(word) !== undefined)
   return activity
     .filter((row) => {
       if (!ranges.every(([from, to]) => row.ts >= from && row.ts < to)) return false
       const text = fold([row.title, row.note, row.label, row.status].join(" ")).replace(/@/g, "")
       return words.every(
         (word) =>
-          text.includes(word) ||
-          figureMatches(word, row.amount) ||
-          dateMatches(word, row.ts, now, month),
+          text.includes(word) || figureMatches(word, row.amount) || dateMatches(word, row.ts, now),
       )
     })
     .slice(0, ACTIVITY_SHOWN)
@@ -171,8 +168,8 @@ function figureMatches(word: string, shown: string): boolean {
   return typedCents === undefined || cents.padEnd(2, "0") === typedCents.padEnd(2, "0")
 }
 
-/** A day name, a month, or a day of a month typed beside one. */
-function dateMatches(word: string, ts: number, now: number, month: boolean): boolean {
+/** A day name, a month, or a day of the month, with or without its ordinal ending. */
+function dateMatches(word: string, ts: number, now: number): boolean {
   const day = new Date(ts)
   if (word === copy.today) return sameDay(day, new Date(now))
   if (word === copy.yesterday) {
@@ -182,7 +179,10 @@ function dateMatches(word: string, ts: number, now: number, month: boolean): boo
   }
   const named = monthOf(word)
   if (named !== undefined) return day.getMonth() === named
-  return month && /^\d{1,2}$/.test(word) && Number(word) === day.getDate()
+  const [, digits, ending] = /^(\d{1,2})([a-z]*)$/.exec(word) ?? []
+  // A half-typed ending, such as "25t", still matches.
+  const ordinal = copy.ordinals.some((end) => end.startsWith(ending ?? ""))
+  return digits !== undefined && ordinal && Number(digits) === day.getDate()
 }
 
 function monthOf(word: string): number | undefined {

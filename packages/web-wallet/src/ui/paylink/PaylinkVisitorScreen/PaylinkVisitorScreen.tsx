@@ -43,6 +43,7 @@ import {
   ticketThresholdLabel,
 } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
+import copy from "@obsidion/wallet-features/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "../ClaimProgressModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
@@ -246,14 +247,11 @@ export function PaylinkVisitorScreen({
             )}
           </p>
           {canFinalize && (
-            <PrimaryGradientButton
-              title="Finalize it yourself"
-              onClick={() => setExit("finalize")}
-            />
+            <PrimaryGradientButton title={copy.finalize} onClick={() => setExit("finalize")} />
           )}
           {swapExit && (
             <PrimaryGradientButton
-              title={swapExit === "stuck" ? "Run swap manually" : "Recover"}
+              title={swapExit === "stuck" ? copy.runSwap : copy.recover}
               onClick={() => setExit(swapExit)}
             />
           )}
@@ -263,7 +261,7 @@ export function PaylinkVisitorScreen({
               className="zkm-btn-reset ww-invite__link"
               onClick={() => setReceiptOpen(true)}
             >
-              View receipt
+              {copy.viewReceipt}
             </button>
           )}
         </div>
@@ -282,16 +280,16 @@ export function PaylinkVisitorScreen({
   } else if (choosing) {
     const checking = !known || (claimWait === undefined && !unreadable)
     const externalCaption = error
-      ? "Couldn't check availability."
+      ? copy.external.failed
       : checking
-      ? EXTERNAL_CHECKING_NOTE
+      ? copy.external.checking
       : unreadable
-      ? "Couldn't check when this link can be claimed. Tap to try again."
+      ? copy.external.unreadable
       : countdown
       ? countdown
       : !deps
-      ? "Connecting…"
-      : "Slower. Public onchain payment."
+      ? copy.external.connecting
+      : copy.external.ready
     const externalPending = !error && (checking || (!unreadable && !countdown && !deps))
     page = (
       <InvitationChrome actions={bell} page={session.page}>
@@ -307,14 +305,14 @@ export function PaylinkVisitorScreen({
               onClick: accountRetry ?? (() => flow.startSignup()),
               pending: accountChecking,
               note: accountRetry
-                ? "Couldn't check what this link pays for. Tap to try again."
+                ? copy.account.retry
                 : accountChecking
-                ? ACCOUNT_CHECKING_NOTE
+                ? copy.account.checking
                 : thresholdNote
                 ? thresholdNote
                 : offer === null
-                ? "Create an account to receive it. Your balance stays private."
-                : "Instant. Your balance stays private.",
+                ? copy.account.signup
+                : copy.account.ready,
             }}
             external={{
               disabled:
@@ -398,9 +396,6 @@ export function PaylinkVisitorScreen({
   )
 }
 
-const ACCOUNT_CHECKING_NOTE = "Checking what this link pays for…"
-const EXTERNAL_CHECKING_NOTE = "Checking availability…"
-
 /** What the link pays, or why it no longer can, or the cash-out this browser made with it. */
 function VisitorSummary({
   link,
@@ -423,7 +418,7 @@ function VisitorSummary({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {withdrawal ? "You withdrew" : closed ? closed.title : senderLine(link.senderTag)}
+          {withdrawal ? copy.youWithdrew : closed ? closed.title : senderLine(link.senderTag)}
         </span>
         {/* A cash-out spends the escrow note the link's amount is read from; the record keeps it,
             gross of the fee the receipt itemizes. */}
@@ -442,10 +437,13 @@ function VisitorSummary({
       {(withdrawal || closed || noVoucher) && (
         <p className="ww-paylink-summary__caption">
           {withdrawal
-            ? `${withdrawalStatus(withdrawal).label} — to ${shortL1Addr(withdrawal.recipient)}`
+            ? fmt(copy.withdrawnTo, {
+                status: withdrawalStatus(withdrawal).label,
+                recipient: shortL1Addr(withdrawal.recipient),
+              })
             : closed
             ? closed.caption
-            : "Log in or sign up to zk.money to receive your payment"}
+            : copy.noVoucher}
         </p>
       )}
     </>
@@ -472,7 +470,7 @@ function VisitorChoices({
 }) {
   return (
     <>
-      <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
+      <p className="ww-paylink-summary__caption">{copy.choose}</p>
       <div className="ww-paymethods">
         <button
           type="button"
@@ -482,14 +480,14 @@ function VisitorChoices({
         >
           {privateFlag && (
             <span className="ww-paymethod__flag">
-              <span>Private</span>
+              <span>{copy.private}</span>
             </span>
           )}
           <span className="ww-deposit__connect-icon">
             <Icon name="lock-shield" size={24} color="#fff" />
           </span>
           <span className="ww-deposit__connect-text">
-            <b>Receive to zk.money</b>
+            <b>{copy.receiveToAccount}</b>
             <OptionNote pending={account.pending}>{account.note}</OptionNote>
           </span>
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -504,7 +502,7 @@ function VisitorChoices({
             <Icon name="wallet" size={24} color="#fff" />
           </span>
           <span className="ww-deposit__connect-text">
-            <b>Claim to an Ethereum wallet</b>
+            <b>{copy.claimToEthereum}</b>
             <OptionNote pending={external.pending}>{external.note}</OptionNote>
           </span>
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -515,13 +513,13 @@ function VisitorChoices({
           <p className="ww-invite-modal-error" role="alert">
             {error}
           </p>
-          <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={onRetry} />
+          <PrimaryGradientButton title={copy.tryAgain} buttonStyle="dark" onClick={onRetry} />
         </>
       )}
       <p className="ww-invite-modal-foot">
-        Already have an account?{" "}
+        {copy.haveAccount}{" "}
         <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-          Log in
+          {copy.logIn}
         </button>
       </p>
     </>

@@ -22,6 +22,7 @@ import type { ReportRequests } from "./protocol/reports"
 import type { ScanRequests } from "./protocol/scan"
 import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
+import type { WithdrawRequests } from "./protocol/withdraw"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
 export type * from "./protocol/account"
@@ -37,6 +38,7 @@ export type * from "./protocol/reports"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
+export type * from "./protocol/withdraw"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -50,9 +52,12 @@ export type * from "./protocol/stores"
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
  * Version 9 adds the sign-up, which an app built before it never asks for, and the account's
- * `registering` and `unregistered`.
+ * `registering` and `unregistered`. Version 10's `linkClaim` offers a claim only once the page read
+ * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
+ * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
+ * wallets, `contacts.l1Wallets`, and `renameL1Wallet`.
  */
-export type ProtocolVersion = 9
+export type ProtocolVersion = 12
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -138,6 +143,7 @@ export interface EngineRequests
     ScanRequests,
     SignUpRequests,
     StoreRequests,
+    WithdrawRequests,
     BridgedActions {}
 
 export type EngineMethod = keyof EngineRequests

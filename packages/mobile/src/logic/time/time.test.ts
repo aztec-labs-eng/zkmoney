@@ -9,10 +9,38 @@ const NOW = new Date(2026, 10, 15, 9, 5).getTime()
 test("a row's date is today, yesterday, else its day and month, by the phone's calendar", () => {
   assert.equal(rowTime(new Date(2026, 10, 15, 0, 1).getTime(), NOW), `${copy.today}, 00:01`)
   assert.equal(dayLabel(new Date(2026, 10, 14, 23, 59).getTime(), NOW), copy.yesterday)
-  assert.equal(dayLabel(new Date(2026, 10, 13, 23, 59).getTime(), NOW), `13 ${copy.months[10]}`)
-  assert.equal(rowTime(new Date(2026, 2, 5, 17, 30).getTime(), NOW), `05 ${copy.months[2]}, 17:30`)
+  assert.equal(
+    dayLabel(new Date(2026, 10, 13, 23, 59).getTime(), NOW),
+    `13${copy.suffixes[0]} ${copy.months[10]}`,
+  )
+  assert.equal(
+    rowTime(new Date(2026, 2, 5, 17, 30).getTime(), NOW),
+    `5${copy.suffixes[0]} ${copy.months[2]}, 17:30`,
+  )
   // A day of another year names it, so it is never taken for this year's.
-  assert.equal(dayLabel(new Date(2025, 2, 5, 17, 30).getTime(), NOW), `05 ${copy.months[2]} 2025`)
+  assert.equal(
+    dayLabel(new Date(2025, 2, 5, 17, 30).getTime(), NOW),
+    `5${copy.suffixes[0]} ${copy.months[2]} 2025`,
+  )
+})
+
+test("a day of the month reads as an ordinal, with 11th to 13th as the exceptions", () => {
+  const day = (n: number) => dayLabel(new Date(2026, 9, n).getTime(), NOW).split(" ")[0]
+  const [th, st, nd, rd] = copy.suffixes
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30, 31].map(day), [
+    `1${st}`,
+    `2${nd}`,
+    `3${rd}`,
+    `4${th}`,
+    `11${th}`,
+    `12${th}`,
+    `13${th}`,
+    `21${st}`,
+    `22${nd}`,
+    `23${rd}`,
+    `30${th}`,
+    `31${st}`,
+  ])
 })
 
 test("a wait reads in minutes and seconds, with hours once it passes one", () => {

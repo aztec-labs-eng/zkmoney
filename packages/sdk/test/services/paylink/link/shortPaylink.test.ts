@@ -116,6 +116,17 @@ describe("resolveShortPaylink", () => {
     expect(resolved?.terms).toEqual(params.terms)
   })
 
+  it("refuses a link whose escrow class this wallet does not list", async () => {
+    const service = await contractService()
+    const { params, key } = await shortLink()
+    const node = await nodeWith(key, [
+      { payload: encodePaylinkLocatorPayload({ ...params, classId: Fr.random() }), nullifiers: [] },
+    ])
+    await expect(
+      resolveShortPaylink({ node, contractService: service }, key.seed),
+    ).rejects.toMatchObject({ code: "paylink.otherVersion" })
+  })
+
   it("is undefined before the create tx lands", async () => {
     const service = await contractService()
     const { key } = await shortLink()

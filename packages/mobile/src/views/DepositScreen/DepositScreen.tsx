@@ -1,5 +1,6 @@
 import type { DepositOffer, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
+import * as Haptics from "expo-haptics"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
 import {
@@ -31,12 +32,15 @@ interface Props {
   onBack(): void
 }
 
+const COPIED_MS = 2000
+
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
 export function DepositScreen({ engine, token, onBack }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [justCopied, setJustCopied] = useState(false)
   const { color } = usePalette()
   // Subscribing makes the page watch L1 for the address's funds.
   const store = engine.store("deposits")
@@ -54,6 +58,12 @@ export function DepositScreen({ engine, token, onBack }: Props) {
     }
   }, [engine, token.address, attempt])
 
+  useEffect(() => {
+    if (!justCopied) return
+    const timer = setTimeout(() => setJustCopied(false), COPIED_MS)
+    return () => clearTimeout(timer)
+  }, [justCopied])
+
   const deposit = offer && deposits?.records.find((r) => r.address === offer.address.toLowerCase())
   const view = depositView(copied, deposit)
   const minutes = offer ? String(offer.minutes) : ""
@@ -65,7 +75,9 @@ export function DepositScreen({ engine, token, onBack }: Props) {
   const onCopy = async () => {
     if (!offer) return
     await Clipboard.setStringAsync(offer.address)
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
     setCopied(true)
+    setJustCopied(true)
   }
 
   const showsAddress = view === "copy" || view === "waiting"
@@ -120,9 +132,9 @@ export function DepositScreen({ engine, token, onBack }: Props) {
           <AddressText address={offer.address} />
           <View style={styles.button}>
             <Button
-              icon="copy"
+              icon={justCopied ? "check" : "copy"}
               buttonStyle={copied ? "secondary" : "gradient"}
-              title={copied ? copy.copyAgain : copy.copy}
+              title={justCopied ? copy.copied : copied ? copy.copyAgain : copy.copy}
               onPress={() => void onCopy()}
             />
           </View>
