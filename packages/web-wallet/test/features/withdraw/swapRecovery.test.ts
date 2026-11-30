@@ -10,6 +10,7 @@ import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const TYPED = `0x${"55".repeat(20)}` as Address
@@ -291,7 +292,10 @@ describe("recoverSwapWithdrawal", () => {
           },
           RAILS,
         ),
-      ).rejects.toThrow(new RegExp(`Connect ${RECIPIENT}`))
+      ).rejects.toMatchObject({
+        code: "withdraw.recoverySignerMismatch",
+        data: { signer: RECIPIENT },
+      })
       expect(h.signMessage).not.toHaveBeenCalled()
       expect(h.sendTransaction).not.toHaveBeenCalled()
     })
@@ -300,7 +304,7 @@ describe("recoverSwapWithdrawal", () => {
       h.bridgeActive.current = true
       await expect(
         recoverSwapWithdrawal(visitor(), { session, linkFragment: LINK }, RAILS),
-      ).rejects.toThrow(/Open this link in a browser/)
+      ).rejects.toMatchObject({ code: "withdraw.linkRecoveryUnavailable" })
       expect(h.desktopBridgeChannel).not.toHaveBeenCalled()
     })
   })
@@ -308,20 +312,18 @@ describe("recoverSwapWithdrawal", () => {
   it("refuses a record without its escrow details before asking for the account", async () => {
     await expect(
       recoverSwapWithdrawal(record({ swapNonce: undefined }), { session }, RAILS),
-    ).rejects.toThrow(/weren't stored/)
+    ).rejects.toMatchObject({ code: "withdraw.escrowUnstored" })
     expect(h.sessionSwapRecoverer).not.toHaveBeenCalled()
   })
 
   it("refuses a malformed destination and a locked wallet before touching a channel", async () => {
     await expect(
       recoverSwapWithdrawal(record(), { session, destination: "0x1234" as Address }, RAILS),
-    ).rejects.toThrow(/Ethereum address/)
-    h.sessionSwapRecoverer.mockRejectedValue(
-      new Error("Unlock your wallet with your passkey and try again."),
-    )
-    await expect(recoverSwapWithdrawal(record(), { session }, RAILS)).rejects.toThrow(
-      /Unlock your wallet/,
-    )
+    ).rejects.toMatchObject({ code: "recovery.destinationMissing" })
+    h.sessionSwapRecoverer.mockRejectedValue(new WalletError("account.unlockWithPasskey"))
+    await expect(recoverSwapWithdrawal(record(), { session }, RAILS)).rejects.toMatchObject({
+      code: "account.unlockWithPasskey",
+    })
     expect(h.injectedWalletChannel).not.toHaveBeenCalled()
     expect(h.runSwapEscrowRecovery).not.toHaveBeenCalled()
   })

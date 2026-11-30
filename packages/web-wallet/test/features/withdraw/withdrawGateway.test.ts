@@ -607,7 +607,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   it("refuses a swap without a simulated tip, before any record exists", async () => {
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH"),
-    ).rejects.toThrow(/Swap fee unavailable/)
+    ).rejects.toMatchObject({ code: "withdraw.swapFeeUnavailable" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
@@ -617,7 +617,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     mockSecretKey.mockResolvedValueOnce(undefined as never)
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH", SWAP_COMMIT),
-    ).rejects.toThrow(/Unlock your wallet/)
+    ).rejects.toMatchObject({ code: "account.unlockWithPasskey" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
