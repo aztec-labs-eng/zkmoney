@@ -1,4 +1,4 @@
-/** Guards: no address while the claim is unsettled; one per open; no early spot; the right QR. */
+/** Guards: no address while the claim is unsettled; no early spot; the right QR. */
 import { WalletError } from "@obsidion/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -134,10 +134,7 @@ describe("DepositScreen — claiming gate", () => {
     }
     await seedRegistration(seeded)
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    return {
-      close: () => patch({ phase: "confirmed", endTime: Date.now() }),
-      upsert: patch,
-    }
+    return { upsert: patch }
   }
 
   /** `start` opens on the flow's first step, whose picks lead to the method step. */
@@ -191,44 +188,6 @@ describe("DepositScreen — claiming gate", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-  })
-
-  it("derives nothing while the tag is unconfirmed, then shows an address on its own once it settles", async () => {
-    const store = await seedPendingClaim()
-    await render()
-
-    expect(container.textContent).toContain("still being claimed")
-    expect(container.querySelector("[data-testid='deposit-registration-ask']")).toBeNull()
-    expect(tagRow()).toBeNull()
-    expect(depositAddress).not.toHaveBeenCalled()
-
-    // Confirmation is the record's close, whose listener re-renders this screen.
-    await act(async () => {
-      await store.close()
-    })
-
-    expect(container.textContent).not.toContain("still being claimed")
-    expect(tagRow()).toBeNull()
-    // Settling reads the pool, which is empty, and derives nothing: generation waits for the coin row.
-    expect(depositAddress).toHaveBeenCalledTimes(1)
-    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 0,
-      signal: expect.any(AbortSignal),
-    })
-    expect(container.innerHTML).not.toContain("0xdeadbeef")
-
-    await openCoin()
-    expect(depositAddress).toHaveBeenCalledTimes(2)
-    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 2,
-      signal: expect.any(AbortSignal),
-    })
-    expect(container.textContent).toContain("0xdeadbeef")
-    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
-      "Generate",
-    )
   })
 
   it("holds the connect-wallet rail while the tag is unconfirmed", async () => {

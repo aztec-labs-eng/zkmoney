@@ -31,11 +31,15 @@ interface HandOut {
 }
 
 export interface HandOutInputs {
+  sheetOpen: boolean
+}
+
+/** The account a hand-out derives for, read from its stores when the hand-out runs. */
+export interface HandOutSource {
   handle?: string
   account?: string
   /** Unset while no hand-out may run. */
   addresses?: Pick<SipaAddresses, "depositAddress">
-  sheetOpen: boolean
 }
 
 /**
@@ -44,6 +48,7 @@ export interface HandOutInputs {
  */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
+  source: () => HandOutSource,
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
   friendlyError: (e: unknown) => string,
   { telemetry, errors, now }: Pick<WalletPlatform, "telemetry" | "errors" | "now">,
@@ -56,7 +61,7 @@ export function openDepositHandOutFlow(
     const all = records.get().records
     const held =
       addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
-      unpublishedSlots(all, latest().account ?? "", now()) >= SELF_SLOTS.lookahead
+      unpublishedSlots(all, source().account ?? "", now()) >= SELF_SLOTS.lookahead
     if (!state.get().capped || held) return
     batch(() => {
       set({ capped: false })
@@ -123,7 +128,7 @@ export function openDepositHandOutFlow(
     if (address) return Promise.resolve(true)
     if (running)
       return running.limit >= limit ? running.run : running.run.then((ok) => ok || handOut(limit))
-    const { handle, addresses } = latest()
+    const { handle, addresses } = source()
     if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
     const stageLap = lapTimer(now)
     const onStage = (stage: DepositStage) =>

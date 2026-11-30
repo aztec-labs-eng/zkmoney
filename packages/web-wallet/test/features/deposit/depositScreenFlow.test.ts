@@ -2,27 +2,38 @@
 /**
  * The deposit screen's flow over a wallet, the rail's reads and an owed registration the test
  * writes: the steps held across the connect picker and the account grant, the sheet the deposit
- * modal shows, the funds the watched address shows, and what holds new funding.
+ * modal shows, the funds the watched address shows, the pool read on open, and what holds new
+ * funding.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
+  createProver,
   createUnresolvedSends,
+  fixed,
   memoryBackend,
   memoryStore,
   openDatabase,
+  service,
   unresolvedSendState,
   type DepositDisplayFacts,
   type DepositTokenOption,
+  type IdentityView,
+  type PendingRegistrationRecord,
+  type RecordSet,
   type SipaDeposit,
+  type UnresolvedSend,
 } from "@obsidion/front-core"
 import {
   COPIED_MS,
   openDepositScreenFlow,
+  type DepositScreenDeps,
+  type DepositScreenFlow,
   type DepositScreenInputs,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import type { SipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import {
   depositScreenStart,
   type DepositScreenState,
@@ -33,7 +44,11 @@ import {
   selectEntrySheet,
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
-import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
+import type {
+  DepositAddress,
+  DepositTarget,
+  ShownAddress,
+} from "@obsidion/wallet-features/sipa/depositTarget"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import type { L1WalletView } from "@obsidion/front-core"
@@ -44,7 +59,8 @@ const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const OTHER = `0x${"b2".repeat(20)}` as Hex
 const SAVED = { address: OTHER, name: "Savings" } as SavedL1Wallet
 const SIPA = `0x${"5a".repeat(20)}` as Hex
-const SHOWN = { address: SIPA, name: "alice" }
+const SHOWN: ShownAddress = { address: SIPA, name: "alice" }
+const L2 = `0x${"cd".repeat(32)}`
 const coin = (symbol: string, n: number): DepositTokenOption => {
   const address = `0x${n.toString(16).repeat(40)}` as Address
   return { address, symbol, decimals: 18, settlesIn: address, swapped: false }
@@ -84,11 +100,29 @@ function addressSource() {
   return { addresses: { depositAddress }, pending }
 }
 
+const sends = () =>
+  createUnresolvedSends({ page: openDatabase(memoryBackend()), namespace: "test/" })
+
+/** The account's claim of "alice": while it is not confirmed, nothing is handed out for it. */
+const claim = (phase: PendingRegistrationRecord["phase"]) =>
+  ({ tag: "alice", l2Address: L2, phase, startTime: 1 } as PendingRegistrationRecord)
+
+type WorldOptions = Partial<DepositScreenInputs> & {
+  target?: DepositTarget
+  /** A demo page's fixture address for the name: SHOWN unless the case unsets it. */
+  demo?: ShownAddress
+  addresses?: Pick<SipaAddresses, "depositAddress">
+  /** Over a settled name, built services, no user flow and no saved send unless the case says. */
+  account?: Partial<Pick<DepositScreenDeps, "registrations" | "wallet" | "prover" | "holds">>
+}
+
 function world(
   initial: Partial<DepositScreenState> = {},
-  { target, ...inputs }: Partial<DepositScreenInputs> & { target?: DepositTarget } = {},
+  options: WorldOptions = {},
   owing = false,
 ) {
+  const { target, demo, addresses, account, ...inputs } = { demo: SHOWN, ...options }
+  const shownTarget = memoryStore(target)
   const wallet = memoryStore<L1WalletView>(disconnected)
   const seconds = memoryStore(0)
   const records = memoryStore<{ records: readonly SipaDeposit[] }>({ records: [] })
@@ -124,8 +158,6 @@ function world(
     pickerShown: () => picker.open,
     resume: (...args) => void resumed.push(args),
     clearStart,
-    handle: "alice",
-    demo: SHOWN,
     watching: false,
     decimals: { coin: 18, settlement: 18 },
     leave,
@@ -144,8 +176,28 @@ function world(
       passedAt: passedAt.readonly,
       owed: owed.readonly,
       quotes,
-      target: memoryStore(target).readonly,
+      target: shownTarget.readonly,
+      identity: memoryStore<IdentityView>({
+        value: { handle: "alice", address: L2, claimedAt: 1 },
+        loaded: true,
+        failed: false,
+      }).readonly,
+      registrations: {
+        view: memoryStore<RecordSet<PendingRegistrationRecord>>({
+          records: [claim("confirmed")],
+          loaded: true,
+          failed: false,
+        }).readonly,
+      },
+      wallet: fixed("wallet", {}),
+      contractService: fixed("contractService", {}),
+      sipaAddresses: addresses ?? null,
+      demoDepositAddress: demo && (() => demo),
+      prover: createProver({ now: () => 0 }).state,
+      holds: memoryStore<RecordSet<UnresolvedSend>>({ records: [], loaded: true, failed: false })
+        .readonly,
       friendlyError: String,
+      ...account,
     },
     latest,
   )
@@ -163,6 +215,7 @@ function world(
     wallet,
     seconds,
     records,
+    shownTarget,
     passedAt,
     picker,
     resumed,
@@ -185,6 +238,7 @@ const quoteFailures = (events: [string, unknown][]) =>
       name === "action_failed" && (props as { action?: string }).action === "deposit:facts",
   )
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+const sent = { address: "0xsipa", txHash: "0x01" } as unknown as SentDeposit
 
 afterEach(() => vi.useRealTimers())
 
@@ -301,8 +355,6 @@ describe("the deposit screen's quote", () => {
 })
 
 describe("the deposit modal's sheet", () => {
-  const sent = { address: "0xsipa", txHash: "0x01" } as unknown as SentDeposit
-
   it("shows the account switch over the sheet it was asked from, and the sheet once granted", () => {
     const { flow, connect } = world()
     connect(ACCOUNT)
@@ -403,6 +455,8 @@ describe("the deposit modal's sheet", () => {
   it("closes an address sheet with nothing to show and nothing coming", async () => {
     const { addresses, pending } = addressSource()
     const handing = world({}, { demo: undefined, addresses })
+    // The open's pool read comes back empty before the coin row is picked.
+    await vi.waitFor(() => expect(handing.flow.handOut.state.get().running).toBeUndefined())
     handing.flow.coin("DAI")
     expect(handing.flow.state.get().sheet).toEqual({ kind: "address" })
     await vi.waitFor(() => expect(pending).toHaveLength(1))
@@ -434,6 +488,8 @@ describe("the deposit modal's sheet", () => {
     }
     const { flow, records } = world({}, { demo: undefined, addresses: { depositAddress } })
     records.set({ records: [publishing(1), publishing(2)] })
+    // The open's pool read comes back empty before the coin row is picked.
+    await vi.waitFor(() => expect(flow.handOut.state.get().running).toBeUndefined())
     flow.coin("DAI")
     await vi.waitFor(() => expect(flow.handOut.state.get().capped).toBe(true))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
@@ -540,11 +596,152 @@ describe("the owed registration", () => {
   })
 })
 
+describe("the pool read on open", () => {
+  /** Each ask waits for the case: a pool read (limit 0) answers an unshown address, or none. */
+  function askedSource() {
+    type Ask = { limit?: number; resolve(a: DepositAddress): void; reject(e: unknown): void }
+    const asks: Ask[] = []
+    const depositAddress = (_tag: string, opts?: { publishingLimit?: number }) =>
+      new Promise<DepositAddress>((resolve, reject) =>
+        asks.push({ limit: opts?.publishingLimit, resolve, reject }),
+      )
+    return { addresses: { depositAddress }, asks }
+  }
+  /** The most the hand-out in flight may derive: 0 while the pool is read. */
+  const reading = (flow: DepositScreenFlow) => flow.handOut.state.get().running?.limit
+  /** A wallet service the case builds. */
+  function laterWallet() {
+    let build = () => {}
+    const built = new Promise<object>((resolve) => (build = () => resolve({})))
+    return { wallet: service("wallet", { from: [], retry: "manual" }, () => built), build }
+  }
+
+  it("reads the pool once on open, and the coin row asked meanwhile takes the address it holds", async () => {
+    const { addresses, asks } = askedSource()
+    const { flow } = world({}, { demo: undefined, addresses })
+    expect(reading(flow)).toBe(0)
+    flow.coin("DAI")
+    asks[0]!.resolve({ address: SIPA, name: "alice", source: "pool" })
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(asks).toHaveLength(1)
+  })
+
+  it("reads an empty pool once: changes under the same account and source read nothing again", async () => {
+    const { addresses, asks } = askedSource()
+    const { flow, records, passedAt } = world({}, { demo: undefined, addresses })
+    asks[0]!.reject(new WalletError("deposit.addressesPublishing"))
+    await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
+    records.set({ records: [] })
+    passedAt.set(1)
+    flow.pick("coin")
+    expect(reading(flow)).toBeUndefined()
+  })
+
+  type World = ReturnType<typeof world>
+  interface Hold {
+    holds: string
+    initial?: Partial<DepositScreenState>
+    /** The world the hold opens over, and what lifts it. */
+    open(): Promise<{ options: WorldOptions; lift(w: World): unknown }>
+  }
+  it.each<Hold>([
+    {
+      holds: "a user flow runs",
+      async open() {
+        const prover = createProver({ now: () => 0 })
+        let end = () => {}
+        void prover.runUserFlow(() => new Promise<void>((resolve) => (end = resolve)))
+        return { options: { account: { prover: prover.state } }, lift: () => end() }
+      },
+    },
+    {
+      holds: "a saved send may still land",
+      async open() {
+        const holds = sends()
+        await holds.apply({ type: "held", send: { address: "0xsipa", at: 1 } })
+        return {
+          options: { account: { holds: holds.view } },
+          lift: () => holds.apply({ type: "cleared" }),
+        }
+      },
+    },
+    {
+      holds: "the saved sends are still loading",
+      async open() {
+        const holds = sends()
+        return { options: { account: { holds: holds.view } }, lift: () => holds.ready }
+      },
+    },
+    {
+      holds: "the registration's address shows",
+      async open() {
+        const target: DepositTarget = { kind: "registration", address: SHOWN }
+        return { options: { target }, lift: (w) => w.shownTarget.set(undefined) }
+      },
+    },
+    {
+      holds: "a sent deposit's detail is open",
+      initial: { sheet: { kind: "sent", deposit: sent } },
+      async open() {
+        return { options: {}, lift: (w) => w.flow.shut("sent") }
+      },
+    },
+  ])("reads nothing while $holds, and reads once it lifts", async (c) => {
+    const { addresses } = askedSource()
+    const { options, lift } = await c.open()
+    const w = world(c.initial, { demo: undefined, addresses, ...options })
+    expect(reading(w.flow)).toBeUndefined()
+    await lift(w)
+    await vi.waitFor(() => expect(reading(w.flow)).toBe(0))
+  })
+
+  it.each([
+    {
+      turns: "the name's claim is confirmed",
+      open() {
+        const view = memoryStore<RecordSet<PendingRegistrationRecord>>({
+          records: [claim("awaiting_deposit")],
+          loaded: true,
+          failed: false,
+        })
+        return {
+          account: { registrations: { view: view.readonly } },
+          ready: () => view.set({ ...view.get(), records: [claim("confirmed")] }),
+        }
+      },
+    },
+    {
+      turns: "the wallet is built",
+      open() {
+        const { wallet, build } = laterWallet()
+        return { account: { wallet }, ready: build }
+      },
+    },
+  ])("reads once the address source turns ready: $turns", async (c) => {
+    const { addresses } = askedSource()
+    const { account, ready } = c.open()
+    const { flow } = world({}, { demo: undefined, addresses, account })
+    expect(reading(flow)).toBeUndefined()
+    ready()
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
+  })
+
+  it("reads nothing for a screen that has gone when the wallet is built", async () => {
+    const { addresses } = askedSource()
+    const { wallet, build } = laterWallet()
+    const gone = world({}, { demo: undefined, addresses, account: { wallet } })
+    const shows = world({}, { demo: undefined, addresses, account: { wallet } })
+    gone.screen.abort()
+    build()
+    await vi.waitFor(() => expect(reading(shows.flow)).toBe(0))
+    expect(reading(gone.flow)).toBeUndefined()
+  })
+})
+
 describe("what holds new funding", () => {
   const record = (sipaAddress: string, phase: SipaDeposit["phase"]) =>
     ({ sipaAddress, phase, heldBalance: "1" } as unknown as SipaDeposit)
-  const sends = () =>
-    createUnresolvedSends({ page: openDatabase(memoryBackend()), namespace: "test/" })
 
   it("holds on a saved send until funds reach its address, and shows that deposit until closed", async () => {
     const holds = sends()
