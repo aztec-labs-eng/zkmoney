@@ -8,6 +8,7 @@ import {
 } from "@obsidion/l1-contracts/sipa_recovery.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 import { logger } from "../utils/logger"
 
 import { isNativeEth } from "./sipaFunding"
@@ -156,13 +157,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   let origin: SipaRecoverCandidate | EncodedSipaDeploy | null = null
   if (!deployed) {
     origin = await matchDeployArgs(deps.deployment, record.sipaAddress)
-    if (!origin) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
-        "This deposit's address has not been deployed yet, and its deployment details could not " +
-          "be reconstructed. The funds are safe at the deposit address.",
-      )
-    }
+    if (!origin) throw new WalletError("recovery.deployUnknown")
   }
   const call = buildSipaRecoverCall({
     deployed,
@@ -184,8 +179,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`recovery transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
   // The record names the token the recovery moved; what it displayed may have been another token
   // that reached the address.
@@ -210,19 +204,21 @@ async function signRecovery(
 ): Promise<Recovery> {
   const { record } = deps
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (nonceBytes.length !== 32) throw new Error("Recovery nonce must be 32 bytes")
+  if (nonceBytes.length !== 32)
+    throw new WalletError("invariant", "Recovery nonce must be 32 bytes")
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
   const common = { sipa: record.sipaAddress, target: deps.target, token, nonce }
   if (record.origin?.protocol === "account") {
     const account = record.origin.recoveryAccount
     const commitment = deriveRecoveryCommitment(messageSecret, EthAddress.fromString(account))
     if (commitment.toString().toLowerCase() !== record.origin.recoveryCommitment.toLowerCase()) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("Recovery account does not match the SIPA commitment")
+      throw new WalletError(
+        "recovery.keysMismatch",
+        "Recovery account does not match the SIPA commitment",
+      )
     }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!deps.signAccount) throw new Error("Account recovery signer is unavailable")
+    if (!deps.signAccount)
+      throw new WalletError("invariant", "Account recovery signer is unavailable")
     const chainId = BigInt(deps.chainId)
     const signature = await deps.signAccount(
       account,
@@ -240,8 +236,8 @@ async function signRecovery(
   }
   const derivedAddress = deriveRecoveryAddress(deps.stealthKey.publicKey, messageSecret)
   if (derivedAddress.toString() !== record.recoveryAddress.toLowerCase()) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "recovery.keysMismatch",
       "derived recovery address does not match the SIPA's — wrong stealth key for this deposit",
     )
   }

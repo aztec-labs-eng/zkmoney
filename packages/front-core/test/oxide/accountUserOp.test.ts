@@ -27,7 +27,6 @@ import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {
   checkAddPasskeyIntent,
-  RootPasskeyRequiredError,
   signAccountUserOp,
   type ExpectedUserOp,
 } from "../../src/oxide/accountUserOp"
@@ -302,15 +301,17 @@ describe("signAccountUserOp", () => {
   it("tells a session on the backup passkey to use its first one", async () => {
     await expect(
       signAccountUserOp(deps({ nonce: 7n, keys: installed(A, B) }, B), rotation, expected),
-    ).rejects.toThrow(RootPasskeyRequiredError)
+    ).rejects.toMatchObject({ code: "account.firstPasskeyRequired" })
     await expect(
       signAccountUserOp(deps({ nonce: 7n, keys: installed(B) }, A), rotation, expected),
-    ).rejects.toThrow(RootPasskeyRequiredError)
+    ).rejects.toMatchObject({ code: "account.firstPasskeyRequired" })
   })
 
   it("never returns an assertion the account would reject", async () => {
     const d = deps({ nonce: 7n, keys: installed(A) })
     d.passkey.sign = async (c) => ({ ...(await A.sign(c)), clientDataJSON: "{}" })
-    await expect(signAccountUserOp(d, rotation, expected)).rejects.toThrow("did not verify")
+    await expect(signAccountUserOp(d, rotation, expected)).rejects.toMatchObject({
+      code: "account.assertionUnverified",
+    })
   })
 })

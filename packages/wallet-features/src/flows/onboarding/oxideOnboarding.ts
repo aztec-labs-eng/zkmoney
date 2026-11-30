@@ -48,13 +48,12 @@ import {
   type TicketDeviceKeys,
   type TicketSignupStash,
   type UnsettledRecovery,
-  UnverifiedOxideIdentityError,
   enterTiers,
   type WalletPlatform,
   accountServiceFor,
   registrationSessionDeps,
 } from "@obsidion/front-core/headless"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import type { AskRules } from "../../registration/registrationAsk"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
@@ -640,7 +639,13 @@ async function enterOnce(
     // derives an address the key alone cannot, so the tag-first sign-in is the way in.
     if (isUnsettled(begun) && installedKey === undefined) throw new PasskeySetUnreadError()
     moved = await movedPast(step.accounts)
-    if (!moved) throw new UnverifiedOxideIdentityError(step.accounts)
+    if (!moved) {
+      throw new WalletError(
+        "identity.unverified",
+        "this passkey holds a registered account this device cannot confirm: " +
+          step.accounts.join(", "),
+      )
+    }
     identity = moved.identity
     derived = moved.address
     matched = claimedTag(names, ensDomain, identity.nameHash)

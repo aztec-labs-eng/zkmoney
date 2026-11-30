@@ -7,8 +7,6 @@ import {
   createPortalCapacityStore,
   portalCapacityKey,
   portalCapacityKeyId,
-  PortalCapacityReadTimeoutError,
-  PortalCapacityReferenceError,
   type PortalCapacityKey,
   type PortalCapacityStoreOptions,
 } from "../../src/oxide/portalCapacityStore"
@@ -302,9 +300,7 @@ describe("createPortalCapacityStore", () => {
     await vi.advanceTimersByTimeAsync(1)
     const state = store.getState()
     expect(state.status).toBe("unavailable")
-    expect(state.status === "unavailable" && state.error).toBeInstanceOf(
-      PortalCapacityReadTimeoutError,
-    )
+    expect(state.status === "unavailable" && state.error).toMatchObject({ code: "timeout" })
 
     await h.answer(snapshot())
     expect(store.getState().status).toBe("unavailable")
@@ -666,8 +662,7 @@ describe("reference L1 time", () => {
     const state = store.getState()
     expect(state.status).toBe("unavailable")
     const error = state.status === "unavailable" ? state.error : undefined
-    expect(error).toBeInstanceOf(PortalCapacityReferenceError)
-    expect(error).toMatchObject({ reason })
+    expect(error).toMatchObject({ code: "deposit.capacityUnbounded", data: { reason } })
     expect(h.read).not.toHaveBeenCalled()
     expect(seen).toEqual(["unavailable"])
   })
@@ -711,9 +706,7 @@ describe("reference L1 time", () => {
     await vi.advanceTimersByTimeAsync(20_000)
     const state = store.getState()
     expect(state.status).toBe("unavailable")
-    expect(state.status === "unavailable" && state.error).toBeInstanceOf(
-      PortalCapacityReadTimeoutError,
-    )
+    expect(state.status === "unavailable" && state.error).toMatchObject({ code: "timeout" })
     expect(h.read).not.toHaveBeenCalled()
   })
 

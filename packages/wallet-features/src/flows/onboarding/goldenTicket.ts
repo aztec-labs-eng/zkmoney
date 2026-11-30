@@ -18,7 +18,7 @@ import {
 } from "@obsidion/sdk"
 import {
   type AccountServiceClient,
-  AccountServiceError,
+  accountServiceRefusal,
   bestEffort,
   type Chain,
   deriveBootstrapKey,
@@ -188,11 +188,13 @@ export async function redeemGoldenTicketForLink(args: {
     // The service may have refused this root, so a retry reads the witness again.
     prepared.forget(wallet, fragment)
     if (ticketsPaused(err)) return { status: "unavailable", amount }
-    if (err instanceof AccountServiceError && err.message.includes("ticket_spent"))
+    if (accountServiceRefusal(err)?.error?.includes("ticket_spent"))
       void bestEffort("unknown", rememberTicketSpent(args.device, args.fragment))
     throw err
   }
 }
 
-const ticketsPaused = (err: unknown): boolean =>
-  err instanceof AccountServiceError && err.status === 503 && err.message === "ticket_paused"
+const ticketsPaused = (err: unknown): boolean => {
+  const refusal = accountServiceRefusal(err)
+  return Number(refusal?.status) === 503 && refusal?.error === "ticket_paused"
+}

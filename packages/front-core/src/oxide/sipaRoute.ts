@@ -9,6 +9,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
+import { WalletError } from "../engine/errors"
 
 const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
   [SipaIntent.None]: undefined,
@@ -20,8 +21,8 @@ const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
 /** The row intent of a factory intent. */
 export function sipaIntentName(intent: SipaIntent): SipaIntentName {
   const name = INTENT_NAMES[intent]
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!name) throw new Error(`SIPA intent ${intent} has no forwarding-table row`)
+  if (!name)
+    throw new WalletError("config.invalid", `SIPA intent ${intent} has no forwarding-table row`)
   return name
 }
 

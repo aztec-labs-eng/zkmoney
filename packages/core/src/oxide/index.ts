@@ -12,6 +12,7 @@
 // checks their underlying asset and uses each source's own enclave.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
+import { WalletError } from "../errors/index.js"
 import type {
   FetchFunction,
   OxideEnvProfile,
@@ -663,7 +664,10 @@ export interface LoadOxideManifestOpts {
 export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
   const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
   if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
+    )
   }
   const { tuple } = extractPinnedOxideEnvTuple(await response.json(), opts, pinnedEntryPolicy(opts))
   if (opts.network === Network.MAINNET) {
@@ -685,7 +689,10 @@ export async function loadOxideDeployment(
     ? load(opts.manifestUrl, { cache: opts.cache })
     : load(opts.manifestUrl))
   if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
+    )
   }
   const pinned = pinnedOxideDeployment(await response.json(), opts, pinnedEntryPolicy(opts))
   if (opts.network !== Network.MAINNET) return pinned
@@ -708,7 +715,10 @@ export async function loadRetiredRollupSources(
 ): Promise<OxideEnvTuple[]> {
   const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
   if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
+    )
   }
   const manifest = await response.json()
   const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
@@ -717,8 +727,11 @@ export async function loadRetiredRollupSources(
 
 async function fetchManifest(manifestUrl: string): Promise<unknown> {
   const response = await fetch(manifestUrl)
-  // A bare Error until the wallet's errors carry tags -- ZKM-1671
-  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
+  if (!response.ok)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${manifestUrl})`,
+    )
   return response.json()
 }
 

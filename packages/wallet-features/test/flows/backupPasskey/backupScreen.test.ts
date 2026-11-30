@@ -6,7 +6,6 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
-  RootPasskeyRequiredError,
   RotationFlowError,
   type AllowanceSnapshot,
   type BackupAddRelease,
@@ -778,7 +777,9 @@ describe("selectBackupScreen, a step's failure", () => {
         failure: tapped(new RotationRouteNotLiveError("off"), "approve", record),
       }),
     ).toMatchObject({ id: "unavailable", under: { id: "approve" } })
-    expect(at(movedRecord(), { error: new RootPasskeyRequiredError() })).toMatchObject({
+    expect(
+      at(movedRecord(), { error: new WalletError("account.firstPasskeyRequired") }),
+    ).toMatchObject({
       id: "firstPasskey",
       keys: KEYS.keys,
       under: { id: "finish" },
