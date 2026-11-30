@@ -290,6 +290,7 @@ export function createDemoEngineClient(
     // App Review walks the demo alone: a link the phone opens the app with opens nothing in it.
     openLink: async () => ({ kind: "unknown" }),
     closeLink: async () => null,
+    readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
     async savePrefs(changes) {
       set({

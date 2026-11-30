@@ -174,7 +174,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 8, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 9, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1229,7 +1229,7 @@ describe("engine links", () => {
     expect(JSON.stringify(page.stored)).not.toContain("garbage")
   })
 
-  it("gives a scanned paylink an id, and refuses a claim of a link it can't read", async () => {
+  it("gives a scanned paylink an id, and refuses a claim or a read again of a link it can't read", async () => {
     const held = account({
       readScan: () => Promise.resolve({ kind: "paylink", fragment: "garbage" }),
     })
@@ -1240,12 +1240,10 @@ describe("engine links", () => {
       value: { id: string }
     }
     expect(scanned).toEqual({ ok: true, value: { kind: "paylink", id: expect.any(String) } })
-    expect(
-      await page.request("claimPaylink", JSON.stringify({ id: scanned.value.id })),
-    ).toMatchObject({
-      ok: false,
-      failure: { code: "invariant" },
-    })
+    const refused = { ok: false, failure: { code: "invariant" } }
+    const id = JSON.stringify({ id: scanned.value.id })
+    expect(await page.request("claimPaylink", id)).toMatchObject(refused)
+    expect(await page.request("readLinkAgain", id)).toMatchObject(refused)
   })
 })
 

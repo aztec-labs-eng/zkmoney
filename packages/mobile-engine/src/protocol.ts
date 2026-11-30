@@ -47,8 +47,10 @@ export type * from "./protocol/stores"
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
+ * Version 9's `linkClaim` offers a claim only once the page read the window itself, and a link
+ * whose note the reads missed waits for `readLinkAgain`.
  */
-export type ProtocolVersion = 8
+export type ProtocolVersion = 9
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
