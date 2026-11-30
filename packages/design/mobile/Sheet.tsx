@@ -18,7 +18,13 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react"
-import { Keyboard, ScrollView, StyleSheet, type ScrollViewInstance } from "react-native"
+import {
+  Keyboard,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  type ScrollViewInstance,
+} from "react-native"
 import { useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
 import { usePalette } from "./theme"
@@ -51,6 +57,9 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const maxHeight = useSheetContentHeight()
+  // Yoga learns the sheet's width only once SwiftUI reports it, and a sheet presented as the app
+  // comes back lays its words out on one line until then. An iPhone sheet spans the window.
+  const { width } = useWindowDimensions()
   const scroll = useRef<ScrollViewInstance>(null)
   useEffect(() => {
     const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
@@ -85,7 +94,7 @@ export function Sheet({ children, onClose }: SheetProps) {
           <RNHostView matchContents={{ vertical: true }}>
             <ScrollView
               ref={scroll}
-              style={{ maxHeight }}
+              style={{ maxHeight, width }}
               bounces={false}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.body}

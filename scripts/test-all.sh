@@ -75,5 +75,5 @@ printf '\n%s commands, %s failed. prepare %.0fs, listing %.0fs, tests %.0fs, %.0
   "$(since "$T2" "$T3")" "$(since "$T0" "$T3")" "$OUT"
 awk '{ n++; c+=$2; if ($2>=95) sat++ } END { if (n) printf "Host CPU: %d%% busy on average over %ds, at least 95%% busy for %ds.\n", c/n, n, sat }' "$OUT/load"
 [ -s "$OUT/peak-tasks" ] && echo "Peak host tasks: $(cat "$OUT/peak-tasks") of $(cat /sys/fs/cgroup/pids.max)."
-echo "Not run here (ci-full, each in a container of its own): the v5 migration, the provisioner suites."
+echo "Not run here (ci-full, in a container of its own): the v5 migration."
 [ "$FAILED" -eq 0 ]

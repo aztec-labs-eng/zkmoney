@@ -18,7 +18,9 @@ import {
   type WalletPromptToken,
   SweepRefusedError,
   registrationRecordForSipa,
+  lapTimer,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { isGateCancelled, type AttemptGate } from "../identity/ceremonyGate"
@@ -191,7 +193,7 @@ export function openDepositExitFlow(
     if (prompt.openElsewhere())
       return dispatch({ type: "stopped", refused: new WalletPromptOpenError() })
     dispatch({ type: "run", action: next })
-    const elapsed = platform.telemetry.lapTimer()
+    const elapsed = lapTimer(session.page.now)
     let request: WalletPromptToken | undefined
     const opts = {
       session,
@@ -235,7 +237,7 @@ export function openDepositExitFlow(
       const sweep = next === "sweep"
       platform.telemetry.event("action_failed", {
         action: sweep ? "deposit:self-sweep" : "deposit:recover",
-        code: platform.telemetry.failureCode(e),
+        code: failureCode(e),
       })
       if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
       if (e instanceof SweepRefusedError) return dispatch({ type: "stopped", refused: e })

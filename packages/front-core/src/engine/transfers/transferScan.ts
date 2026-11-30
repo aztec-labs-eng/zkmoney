@@ -108,6 +108,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
         resolve()
       },
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-2312
     const timer = setTimeout(request.settle, REFRESH_WAIT_MS)
     return request
   }

@@ -36,6 +36,7 @@ export async function readBackupAddTakesMs(
   const [landing, constants, calibration] = await Promise.all([
     burnLanding(durations),
     node.getL1Constants(),
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     bestEffort("timeout", withTimeout(calibrate, CALIBRATE_WITHIN_MS)),
   ])
   const fullProof = calibration?.fullProofSeconds ?? DEFAULT_PROOF_LATENCY.fullProofSeconds

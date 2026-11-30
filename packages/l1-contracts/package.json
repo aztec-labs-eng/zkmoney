@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build": "solidity/bootstrap.sh build && node scripts/gen_abis.mjs && rm -rf dist && tsc -b tsconfig.build.json",
+    "build:solidity": "solidity/bootstrap.sh build",
     "generate": "node scripts/gen_abis.mjs",
     "check:forge": "solidity/bootstrap.sh check",
     "test:forge": "solidity/bootstrap.sh test",
