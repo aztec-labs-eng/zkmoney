@@ -10,7 +10,9 @@ import {
 } from "@obsidion/front-core/headless"
 import { openActivationHomeFlow } from "../../../src/flows/onboarding/activationHomeFlow"
 import {
+  openRegistration,
   registrationGone,
+  registrationTagConfirmed,
   type OpenRegistrationReads,
 } from "../../../src/flows/registration/openRegistration"
 
@@ -66,19 +68,34 @@ describe("registrationGone", () => {
   })
 })
 
-/** The flow over a page whose request starts as `asked`, for a session with no account to sign with. */
-function open(asked = true, path = "/") {
+/**
+ * The flow over a page whose request starts as `asked`, for a session with no account to sign with
+ * whose open registration is `held`. Confirming a tag marks its record.
+ */
+function open(asked = true, path = "/", held: PendingRegistrationRecord[] = []) {
   const request = memoryStore(asked)
   const gone = memoryStore(false)
   const report = vi.fn()
   const at = { path }
+  const registrations = memoryStore({ records: held, loaded: true, failed: false })
+  const session = {
+    account: null,
+    identity: memoryStore(RIVER).readonly,
+    registrations: { view: registrations.readonly },
+    confirmTag: async (confirmed: PendingRegistrationRecord) =>
+      registrations.set({
+        ...registrations.get(),
+        records: registrations
+          .get()
+          .records.map((r) =>
+            r.sipaAddress === confirmed.sipaAddress ? { ...r, tagConfirmed: true } : r,
+          ),
+      }),
+    sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+    withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
+  }
   const flow = openActivationHomeFlow({
-    session: {
-      account: null,
-      confirmTag: async () => {},
-      sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
-      withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
-    } as never,
+    session: session as never,
     front: {} as never,
     asked: request,
     gone: gone.readonly,
@@ -86,7 +103,7 @@ function open(asked = true, path = "/") {
     now: () => 2_000_000,
     report,
   })
-  return { flow, request, gone, report, at }
+  return { flow, request, gone, report, at, session }
 }
 
 describe("Home's deposit step", () => {
@@ -114,6 +131,16 @@ describe("Home's deposit step", () => {
     expect(request.get()).toBe(true)
     gone.set(true)
     expect(request.get()).toBe(false)
+  })
+
+  it("makes the tag final when a signup hands Home the sheet open", async () => {
+    const chosen = { ...record, route: "paid", broadcast: false } as PendingRegistrationRecord
+    const { flow, session } = open(true, "/", [chosen])
+    const final = () =>
+      registrationTagConfirmed(session as never, openRegistration(session as never)!.record!)
+    expect(final()).toBe(false)
+    flow.start(new AbortController().signal)
+    await vi.waitFor(() => expect(final()).toBe(true))
   })
 
   it("asks for the sheet at once for a live quote", async () => {

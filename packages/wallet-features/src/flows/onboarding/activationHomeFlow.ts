@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { registrationTagConfirmed } from "../registration/openRegistration"
+import { openRegistration, registrationTagConfirmed } from "../registration/openRegistration"
 import { renewRegistrationQuote } from "./renewQuote"
 import type { SignupFront, SignupSession } from "./signupFlow"
 
@@ -26,7 +26,8 @@ export interface ActivationHomeState {
  * a name now someone else's closes the registration instead. The request goes with Home's route:
  * leaving it, or a registration Home can no longer show, drops it, so the page's loader never
  * waits over another page or over nothing. A restart on the same route, such as a StrictMode
- * replay, keeps it.
+ * replay, keeps it. Opening the sheet, from Activate or from a signup that hands it over open,
+ * makes the tag final.
  */
 export function openActivationHomeFlow({
   session,
@@ -51,6 +52,11 @@ export function openActivationHomeFlow({
   report: (error: unknown) => void
 }) {
   const state = memoryStore<ActivationHomeState>({ renewing: false })
+  /** Opening the deposit sheet makes its tag final, so its address may be broadcast. */
+  const settleTag = (record: PendingRegistrationRecord) => {
+    if (!registrationTagConfirmed(session, record))
+      void bestEffort("unknown", session.confirmTag(record))
+  }
   /** Re-signs the lapsed quote with the account's own keys. */
   const renew = async (lapsed: PendingRegistrationRecord) => {
     if (!session.account) throw new WalletError("wallet.notReady")
@@ -69,6 +75,9 @@ export function openActivationHomeFlow({
       }
       const off = gone.subscribe(drop)
       drop()
+      // A signup hands Home its deposit sheet already open, as Activate would have.
+      const handed = asked.get() ? openRegistration(session)?.record : undefined
+      if (handed) settleTag(handed)
       signal.addEventListener("abort", () => {
         off()
         if (path() !== at) asked.set(false)
@@ -76,8 +85,7 @@ export function openActivationHomeFlow({
     },
     /** The deposit step's button: the sheet, after a lapsed quote is signed again. */
     async activate(record: PendingRegistrationRecord, terms: RegistrationTerms | null) {
-      if (!registrationTagConfirmed(session, record))
-        void bestEffort("unknown", session.confirmTag(record))
+      settleTag(record)
       asked.set(true)
       if (!quoteExpired(terms, now()) || state.get().renewing) return
       state.set({ renewing: true })
