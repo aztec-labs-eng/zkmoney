@@ -143,8 +143,6 @@ folder ui/onboarding/steps/LandingFeatureCards.tsx no-folder  # ZKM-1668
 folder ui/onboarding/steps/SignupStepper.tsx no-css  # ZKM-1668
 folder ui/onboarding/steps/SignupStepper.tsx no-folder  # ZKM-1668
 folder ui/onboarding/steps/WelcomeStep.tsx no-folder  # ZKM-1668
-folder ui/operations/LeaveGuardMount.tsx no-folder  # ZKM-1668
-folder ui/operations/OperationHandOff.tsx no-folder  # ZKM-1668
 folder ui/operations/TabLine.tsx no-css  # ZKM-1668
 folder ui/operations/TabLine.tsx no-folder  # ZKM-1668
 folder ui/paylink/ClaimLinkModal.tsx no-css  # ZKM-1668
@@ -223,8 +221,6 @@ folder ui/parts/L1AddressLabel.tsx no-css  # ZKM-1668
 folder ui/parts/L1AddressLabel.tsx no-folder  # ZKM-1668
 folder ui/parts/L1AddressText.tsx no-css  # ZKM-1668
 folder ui/parts/L1AddressText.tsx no-folder  # ZKM-1668
-folder ui/identity/LocalPasskeyHint.tsx no-css  # ZKM-1668
-folder ui/identity/LocalPasskeyHint.tsx no-folder  # ZKM-1668
 folder ui/parts/LogoutBlockedModal.tsx no-css  # ZKM-1668
 folder ui/parts/LogoutBlockedModal.tsx no-folder  # ZKM-1668
 folder ui/parts/LogoutModal.tsx no-copy  # ZKM-1668
@@ -340,7 +336,7 @@ rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packag
 rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packages/wallet-features/src/flows/migration/sourceHistoryReplay.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packages/wallet-features/src/flows/migration/sourceSipaSources.ts  # ZKM-1881
 rank ui/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
-rank ui/operations/OperationHandOff.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
+rank ui/operations/OperationHandOff/OperationHandOff.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
 rank ui/paylink/ClaimLinkModal.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
 rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> ui/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
 rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> packages/wallet-features/src/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
