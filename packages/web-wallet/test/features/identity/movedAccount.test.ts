@@ -14,9 +14,8 @@ import {
   type MovedAccountCheck,
 } from "@obsidion/wallet-features/flows/identity/movedAccount"
 import { testAnalytics } from "../../support/analytics"
-import { testDemo } from "../../support/demo"
 
-const { storage } = browserHost(currentSession(), testAnalytics(), testDemo())
+const { storage } = browserHost(currentSession(), testAnalytics())
 
 const msk = Fr.random()
 const BOOTSTRAP = deriveBootstrapKey(msk).address

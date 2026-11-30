@@ -52,12 +52,11 @@ npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
 # For a real tier, override the target via shell env (shell wins over desktop.env),
-# e.g. testnet — the same values deploy-new-version.yml bakes (account-service is optional); the two RPC URLs
+# e.g. testnet — the same values deploy-new-version.yml bakes; the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v5/current.json \
   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
-  VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_ENVIRONMENT=staging \
   DESKTOP_PAGE_HOSTNAME=wallet.staging.zk.money \
   npm run build:web
@@ -204,7 +203,7 @@ degrade in these ways:
   one saved in the wallet, and the wallet's boot error names an unreachable one and offers the
   editor.
 
-Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
+Account-service has deliberately no override: it only gates onboarding (name
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
 and new registrations don't.
 

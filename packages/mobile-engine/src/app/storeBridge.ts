@@ -1,11 +1,16 @@
 // The app reads the signed-in Session's Stores and runs its flows by name, over the bridge.
 import { WalletError } from "@obsidion/core/errors"
 import { encodeRecord, type ReadonlyStore } from "@obsidion/front-core/headless"
-import type { BridgedActions, BridgedStores } from "../protocol"
+import type { BridgedActions, BridgedStores, PageStoreName } from "../protocol"
+
+type StoresOf<N extends keyof BridgedStores> = { [S in N]: ReadonlyStore<BridgedStores[S]> }
+
+/** The page's own Stores, which the app reads with no account signed in. */
+export type PageStores = StoresOf<PageStoreName>
 
 /** What a Session puts on the bridge. The protocol's types check each entry. */
 export interface Bridged {
-  stores: { [S in keyof BridgedStores]: ReadonlyStore<BridgedStores[S]> }
+  stores: StoresOf<Exclude<keyof BridgedStores, PageStoreName>>
   actions: {
     [A in keyof BridgedActions]: (
       params: BridgedActions[A]["params"],
@@ -24,11 +29,12 @@ export interface StoreBridge {
 /**
  * Mirrors Stores to the app. Once the app subscribes to a Store by name, `post` gets its value, and
  * again after each change to it. The changes of one front-core batch go out as one message, so a
- * derived Store never reaches the app ahead of its sources.
+ * derived Store never reaches the app ahead of its sources. `page`'s Stores need no account.
  */
 export function storeBridge(
   current: () => Bridged | undefined,
   post: (values: string) => void,
+  page: Partial<PageStores> = {},
 ): StoreBridge {
   const subscribed = new Map<string, () => void>()
   /** Each subscription's last value as JSON, which the bridge does not post twice. */
@@ -52,16 +58,18 @@ export function storeBridge(
     }
     pending.add(id)
   }
-  const session = () => {
-    const bridged = current()
-    if (!bridged) throw new WalletError("invariant", "no account is signed in")
-    return bridged
-  }
   return {
     subscribe({ id, store: name }) {
-      const { stores } = session()
-      if (!Object.hasOwn(stores, name)) throw new WalletError("invariant", `no store named ${name}`)
-      const store: ReadonlyStore<unknown> = stores[name as keyof BridgedStores]
+      const session = current()
+      const stores: Partial<Record<string, ReadonlyStore<unknown>>> = {
+        ...page,
+        ...session?.stores,
+      }
+      const store = Object.hasOwn(stores, name) ? stores[name] : undefined
+      if (!store) {
+        if (!session) throw new WalletError("invariant", "no account is signed in")
+        throw new WalletError("invariant", `no store named ${name}`)
+      }
       subscribed.get(id)?.()
       sent.delete(id)
       subscribed.set(

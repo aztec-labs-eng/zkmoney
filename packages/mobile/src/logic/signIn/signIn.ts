@@ -1,5 +1,5 @@
 import type { EngineFailure, EngineReply, EngineSignIn } from "@obsidion/mobile-engine/protocol"
-import type { RememberedAccount } from "../engineClient/engineClient.ts"
+import type { RememberedAccount, WalletState } from "../engineClient/engineClient.ts"
 
 /** Where the app's last sign-in stands, from the tap or the early ask on. */
 export interface SignIn {
@@ -61,3 +61,16 @@ export function rememberedTag(
 
 /** The app asked for a passkey since the last sign-out, so the sign-in page stays. */
 export const asked = ({ busy, closed, failure }: SignIn) => busy || !!closed || !!failure
+
+/**
+ * The kept account's turn on a page: `due` until the page can take it, `opening` while the phone
+ * hands its key to the page, then `over`. A page iOS or Android replaced makes it `due` again.
+ */
+export type KeptTurn = "due" | "opening" | "over"
+
+/**
+ * Whether the app hands the account the phone kept to the page now: its turn is due, and the page
+ * has posted a state that holds no account and runs no sign-in, with no passkey sheet up.
+ */
+export const keptDue = (turn: KeptTurn, state: WalletState | undefined, signIn: SignIn) =>
+  turn === "due" && !!state && !state.account && !state.signIn && !signIn.busy

@@ -69,7 +69,6 @@ into its address (`immutables_hash`); no initializer, no key state:
 
 ```shell
 cd packages/backend/config-service && pnpm start     # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync cron (no port)
 ```
 
 ## Testnet Deployment

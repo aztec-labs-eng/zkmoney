@@ -314,7 +314,7 @@ test("Scan reads the demo's own links and names, and no other link", async () =>
     tag: "ada-lumen",
     fragment: "amount=12",
   })
-  assert.equal((await read(samples.paylink)).kind, "paylink")
+  assert.deepEqual(await read(samples.paylink), { kind: "error", reason: "unsupported" })
   assert.equal((await read(samples.request)).kind, "request")
   assert.equal((await read(samples.connect)).kind, "connect")
   for (const real of [
@@ -361,6 +361,17 @@ test("a sign-in, a sign-out and a passkey are refused, and the phone's account i
   await client.start()
 })
 
+test("Report reads Sent in the demo, which sends no report", async () => {
+  const { client } = demo()
+  const reply = await client.request("sendReport", {
+    failure: "r-1",
+    title: "Something went wrong.",
+  })
+  assert.deepEqual(reply, { ok: true, value: true })
+  await client.reports.send({ code: "tx.failed", report: "r-2" }, "The payment didn't go through.")
+  assert.equal(client.reports.status("r-2"), "sent")
+})
+
 test("the demo calls no network while it serves every request", async () => {
   const fetches: unknown[] = []
   const real = globalThis.fetch
@@ -374,6 +385,10 @@ test("the demo calls no network while it serves every request", async () => {
     await client.request("readScan", { text: "@kai-rivers" })
     await client.request("createRequestLink", { amount: "1.00" })
     await client.request("blockNumber", null)
+    await client.reports.send(
+      { code: "tx.failed", report: "r-1" },
+      "The payment didn't go through.",
+    )
     const paid = client.requestSigned("send", { tag: kai.tag, amount: "1.00" })
     await tick(STEPS.length + 1)
     assert.ok((await paid).ok)

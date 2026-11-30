@@ -36,7 +36,6 @@ function envelope(policyManifest: unknown): unknown {
         meta: { configHash: "0xc0ffee", policyManifest },
       },
     },
-    vkeys: { zkJwtVkeyHash: L2("2") },
   }
 }
 
@@ -88,6 +87,14 @@ describe("deploy envelope: claimFpc rails", () => {
         }),
       ),
     ).toThrow(/policyManifest/)
+  })
+
+  it("accepts an older deployer's envelope that still carries the retired vkey hash", () => {
+    const old = {
+      ...(envelope({ version: 2, depth: 6, rails: [rail("x")] }) as object),
+      vkeys: { zkJwtVkeyHash: L2("2") },
+    }
+    expect(parseManifestEnvelope(old).contracts.claimFpc.address).toBe(L2("5"))
   })
 
   it("refuses an envelope with no policy manifest at all", () => {

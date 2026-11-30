@@ -6,7 +6,7 @@
  * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
  * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
- * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
+ * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee.md).
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
@@ -219,6 +219,7 @@ async function withinBudget<T>(
   const onAbort = () => stop.abort()
   try {
     const ended = new Promise<BudgetOutcome<T>>((resolve) => {
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
       timer = setTimeout(() => resolve({ kind: "timeout" }), ms)
       stop.signal.addEventListener("abort", () => resolve({ kind: "cancelled" }), { once: true })
       for (const signal of cancels) signal.addEventListener("abort", onAbort, { once: true })
