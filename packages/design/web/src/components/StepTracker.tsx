@@ -1,3 +1,4 @@
+import { useId, useState } from "react"
 import { ProgressSpinner } from "./Effects"
 import { Icon } from "./Icon"
 
@@ -96,12 +97,33 @@ export interface NextStepsProps {
   steps: { label: string; detail?: string }[]
 }
 
-/** Numbered preview of a flow's steps. */
+/** Numbered preview of a flow's steps, folded under its title until opened. */
 export function NextSteps({ title, steps }: NextStepsProps) {
+  const [open, setOpen] = useState(false)
+  const list = useId()
   return (
-    <section className="zkm-sheet-card zkm-next-steps">
-      <h3 className="zkm-next-steps__title">{title}</h3>
-      <ol className="zkm-next-steps__list">
+    <section className="zkm-next-steps">
+      <h3 className="zkm-next-steps__title">
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-next-steps__toggle"
+          aria-expanded={open}
+          aria-controls={list}
+          onClick={() => setOpen(!open)}
+        >
+          {title}
+          <Icon
+            name="chevron-down"
+            size={20}
+            className={
+              open
+                ? "zkm-protection__chevron zkm-protection__chevron--open"
+                : "zkm-protection__chevron"
+            }
+          />
+        </button>
+      </h3>
+      <ol id={list} className="zkm-next-steps__list" hidden={!open}>
         {steps.map((step, i) => (
           <li key={i} className="zkm-next-steps__item">
             <span className="zkm-next-steps__number">{i + 1}</span>

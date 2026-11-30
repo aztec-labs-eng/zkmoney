@@ -1,3 +1,4 @@
+import { errorCatalog } from "../errorCatalog"
 import copy from "./sponsorshipError.copy"
 
 /**
@@ -26,15 +27,19 @@ export function sponsorshipErrorCopy(
   for (let cause = error, depth = 0; cause != null && depth < 5; depth++) {
     const text = cause instanceof Error ? cause.message : String(cause)
     if (/insufficient fee payer balance/i.test(text)) {
-      return { ...copy.paused }
+      return { ...copy.paused, message: errorCatalog["sponsorship.paused"].words }
     }
     // `_assert_fee_within_max` in claim_fpc/src/main.nr.
     if (/gas settings exceed whitelist max_fee/i.test(text)) {
-      const { title, message, link } = copy.feesTooHigh
-      return { title, message, link: { label: link } }
+      const { title, link } = copy.feesTooHigh
+      return {
+        title,
+        message: errorCatalog["sponsorship.feesTooHigh"].words,
+        link: { label: link },
+      }
     }
     if (REGISTERED_RAIL_CONTEXTS.has(context) && /allowance exhausted/i.test(text)) {
-      return { ...copy.exhausted }
+      return { ...copy.exhausted, message: errorCatalog["sponsorship.allowanceExhausted"].words }
     }
     cause = cause instanceof Error ? cause.cause : undefined
   }

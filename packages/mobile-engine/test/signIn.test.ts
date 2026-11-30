@@ -1,125 +1,18 @@
-// Sign-in over a software passkey and an Ethereum that exists only in this file.
-import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
-import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { deriveBootstrapKey, type OxideL1Reader } from "@obsidion/front-core/headless"
-import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
-import { getContractAddress, namehash, type Address, type Hex } from "viem"
+// Sign-in over a software passkey and an Ethereum that exists only in the tests.
+import { randomBytes } from "node:crypto"
+import type { OxideL1Reader } from "@obsidion/front-core/headless"
+import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
-import { signIn, type SignInChain } from "../src/app/signIn"
-import type { PasskeyAssertion } from "../src/protocol"
-
-const sha256 = (...parts: Uint8Array[]) =>
-  createHash("sha256").update(Buffer.concat(parts)).digest()
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
-const address = (seed: string) => `0x${hex(sha256(Buffer.from(seed))).slice(0, 40)}` as Address
-
-const REGISTRY = address("registry")
-const FACTORY = address("factory")
-const ROLLUP = "7"
-const ENS_DOMAIN = "zk.test"
-const VERIFIED_AND_BACKED_UP = 0x1d
-const NOT_VERIFIED = 0x19
-
-/** A P-256 key with a PRF, answering as iOS does: both slots and a challenge of its own. */
-function passkey(opts: { flags?: number; prf?: boolean; handle?: Uint8Array } = {}) {
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" })
-  const { x, y } = publicKey.export({ format: "jwk" })
-  const prfFirst = randomBytes(32)
-  const prfSecond = randomBytes(32)
-  return {
-    pubkey: hex(Buffer.from(x!, "base64url")) + hex(Buffer.from(y!, "base64url")),
-    prfSecond,
-    assert(): PasskeyAssertion {
-      const authenticatorData = Buffer.concat([
-        sha256(Buffer.from("staging.zk.money")),
-        Buffer.from([opts.flags ?? VERIFIED_AND_BACKED_UP, 0, 0, 0, 0]),
-      ])
-      const clientDataJSON = Buffer.from(
-        JSON.stringify({ type: "webauthn.get", challenge: randomBytes(32).toString("base64url") }),
-      )
-      const signed = Buffer.concat([authenticatorData, sha256(clientDataJSON)])
-      return {
-        credentialId: randomBytes(16).toString("base64url"),
-        userHandle: hex(
-          opts.handle ?? Buffer.concat([Buffer.from("ada"), Buffer.from([0]), randomBytes(22)]),
-        ),
-        authenticatorData: hex(authenticatorData),
-        clientDataJSON: hex(clientDataJSON),
-        signature: hex(sign("sha256", signed, privateKey)),
-        ...(opts.prf !== false && { prfFirst: hex(prfFirst), prfSecond: hex(prfSecond) }),
-        attachment: "platform",
-      }
-    },
-  }
-}
-type Passkey = ReturnType<typeof passkey>
-
-/** The address a master key and a key set derive: any function of both, whatever the set's order. */
-const deriveAddress = async (msk: Fr, passkeys: readonly string[]) =>
-  `0x${hex(sha256(msk.toBuffer(), Buffer.from([...passkeys].sort().join(","))))}`
-
-interface Account {
-  msk: Fr
-  owner: Address
-  keys: string[]
-  l2Address: string
-  /** The name it registered. The passkey in this file carries "ada". */
-  name: string
-}
-
-/** The registered account of a passkey made on a phone, which binds the second PRF slot. */
-async function accountOf(key: Passkey, name = "ada"): Promise<Account> {
-  const msk = deriveMskFromPrfOutput(key.prfSecond)
-  const owner = predictAccountAddressLocally(FACTORY, deriveBootstrapKey(msk).address)
-  const l2Address = await deriveAddress(msk, [key.pubkey])
-  return { msk, owner, keys: [key.pubkey], l2Address, name }
-}
-
-function chain(account?: Account): SignInChain {
-  const at = (a: Address) =>
-    account && a.toLowerCase() === account.owner.toLowerCase() ? account : undefined
-  const entries = (a: Address) =>
-    (at(a)?.keys ?? []).map((key) => ({
-      key: { qx: `0x${key.slice(0, 64)}` as Hex, qy: `0x${key.slice(64)}` as Hex },
-      metadata: "0xab" as Hex,
-    }))
-  const reader = {
-    readNameOf: async (_registry: Address, a: Address) => {
-      const held = at(a)
-      return held ? namehash(`${held.name}.${ENS_DOMAIN}`) : `0x${"00".repeat(32)}`
-    },
-    getCode: async (a: Address) => (at(a) ? "0x60" : undefined),
-    readAuthKeysCounted: async (a: Address, max: number) => ({
-      entries: entries(a).slice(0, max),
-      authKeyCount: entries(a).length,
-    }),
-    readAccountMetadataRegistry: async () => address("metadata registry"),
-    readUserRecord: async (_registry: Address, a: Address) => {
-      const held = at(a)
-      return held ? { rollupVersion: BigInt(ROLLUP), l2Address: held.l2Address } : null
-    },
-    readNamePortalRegistry: async () => REGISTRY,
-    readFactoryImplementation: async (factory: Address) =>
-      getContractAddress({ from: factory, nonce: 1n }),
-  } as unknown as OxideL1Reader
-  return {
-    deriveAddress,
-    identity: {
-      reader,
-      registry: REGISTRY,
-      rollupVersion: ROLLUP,
-      catalog: [
-        {
-          fpcAddress: address("fpc"),
-          accountFactory: FACTORY,
-          namePortal: address("name portal"),
-          rollupVersion: ROLLUP,
-        },
-      ],
-    },
-    ensDomain: ENS_DOMAIN,
-  }
-}
+import { signIn } from "../src/app/signIn"
+import {
+  ENS_DOMAIN,
+  NOT_VERIFIED,
+  accountOf,
+  chain,
+  handleNaming,
+  passkey,
+  type Passkey,
+} from "./support/signInWorld"
 
 describe("signIn", () => {
   it("finds the account the passkey's key is installed on, with its name", async () => {
@@ -211,5 +104,62 @@ describe("signIn", () => {
   ])("refuses $name", async ({ world, refusal }) => {
     const { key, chain: read } = await world(passkey())
     await expect(signIn(read, key.assert())).rejects.toMatchObject(refusal)
+  })
+})
+
+describe("signIn of a new account whose @tag still registers", () => {
+  /** The tag a sign-up drew, which it named the passkey with. */
+  const DRAWN = "brave-otter-42"
+  const signedUp = () => passkey({ handle: handleNaming(DRAWN) })
+
+  it("opens the account this phone holds, which no Registry record names yet, under the passkey's tag", async () => {
+    const key = signedUp()
+    const account = await accountOf(key)
+    const found = await signIn(chain(undefined, [account.l2Address.toUpperCase()]), key.assert())
+    expect({ ...found, msk: found.msk.toString() }).toEqual({
+      msk: account.msk.toString(),
+      address: account.l2Address,
+      pubkeyHex: key.pubkey,
+      passkeys: [key.pubkey],
+      tag: DRAWN,
+      name: expect.any(Function),
+    })
+  })
+
+  it("opens a registered account through the Registry, whatever the phone holds", async () => {
+    const key = passkey()
+    const account = await accountOf(key)
+    const found = await signIn(chain(account, [account.l2Address]), key.assert())
+    expect(found).toMatchObject({ address: account.l2Address, tag: "ada" })
+  })
+
+  it.each([
+    {
+      name: "a phone that holds no account",
+      world: async (key: Passkey) => ({ key, held: [] as string[] }),
+    },
+    {
+      name: "a phone that holds another account",
+      world: async (key: Passkey) => ({ key, held: [(await accountOf(signedUp())).l2Address] }),
+    },
+    {
+      name: "another passkey than the held account's",
+      world: async (key: Passkey) => ({
+        key: signedUp(),
+        held: [(await accountOf(key)).l2Address],
+      }),
+    },
+    {
+      name: "a held account whose passkey names no tag",
+      world: async () => {
+        const key = passkey({ handle: Buffer.concat([Buffer.from([0]), randomBytes(22)]) })
+        return { key, held: [(await accountOf(key)).l2Address] }
+      },
+    },
+  ])("refuses $name", async ({ world }) => {
+    const { key, held } = await world(signedUp())
+    await expect(signIn(chain(undefined, held), key.assert())).rejects.toMatchObject({
+      name: "NoWalletForPasskeyError",
+    })
   })
 })

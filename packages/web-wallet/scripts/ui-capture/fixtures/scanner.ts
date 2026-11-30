@@ -35,4 +35,6 @@ export async function scannerCorpus() {
     request: entryPath("request"),
   }
 }
-export async function scannerContacts() { return (await captureSession().contacts?.all()) ?? [] }
+export async function scannerContacts() {
+  return (await captureSession().contacts?.all()) ?? []
+}

@@ -90,6 +90,8 @@ interface Props {
   /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
   remembered?: string
   onForget(): void
+  /** Present for a guest, who has no account: the account button logs in. */
+  onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
   onLeaveDemo?(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
@@ -131,6 +133,7 @@ export function Shell({
   onSignOut,
   remembered,
   onForget,
+  onLogIn,
   onLeaveDemo,
   menu,
   onMenu,
@@ -162,17 +165,27 @@ export function Shell({
     const answered = () => {
       asking.current = false
     }
-    Alert.alert(copy.logOutConfirm.title, undefined, [
-      { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
-      {
-        text: copy.logOut,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          onSignOut()
+    if (account?.registering) {
+      Alert.alert(copy.logOutHeld.title, copy.logOutHeld.body(account.tag), [
+        { text: copy.logOutHeld.ok, onPress: answered },
+      ])
+      return
+    }
+    Alert.alert(
+      account?.unregistered ? copy.logOutLost.title : copy.logOutConfirm.title,
+      account?.unregistered ? copy.logOutLost.body(account.tag) : undefined,
+      [
+        { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
+        {
+          text: copy.logOut,
+          style: "destructive",
+          onPress: () => {
+            answered()
+            onSignOut()
+          },
         },
-      },
-    ])
+      ],
+    )
   }
   const topBar = (
     scrolled: boolean,
@@ -183,6 +196,15 @@ export function Shell({
       {searching ? null : !account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
+        ) : onLogIn ? (
+          <RoundButton
+            big
+            tone="brand"
+            icon="person"
+            iconSize={size.menuIcon}
+            label={copy.logIn}
+            onPress={onLogIn}
+          />
         ) : (
           <BrandTile size={size.iconButton} />
         )

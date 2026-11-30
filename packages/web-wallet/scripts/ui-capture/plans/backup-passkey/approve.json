@@ -10,7 +10,7 @@
       "action": "click",
       "role": "button",
       "name": "Passkeys",
-      "exact": true
+      "exact": false
     },
     {
       "action": "waitFor",
@@ -20,6 +20,29 @@
       "action": "screenshot",
       "file": "a4-approve.png",
       "state": "A4: approve with the signed-in passkey"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=approve-key"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=approve]"
+    },
+    {
+      "action": "screenshot",
+      "file": "b6-approve-key.png",
+      "state": "B6: approve adding a backup security key"
     },
     {
       "action": "goto",
@@ -33,7 +56,7 @@
       "action": "click",
       "role": "button",
       "name": "Passkeys",
-      "exact": true
+      "exact": false
     },
     {
       "action": "waitFor",
@@ -56,7 +79,7 @@
       "action": "click",
       "role": "button",
       "name": "Passkeys",
-      "exact": true
+      "exact": false
     },
     {
       "action": "waitFor",
@@ -64,8 +87,8 @@
     },
     {
       "action": "screenshot",
-      "file": "l3-approve-pay.png",
-      "state": "Step 2: pay, the driver waits for the funding"
+      "file": "b8-move-funds.png",
+      "state": "B8: step 2, pay and approve the move, the driver waits for the funding"
     },
     {
       "action": "scroll",
@@ -74,8 +97,8 @@
     },
     {
       "action": "screenshot",
-      "file": "l3-approve-pay-end.png",
-      "state": "Step 2: pay, scrolled to the sheet's end"
+      "file": "b8-move-funds-end.png",
+      "state": "B8: step 2, scrolled to the sheet's end"
     },
     {
       "action": "goto",
@@ -89,7 +112,7 @@
       "action": "click",
       "role": "button",
       "name": "Passkeys",
-      "exact": true
+      "exact": false
     },
     {
       "action": "waitFor",
@@ -97,8 +120,8 @@
     },
     {
       "action": "screenshot",
-      "file": "l3-approve-pay-tip-short.png",
-      "state": "Step 2: pay, the tip does not fit, so Standard"
+      "file": "b8-move-funds-tip-short.png",
+      "state": "B8: step 2, the tip does not fit, so Standard"
     },
     {
       "action": "goto",
@@ -112,7 +135,7 @@
       "action": "click",
       "role": "button",
       "name": "Passkeys",
-      "exact": true
+      "exact": false
     },
     {
       "action": "waitFor",

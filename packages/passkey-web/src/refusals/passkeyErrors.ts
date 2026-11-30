@@ -337,6 +337,7 @@ export const BACKUP_REFUSAL_KINDS = [
   "key-no-prf",
   "unverified",
   "other-credential",
+  "same-manager",
 ] as const
 export type BackupRefusalKind = (typeof BACKUP_REFUSAL_KINDS)[number]
 
@@ -445,6 +446,14 @@ function backupRefusalCopy(
       return {
         title: "A different passkey answered than the one just made",
         fix: "Try again and pick the new one.",
+      }
+    case "same-manager":
+      return {
+        title: "That's where your sign-up passkey already is",
+        fix: "It adds no protection there. Pick somewhere else.",
+        cleanup:
+          "The backup passkey stays on your device but does not open this account. You can delete " +
+          "it from your passkey manager.",
       }
   }
 }

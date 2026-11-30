@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   shapes: {} as Record<string, unknown>,
 }))
 
-const { backupMoveTokens, moveCap, moveCount, readMoveBalances } = await import(
+const { backupMoveTokens, moveCap, readMoveBalances } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 )
 
@@ -54,8 +54,8 @@ describe("moveCap", () => {
   })
 })
 
-describe("readMoveBalances and moveCount", () => {
-  it("reads every moved balance under its own cap, and counts the sends they take", async () => {
+describe("readMoveBalances", () => {
+  it("reads every moved balance under its own cap", async () => {
     h.holdings = Promise.resolve(holdingsOf(SAVINGS))
     h.shapes = { "0xmain": shape(3n * DAI), "0xsavings": shape(10n * DAI) }
     const balances = await readMoveBalances(reads, async (token) => h.shapes[token] as SpendShape)
@@ -63,8 +63,5 @@ describe("readMoveBalances and moveCount", () => {
       { token: "0xmain", shape: shape(3n * DAI), cap: 2n * DAI },
       { token: "0xsavings", shape: shape(10n * DAI), cap: 7n * DAI },
     ])
-    // Two sends of Main's 3 under a cap of 2, and two of Savings' 10 under a cap of 7.
-    expect(moveCount(balances)).toBe(4)
-    expect(moveCount(balances.slice(0, 1))).toBe(2)
   })
 })

@@ -65,6 +65,11 @@ export interface WalletFirst {
   receive: boolean
   /** Send waits for the balance. */
   send: boolean
+  /**
+   * The person closed the first-run sheet: Wallet shows $0, Receive opens the sign-up, and the
+   * account button logs in.
+   */
+  guest?: true
 }
 
 /**
@@ -75,12 +80,15 @@ export interface WalletFirst {
  * asked, after the passkey sheet closed, while the page asks for the @tag, and after a sign-in
  * failed. A boot fault the person can report shows on that sheet too, which covers the notice's
  * Report. `unlock` says why the account the phone kept didn't open, which Welcome back tells.
+ * `guest` once the person closed the first-run sheet, which stays down until a sign-in fails or
+ * its passkey sheet closes.
  */
 export function walletFirst(
   way: WayIn,
   remembered: string | undefined,
   askingSoon: boolean,
   unlock?: KeptMissed,
+  guest = false,
 ): WalletFirst {
   const page = {
     mark: remembered ? ({ kind: "avatar", tag: remembered } as const) : ({ kind: "tile" } as const),
@@ -116,7 +124,11 @@ export function walletFirst(
     return { ...page, notice: trouble ?? { kind: "passkey", starting: way.boot !== "done" } }
   }
   if (askingSoon) return { ...page, notice: trouble ?? { kind: "starting", confirmed: false } }
-  return { ...page, ...(trouble && { notice: trouble }), sheet: sheetFor(way, remembered, unlock) }
+  const sheet = sheetFor(way, remembered, unlock)
+  const notice = trouble && { notice: trouble }
+  if (guest && sheet.kind === "firstRun" && !sheet.closed && !sheet.failure)
+    return { ...page, ...notice, receive: true, guest: true }
+  return { ...page, ...notice, sheet }
 }
 
 function sheetFor(

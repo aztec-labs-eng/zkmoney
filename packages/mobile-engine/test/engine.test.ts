@@ -9,7 +9,13 @@ import {
   type OperationRecord,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
-import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
+import {
+  NoWalletForPasskeyError,
+  bytesToHex,
+  encodeUserHandle,
+  type PasskeyCeremony,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
 import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -26,6 +32,7 @@ import { createPaymentStage } from "../src/app/paymentStage"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { openQueued } from "../src/app/queued"
 import { serve, type PageEntry } from "../src/app/serve"
+import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
 import { pageUsage } from "../src/platform/usage"
 import type { BridgedSession } from "../src/app/bridged"
@@ -42,6 +49,7 @@ import type {
   PaymentRun,
   RecordsView,
 } from "../src/protocol"
+import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
 
@@ -58,6 +66,11 @@ const ASSERTION: PasskeyAssertion = {
   signature: "30",
 }
 const SIGN_IN = JSON.stringify(ASSERTION)
+/** The tag a sign-up draws, and the grant its claim spends. */
+const DRAWN = "brave-otter-42"
+const GRANT = "grant"
+/** A new passkey, as the app's sheet makes it. The fake wallet reads none of it. */
+const CREATION = { created: { credentialId: "new" } } as PasskeyCreation
 /** What the app kept of the account a passkey opened. */
 const KEPT: KeptAccount = {
   version: 1,
@@ -118,6 +131,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     list: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
+  registering: memoryStore(false).readonly,
+  unregistered: memoryStore(false).readonly,
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
@@ -133,6 +148,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     forget: () => Promise.resolve(),
     asked: () => Promise.resolve(),
   },
+  claimTag: () => Promise.resolve(),
   close: () => {},
   ...over,
 })
@@ -158,6 +174,8 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   blockNumber: () => Promise.resolve(BLOCK),
   find: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
+  drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+  created: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
 })
@@ -174,7 +192,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 9, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 10, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -196,6 +214,7 @@ function running(
   /** The phone's storage refuses every write. */
   unwritable = false,
   keeper?: AccountKeeper,
+  creator: Pick<EngineDeps, "ceremony" | "createPasskey"> = BROWSER,
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -230,7 +249,7 @@ function running(
     removeData,
     reload: () => void reloads++,
     postStores: (values) => stored.push(JSON.parse(values)),
-    ...BROWSER,
+    ...creator,
     keeper,
     prefs: {
       read: () => saved,
@@ -766,6 +785,124 @@ describe("engine kept account", () => {
   })
 })
 
+describe("engine sign-in of a new account whose @tag still registers", () => {
+  /** The app's keeper. `refuse` is a phone that keeps no key: no Face ID set up, or Face ID refused. */
+  const keeping = (refuse = false) => {
+    const asked: unknown[] = []
+    const keeper: AccountKeeper = {
+      keep: async (account) => {
+        asked.push(["keep", account])
+        if (refuse) throw new Error("no Face ID is set up")
+      },
+      forget: async () => void asked.push("forget"),
+    }
+    return { keeper, asked }
+  }
+
+  /**
+   * A phone whose page holds the account a sign-up made, or holds nothing, on an Ethereum that
+   * names no account yet: the app's own sign-in runs over it.
+   */
+  const phone = async (holds = true) => {
+    const key = passkey({ handle: handleNaming(DRAWN) })
+    const made = await accountOf(key)
+    const held = holds ? [made.l2Address] : []
+    const boot =
+      (over: Partial<BootedWallet> = {}) =>
+      () =>
+        Promise.resolve(
+          booted({
+            find: async (assertion) => {
+              const found = await signIn(chain(undefined, held), assertion)
+              return {
+                stale: false,
+                ...(found.tag && { tag: found.tag }),
+                name: found.name,
+                open: async (tag) =>
+                  account({
+                    address: found.address,
+                    tag,
+                    kept: { ...KEPT, address: found.address, tag },
+                  }),
+              }
+            },
+            ...over,
+          }),
+        )
+    return { boot, made, signIn: JSON.stringify(key.assert()) }
+  }
+  const opened = (address: string) => ({ ok: true, value: { address, tag: DRAWN } })
+
+  it("opens it with the passkey on a launch that has no Face ID copy", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper } = keeping(true)
+    const page = (open = running(boot(), undefined, NONE_SET, false, keeper))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(page.states.at(-1)?.account).toMatchObject({ address: made.l2Address, tag: DRAWN })
+  })
+
+  it("opens it with the passkey once a new face or finger cost the copy, and keeps a new one", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper, asked } = keeping()
+    // The record the phone still hands over no longer opens: the page refuses and forgets it.
+    const refused = () =>
+      Promise.reject(
+        new WalletError("account.unlockFailed", "the kept key derives another account"),
+      )
+    const page = (open = running(boot({ reopen: refused }), undefined, NONE_SET, false, keeper))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toMatchObject({
+      ok: false,
+      failure: { code: "account.unlockFailed" },
+    })
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(asked).toEqual(["forget", ["keep", { ...KEPT, address: made.l2Address, tag: DRAWN }]])
+  })
+
+  it("opens it with the passkey at each relaunch of a phone without biometrics", async () => {
+    const { boot, made, signIn } = await phone()
+    for (let launch = 0; launch < 2; launch++) {
+      const { keeper } = keeping(true)
+      const page = (open = running(boot(), undefined, NONE_SET, false, keeper))
+      await page.settled()
+      expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+      page.stop()
+      page.engine.close()
+    }
+    open = undefined
+  })
+
+  it("opens it with the passkey at the launch after the person turned off Face ID", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper, asked } = keeping()
+    const before = running(boot(), undefined, NONE_SET, false, keeper)
+    await before.settled()
+    expect(await before.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    await before.request("savePrefs", JSON.stringify({ biometricUnlock: false }))
+    before.stop()
+    before.engine.close()
+    const off = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(boot(), undefined, off, false, keeper))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(page.states.at(-1)?.account).toMatchObject({ address: made.l2Address, tag: DRAWN })
+    expect(asked).toEqual([
+      ["keep", { ...KEPT, address: made.l2Address, tag: DRAWN }],
+      "forget",
+      "forget",
+    ])
+  })
+
+  it("refuses the passkey of a new account this phone doesn't hold", async () => {
+    const { boot, signIn } = await phone(false)
+    const page = (open = running(boot()))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toMatchObject({ ok: false })
+    expect(page.states.at(-1)?.account).toBeUndefined()
+  })
+})
+
 describe("engine sign-in with a passkey that carries no tag", () => {
   const TAG = "anothertest"
   const TOKEN = `0x${"0c".repeat(32)}`
@@ -878,6 +1015,152 @@ describe("engine sign-in with a passkey that carries no tag", () => {
   })
 })
 
+describe("engine sign-up", () => {
+  /** The app's passkey sheet, which makes `made`'s next answer for each name it is asked. */
+  const sheet = (names: string[], made: (() => Promise<PasskeyCreation>)[] = []) => ({
+    ceremony: {} as PasskeyCeremony,
+    createPasskey: (_ceremony: PasskeyCeremony, name: string) => {
+      names.push(name)
+      return made.shift()?.() ?? Promise.resolve(CREATION)
+    },
+  })
+  /** Each step a sign-up posted, once per step. */
+  const stepsOf = (states: EngineState[]) =>
+    states
+      .flatMap((state) => (state.signUp ? [state.signUp.step] : []))
+      .filter((step, i, steps) => step !== steps[i - 1])
+  const closed = () => Promise.reject(new WalletError("aborted", "the sheet closed"))
+
+  it("draws a tag, creates its passkey, opens the account and claims the tag", async () => {
+    const names: string[] = []
+    const grants: string[] = []
+    const held = account({
+      tag: DRAWN,
+      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+    })
+    const wallet = booted({ created: () => Promise.resolve(found(held)) })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toEqual({
+      ok: true,
+      value: { address: ADDRESS, tag: DRAWN },
+    })
+    expect(names).toEqual([DRAWN])
+    expect(grants).toEqual([GRANT])
+    expect(stepsOf(page.states)).toEqual(["drawing", "creating", "opening", "claiming"])
+    expect(page.states.find((state) => state.signUp?.step === "creating")?.signUp?.tag).toBe(DRAWN)
+    expect(page.states.at(-1)).not.toHaveProperty("signUp")
+    expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: DRAWN })
+  })
+
+  it("goes on from the claim after the claim failed, with the same tag and passkey", async () => {
+    const names: string[] = []
+    let draws = 0
+    let opens = 0
+    const claims = [
+      () => Promise.reject(new WalletError("registration.claimConflict")),
+      () => Promise.resolve(),
+    ]
+    const held = account({ tag: DRAWN, claimTag: () => claims.shift()!() })
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () =>
+        Promise.resolve({ ...found(held), open: () => (opens++, Promise.resolve(held)) }),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "registration.claimConflict" },
+    })
+    expect(page.states.at(-1)).not.toHaveProperty("account")
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(await page.request("signUp")).toEqual({
+      ok: true,
+      value: { address: ADDRESS, tag: DRAWN },
+    })
+    expect({ draws, names, opens }).toEqual({ draws: 1, names: [DRAWN], opens: 1 })
+  })
+
+  it("asks for the passkey again under the same tag when the person tries again", async () => {
+    const names: string[] = []
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(account({ tag: DRAWN }))),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names, [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  it("leaves the way in to a sign-in after the person closed the passkey sheet", async () => {
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true, value: { tag: "ada" } })
+  })
+
+  it("is refused once an account has signed in", async () => {
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it("is refused in a page with no app to ask for a passkey", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+})
+
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
   const IN_FLIGHT = {
@@ -968,6 +1251,26 @@ describe("engine payments", () => {
     expect(run(page)).toEqual(left)
     await page.request("send", PAYMENT)
     expect(run(page)).toMatchObject({ amount: "5", tag: "bob" })
+  })
+
+  it("says the account's @tag is registering until its registration lands", async () => {
+    const registering = memoryStore(true)
+    const page = (open = running(holding(account({ registering: registering.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.registering).toBe(true)
+    registering.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("registering")
+  })
+
+  it("says the account's @tag never registered once nothing holds Log out", async () => {
+    const unregistered = memoryStore(true)
+    const page = (open = running(holding(account({ unregistered: unregistered.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.unregistered).toBe(true)
+    unregistered.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("unregistered")
   })
 
   it("says the queued payment a restart dropped until the app asks for a payment", async () => {
