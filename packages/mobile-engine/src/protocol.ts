@@ -20,6 +20,7 @@ import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ReportRequests } from "./protocol/reports"
 import type { ScanRequests } from "./protocol/scan"
+import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
@@ -34,6 +35,7 @@ export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
 export type * from "./protocol/scan"
+export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
 
 /**
@@ -47,8 +49,10 @@ export type * from "./protocol/stores"
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
+ * Version 9 adds the sign-up, which an app built before it never asks for, and the account's
+ * `registering` and `unregistered`.
  */
-export type ProtocolVersion = 8
+export type ProtocolVersion = 9
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -72,6 +76,17 @@ export interface EngineAccount extends SignedInAccount {
   openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
+  /**
+   * The account's @tag is still registering, which its first deposit does. Until it registers, the
+   * passkey can't log back in to the account on a phone without its data. Absent once it has.
+   */
+  registering?: true
+  /**
+   * The account's @tag never registered, and nothing holds Log out any more: its registration
+   * stopped after its retries or 48 hours, or failed. Logging out loses the account. Absent while
+   * `registering` is set, and once the tag has registered.
+   */
+  unregistered?: true
   /**
    * A payment the person queued behind the last one, which a restart of the page or the app dropped
    * before it went. Absent once the app asks for a payment.
@@ -100,6 +115,8 @@ export interface EngineState {
   identity?: "l1" | "node"
   /** The sign-in that runs, until its account opens. */
   signIn?: EngineSignIn
+  /** The sign-up that runs, until its account opens. */
+  signUp?: EngineSignUp
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
   /** Absent while nothing runs that iOS would pause with the app. */
@@ -119,6 +136,7 @@ export interface EngineRequests
     PrefsRequests,
     ReportRequests,
     ScanRequests,
+    SignUpRequests,
     StoreRequests,
     BridgedActions {}
 
@@ -138,7 +156,7 @@ export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends str
   : EngineRequests[M]["params"]
 
 /** The requests that ask the app to create a passkey. */
-export type CreatingMethod = "createPasskey"
+export type CreatingMethod = "createPasskey" | "signUp"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }
