@@ -32,7 +32,8 @@ export default {
     refusedTitleUnnamed: "Your backup landed in the same place",
     refusedBody: "That's where your sign-up passkey already is. Pick somewhere else.",
     // Proposed copy, pending review.
-    tooLong: "This passkey can't be a backup for your account. Pick another place, or skip for now.",
+    tooLong:
+      "This passkey can't be a backup for your account. Pick another place, or skip for now.",
     anotherKey: "Another security key",
     add: "Add backup passkey",
     skip: "Skip for now",
