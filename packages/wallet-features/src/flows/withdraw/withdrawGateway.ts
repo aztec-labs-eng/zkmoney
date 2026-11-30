@@ -446,13 +446,17 @@ export async function runBurn<R extends BurnResult>(
   const figures = input.minedFigures && (await bestEffort("unknown", input.minedFigures(result)))
   const mined = await bestEffort(
     "storage.unavailable",
-    store.apply(localId, {
-      type: "mined",
-      l2TxHash: result.txHash,
-      blockNumber: result.blockNumber,
-      rawAmount: figures?.amount ?? record.rawAmount ?? "0",
-      relayerTip: figures?.relayerTip ?? record.relayerTip,
-    }),
+    (async () => {
+      const marked = await store.apply(localId, {
+        type: "mined",
+        l2TxHash: result.txHash,
+        blockNumber: result.blockNumber,
+        rawAmount: figures?.amount ?? record.rawAmount ?? "0",
+        relayerTip: figures?.relayerTip ?? record.relayerTip,
+      })
+      if (!marked) throw new WalletError("withdraw.recordMissing", localId)
+      return marked
+    })(),
   )
   if (!mined) {
     // Mined but not recorded as such: the tracker picks it up from the stamped hash.

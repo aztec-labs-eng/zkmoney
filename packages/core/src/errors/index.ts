@@ -131,6 +131,8 @@ export type ErrorCode =
   | "withdraw.detailsUnstored"
   /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
   | "withdraw.escrowUnstored"
+  /** A withdrawal's update found no stored record; `detail` names the record. */
+  | "withdraw.recordMissing"
   /** A frozen exit is refused while another runs: a second one would resend its unconfirmed batch. */
   | "withdraw.frozenExitRunning"
   /** A frozen exit reached a batch whose refund it sent, while the portal still lists it. */

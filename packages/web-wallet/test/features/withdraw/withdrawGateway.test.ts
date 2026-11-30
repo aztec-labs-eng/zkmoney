@@ -241,6 +241,24 @@ describe("submitSponsoredWithdrawal", () => {
     expect(ops.live.get().has(record.operationId!)).toBe(false)
   })
 
+  it("logs a mined burn whose record is gone, and leaves it to the chain", async () => {
+    const d = deps()
+    const warn = vi.spyOn(console, "warn")
+    d.tokenService.exitToL1PrivateSponsored = (async (...args: unknown[]) => {
+      await sendLikeTheWallet(args[3] as WalletSendOptions, L2_TX, () => {})
+      for (const r of await withdrawals().all()) await withdrawals().remove(r.localId)
+      return { txHash: L2_TX, blockNumber: 42, amount: parseUnits("120", 18) }
+    }) as never
+
+    const record = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ code: "withdraw.recordMissing", detail: record.localId }),
+    )
+    expect(operationRecord(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
+    warn.mockRestore()
+  })
+
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
     const cancel = (stage: string) => {
       if (stage === "proving") throw new Error("Cancelled")

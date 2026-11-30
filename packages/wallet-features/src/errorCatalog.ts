@@ -96,6 +96,7 @@ export const errorCatalog = {
   "withdraw.notesHeld": { words: copy["withdraw.notesHeld"] },
   "withdraw.detailsUnstored": { words: copy["withdraw.detailsUnstored"] },
   "withdraw.escrowUnstored": { words: copy["withdraw.escrowUnstored"] },
+  "withdraw.recordMissing": {},
   "withdraw.frozenExitRunning": { words: copy["withdraw.frozenExitRunning"] },
   "withdraw.frozenRefundUnconfirmed": { words: copy["withdraw.frozenRefundUnconfirmed"] },
   "withdraw.frozenRefundReverted": { words: copy["withdraw.frozenRefundReverted"] },
