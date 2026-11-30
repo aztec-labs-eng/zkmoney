@@ -1,8 +1,10 @@
 import {
   BackupPasskeyRefusedError,
   base64UrlToBytes,
+  bytesToBase64Url,
   decodeUserHandle,
 } from "@obsidion/passkey-web"
+import { hexToBytes } from "viem"
 import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
 import {
   addSignupBackup,
@@ -48,7 +50,11 @@ export function selectAccountPasskeys(
     : undefined
   return {
     root: passkeyOf(record),
-    ...(backup && { backup: passkeyOf(backupRecordFor(passkeyMap, backup.credentialId)) }),
+    ...(backup && {
+      backup: passkeyOf(
+        backupRecordFor(passkeyMap, bytesToBase64Url(hexToBytes(backup.credentialId))),
+      ),
+    }),
     ...(tag && named && named !== tag && { staleFor: named }),
   }
 }

@@ -7,7 +7,10 @@ import type { DeviceState } from "../../src/platform/storage/deviceKeys"
 const RP = "zk.money"
 const ADDRESS = `0x${"ab".repeat(32)}`
 
-/** A device whose session passkey is a two-key account's root, beside a backup named `named`. */
+/**
+ * A device whose session passkey is a two-key account's root, beside a security-key backup named
+ * `named`.
+ */
 function device(named: string | undefined): Pick<DeviceState, "credentialId" | "passkeyMap"> {
   const entry = { rpId: RP, createdAt: 1, l2Address: ADDRESS, passkeySet: ["01", "02"] }
   return {
@@ -21,6 +24,7 @@ function device(named: string | undefined): Pick<DeviceState, "credentialId" | "
           credentialId: "AQ",
           pubkey: "02",
           isMskRoot: false,
+          securityKey: true,
           backup: { account: "0x01", envelope: "0x02" },
           ...(named && {
             userHandle: bytesToBase64Url(encodeUserHandle(named, UNKNOWN_PROVENANCE)),
@@ -38,7 +42,7 @@ describe("the account's passkeys on Home", () => {
     ["no name", undefined, undefined],
   ])("name no stale backup unless it was made for another tag: %s", (_, named, staleFor) => {
     const passkeys = selectAccountPasskeys(device(named) as DeviceState, RP, "kept")
-    expect(passkeys.backup).toBeDefined()
+    expect(passkeys.backup?.securityKey).toBe(true)
     expect(passkeys.staleFor).toBe(staleFor)
   })
 })
