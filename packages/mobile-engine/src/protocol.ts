@@ -55,14 +55,15 @@ export type * from "./protocol/withdraw"
  * `registering` and `unregistered`. Version 10's `linkClaim` offers a claim only once the page read
  * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
  * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
- * wallets, `contacts.l1Wallets`, and `renameL1Wallet`.
- * Version 13 lists the requests the account sent its contacts beside its request links, told apart
+ * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
+ * app asks as its sign-up sheet opens.
+ * Version 14 lists the requests the account sent its contacts beside its request links, told apart
  * by `link`, and takes `requestFromContact`. Its `chats` Store holds each person's chat as the
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
  * a queued payment keep the `requestId` their send pays.
  */
-export type ProtocolVersion = 13
+export type ProtocolVersion = 14
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

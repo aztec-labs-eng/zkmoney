@@ -22,6 +22,11 @@ import {
 import type { AccountKeeper } from "../platform/host"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
+import {
+  isRegistrationStage,
+  type SignupStage,
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import type {
   AppEvent,
   BridgedActions,
@@ -103,10 +108,10 @@ export interface OpenedAccount extends Payments {
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
-   * Claims the account's @tag over the grant its draw gave. A tag that needs a deposit is held for
-   * the account, whose first deposit registers it.
+   * Claims the account's @tag over the grant its draw gave, telling `onStage` each stage it reaches.
+   * A tag that needs a deposit is held for the account, whose first deposit registers it.
    */
-  claimTag(grantToken: string): Promise<void>
+  claimTag(grantToken: string, onStage: (stage: SignupStage) => void): Promise<void>
   /** Stops the account's Session: its Tasks write no more. */
   close(): void
 }
@@ -173,8 +178,8 @@ export interface EngineDeps {
   keeper?: AccountKeeper
   /** Where the account's payment stands. The account's signer and the app's prover move it too. */
   payment: PaymentStage
-  /** Where the page's usage data and the reports the person sends go. */
-  usage: Pick<Usage, "bindConsent" | "report">
+  /** Where the page's usage data, its sign-up funnel and the reports the person sends go. */
+  usage: Pick<Usage, "bindConsent" | "report" | "signupEvent">
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
 }
@@ -192,7 +197,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 13
+const PROTOCOL: ProtocolVersion = 14
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -564,6 +569,10 @@ export function createEngine(deps: EngineDeps): Engine {
    * once open, which waits for its tag before the app sees it.
    */
   let joined: { drawn?: DrawnTag; creation?: PasskeyCreation; held?: OpenedAccount } = {}
+  /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
+  let offeredAt: number | undefined
+  /** The sign-up's tries on this page. */
+  let tries = 0
   /**
    * Creates an account and opens it: draws its tag, has the app create its passkey, opens the
    * account and claims the tag. A failed step keeps what the steps before it made, so trying
@@ -576,6 +585,8 @@ export function createEngine(deps: EngineDeps): Engine {
     if (entered && !joined.held)
       throw new WalletError("invariant", "an account has signed in on this page")
     entered = true
+    const startedAt = (offeredAt ??= deps.now())
+    deps.usage.signupEvent("onboarding_create_attempted", { attempt: ++tries === 1 ? "1" : "2+" })
     const step = (next: SignUpStep, tag?: string) =>
       signingUp.set({ step: next, since: deps.now(), ...(tag && { tag }) })
     try {
@@ -584,8 +595,10 @@ export function createEngine(deps: EngineDeps): Engine {
       if (!joined.drawn) {
         step("drawing")
         joined.drawn = await booted.drawTag()
+        deps.usage.signupEvent("onboarding_tag_drawn")
       }
       const { tag, grantToken } = joined.drawn
+      const accountFrom = deps.now()
       if (!joined.creation) {
         step("creating", tag)
         joined.creation = await deps.createPasskey(ceremony, tag)
@@ -606,13 +619,35 @@ export function createEngine(deps: EngineDeps): Engine {
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
         joined.held = await found.open(tag)
+        deps.usage.signupEvent("onboarding_account_created", {
+          mode: "create",
+          route: "random",
+          duration_ms: deps.now() - accountFrom,
+        })
       }
       step("claiming", tag)
-      await joined.held.claimTag(grantToken)
+      let lap = deps.now()
+      await joined.held.claimTag(grantToken, (stage) => {
+        if (!isRegistrationStage(stage)) return
+        const at = deps.now()
+        deps.usage.signupEvent("onboarding_oxide_stage", { stage, prev_stage_ms: at - lap })
+        lap = at
+      })
       const signedUp = await publish(joined.held)
       joined = {}
+      deps.usage.signupEvent("onboarding_completed", {
+        total_duration_ms: deps.now() - startedAt,
+        named: true,
+        resumed: false,
+      })
+      deps.usage.signupEvent("wallet_entered", { entry: "direct" })
       return signedUp
     } catch (e) {
+      // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's.
+      const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
+      const code = failureCode(e)
+      if (toFailure(e).code !== "aborted" && !(at === "account" && code.startsWith("passkey_")))
+        deps.usage.signupEvent("onboarding_failed", { step: at, code })
       if (!joined.held) entered = false
       throw e
     } finally {
@@ -675,6 +710,13 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
     signUp: () => signUp(deps.ceremony),
+    async signUpOffered() {
+      if (offeredAt === undefined) {
+        offeredAt = deps.now()
+        deps.usage.signupEvent("onboarding_started", { entry: "direct" })
+      }
+      return null
+    },
     async createPasskeyFromRecord(record) {
       const name = decodeUserHandle(hexToBytes(record.userHandle))
       if (!name) throw new WalletError("invariant", "the recorded passkey carries no name")

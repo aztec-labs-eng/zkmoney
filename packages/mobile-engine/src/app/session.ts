@@ -25,6 +25,7 @@ import {
   pageFpcRefuel,
   pageSpeedupEstimator,
   pageTokenServices,
+  registrationFunnel,
   reorg,
   resolverDeployments,
   rotationView,
@@ -699,6 +700,10 @@ export async function openAccountSession(
     storagePrefixes: { root: "legacy/", sipaSlots: "legacy/sipa-slots/" },
     openedAddress: () => address,
     custody: registrationCustody,
+    // The registration deposit's steps on the web's sign-up funnel, as the web wallet reports them.
+    registrationCommitted: registrationFunnel((event, props) =>
+      page.platform.telemetry.onboardingEvent(event, props),
+    ),
     signIn: {
       storageId: address,
       auth: refuse("auth service"),

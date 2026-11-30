@@ -217,6 +217,14 @@ export function Root({
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
   }, [engine])
 
+  const offered = !!signUp
+  const paged = !!state
+  useEffect(() => {
+    // The page reports the sheet as a sign-up's start, once per page, so a page iOS or Android
+    // replaced under the open sheet hears it again.
+    if (offered && paged) void engine.request("signUpOffered", null)
+  }, [engine, offered, paged])
+
   /**
    * A sign-in or a sign-up opens its account on Wallet with nothing over it: a sign-out leaves the
    * menu up, which would come back with the next account.

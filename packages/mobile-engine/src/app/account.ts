@@ -310,7 +310,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       refresh: session.accountSync.refresh,
       claim,
       queued: await openQueued(session.db),
-      async claimTag(grantToken) {
+      async claimTag(grantToken, onStage) {
         session.signup.stashDrawnGrant(tag, grantToken)
         const keys = {
           account,
@@ -326,7 +326,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           keys,
           ctx.page.config,
           wallet,
-          undefined,
+          onStage,
           true,
           undefined,
           undefined,
