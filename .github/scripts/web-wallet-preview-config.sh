@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Preflight for a web-wallet preview build: every baked value present, the passkey environment selected per
-# target (RP IDs live in @obsidion/core) with the host zone under its RP, and a prod-backed preview mainnet
-# with the admission gate on.
+# target (RP IDs live in @obsidion/core) with the host zone under its RP, and a prod-backed preview on
+# mainnet.
 # Usage: web-wallet-preview-config.sh <staging|prod-preview>  (reads WEB_WALLET_PREVIEW_*, writes $GITHUB_OUTPUT)
 
 set -euo pipefail
@@ -10,11 +10,10 @@ TARGET="${1:?target required (staging|prod-preview)}"
 
 missing=""
 for name in NETWORK NODE_URL NODE_API_KEY CONFIG_PROFILE_URL CONFIG_EXPECTED_PROFILE_ID \
-            ACCOUNT_SERVICE_URL L1_RPC_URL HOST_ZONE PREDICATE_VERIFICATION_HASH PREDICATE_CHAIN; do
+            L1_RPC_URL HOST_ZONE PREDICATE_VERIFICATION_HASH PREDICATE_CHAIN; do
   var="WEB_WALLET_PREVIEW_${name}"
   case "${!var:-}" in ""|REPLACE_ME_*) missing="${missing} ${var}" ;; esac
 done
-case "${WEB_WALLET_GOOGLE_CLIENT_ID:-}" in ""|REPLACE_ME_*) missing="${missing} WEB_WALLET_GOOGLE_CLIENT_ID" ;; esac
 [ -z "${missing}" ] || {
   echo "::error::preview environment variables unset or placeholders:${missing}"
   exit 1
@@ -38,16 +37,9 @@ if [ "${TARGET}" = prod-preview ]; then
     echo "::error::prod-backed previews build for mainnet, not ${WEB_WALLET_PREVIEW_NETWORK}"
     exit 1
   }
-  [ "${WEB_WALLET_PREVIEW_ADMISSION_GATE:-}" = true ] || {
-    echo "::error::WEB_WALLET_PREVIEW_ADMISSION_GATE must be true for prod-backed previews (same gate as the canonical prod wallet)"
-    exit 1
-  }
 fi
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  {
-    echo "passkey_environment=${PASSKEY_ENVIRONMENT}"
-    echo "admission_gate=${WEB_WALLET_PREVIEW_ADMISSION_GATE:-false}"
-  } >> "${GITHUB_OUTPUT}"
+  echo "passkey_environment=${PASSKEY_ENVIRONMENT}" >> "${GITHUB_OUTPUT}"
 fi
 echo "preview config ok: target=${TARGET} zone=${ZONE} passkey_env=${PASSKEY_ENVIRONMENT} rp=${RP_ID}"

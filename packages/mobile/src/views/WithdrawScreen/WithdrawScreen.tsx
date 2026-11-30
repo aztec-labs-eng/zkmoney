@@ -136,7 +136,7 @@ export function WithdrawScreen({ engine, wallets, onBack, onSend, onWallet }: Pr
             </Pressable>
             {firstTime && <Notice compact icon="alert" tone="warn" title={copy.firstTime} />}
           </View>
-          {failure && <FailureMessage failure={failure} onRetry={retry} />}
+          {failure && <FailureMessage failure={failure} reports={engine.reports} onRetry={retry} />}
           {quote?.valid && (
             <View style={styles.foot}>
               <Button title={copy.send} onPress={() => onSend(address)} />

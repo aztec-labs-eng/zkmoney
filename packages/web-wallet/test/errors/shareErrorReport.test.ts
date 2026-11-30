@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ErrorModalPayload } from "../../src/errors/errorModal"
 import { copyErrorReport, sendErrorReport } from "../../src/errors/shareErrorReport"
 import { testAnalytics } from "../support/analytics"
-import { testDemo } from "../support/demo"
 import { defaultConfig } from "../support/page"
 
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage"))
@@ -59,7 +58,7 @@ function fetchFailure(): Error {
 /** The report `sendErrorReport` posts for `payload`. */
 async function sent(payload: ErrorModalPayload): Promise<string> {
   const posted = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-  await expect(sendErrorReport(payload, testAnalytics(), testDemo())).resolves.toBe(true)
+  await expect(sendErrorReport(payload, testAnalytics())).resolves.toBe(true)
   expect(posted).toHaveBeenCalledOnce()
   return String(posted.mock.calls[0]![1]!.body)
 }

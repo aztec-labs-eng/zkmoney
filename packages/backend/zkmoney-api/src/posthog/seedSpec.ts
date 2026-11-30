@@ -1825,7 +1825,7 @@ order by active_devices desc, region`,
         name: "Deposits and sends by country",
         formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from web wallets and app installs that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
@@ -1848,7 +1848,7 @@ order by swept_deposit_devices desc, country`,
       {
         name: "Wallet events with a country, weekly",
         description:
-          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+          "Share of the web wallet's events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,

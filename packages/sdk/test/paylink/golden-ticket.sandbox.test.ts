@@ -131,7 +131,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
       sender,
       sandbox.tokenService,
       sandbox.contractService,
-      undefined,
       sandbox.teeSigner,
     )
 

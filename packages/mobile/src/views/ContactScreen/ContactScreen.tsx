@@ -1,14 +1,16 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useRef, useState } from "react"
-import { Alert } from "react-native"
-import { Announced, Button, ChatHeader, NoticeRow } from "@obsidion/mobile-ds"
+import { Alert, StyleSheet, View } from "react-native"
+import { Announced, Button, ChatHeader, NoticeRow, space } from "@obsidion/mobile-ds"
 import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { ChatList } from "../ChatList/ChatList"
+import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { RenameForm } from "../RenameForm/RenameForm"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
 
 interface Props {
@@ -46,7 +48,7 @@ export function ContactScreen({
   const me = { name: account.tag ?? contactsCopy.me }
   const chat = chatOf(account.activity?.items ?? [], { tag, address }, Date.now())
   const [adding, setAdding] = useState(false)
-  const [addProblem, setAddProblem] = useState<string>()
+  const [addProblem, setAddProblem] = useState<{ words: string; failure?: EngineFailure }>()
   /** The name being typed, while the rename form is open. */
   const [draft, setDraft] = useState<string>()
   const [renaming, setRenaming] = useState(false)
@@ -60,8 +62,8 @@ export function ContactScreen({
     setAddProblem(undefined)
     const reply = await engine.request("addContact", { tag, address })
     setAdding(false)
-    if (!reply.ok) setAddProblem(copy.errors.addFailed)
-    else if (reply.value === "changed") setAddProblem(copy.errors.changed)
+    if (!reply.ok) setAddProblem({ words: copy.errors.addFailed, failure: reply.failure })
+    else if (reply.value === "changed") setAddProblem({ words: copy.errors.changed })
   }
 
   const startRename = () => {
@@ -123,11 +125,22 @@ export function ContactScreen({
           onPress={() => void add()}
         />
       )}
-      {addProblem && <Announced tone="bad">{addProblem}</Announced>}
+      {addProblem && (
+        <View style={styles.problem}>
+          <Announced tone="bad">{addProblem.words}</Announced>
+          {addProblem.failure && (
+            <ReportAction
+              failure={addProblem.failure}
+              title={addProblem.words}
+              reports={engine.reports}
+            />
+          )}
+        </View>
+      )}
       <ChatList chat={chat} me={me} them={avatar} onOpen={onOpen} />
       {draft === undefined ? (
         <>
-          {problem && <ProblemLine problem={problem} />}
+          {problem && <ProblemLine problem={problem} reports={engine.reports} />}
           <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
         </>
       ) : (
@@ -139,6 +152,7 @@ export function ContactScreen({
           onChange={setDraft}
           saving={renaming}
           problem={problem}
+          reports={engine.reports}
           onSave={() => void rename()}
           onCancel={() => {
             setProblem(undefined)
@@ -150,10 +164,14 @@ export function ContactScreen({
   )
 }
 
-function ProblemLine({ problem }: { problem: Problem }) {
+function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports }) {
   return typeof problem === "string" ? (
     <Announced tone="bad">{problem}</Announced>
   ) : (
-    <FailureMessage failure={problem} />
+    <FailureMessage failure={problem} reports={reports} />
   )
 }
+
+const styles = StyleSheet.create({
+  problem: { gap: space[4] },
+})

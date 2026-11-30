@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Repository name. Conventionally one per tier (e.g. obsidion-staging), with per-service tag prefixes (`fees-<sha>`, `ens-gateway-<sha>`)."
+  description = "Repository name. Conventionally one per tier (e.g. obsidion-staging), with per-service tag prefixes (`account-service-<sha>`, `zkmoney-api-<sha>`)."
   type        = string
 }
 

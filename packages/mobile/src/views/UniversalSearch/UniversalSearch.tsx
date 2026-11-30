@@ -232,7 +232,11 @@ export function UniversalSearch({
         />
       )}
       {registry === "lookup" && (
-        <LookupRow lookup={lookup} onOpen={(person) => leaveTo(() => onOpen(person))} />
+        <LookupRow
+          lookup={lookup}
+          reports={engine.reports}
+          onOpen={(person) => leaveTo(() => onOpen(person))}
+        />
       )}
       {registry === "noResults" && <ListRow size="large" title={copy.noResults} announce />}
       <ActivitySection

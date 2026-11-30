@@ -31,6 +31,7 @@ export const landingRate = (
 ): LandingRate =>
   query<[], LiveRate>("landingRate", {
     load: async () => {
+      // eslint-disable-next-line local/timer-in-view -- ZKM-2312
       const wait = deadline(LANDING_RATE_WAIT_MS, () => new TimeoutError(LANDING_RATE_WAIT_MS))
       const read = <T>(work: Promise<T>) => bestEffort("holding.rateUnread", wait.within(work))
       try {

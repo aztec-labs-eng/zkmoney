@@ -46,6 +46,8 @@ export interface WayIn {
   bootFailure?: EngineFailure
   /** Why the last sign-in ended without an account. */
   error?: WayInError
+  /** The key the phone kept opens the account: no passkey answered. */
+  kept?: true
 }
 
 function errorOf(failure: EngineFailure): WayInError {
@@ -94,6 +96,7 @@ export function wayIn(state: WalletState | undefined, signIn: SignIn, now: numbe
       passkey: "answered",
       account: entering.step,
       ...(entering.wrongTag !== undefined && { wrongTag: entering.wrongTag }),
+      ...(entering.kept && { kept: true }),
       balance: "idle",
       elapsedMs,
       slow: entering.step === "finding" && elapsedMs >= SLOW_FIND_MS,
