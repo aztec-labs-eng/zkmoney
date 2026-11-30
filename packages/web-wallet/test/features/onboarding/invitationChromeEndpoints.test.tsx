@@ -15,7 +15,7 @@ vi.mock("../../../src/config/env", () => ({
   }),
 }))
 vi.mock("../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../src/ui/shell/PxeBoot", () => ({
+vi.mock("../../../src/ui/shell/PxeBoot/PxeBoot", () => ({
   usePxeBoot: () => ({ bootStatus: h.bootStatus }),
 }))
 
