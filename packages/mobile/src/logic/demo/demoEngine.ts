@@ -2,6 +2,7 @@ import type {
   ActivityItem,
   BusyWork,
   EngineContact,
+  EngineL1Wallet,
   EngineFailure,
   EngineMethod,
   EngineReply,
@@ -145,6 +146,12 @@ export function createDemoEngineClient(
         contacts: { ...current.contacts, all, recent: recentTags(current.activity.items, all) },
       }
     })
+  const setL1Wallets = (change: (l1Wallets: readonly EngineL1Wallet[]) => EngineL1Wallet[]) =>
+    setAccount((current) => ({
+      ...current,
+      contacts: { ...current.contacts, l1Wallets: change(current.contacts.l1Wallets) },
+    }))
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const file = (tag: string, address: string) =>
     setContacts((all) =>
       all.some((c) => c.tag === tag)
@@ -279,12 +286,19 @@ export function createDemoEngineClient(
         ts,
         direction: "out",
         pending: false,
-        title: shortAddress(address),
+        title:
+          account().contacts.l1Wallets.find((w) => same(w.address, address))?.name ??
+          shortAddress(address),
         amount: figureOf(amount, "-"),
         kind: "withdrawal",
         state: "success",
         address,
       }))
+      // The last used first, as the page lists them.
+      setL1Wallets((l1Wallets) => [
+        l1Wallets.find((w) => same(w.address, address)) ?? { address },
+        ...l1Wallets.filter((w) => !same(w.address, address)),
+      ])
       return { txHash }
     },
     createRequestLink: async () => {
@@ -302,6 +316,28 @@ export function createDemoEngineClient(
     },
     async renameContact({ tag, name }) {
       setContacts((all) => all.map((c) => (c.tag === tag ? { ...c, name: name.trim() || tag } : c)))
+      return null
+    },
+    async renameL1Wallet({ address, name }) {
+      const label = name.trim()
+      const named = (at: string) => ({ address: at, ...(label && { name: label }) })
+      setL1Wallets((l1Wallets) =>
+        // As the page's, a wallet known only from its activity is saved by its first rename.
+        l1Wallets.some((w) => same(w.address, address))
+          ? l1Wallets.map((w) => (same(w.address, address) ? named(w.address) : w))
+          : [named(address), ...l1Wallets],
+      )
+      setAccount((current) => ({
+        ...current,
+        activity: {
+          ...current.activity,
+          items: current.activity.items.map((item) =>
+            item.kind === "withdrawal" && same(item.address, address)
+              ? { ...item, title: label || shortAddress(item.address) }
+              : item,
+          ),
+        },
+      }))
       return null
     },
     async removeContact({ tag }) {

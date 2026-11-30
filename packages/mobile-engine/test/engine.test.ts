@@ -88,7 +88,7 @@ const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
-const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
+const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
 const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({ list })
 
@@ -125,6 +125,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     addContact: () => Promise.resolve("added"),
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
+    renameL1Wallet: () => Promise.resolve(null),
   },
   deposits: {
     tokens: () => Promise.resolve([]),
@@ -194,7 +195,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 11, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 12, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

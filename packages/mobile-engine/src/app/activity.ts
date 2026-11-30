@@ -5,6 +5,7 @@ import {
   fulfillingReceive,
   isZeroAddress,
   l1TxUrl,
+  isUserLabel,
   l2ExplorerTxEffectsBase,
   normalizeTag,
   payerForPaidLink,
@@ -95,17 +96,20 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   return { ...(tag && { tag }), ...(address && { address }) }
 }
 
-/** The feed's items the page has sources for, as the app lists them. */
+/** The feed's items the page has sources for, as the app lists them, newest first. */
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
-  /** The rows that hold the receive that paid a request link, and the contacts that name its payer. */
+  /**
+   * The rows that hold the receive that paid a request link, and the contacts that name its payer
+   * and a withdrawal's wallet.
+   */
   paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
     rows: [],
     contacts: [],
   },
 ): ActivityItem[] {
-  return items.flatMap((item): ActivityItem[] => {
+  const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
     const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
     const noted = (note: string | undefined) => (note ? { note } : {})
@@ -161,6 +165,9 @@ export function activityItems(
             ...labeled(row.statusLabel),
             ...(hash && url && { tx: { hash, url } }),
             kind: "deposit",
+            // As the web's chat: a resolved address was never funded.
+            ...(record.walletAddress &&
+              record.phase !== "resolved" && { from: record.walletAddress }),
           },
         ]
       }
@@ -168,10 +175,19 @@ export function activityItems(
         // The page sends only plain withdrawals. The web's other burns list there.
         if (item.intent) return []
         const { record } = item
+        const to = record.recipient.toLowerCase()
+        const saved = paidBy.contacts.find(
+          (c) =>
+            c.addressKind === "ethereum-l1" &&
+            c.address.toLowerCase() === to &&
+            isUserLabel(c.name),
+        )
         return [
           {
             ...base,
-            title: record.recipientAlias ?? shortenAddressSm(record.recipient),
+            // When it was sent, then when its burn was mined, not when the release lands.
+            ts: record.minedAt ?? record.startTime,
+            title: saved?.name ?? record.recipientAlias ?? shortenAddressSm(record.recipient),
             amount: `-${usdFigure(record.amount)}`,
             ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
             ...onChain(record.l2TxHash),
@@ -225,4 +241,5 @@ export function activityItems(
         return []
     }
   })
+  return listed.sort((a, b) => b.ts - a.ts)
 }
