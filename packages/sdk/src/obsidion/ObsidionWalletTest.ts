@@ -360,7 +360,7 @@ export type ProvenTxSendReturn<T extends NoWait | WaitOpts | undefined> = T exte
 export class ProvenTx extends Tx {
   constructor(
     private node: AztecNode,
-    private pace: Pick<Pace, "wait">,
+    private pace: Pick<Pace, "wait" | "mark">,
     tx: Tx,
     public offchainEffects: OffchainEffect[],
     public stats?: ProvingStats,
