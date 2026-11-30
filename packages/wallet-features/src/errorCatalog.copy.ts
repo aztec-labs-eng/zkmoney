@@ -9,6 +9,10 @@ export default {
     "This page is running an outdated account for your wallet. Refresh the page to continue.",
   "account.noPasskeyCredential":
     "no passkey credential id for the current account — cannot install the r1 key on registration",
+  "account.passkeyUnset": "Finish setting up your account's passkey, then try again",
+  "account.passkeyLocked": "Unlock the installed account passkey to sign",
+  "account.assertionUnverified": "The passkey's assertion did not verify",
+  "account.firstPasskeyRequired": "Use your first passkey to approve this change",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "withdrawal.interrupted":
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
@@ -100,6 +104,10 @@ export default {
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
+  "recovery.passkeyNotInstalled": "This passkey is not installed on the recovery account",
+  "recovery.deployUnknown":
+    "This deposit's address has not been deployed yet, and its deployment details could not " +
+    "be reconstructed. The funds are safe at the deposit address.",
   "sweep.detailsPending":
     "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
   "sweep.addressMismatch":
@@ -193,6 +201,8 @@ export default {
     "This withdrawal's details weren't stored, so this wallet can't act on it.",
   "withdraw.escrowUnstored":
     "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
+  "escrow.recoveryAccountMismatch":
+    "This wallet's account is not the recovery account of this {owner}'s escrow",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount": "This amount does not cover the L1 fees. Try a larger amount.",

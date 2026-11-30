@@ -38,7 +38,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractAddress, type Address } from "viem"
 import {
-  UnverifiedOxideIdentityError,
   RAIL_REGISTRATION_BROADCAST,
   RAIL_REGISTERED,
   buildClaimSubscribeWitness,
@@ -301,7 +300,7 @@ describe("an account the name's record has moved past", () => {
 
     expect(failed).toBeInstanceOf(WalletError)
     expect(failed).toMatchObject({ code: "account.outdated" })
-    expect((failed as WalletError).cause).toBeInstanceOf(UnverifiedOxideIdentityError)
+    expect((failed as WalletError).cause).toMatchObject({ code: "identity.unverified" })
     expect(errorMessage(failed)).toBe(
       "This page is running an outdated account for your wallet. Refresh the page to continue.",
     )

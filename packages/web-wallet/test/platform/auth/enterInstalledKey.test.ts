@@ -422,7 +422,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       it("refuses an account-less key instead of sending it to a name claim", async () => {
         const { created, wallet } = await laptopSignIn("local", false)
         await expect(signIn(wallet, masterKeyOnly(created.secretKey))).rejects.toMatchObject({
-          name: "OxideIdentityUnavailableError",
+          code: "identity.unavailable",
         })
       })
 
