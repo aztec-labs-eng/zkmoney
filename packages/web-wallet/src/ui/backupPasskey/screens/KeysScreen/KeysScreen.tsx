@@ -1,9 +1,6 @@
 import { InfoBox, KeyStatusRow, PrimaryGradientButton, SheetCard } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
-import { fmt } from "../../../../lib/fmt"
-import { usdFromCents } from "../../../parts/format"
 import { KeysHead } from "../KeysHead/KeysHead"
-import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
@@ -24,7 +21,7 @@ const keyDetail = (key: BackupKey): string =>
 
 /** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
-  const { keys, count, add, busy, cost, eta } = screen
+  const { keys, count, add, busy } = screen
   const { telemetry } = useSession().page.platform
   // Without the redesign the modal lists these keys itself.
   if (!backupPasskeySettingsEnabled)
@@ -58,19 +55,11 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
             title={copy.add}
             isLoading={screen.starting === true || busy}
             onClick={() => {
-              reportAddTapped(telemetry, add)
+              reportAddTapped(telemetry)
               actions.start("intro")
             }}
             testId="backup-start"
           />
-          {cost && eta !== undefined && (
-            <p className={styles.addNote} data-testid="backup-add-note">
-              {fmt(copy.addNote, {
-                minutes: Math.ceil(eta / 60),
-                amount: usdFromCents(addCost(cost.funding).fee),
-              })}
-            </p>
-          )}
         </div>
       )}
     </div>

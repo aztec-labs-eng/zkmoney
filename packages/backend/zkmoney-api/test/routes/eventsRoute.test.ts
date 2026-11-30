@@ -1076,7 +1076,8 @@ describe("POST /events", () => {
             "unreadable",
           ],
         },
-        backup_add_tapped: {
+        backup_add_tapped: {},
+        backup_add_checked: {
           entry: ["ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"],
           block,
           blocks: ["1", "2", "3+"],
