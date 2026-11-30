@@ -104,7 +104,8 @@ export function publishNamesPlan(args: string[]): void {
 }
 
 // The contracts a plan may deploy once. After that a new address would orphan what lives in them: every name and
-// account in the accounts contracts, and every SIPA address in the forwarding table. A change to them needs a new ID.
+// account in the accounts contracts, and every SIPA factory that pins the forwarding table. A change to them needs a
+// new ID.
 const permanentContracts: Partial<
   Record<'accounts' | 'name-core' | 'forwarding-table', { ids: string[]; reason: string }>
 > = {
@@ -115,7 +116,7 @@ const permanentContracts: Partial<
   },
   'forwarding-table': {
     ids: ['contract:forwardingTable'],
-    reason: 'every SIPA address commits to the table, so a new table needs a new forwarding-table ID',
+    reason: 'every SIPA factory pins the table, so a new table needs a new forwarding-table ID',
   },
 };
 

@@ -31,18 +31,24 @@ import { foundry } from 'viem/chains';
 
 import { type World, startWorld } from '../../../../sdk/test/lightnode/world.js';
 import { getL1PrivateKey } from '../l1/l1.js';
-import { type AppRollupRoot, deployRollupPeriphery } from './rollup_setup.js';
+import { type AppRollupRoot, type RollupPeriphery, deployRollupPeriphery } from './rollup_setup.js';
 
 export class LightRollupSetup implements AppRollupRoot {
   readonly rollup: RollupContract;
+  readonly nameRegistry: EthAddress;
+  readonly depositSIPAFactory: EthAddress;
+  readonly registrationSIPAFactory: EthAddress;
+  readonly accountFactory: EthAddress;
+  readonly namePortal: EthAddress;
+  readonly forwardingTable: EthAddress;
+  readonly sipaFactories: RollupPeriphery['sipaFactories'];
+  readonly priceFeed: EthAddress;
 
   private constructor(
     readonly context: RollupRootContext,
     /** The passkey test accounts that the node's genesis funds. Every entry is also in `context.accounts`. */
     readonly fundedAccounts: PasskeyTestAccountData[],
-    readonly nameRegistry: EthAddress,
-    readonly sipaFactory: EthAddress,
-    readonly priceFeed: EthAddress,
+    periphery: RollupPeriphery,
     private readonly world: World,
     /** The first rollup's root stops the world, and with it the other rollup's node. */
     private readonly ownsWorld: boolean,
@@ -50,6 +56,14 @@ export class LightRollupSetup implements AppRollupRoot {
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
+    this.nameRegistry = periphery.nameRegistry;
+    this.depositSIPAFactory = periphery.depositSIPAFactory;
+    this.registrationSIPAFactory = periphery.registrationSIPAFactory;
+    this.accountFactory = periphery.accountFactory;
+    this.namePortal = periphery.namePortal;
+    this.forwardingTable = periphery.forwardingTable;
+    this.sipaFactories = periphery.sipaFactories;
+    this.priceFeed = periphery.priceFeed;
   }
 
   /** A light world, and the root of its first rollup with `accounts` funded passkey test accounts. */
@@ -90,17 +104,18 @@ export class LightRollupSetup implements AppRollupRoot {
       aztecNode.getNodeInfo(),
     ]);
     const l1Client = createExtendedL1Client([world.l1Url], getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX), foundry);
-    const { nameRegistry, sipaFactory, priceFeed } = await deployRollupPeriphery(l1Client);
+    const deployL1ContractsValues = { l1Client, l1ContractAddresses, rollupVersion };
+    const periphery = await deployRollupPeriphery(deployL1ContractsValues);
     const context: RollupRootContext = {
       wallet,
       accounts: funded.map(account => account.address),
       aztecNode,
       logger: getLogger(),
-      deployL1ContractsValues: { l1Client, l1ContractAddresses, rollupVersion },
+      deployL1ContractsValues,
       cheatCodes: { eth: new EthCheatCodes([world.l1Url], new DateProvider()) },
       config: { l1RpcUrls: [world.l1Url] },
     };
-    return new LightRollupSetup(context, funded, nameRegistry, sipaFactory, priceFeed, world, ownsWorld, pxeDirectory);
+    return new LightRollupSetup(context, funded, periphery, world, ownsWorld, pxeDirectory);
   }
 
   /** Waits until a block at the latest tip has inserted each message. The node takes them in when it is asked. */

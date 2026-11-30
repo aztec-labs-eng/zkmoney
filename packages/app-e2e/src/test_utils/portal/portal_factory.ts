@@ -8,9 +8,10 @@ import { PortalFactory as BridgePortalFactory } from '@oxide/end-to-end/dest/src
 import { ProverSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
 
 import { PlainWithdrawalSubsidyAbi, StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { deployDepositSubsidy } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployPlainWithdrawalExecutor } from '@obsidion/l1-contracts/deploy/deploy_plain_withdrawal_executor.js';
+import { type SIPAFactories } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import { deployStablecoinWithdrawalExecutor } from '@obsidion/l1-contracts/deploy/deploy_stablecoin_withdrawal_executor.js';
 import { deployStablecoinWithdrawalSubsidy } from '@obsidion/l1-contracts/deploy/deploy_stablecoin_withdrawal_subsidy.js';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
@@ -149,7 +150,7 @@ export class PortalFactory {
   async deployPortal({
     subsidyPricing,
     subsidyBudget = 0n,
-    sipaFactory,
+    sipaFactories,
     priceFeed,
     operationExecutor = EthAddress.ZERO,
     plainWithdrawalExecutorFee = { fee: 0n, beneficiary: EthAddress.ZERO },
@@ -166,11 +167,11 @@ export class PortalFactory {
     /** Underlying tokens minted to each withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
     /**
-     * SIPAFactory the portal's DepositSubsidy accepts sweeps from. Defaults to the rollup setup's factory.
-     * A suite that blesses its implementations on a second factory must name that factory here, or the
-     * subsidy pays out for no sweep.
+     * The SIPA factories that the portal's DepositSubsidy lists, so it sweeps their SIPAs. Defaults to the rollup
+     * setup's deposit and registration factories. A suite that deploys SIPAs through other factories must name them
+     * here, or list them later with `setSweepGasCeiling`.
      */
-    sipaFactory?: EthAddress;
+    sipaFactories?: Partial<SIPAFactories>;
     /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
     /**
@@ -195,7 +196,7 @@ export class PortalFactory {
       portal.address,
       operationExecutor,
       subsidyPriceFeed,
-      sipaFactory ?? this.rollupSetup.sipaFactory,
+      defaultSweepGasCeilings(sipaFactories ?? this.rollupSetup.sipaFactories),
     );
     const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
       await deployPlainWithdrawalExecutor(

@@ -108,7 +108,7 @@ export async function readWithdrawalRelease(
   withdrawalId: Hex,
   fromBlock: bigint,
   toBlock: bigint,
-): Promise<{ txHash: Hex; blockNumber: bigint } | undefined> {
+): Promise<{ txHash: Hex; blockNumber: bigint; logIndex: number } | undefined> {
   const logs = await client.getContractEvents({
     address: portal,
     abi: OxidePortalAbi,
@@ -120,7 +120,9 @@ export async function readWithdrawalRelease(
   })
   // A withdrawalId is spent once, so exactly one release logs it.
   const [log] = logs
-  return log && { txHash: log.transactionHash, blockNumber: log.blockNumber }
+  return (
+    log && { txHash: log.transactionHash, blockNumber: log.blockNumber, logIndex: log.logIndex }
+  )
 }
 
 export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationReader {
@@ -201,10 +203,12 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {
     try {
       const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
-      return parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs, args: { to: recipient } }).reduce(
-        (sum, log) => sum + log.args.value,
-        0n,
-      )
+      return parseEventLogs({
+        abi: erc20Abi,
+        eventName: "Transfer",
+        logs,
+        args: { to: recipient },
+      }).reduce((sum, log) => sum + log.args.value, 0n)
     } catch {
       return undefined
     }

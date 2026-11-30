@@ -38,8 +38,9 @@ import { l1Transport, type WebWalletConfig } from "../../../config/env"
 import { useAnalytics, type Analytics } from "../../../lib/analytics"
 import { usdBalance } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
-import { BootSplash, usePxeBoot, verifiedIdentity } from "../../shell/PxeBoot"
+import { BootSplash, usePxeBoot } from "../../shell/PxeBoot/PxeBoot"
 import { enteredIdentity } from "../../../session/account"
+import { identityReads, verifiedIdentity } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
@@ -83,11 +84,13 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
  */
 async function rollupAddressOf(
   analytics: Analytics,
-  config: WebWalletConfig,
+  { config, chain }: { config: WebWalletConfig; chain: { l1Client(): PublicClient } },
   node: AztecNode,
   identity?: ChainIdentity,
 ): Promise<string> {
-  return (identity ?? (await verifiedIdentity(analytics, config, node))).rollupAddress
+  if (identity) return identity.rollupAddress
+  const reads = identityReads(config, chain.l1Client(), node)
+  return (await verifiedIdentity(analytics, config, reads)).rollupAddress
 }
 
 /** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
@@ -240,14 +243,14 @@ function SignedInRequest({
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
   const { page } = useSession()
-  const { config, analytics } = page
+  const { analytics } = page
   const flow = useScreenFlow({ navigate, link: `${pathname}${hash}` }, (latest) =>
     openSignedInRequestFlow(
       {
         page,
         packet,
         standing,
-        rollupAddress: () => rollupAddressOf(analytics, config, node, chainIdentity),
+        rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
       },
       latest,
     ),
@@ -341,7 +344,7 @@ function AccountlessRequest({
       page,
       packet,
       standing,
-      rollupAddress: () => rollupAddressOf(analytics, config, node, chainIdentity),
+      rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
       publicClient: () =>
         createPublicClient({
           chain: config.l1Chain,

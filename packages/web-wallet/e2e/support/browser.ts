@@ -274,11 +274,14 @@ export async function releaseWalletStores(page: Page): Promise<string> {
   const origin = new URL(page.url()).origin
   await page.goto("about:blank")
   await page.goto(`${origin}/favicon.png`)
-  await page.waitForFunction(
-    async () => (await navigator.locks.query()).held?.length === 0,
-    undefined,
-    { timeout: 30_000, polling: 250 },
-  )
+  // Polled from the test: `waitForFunction` ends on a truthy return, and an async predicate's
+  // promise is one before the query has answered.
+  await expect
+    .poll(() => page.evaluate(async () => (await navigator.locks.query()).held?.length), {
+      timeout: 30_000,
+      intervals: [100, 250],
+    })
+    .toBe(0)
   return origin
 }
 

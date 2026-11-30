@@ -38,7 +38,6 @@ import {
   buildSipaSweepCall,
   classifyPortalCapError,
   epochDay,
-  OxideSipaIntent,
   readDepositFee,
   readPortalCapacity,
   type PortalCapacitySnapshot,
@@ -114,15 +113,14 @@ function portalFixture(sandbox: OxideTokenSandbox) {
       day: epochDay(await getChainTimestamp(sandbox.node)),
       nonce,
       publicClient,
-      sipaFactory: l1Deployment.sipaFactory,
-      forwardingTable: l1Deployment.forwardingTable,
+      generation: l1Deployment.generation,
       rollupVersion: sandbox.rollupVersion,
     })
 
   const sweepCall = async (sipa: SelfResolvedSipa): Promise<SipaSweepCall> =>
     buildSipaSweepCall({
       deployed: Boolean(await publicClient.getCode({ address: sipa.sipaAddress })),
-      sipaFactory: l1Deployment.sipaFactory,
+      sipaFactory: l1Deployment.depositSIPAFactory,
       sipa: sipa.sipaAddress,
       deployArgs: sipa.sipaArgs,
       sweepArgs: {
@@ -219,7 +217,7 @@ function portalFixture(sandbox: OxideTokenSandbox) {
       readDepositFee(publicClient, {
         forwardingTable: l1Deployment.forwardingTable,
         token,
-        intent: OxideSipaIntent.Deposit,
+        rowKey: l1Deployment.depositSIPAFactory,
       }),
   }
 }

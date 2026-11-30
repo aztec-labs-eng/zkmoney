@@ -8,6 +8,7 @@ import {
   forwardBrowserProblems,
   profileRollupVersion,
   readWalletKey,
+  releaseWalletStores,
   signInPrompt,
   waitForWalletHook,
   walletEntries,
@@ -64,11 +65,12 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   ).toEqual(await readWalletKey(page, "webwallet.credentialId"))
 
   // /enter itself, plain and with the handle a post-switch reload carries: the arrival probe enters
-  // from the cache — no sign-in screen, no prompt, no assertion signed. Leave the wallet origin
-  // first so the old document releases its OPFS handles before the fresh arrival starts a PXE.
+  // from the cache — no sign-in screen, no prompt, no assertion signed. Each arrival starts once
+  // the document before it has let go of the tab and its stores: one that starts sooner finds the
+  // wallet open in another tab.
   const before = await assertionCount(authenticator)
   for (const path of ["/enter", `/enter?handle=${handle}&strict=1`]) {
-    await page.goto("about:blank")
+    await releaseWalletStores(page)
     await page.goto(path)
     await expect(home(page)).toBeVisible({ timeout: 180_000 })
     await expect(page.getByTestId("sign-in-start")).toHaveCount(0)
@@ -206,8 +208,8 @@ test("an upgraded browser starts fresh and the passkey finds the account", async
     ),
   ).toEqual(prefs)
 
-  // Leave the wallet origin first so the old document releases its OPFS handles.
-  await page.goto("about:blank")
+  // The arrival starts once this document has let go of the tab and its stores.
+  await releaseWalletStores(page)
   await page.goto("/enter")
   await continueSignIn(page, 120_000)
   await expect(home(page)).toBeVisible({ timeout: 180_000 })
