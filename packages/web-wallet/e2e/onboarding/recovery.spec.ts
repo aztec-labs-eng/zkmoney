@@ -14,6 +14,7 @@ import {
   expectRegistrationSheet,
   FIRST_LOAD_MS,
   hasSettledIdentity,
+  openActivationDeposit,
   passReadyCard,
   pendingRegistrationRecord as pendingRecord,
 } from "../support/onboarding"
@@ -89,8 +90,8 @@ test("registration checkpoints: a fault at every phase boundary still converges"
     if (await claimRetry.isVisible()) await claimRetry.click()
     await expect(deposit).toBeVisible({ timeout: 30_000 })
   }).toPass({ timeout: 180_000 })
-  // Home's activation card keeps the claimed tag and opens the deposit screen, which broadcasts.
-  await deposit.click()
+  // Home's deposit screen keeps the claimed tag and broadcasts.
+  await openActivationDeposit(page)
   await expect
     .poll(async () => (await pendingRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
