@@ -117,6 +117,7 @@ export async function registrationAddressDeps(
       publicClient,
       env,
       tuple,
+      mints: true,
     }),
     seedSipaDeposit: makeRegistrationDepositSeeder(deposits, {
       feeToken: env.feeToken,

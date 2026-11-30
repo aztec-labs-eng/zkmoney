@@ -257,7 +257,7 @@ export function RegistrationDepositDetailModal({
         <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
       )}
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
-        {copy.sweepNote}
+        {record.retiredAt === undefined ? copy.sweepNote : copy.retired}
       </p>
       {(depositAdmitted || refunded) && record.phase === "awaiting_deposit" && (
         <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
