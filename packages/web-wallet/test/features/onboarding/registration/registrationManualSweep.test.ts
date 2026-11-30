@@ -4,6 +4,7 @@ import {
   canManualRegistrationSweep,
   type PendingRegistrationRecord,
   registrationRecordForSipa,
+  registrationSweepManualOnly,
 } from "@obsidion/front-core"
 import { assertScreened } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { openTestSession } from "../../../support/session"
@@ -22,6 +23,28 @@ describe("canManualRegistrationSweep", () => {
     expect(canManualRegistrationSweep({ ...base, sweptAt: 1 })).toBe(false)
     expect(canManualRegistrationSweep({ ...base, phase: "confirmed" })).toBe(false)
     expect(canManualRegistrationSweep({ ...base, phase: "failed_taken" })).toBe(false)
+  })
+})
+
+describe("registrationSweepManualOnly", () => {
+  const base = { phase: "funded", sweptAt: undefined, sweepTxHash: undefined } as const
+  const spent = { sipaAddress: "0x1", refunded: false, broadcastSpent: true }
+
+  it("holds when the replaced address spent the broadcast and a manual sweep is still open", () => {
+    expect(registrationSweepManualOnly({ ...base, replaced: spent })).toBe(true)
+    expect(
+      registrationSweepManualOnly({ ...base, phase: "awaiting_deposit", replaced: spent }),
+    ).toBe(true)
+  })
+
+  it("leaves a broadcastable record, and one already swept, to the relayer's wording", () => {
+    expect(registrationSweepManualOnly({ ...base })).toBe(false)
+    expect(
+      registrationSweepManualOnly({ ...base, replaced: { ...spent, broadcastSpent: false } }),
+    ).toBe(false)
+    expect(registrationSweepManualOnly({ ...base, replaced: spent, sweepTxHash: "0x2" })).toBe(
+      false,
+    )
   })
 })
 

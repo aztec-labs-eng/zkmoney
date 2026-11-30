@@ -32,6 +32,14 @@ export default {
     title: "New address needed for @{tag}",
     body: "Your deposit address can no longer register @{tag}. Recover any deposit and get a new one.",
   },
+  // Proposed copy, pending review: a registration address no relayer sweeps, because the address
+  // it replaced used the account's one broadcast.
+  manualSweep: {
+    note: "Once it arrives, choose Sweep manually to finish. Your Ethereum wallet pays the network fee in ETH.",
+    label: "Finish registering @{tag}",
+    title: "Finish registering @{tag}",
+    body: "Your deposit arrived. Choose Sweep manually to finish. Your Ethereum wallet pays the network fee in ETH.",
+  },
   recovery: {
     label: "Check registration for @{tag}",
     title: "Registration needs recovery",

@@ -219,6 +219,19 @@ export function canManualRegistrationSweep(
   )
 }
 
+/**
+ * Whether only the user's manual sweep can finish the record: its predecessor spent the account's
+ * one-shot broadcast, so no relayer ever learns this address.
+ */
+export function registrationSweepManualOnly(
+  record: Pick<
+    PendingRegistrationRecord,
+    "phase" | "sweptAt" | "sweepTxHash" | "retiredAt" | "replaced"
+  >,
+): boolean {
+  return record.replaced?.broadcastSpent === true && canManualRegistrationSweep(record)
+}
+
 export function registrationFor(
   registrations: Registrations,
   sipaAddress: string,

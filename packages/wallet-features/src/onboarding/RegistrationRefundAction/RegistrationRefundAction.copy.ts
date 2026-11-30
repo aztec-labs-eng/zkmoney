@@ -15,6 +15,8 @@ export default {
     recover:
       "The deposit goes back to your Ethereum wallet. Do not send more to this address. Recovery needs ETH for the network fee.",
     restart: "Get a new address, then send your deposit there.",
+    restartManual:
+      "Get a new address, then send your deposit there. To finish, choose Sweep manually. Your Ethereum wallet pays the network fee in ETH.",
     register: "Get new address",
   },
 } as const

@@ -3,6 +3,7 @@ import {
   type PendingRegistrationRecord,
   type SipaDeposit,
   WalletError,
+  registrationAddressPublished,
   serviceStatus,
   type OnboardingKeys,
 } from "@obsidion/front-core"
@@ -107,7 +108,9 @@ export function RegistrationRefundAction({
       <p>
         {retired
           ? restart
-            ? copy.retired.restart
+            ? registrationAddressPublished(record)
+              ? copy.retired.restartManual
+              : copy.retired.restart
             : copy.retired.recover
           : unfunded
           ? fmt(copy.unfunded, { price: earnedAsk })

@@ -11,6 +11,7 @@ import {
   quoteExpired,
   registrationRecordForSipa,
   registrationRecoveryNeeded,
+  registrationSweepManualOnly,
   reservedUntil,
   selectSipaDeposit,
   shownSipaPhase,
@@ -347,8 +348,43 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   }
   // Funds are in: the hero holds and spins until the name is registered. A deposit still waiting
   // for its sweep after the background driver gave up says so and stays the way back in.
+  // No relayer learns an address whose predecessor spent the broadcast: only Sweep manually,
+  // which the deposit's detail offers, registers it.
+  const manualOnly = registrationSweepManualOnly(record)
   if (fundsIn(stage) || stage === "funding") {
     const stuck = escalated && (stage === "received" || stage === "sweeping")
+    const detail = detailOpen && (
+      <LiveDepositDetail
+        sipaAddress={record.sipaAddress}
+        tag={record.tag}
+        onClose={() => setDetailOpen(false)}
+      />
+    )
+    if (manualOnly && selectSipaDeposit(deposits, record.sipaAddress)) {
+      return (
+        <>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-banner ww-banner--activate"
+            data-testid="manual-sweep-notice"
+            aria-label={fmt(copy.manualSweep.label, { tag: record.tag })}
+            onClick={() => setDetailOpen(true)}
+          >
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">
+                {fmt(copy.manualSweep.title, { tag: record.tag })}
+              </span>
+              <span className="ww-banner__body">{copy.manualSweep.body}</span>
+            </span>
+            <img src={paylinkCoins} alt="" />
+            <span className="ww-banner__chevron">
+              <Icon name="chevron-right" size={8.5} color="#fff" />
+            </span>
+          </button>
+          {detail}
+        </>
+      )
+    }
     return (
       <>
         <button
@@ -380,13 +416,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
             <Spinner size={12} color="#fff" />
           </span>
         </button>
-        {detailOpen && (
-          <LiveDepositDetail
-            sipaAddress={record.sipaAddress}
-            tag={record.tag}
-            onClose={() => setDetailOpen(false)}
-          />
-        )}
+        {detail}
       </>
     )
   }
@@ -454,7 +484,11 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       ? undefined
       : fmt(copy.deposit.held, { date: formatDateLabel(held), time: formatTimeLabel(held) })
   if (!quoteStale && !paused && !stalled)
-    return ask([heldLine, feeWaived && copy.deposit.free].filter(Boolean).join(" "))
+    return ask(
+      [heldLine, feeWaived && copy.deposit.free, manualOnly && copy.manualSweep.note]
+        .filter(Boolean)
+        .join(" "),
+    )
 
   return (
     <button
