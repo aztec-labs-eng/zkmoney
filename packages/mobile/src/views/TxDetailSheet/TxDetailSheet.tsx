@@ -32,15 +32,17 @@ export function TxDetailSheet({
 }: {
   item: ActivityItem
   onClose(): void
-  /** The counterparty's contact page, which their avatar opens; absent when there is none to open. */
-  contact?: { tag: string; open(): void }
+  /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
+  contact?: { name: string; open(): void }
 }) {
   const now = Date.now()
   const head = sheetHead(item)
   const status = sheetStatus(item)
   const amount = figure(item)
   const { tx } = item
-  const date = item.pending ? copy.noValue : rowTime(item.ts, now)
+  // A bridge is dated from its L1 transfer or its burn, while it waits on the other side.
+  const dated = !item.pending || item.kind === "withdrawal" || item.kind === "deposit"
+  const date = dated ? rowTime(item.ts, now) : copy.noValue
   const hash: DetailItem = tx
     ? {
         label: copy.row.txHash,
@@ -90,8 +92,9 @@ export function TxDetailSheet({
         subtitle={head.subtitle}
         mark={<Mark item={item} />}
         markAction={
-          contact && "name" in rowView(item).avatar
-            ? { label: fill(copy.openContact, { tag: contact.tag }), onPress: contact.open }
+          // A pending transfer's mark is a clock, not the person.
+          contact && (item.kind !== "transfer" || "name" in rowView(item).avatar)
+            ? { label: fill(copy.openContact, { name: contact.name }), onPress: contact.open }
             : undefined
         }
         onClose={onClose}

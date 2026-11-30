@@ -1,23 +1,15 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { Fragment, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
-import {
-  Announced,
-  Button,
-  ChatBubble,
-  ChatHeader,
-  EmptyState,
-  Field,
-  NoticeRow,
-  space,
-  Text,
-} from "@obsidion/mobile-ds"
+import { Announced, Button, ChatHeader, NoticeRow, space } from "@obsidion/mobile-ds"
 import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import { ChatList } from "../ChatList/ChatList"
 import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { RenameForm } from "../RenameForm/RenameForm"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
 
@@ -145,76 +137,28 @@ export function ContactScreen({
           )}
         </View>
       )}
-      {chat.length === 0 ? (
-        <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
-      ) : (
-        <View style={styles.chat}>
-          {chat.map((line, i) => (
-            <Fragment key={line.item.id}>
-              {chat[i - 1]?.day !== line.day && (
-                <Text variant="captionMed" tone="secondary" align="center">
-                  {line.day}
-                </Text>
-              )}
-              <ChatBubble
-                side={line.side}
-                state={line.state}
-                label={line.label}
-                amount={line.amount}
-                memo={line.memo}
-                time={line.time}
-                avatar={line.side === "right" ? me : avatar}
-                accessibilityLabel={contactsCopy.chat.open}
-                onPress={() => onOpen(line.item)}
-              />
-            </Fragment>
-          ))}
-        </View>
-      )}
+      <ChatList chat={chat} me={me} them={avatar} onOpen={onOpen} />
       {draft === undefined ? (
         <>
           {problem && <ProblemLine problem={problem} reports={engine.reports} />}
           <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
         </>
       ) : (
-        <View style={styles.form}>
-          <Text variant="bodyBold">{copy.rename}</Text>
-          <Field
-            label={copy.renameForm.name}
-            placeholder={copy.renameForm.placeholder}
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={() => void rename()}
-            autoFocus
-            error={typeof problem === "string" ? problem : undefined}
-          />
-          <Text variant="caption" tone="secondary">
-            {fill(copy.renameForm.blankTag, { tag })}
-          </Text>
-          {problem && typeof problem !== "string" && (
-            <FailureMessage failure={problem} reports={engine.reports} />
-          )}
-          <View style={styles.buttons}>
-            <View style={styles.button}>
-              <Button
-                buttonStyle="secondary"
-                title={copy.renameForm.cancel}
-                isDisabled={renaming}
-                onPress={() => {
-                  setProblem(undefined)
-                  setDraft(undefined)
-                }}
-              />
-            </View>
-            <View style={styles.button}>
-              <Button
-                title={renaming ? copy.renameForm.saving : copy.renameForm.save}
-                isDisabled={renaming}
-                onPress={() => void rename()}
-              />
-            </View>
-          </View>
-        </View>
+        <RenameForm
+          title={copy.rename}
+          placeholder={copy.renameForm.placeholder}
+          hint={fill(copy.renameForm.blankTag, { tag })}
+          value={draft}
+          onChange={setDraft}
+          saving={renaming}
+          problem={problem}
+          reports={engine.reports}
+          onSave={() => void rename()}
+          onCancel={() => {
+            setProblem(undefined)
+            setDraft(undefined)
+          }}
+        />
       )}
     </>
   )
@@ -229,9 +173,5 @@ function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports 
 }
 
 const styles = StyleSheet.create({
-  chat: { flexGrow: 1, gap: space[24] },
-  form: { gap: space[12] },
   problem: { gap: space[4] },
-  buttons: { flexDirection: "row", gap: space[12] },
-  button: { flex: 1 },
 })

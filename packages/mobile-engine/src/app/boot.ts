@@ -7,7 +7,14 @@ import {
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { openPage, readNodeIdentity, walletBaseUrl } from "@obsidion/front-core/headless"
+import {
+  openPage,
+  passThroughScreener,
+  PredicateScreeningService,
+  readNodeIdentity,
+  walletBaseUrl,
+  type AddressScreener,
+} from "@obsidion/front-core/headless"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import {
   createClassArtifactResolver,
@@ -18,7 +25,7 @@ import {
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
-import { mobilePlatform } from "../platform/mobilePlatform"
+import { mobilePlatform, refuse } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
@@ -158,6 +165,7 @@ export async function bootWallet(
       },
       profile.profile.shared.rollupVersion,
       node,
+      screenerFor(config.predicate, network),
     )
     const accounts = openAccounts(
       {
@@ -193,4 +201,15 @@ export async function bootWallet(
     await bestEffort("unknown", saved.close())
     throw e
   }
+}
+
+/**
+ * As the web wallet's: a build with no screening passes every address, except on mainnet, where
+ * the relayer would refuse to pay a blocked recipient a burn already taken.
+ */
+function screenerFor(predicate: EngineConfig["predicate"], network: Network): AddressScreener {
+  if (predicate) return new PredicateScreeningService(predicate)
+  return network === Network.MAINNET
+    ? { screen: refuse("withdrawal screening") }
+    : passThroughScreener
 }

@@ -2,6 +2,7 @@ import type {
   ActivityItem,
   BusyWork,
   EngineContact,
+  EngineL1Wallet,
   EngineFailure,
   EngineMethod,
   EngineReply,
@@ -17,6 +18,7 @@ import type {
 } from "../engineClient/engineClient.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { createReports } from "../report/report.ts"
+import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -144,6 +146,12 @@ export function createDemoEngineClient(
         contacts: { ...current.contacts, all, recent: recentTags(current.activity.items, all) },
       }
     })
+  const setL1Wallets = (change: (l1Wallets: readonly EngineL1Wallet[]) => EngineL1Wallet[]) =>
+    setAccount((current) => ({
+      ...current,
+      contacts: { ...current.contacts, l1Wallets: change(current.contacts.l1Wallets) },
+    }))
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const file = (tag: string, address: string) =>
     setContacts((all) =>
       all.some((c) => c.tag === tag)
@@ -169,7 +177,8 @@ export function createDemoEngineClient(
   const pay = async (
     kind: BusyWork,
     { amount, note }: { amount: string; note?: string },
-    tag: string | undefined,
+    /** Whom it pays: a tag, a withdrawal's address, or nobody for a paylink. */
+    to: { tag?: string; address?: string },
     listed: (at: number, id: number) => ActivityItem,
     /** A paylink's link, which the payment carries from its start, as the page's does. */
     link?: (id: number) => string,
@@ -181,14 +190,14 @@ export function createDemoEngineClient(
       refuse("tx.failed", "the demo account holds less than that")
     paying = true
     const id = ++made
-    const about = { kind, amount, ...(tag && { tag }), ...(link && { url: link(id) }) }
+    const about = { kind, amount, ...to, ...(link && { url: link(id) }) }
     for (const [running, ms] of STEPS) {
       step({ ...about, step: running, since: clock.now() })
       await clock.wait(ms)
     }
-    if (tag === FAILING_TAG) {
+    if (to.tag === FAILING_TAG) {
       paying = false
-      const failure = { code: "tx.failed", detail: `the demo fails every payment to @${tag}` }
+      const failure = { code: "tx.failed", detail: `the demo fails every payment to @${to.tag}` }
       step({ ...about, step: "failed", since: clock.now(), during: "sending", failure })
       throw new Refusal(failure)
     }
@@ -232,7 +241,7 @@ export function createDemoEngineClient(
     async send(payment) {
       const payee = PEOPLE.find((p) => p.tag === demoTag(payment.tag))
       if (!payee) refuse("contact.unregistered", `nobody in the demo is @${payment.tag}`)
-      const { txHash } = await pay("send", payment, payee.tag, (ts, id) => ({
+      const { txHash } = await pay("send", payment, { tag: payee.tag }, (ts, id) => ({
         id: `demo-sent-${id}`,
         ts,
         direction: "out",
@@ -250,7 +259,7 @@ export function createDemoEngineClient(
       const { txHash, id } = await pay(
         "createPaylink",
         payment,
-        undefined,
+        {},
         (ts, id) => ({
           id: `demo-link-${id}`,
           ts,
@@ -269,6 +278,29 @@ export function createDemoEngineClient(
       )
       return { txHash, url: demoLink("paylink", id) }
     },
+    // The demo has sent nowhere before, so every address is a first.
+    quoteWithdrawal: async () => ({ valid: true, fee: "50000000000000000", firstTime: true }),
+    async withdraw({ amount, address }) {
+      const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
+        id: `demo-withdrawal-${id}`,
+        ts,
+        direction: "out",
+        pending: false,
+        title:
+          account().contacts.l1Wallets.find((w) => same(w.address, address))?.name ??
+          shortAddress(address),
+        amount: figureOf(amount, "-"),
+        kind: "withdrawal",
+        state: "success",
+        address,
+      }))
+      // The last used first, as the page lists them.
+      setL1Wallets((l1Wallets) => [
+        l1Wallets.find((w) => same(w.address, address)) ?? { address },
+        ...l1Wallets.filter((w) => !same(w.address, address)),
+      ])
+      return { txHash }
+    },
     createRequestLink: async () => {
       const id = ++made
       return { url: demoLink("request", id), id: `demo-request-${id}` }
@@ -284,6 +316,28 @@ export function createDemoEngineClient(
     },
     async renameContact({ tag, name }) {
       setContacts((all) => all.map((c) => (c.tag === tag ? { ...c, name: name.trim() || tag } : c)))
+      return null
+    },
+    async renameL1Wallet({ address, name }) {
+      const label = name.trim()
+      const named = (at: string) => ({ address: at, ...(label && { name: label }) })
+      setL1Wallets((l1Wallets) =>
+        // As the page's, a wallet known only from its activity is saved by its first rename.
+        l1Wallets.some((w) => same(w.address, address))
+          ? l1Wallets.map((w) => (same(w.address, address) ? named(w.address) : w))
+          : [named(address), ...l1Wallets],
+      )
+      setAccount((current) => ({
+        ...current,
+        activity: {
+          ...current.activity,
+          items: current.activity.items.map((item) =>
+            item.kind === "withdrawal" && same(item.address, address)
+              ? { ...item, title: label || shortAddress(item.address) }
+              : item,
+          ),
+        },
+      }))
       return null
     },
     async removeContact({ tag }) {

@@ -5,7 +5,14 @@ import type { BusyWork, EngineFailure, PaymentRun } from "../protocol"
 
 /** What the page learns about a payment, in the order it runs. */
 export type PaymentEvent =
-  | { kind: "begin"; work: BusyWork; flow: string; amount: string; tag?: string }
+  | {
+      kind: "begin"
+      work: BusyWork
+      flow: string
+      amount: string
+      tag?: string
+      address?: string
+    }
   /** The page posted the transaction's hash for the passkey to sign. */
   | { kind: "asked" }
   /** The passkey's signature checked out. */
@@ -45,12 +52,13 @@ export function paymentTransition(
 ): PaymentRun | undefined {
   if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
-    const { work, flow, amount, tag } = event
+    const { work, flow, amount, tag, address } = event
     return {
       kind: work,
       flow,
       amount,
       ...(tag && { tag }),
+      ...(address && { address }),
       startedAt: at,
       step: "preparing",
       since: at,
