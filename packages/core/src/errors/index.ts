@@ -41,8 +41,9 @@ export type ErrorCode =
   /** This device has no passkey session to unlock or sign with; the screen re-enters through `/enter`. */
   | "account.noPasskeySession"
   /**
-   * The session changed while a passkey prompt was open (a commit or sign-out here, a logout or
-   * account switch in another tab): the result is dropped, and whoever changed it owns the tab.
+   * The session changed while a passkey prompt was open or a flow ran on it (a commit or sign-out
+   * here, a logout or account switch in another tab): the result is dropped, and whoever changed
+   * it owns the tab.
    */
   | "account.sessionChanged"
   /** account-service refused a request: `data` has `status`, `error`, `reason`, `retryAfterSec`. */
