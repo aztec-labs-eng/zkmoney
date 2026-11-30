@@ -13,7 +13,6 @@ import {
   type SipaBroadcast,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   createSipaAddresses,
   sipaPoolDeployment,
@@ -139,9 +138,9 @@ describe("depositAddress", () => {
       shown("0x00000000000000000000000000000000000000d2"),
     ])
 
-    await expect(addresses.depositAddress("alice", { publishingLimit: 2 })).rejects.toBeInstanceOf(
-      AddressesPublishingError,
-    )
+    await expect(addresses.depositAddress("alice", { publishingLimit: 2 })).rejects.toMatchObject({
+      code: "deposit.addressesPublishing",
+    })
     expect(getBlock).not.toHaveBeenCalled()
   })
 

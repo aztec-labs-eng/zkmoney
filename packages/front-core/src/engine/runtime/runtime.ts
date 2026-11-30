@@ -204,7 +204,8 @@ const paced = ({ spec }: Slot) => spec.every !== "once" && typeof spec.whenHidde
 
 /**
  * A wait inside a run: settles with `work`, or rejects once `ms` passes or `signal` aborts, so an
- * aborted run lets go of everything at once. `work` itself runs on.
+ * aborted run lets go of everything at once. An `ms` of 0 or less has already passed, so it rejects
+ * at once, even when `work` has settled. `work` itself runs on.
  */
 export function within<T>(
   work: Promise<T>,
@@ -218,19 +219,17 @@ export function within<T>(
       settle()
     }
     const aborted = () => end(() => reject(new WalletError("aborted", `${label} aborted`)))
-    const timer =
-      ms === undefined
-        ? undefined
-        : setTimeout(
-            () => end(() => reject(new WalletError("timeout", `${label} timed out after ${ms}ms`))),
-            ms,
-          )
+    const timedOut = () =>
+      end(() => reject(new WalletError("timeout", `${label} timed out after ${ms}ms`)))
+    const spent = ms !== undefined && ms <= 0
+    const timer = ms === undefined || spent ? undefined : setTimeout(timedOut, ms)
     // Observed even when abandoned, so its late rejection is never unhandled.
     work.then(
       (value) => end(() => resolve(value)),
       (err: unknown) => end(() => reject(err)),
     )
     if (signal?.aborted) return aborted()
+    if (spent) return timedOut()
     signal?.addEventListener("abort", aborted)
   })
 }

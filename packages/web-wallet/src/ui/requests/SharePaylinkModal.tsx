@@ -58,7 +58,12 @@ export function SharePaylinkModal({
   )
   const short = useShortRequestLink(session, unpublished)
   const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(url, paylinkCopy.shareTitle, requestShareText(request.amount))
+  const sharing = useLinkSharing(
+    session.page,
+    url,
+    paylinkCopy.shareTitle,
+    requestShareText(request.amount),
+  )
   const { copied } = sharing
   const copy = () => {
     short.publish()

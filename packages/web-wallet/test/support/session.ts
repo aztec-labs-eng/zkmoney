@@ -10,6 +10,7 @@ import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PrimedReads } from "@obsidion/front-core"
 import { fakeCapacityOn, type CapacityFake } from "./fakeCapacity"
+import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
@@ -156,5 +157,11 @@ export function openTestSession(values: SessionValues = {}): Session {
   const keys = accountKeys(session.page.query, session, values.keyReads)
   Object.defineProperty(session, "accountKeys", { configurable: true, value: keys })
   readKeysOnDone(keys, rotationView(session), session.identity)
+  // The sheet's price reads the quotes given here, as the session's own reads its own.
+  if (values.moveQuote || values.vaultSwapQuote)
+    Object.defineProperty(session, "movePrice", {
+      configurable: true,
+      value: movePrices(session.page.query, session),
+    })
   return session
 }
