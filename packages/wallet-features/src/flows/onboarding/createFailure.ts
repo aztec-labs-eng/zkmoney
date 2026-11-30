@@ -1,5 +1,6 @@
 import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
 import type { ExtensionAdvice, RouteRefusal, WalletPlatform } from "@obsidion/front-core/headless"
+import { phoneInReach } from "../identity/ceremonyGate"
 import { onboardingErrors } from "./onboardingErrorCopy"
 
 /**
@@ -61,10 +62,6 @@ export const retryChoiceFor = <P extends CreateTypes>(
   refusal: CreateRefusal<P>,
 ): P["choice"] | "1password" | undefined =>
   refusal.extensionAdvice === "use" && refusal.choice === "computer" ? "1password" : refusal.choice
-
-/** A phone can take over a creation that this computer's route refused. */
-export const phoneInReach = (refusal: RouteRefusal): boolean =>
-  refusal.route === "this-device" && refusal.reach !== "no-hybrid"
 
 /**
  * Where the picker opens again after a refusal: 1Password where its extension can answer, else the

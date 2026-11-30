@@ -18,7 +18,7 @@ import {
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { phoneInReach } from "@obsidion/wallet-features/flows/onboarding/createFailure"
+import { phoneInReach } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { useStore } from "@obsidion/front-core/react"
 import {
   STORED_ADDRESS_MISMATCH,
