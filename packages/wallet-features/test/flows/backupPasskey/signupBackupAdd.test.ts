@@ -9,7 +9,7 @@ import {
   type StoredRecoveryMetadata,
   type Write,
 } from "@obsidion/front-core/headless"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import { BackupCredentialIdLengthError, type ObsidionAccount } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { RerootSession } from "../../../src/flows/backupPasskey/backupFlowDeps"
 import { addSignupBackup } from "../../../src/flows/backupPasskey/signupBackupAdd"
@@ -116,6 +116,7 @@ function harness(opts: { credentialIdBytes?: number; signOutDuringWrite?: boolea
           prfOutput: new Uint8Array(32).fill(1),
           securityKey: false,
         } satisfies BackupKeyCreation),
+      credentialIdBytes: (id) => new Uint8Array(Buffer.from(id, "base64url")),
     })
   return { add, database, commits, committed, handed, twoKey, backupCredential }
 }
@@ -146,6 +147,13 @@ describe("a sign-up's backup passkey", () => {
   it("saves nothing and commits no signer once a sign-out lands during the write", async () => {
     const h = harness({ signOutDuringWrite: true })
     await expect(h.add()).rejects.toMatchObject({ code: "aborted" })
+    expect(h.commits).toEqual([])
+    expect(h.committed).toEqual([])
+  })
+
+  it("refuses a credential id no backup key can carry before anything is written", async () => {
+    const h = harness({ credentialIdBytes: 129 })
+    await expect(h.add()).rejects.toBeInstanceOf(BackupCredentialIdLengthError)
     expect(h.commits).toEqual([])
     expect(h.committed).toEqual([])
   })

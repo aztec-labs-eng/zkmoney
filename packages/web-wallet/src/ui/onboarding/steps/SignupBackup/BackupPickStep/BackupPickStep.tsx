@@ -11,7 +11,11 @@ import { fmt } from "../../../../../lib/fmt"
 import { useSession } from "../../../../../session/session"
 import { backupAddSheetOptions } from "../../../../../platform/auth/backupAddOptions"
 import { OnboardingCard } from "../../../OnboardingCard"
-import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  SignupBackupRefusal,
+  SignupPasskey,
+} from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import styles from "./BackupPickStep.module.css"
 import { signupPasskeyManager } from "../signupPasskeyRow"
@@ -29,8 +33,8 @@ function created(root: SignupPasskey, manager: string | undefined): string {
 
 /**
  * A3: where the backup lives, before the account derives. A laptop picks another device; a phone
- * goes straight to its own prompt. A backup in the sign-up passkey's own manager comes back here,
- * refused.
+ * goes straight to its own prompt. A backup in the sign-up passkey's own manager, or one whose
+ * credential id no backup key can carry, comes back here, refused.
  */
 export function BackupPickStep({
   root,
@@ -42,7 +46,7 @@ export function BackupPickStep({
   onClose,
 }: {
   root: SignupPasskey
-  refused: boolean
+  refused: SignupBackupRefusal | undefined
   busy: boolean
   onAdd: (choice?: BackupAddChoice) => void
   onSkip: () => void
@@ -83,7 +87,11 @@ export function BackupPickStep({
           testId: "signup-backup-skip",
         }}
       >
-        {refused ? (
+        {refused === "credential-too-long" ? (
+          <InfoBox tone="alert">
+            <span data-testid="signup-backup-too-long">{panelCopy.credentialIdTooLong}</span>
+          </InfoBox>
+        ) : refused === "same-manager" ? (
           <InfoBox
             tone="alert"
             title={

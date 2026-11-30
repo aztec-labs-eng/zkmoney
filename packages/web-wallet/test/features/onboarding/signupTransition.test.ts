@@ -85,13 +85,20 @@ describe("signupTransition", () => {
     ],
     [
       "a backup in the sign-up passkey's manager goes back to the picker, refused",
-      [{ type: "backupPick" }, { type: "backupBusy", on: true }, { type: "backupRefused" }],
-      { step: "backup", backupRefused: true },
+      [
+        { type: "backupPick" },
+        { type: "backupBusy", on: true },
+        { type: "backupRefused", refusal: "same-manager" },
+      ],
+      { step: "backup", backupRefused: "same-manager" },
     ],
     [
       "another try clears the refusal",
-      [{ type: "backupRefused" }, { type: "backupBusy", on: true }],
-      { backupRefused: false, backupBusy: true },
+      [
+        { type: "backupRefused", refusal: "same-manager" },
+        { type: "backupBusy", on: true },
+      ],
+      { backupRefused: undefined, backupBusy: true },
     ],
     [
       "a failed backup stays on the picker with its error",

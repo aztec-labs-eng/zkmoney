@@ -65,7 +65,7 @@ import { failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
-import { AUTH_TYPE, type ObsidionAccount } from "@obsidion/sdk"
+import { AUTH_TYPE, BackupCredentialIdLengthError, type ObsidionAccount } from "@obsidion/sdk"
 import { afterGate, type SpeedDecision } from "../../paylink/registrationSpeed"
 import {
   expectsEarned,
@@ -870,7 +870,8 @@ export function openSignupFlow<P extends CreateTypes>(
   let backupAttempts = 0
   /**
    * Creates the backup passkey and moves the account to the two-key set before any claim. A backup
-   * in the sign-up passkey's own manager is refused, and the picker shows again.
+   * in the sign-up passkey's own manager, or one whose credential id no backup key can carry, is
+   * refused, and the picker shows again.
    */
   const addBackup = async (choice?: BackupAddChoice) => {
     if (mock)
@@ -899,11 +900,14 @@ export function openSignupFlow<P extends CreateTypes>(
       dispatch({ type: "backupAdded", passkey: added.passkey })
     } catch (err) {
       if (ran !== op || platform.passkey.isCancelled(err)) return
-      if (backup.sameManager(err)) return dispatch({ type: "backupRefused" })
+      if (backup.sameManager(err))
+        return dispatch({ type: "backupRefused", refusal: "same-manager" })
       io.fire("action_failed", {
         action: "add_backup_passkey",
         code: failureCode(err),
       })
+      if (err instanceof BackupCredentialIdLengthError)
+        return dispatch({ type: "backupRefused", refusal: "credential-too-long" })
       dispatch({ type: "backupFailed", error: err })
     } finally {
       if (ran === op) dispatch({ type: "backupBusy", on: false })

@@ -1,4 +1,4 @@
-import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import { base64UrlToBytes, BackupPasskeyRefusedError } from "@obsidion/passkey-web"
 import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
 import { addSignupBackup } from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
 import type { SignupBackupFront } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
@@ -36,6 +36,7 @@ export const signupBackup: SignupBackupFront = {
         ...(input.choice && { choice: input.choice }),
         ...(signUpAaguid && { signUpAaguid }),
       }),
+      credentialIdBytes: base64UrlToBytes,
     })
     const { created, securityKey } = added.creation
     return {
