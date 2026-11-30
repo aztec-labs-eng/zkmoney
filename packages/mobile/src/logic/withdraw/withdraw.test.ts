@@ -1,6 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { isEthAddress, shortAddress, walletChat, walletSpelled, walletsNamed } from "./withdraw.ts"
+import {
+  isEthAddress,
+  shortAddress,
+  walletChat,
+  walletNameAsWord,
+  walletSpelled,
+  walletsNamed,
+} from "./withdraw.ts"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 
 const ADDRESS = "0x7a3F9c21e84B0d5f6A12c3E9b74D08fA6e21C000"
@@ -35,6 +42,24 @@ test("Enter takes only a wallet whose whole name was typed, and only one", () =>
   assert.equal(walletSpelled([card, etherfi], "ether"), undefined)
   assert.equal(walletSpelled([etherfi, { address: "0x3", name: "ether-fi" }], "etherfi"), undefined)
   assert.equal(walletSpelled([{ address: "0x4", name: "💳" }], "..."), undefined)
+})
+
+test("a typed send or withdrawal reads a saved wallet's name with spaces as one word, and no other name", () => {
+  const wallets = [
+    { address: "0x1", name: "Meta Test" },
+    { address: "0x2", name: "ether.fi Cash" },
+    { address: "0x3" },
+  ]
+  const cases: [string, string][] = [
+    ["send 25 to Meta Test", "send 25 to metatest"],
+    ["withdraw 25 to ether.fi Cash ", "withdraw 25 to etherficash"],
+    ["pay 25 to meta te", "pay 25 to metate"],
+    ["send 25 to meta", "send 25 to meta"],
+    ["send 25 to ada smith", "send 25 to ada smith"],
+    ["send 25 to @ada", "send 25 to @ada"],
+  ]
+  for (const [typed, read] of cases) assert.equal(walletNameAsWord(typed, wallets), read, typed)
+  assert.equal(walletSpelled(wallets, "metatest"), wallets[0])
 })
 
 test("a wallet's chat holds the withdrawals to it and the deposits from it, oldest first", () => {
