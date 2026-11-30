@@ -1,24 +1,19 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
-import {
-  addressParts,
-  depositView,
-  funded,
-  onItsWay,
-  searchTokens,
-  unfunded,
-} from "./receive.ts"
+import { addressParts, depositView, funded, onItsWay, searchTokens, unfunded } from "./receive.ts"
 
 const transfer = { kind: "transfer", pending: false }
 const arriving = { kind: "deposit", pending: true }
 const landed = { kind: "deposit", pending: false }
+const unpaidRequest = { kind: "request", pending: true, paid: false }
+const paidRequest = { kind: "request", pending: false, paid: true }
 
 const account = (atomic: string, items: object[], complete = true, balanceComplete = complete) =>
   ({
     balance: { atomic, complete: balanceComplete },
     activity: { items, complete },
-  }) as unknown as WalletAccount
+  } as unknown as WalletAccount)
 
 test("an account is unfunded while its balance is $0 and it has no activity, both read in full", () => {
   assert.equal(unfunded(account("0", [])), true)
@@ -48,6 +43,16 @@ test("an account is funded once it holds money or has moved some", () => {
 test("a deposit on its way is no money yet", () => {
   assert.equal(funded(account("0", [arriving])), false)
   assert.equal(funded(account("1", [arriving])), true)
+})
+
+test("a request no one has paid is no money: the account stays unfunded and isn't funded", () => {
+  assert.equal(unfunded(account("0", [unpaidRequest])), true)
+  assert.equal(unfunded(account("0", [unpaidRequest], true, false)), false)
+  assert.equal(unfunded(account("0", [unpaidRequest, arriving], true, false)), true)
+  assert.equal(funded(account("0", [unpaidRequest])), false)
+  assert.equal(funded(account("0", [unpaidRequest, arriving])), false)
+  assert.equal(unfunded(account("0", [paidRequest])), false)
+  assert.equal(funded(account("0", [paidRequest])), true)
 })
 
 test("follows a deposit on its way until the balance holds it, and none still waiting", () => {

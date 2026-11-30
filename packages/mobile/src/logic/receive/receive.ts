@@ -4,27 +4,32 @@ import type { WalletAccount } from "../engineClient/engineClient.ts"
 /** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
 const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
 
+/** A request link no one has paid, which brings no money. */
+const unpaid = (item: ActivityItem) => item.kind === "request" && !item.paid
+
 /**
  * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
- * but deposits still on their way. A new account's @tag registers with its first deposit, so until
- * that deposit lands Receive waits for it, and Wallet follows it. With nothing listed, the $0 must be
- * read in full too; a deposit on its way keeps the balance's read open until it lands.
+ * but deposits still on their way and requests no one has paid. A new account's @tag registers with
+ * its first deposit, so until that deposit lands Receive waits for it, and Wallet follows it. With
+ * no deposit listed, the $0 must be read in full too; a deposit on its way keeps the balance's read
+ * open until it lands.
  */
 export function unfunded(account: WalletAccount | undefined) {
   const { balance, activity } = account ?? {}
   if (!balance || BigInt(balance.atomic) !== 0n || !activity?.complete) return false
-  return activity.items.length ? activity.items.every(onTheWay) : balance.complete
+  const items = activity.items.filter((item) => !unpaid(item))
+  return items.length ? items.every(onTheWay) : balance.complete
 }
 
 /**
  * The account has money, or has moved some: a balance above $0, or anything in its activity but a
- * deposit still on its way.
+ * deposit still on its way or a request no one has paid.
  */
 export function funded(account: WalletAccount | undefined) {
   const { balance, activity } = account ?? {}
   return (
     (!!balance && BigInt(balance.atomic) > 0n) ||
-    !!activity?.items.some((item) => !onTheWay(item))
+    !!activity?.items.some((item) => !onTheWay(item) && !unpaid(item))
   )
 }
 
