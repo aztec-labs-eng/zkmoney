@@ -1,7 +1,6 @@
 /** The deposit screen's flow: its sheets, the wallet steps it holds, and the router's start. */
 import type { Address } from "viem"
 import type { SipaIntentName } from "@obsidion/core/oxide"
-import { bestEffort } from "@obsidion/core/errors"
 import {
   isTagPresentationPending,
   memoryStore,
@@ -15,7 +14,6 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type RegistrationReads,
-  type Service,
   type SipaDeposit,
   type UnresolvedSend,
   type Page,
@@ -82,9 +80,7 @@ export interface DepositScreenDeps {
   /** The account the screen hands out for, and its claims: none while its name is being claimed. */
   identity: ReadonlyStore<IdentityView>
   registrations: RegistrationReads
-  /** The services the quiet pool read on open waits for, and the account's address source. */
-  wallet: Pick<Service<unknown>, "ready">
-  contractService: Pick<Service<unknown>, "ready">
+  /** The account's address source. */
   sipaAddresses: Pick<SipaAddresses, "depositAddress"> | null
   /** A demo page's fixture address for a name, shown in place of a handed-out one. */
   demoDepositAddress?: (tag: string) => ShownAddress
@@ -154,8 +150,6 @@ export function openDepositScreenFlow(
     target,
     identity,
     registrations,
-    wallet,
-    contractService,
     sipaAddresses,
     demoDepositAddress,
     prover,
@@ -166,8 +160,6 @@ export function openDepositScreenFlow(
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
   const claiming = () => isTagPresentationPending(registrations, identity.get().value)
-  /** Both services were built since this start: the quiet pool read waits for it. */
-  let built = false
   /** The account, and its address source once its name is settled. */
   const source = (): HandOutSource => {
     const { value } = identity.get()
@@ -316,7 +308,6 @@ export function openDepositScreenFlow(
    * while it may: `handOut` joins a read in flight.
    */
   const readPool = () => {
-    if (!built) return
     const { handle, addresses } = source()
     const saved = unresolvedSendState(holds.get())
     const { hold } = selectDepositHold(state.get(), saved, records.get().records)
@@ -342,13 +333,13 @@ export function openDepositScreenFlow(
     start(signal) {
       screen = signal
       poolAsked = undefined
-      built = false
       handOut.start(signal)
       settle()
       sheet()
       look(false)
       follow()
       followQuote()
+      readPool()
       const offs = [
         state.subscribe(followQuote),
         owed.subscribe(followQuote),
@@ -370,19 +361,6 @@ export function openDepositScreenFlow(
         quoted = undefined
         dropHandOff()
       })
-      void bestEffort(
-        "unknown",
-        Promise.all([wallet.ready(signal), contractService.ready(signal)]).then(
-          () => {
-            if (signal.aborted) return
-            built = true
-            readPool()
-          },
-          (e: unknown) => {
-            if (!signal.aborted) throw e
-          },
-        ),
-      )
     },
     pickToken: (token) => dispatch({ type: "token", token }),
     entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),

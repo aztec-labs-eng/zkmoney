@@ -280,8 +280,6 @@ function DepositScreenBody({
         target: registrationDepositTarget(session),
         identity: session.identity,
         registrations: session.registrations,
-        wallet: session.wallet,
-        contractService: session.contractService,
         sipaAddresses: session.sipaAddresses,
         demoDepositAddress: session.demoDepositAddress,
         prover: session.page.prover.state,
