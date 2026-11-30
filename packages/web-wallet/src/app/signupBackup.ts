@@ -155,13 +155,6 @@ export const signupBackup: SignupBackupFront = {
     }
   },
 
-  backupIdOf(session) {
-    const { credentialId, passkeyMap } = session.device.get()
-    const { rpId } = session.page.config
-    const address = credentialId ? recordAddress(passkeyMap, rpId, credentialId) : undefined
-    return address ? accountBackupFor(passkeyMap, rpId, address)?.credentialId : undefined
-  },
-
   make: ({ made, ...input }) =>
     makeBackup({
       ...input,

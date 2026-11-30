@@ -235,7 +235,19 @@ describe("a passkey made before the claim", () => {
     expect(front.discardPasskey).toHaveBeenCalledWith("made")
   })
 
-  it("is kept once a claim ran for its account, even one the claim refused", async () => {
+  it("is given up by a pick of the visitor's own tag, even when its manager refuses the delete", async () => {
+    const { flow, io, front } = await open(undefined, "drawn", {}, true)
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    flow.createChosenAccount()
+    await flush()
+    front.discardPasskey.mockImplementation(() => {
+      throw new Error("refused")
+    })
+    await expect(flow.pickOwnTag("mine")).resolves.toBeUndefined()
+    expect(flow.state.get()).toMatchObject({ step: "invite", rootPasskey: undefined })
+  })
+
+  it("keeps its saved account once a claim ran for it, even one the claim refused", async () => {
     // The device names the passkey the create below makes, as a saved account's does.
     await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
     const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
@@ -255,37 +267,56 @@ describe("a passkey made before the claim", () => {
     await flush()
     await flow.rerollDrawnTag()
     expect(front.discardPasskey).not.toHaveBeenCalled()
+    // The next claim runs for the same account under the new tag.
+    expect(session.device.get().credentialId).toBe("made")
+    expect(flow.state.get().keys).toBeDefined()
   })
 
-  it("is given up only once a save the busy sheet's close left running has settled", async () => {
-    // The device names the passkey the create below makes, as a saved account's does.
-    await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
-    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
-    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
-    const saved = {
-      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
-      getAuthProvider: () => authProvider,
-    }
-    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
-    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
-    let commit!: (account: typeof saved) => void
-    io.saveMadeAccount.mockImplementationOnce(() => new Promise((resolve) => (commit = resolve)))
-    flow.createChosenAccount()
-    await flush()
-    flow.activateAccount()
-    await vi.waitFor(() => expect(io.saveMadeAccount).toHaveBeenCalledOnce())
-    flow.closeBusySheet(false)
-    const dropped = flow.rerollDrawnTag()
-    await flush()
-    expect(front.discardPasskey).not.toHaveBeenCalled()
+  it.each([
+    ["commits keeps its account", true],
+    ["fails is given up", false],
+  ])(
+    "waits on a save the busy sheet's close left running: one that %s",
+    async (_, commits) => {
+      // The device names the passkey the create below makes, as a saved account's does.
+      await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
+      const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
+      const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+      const saved = {
+        getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+        getAuthProvider: () => authProvider,
+      }
+      Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+      io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+      let settle!: () => void
+      io.saveMadeAccount.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () => (commits ? resolve(saved) : reject(new Error("save failed")))
+          }),
+      )
+      flow.createChosenAccount()
+      await flush()
+      flow.activateAccount()
+      await vi.waitFor(() => expect(io.saveMadeAccount).toHaveBeenCalledOnce())
+      flow.closeBusySheet(false)
+      const dropped = flow.rerollDrawnTag()
+      await flush()
+      expect(front.discardPasskey).not.toHaveBeenCalled()
 
-    commit(saved)
-    await dropped
-    expect(front.discardPasskey).toHaveBeenCalledWith("made")
-    expect(session.device.get().credentialId).toBeNull()
-    expect(io.claimTag).not.toHaveBeenCalled()
-    expect(flow.state.get()).toMatchObject({ step: "invite", keys: undefined })
-  })
+      settle()
+      await dropped
+      expect(io.claimTag).not.toHaveBeenCalled()
+      if (commits) {
+        expect(front.discardPasskey).not.toHaveBeenCalled()
+        expect(session.device.get().credentialId).toBe("made")
+        expect(flow.state.get().keys).toBeDefined()
+      } else {
+        expect(front.discardPasskey).toHaveBeenCalledWith("made")
+        expect(flow.state.get()).toMatchObject({ step: "invite", keys: undefined })
+      }
+    },
+  )
 
   it("is never one an earlier visit made, even after this visit adds its backup", async () => {
     await writeDeviceKeys(testCore().database, {
@@ -314,7 +345,6 @@ describe("a passkey made before the claim", () => {
       signupBackup: {
         ...signupBackup,
         passkeyOf: () => ({ securityKey: false }),
-        backupIdOf: () => "backup",
         add,
       },
     })

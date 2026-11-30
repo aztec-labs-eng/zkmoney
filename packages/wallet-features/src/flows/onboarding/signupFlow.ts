@@ -28,7 +28,6 @@ import {
   type MadePasskey,
   makePasskey,
   memoryStore,
-  type Namespace,
   type Navigate,
   normalizeTag,
   type OnboardingKeys,
@@ -164,8 +163,6 @@ export type SignupPage = SignInPage &
     preBoot: { readonly taps: ReadonlyStore<{ create: boolean }>; takeCreate(): boolean }
     /** Home's deposit sheet is asked for: the page's overlay holds a loader until it mounts. */
     depositSheet: Store<boolean>
-    /** Opens the session of `namespace`, as a sign-out leaves the account's. */
-    switchTo(namespace: Namespace): SignupSession
   }
 
 /**
@@ -220,8 +217,6 @@ export interface SignupBackupFront {
   refusal(error: unknown): RouteRefusal | undefined
   /** A passkey this page made that no account names yet, as its creation recorded it. */
   madePasskeyOf(session: SignupSession, made: MadePasskey): SignupPasskey
-  /** The backup passkey this device recorded for the session's account; undefined while it has none. */
-  backupIdOf(session: SignupSession): string | undefined
   /**
    * Creates the backup of a held passkey and seals its master key to it. Nothing is saved: the
    * backup's `save` moves the account once the held passkey's account is saved.
@@ -755,36 +750,24 @@ export function openSignupFlow<P extends CreateTypes>(
   }
 
   /**
-   * A passkey is made for its tag: the account made for the tag just replaced is signed out, and
-   * the next passkey is made for the new tag. The managers are asked to delete the passkeys this
-   * page made for it before any claim; one from an earlier page load, or one a claim ran for, is
-   * left alone. A save of the held passkey still running can commit its account, so the drop
-   * stops the attempt, waits for the save, and then signs out the account it saved.
+   * A passkey is made for its tag: a passkey still held, and its held backup, are given up for the
+   * tag that replaced it, and the managers are asked to delete them. A saved account is kept, so
+   * the next claim runs for it under the new tag. A save of the held passkey still running can
+   * commit its account, so the drop stops the attempt and waits for the save: an account it
+   * saved is kept, and a passkey whose save failed is given up.
    */
   const dropAccount = async (step?: Step) => {
     if (saving) {
       abandonOp()
       await Promise.allSettled([saving])
     }
-    if (made) {
-      const ids = [made.credentialId, madeBackup?.credentialId]
-      made = undefined
-      madeBackup = undefined
-      abandonOp()
-      dispatch({ type: "accountDropped", ...(step && { step }) })
-      for (const id of ids) if (id) front.discardPasskey(id)
-      return
-    }
-    const { credentialId } = session.device.get()
-    if (mock || !credentialId) return
-    const madeHere = discardable.has(credentialId)
-    const backup = s().backupPasskey ? front.signupBackup?.backupIdOf(session) : undefined
+    if (!made) return
+    const ids = [made.credentialId, madeBackup?.credentialId]
+    made = undefined
+    madeBackup = undefined
     abandonOp()
     dispatch({ type: "accountDropped", ...(step && { step }) })
-    await signOut(session.page)
-    session = session.page.switchTo(platform.session.activeNamespace(session.device))
-    if (!madeHere) return
-    for (const id of [credentialId, backup]) if (id) front.discardPasskey(id)
+    for (const id of ids) if (id) front.discardPasskey(id)
   }
 
   /** Swaps the shown tag for another draw, dropping any kept or picked one. */
@@ -837,7 +820,7 @@ export function openSignupFlow<P extends CreateTypes>(
     }
     choose({ tag: name, route: free ? "past_user" : "paid" }, name)
     io.fireOnboarding("name_route_chosen", { route: free ? "past_user" : "pay" })
-    await dropAccount()
+    await bestEffort("unknown", dropAccount())
   }
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
@@ -891,11 +874,6 @@ export function openSignupFlow<P extends CreateTypes>(
    * a tag changed before then signs no account out and the page serves one account.
    */
   let made: MadePasskey | undefined
-  /**
-   * The passkeys this page made whose account no claim has run for, the only ones a changed tag
-   * may delete. A claim can leave a record that names its account, so it empties the set.
-   */
-  const discardable = new Set<string>()
   /** The backup made for the held passkey, or one whose save failed: the claim saves it first. */
   let madeBackup: MadeSignupBackup | undefined
   /** Moves the saved account to the two-key set of a backup still held. */
@@ -1267,7 +1245,6 @@ export function openSignupFlow<P extends CreateTypes>(
         if (!wallet) throw new WalletError("wallet.missing")
         const status = front.attemptStatus(scope)
         const passkey = await io.makePasskey(session.auth, status, handle, { route, signal })
-        discardable.add(passkey.credentialId)
         if (defersAccount) {
           made = passkey
           return undefined
@@ -1310,7 +1287,6 @@ export function openSignupFlow<P extends CreateTypes>(
     const wallet = valueOf(session.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
     if (fromPaylink) await commitTicketSpeed(tapped)
-    discardable.clear()
     const ticketMarker = fromPaylink ? peekTicketSignup(platform.storage.tabStash) : null
     const elapsed = lapTimer(session.page.now)
     const lap = lapTimer(session.page.now)
