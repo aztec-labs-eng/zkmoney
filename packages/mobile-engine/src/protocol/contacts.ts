@@ -15,7 +15,7 @@ export interface EngineContact {
 }
 
 /** An Ethereum wallet the account withdrew to or deposited from. */
-export interface EngineWallet {
+export interface EngineL1Wallet {
   address: string
   /** What the user, ENS or ether.fi calls it; absent while only its address names it. */
   name?: string
@@ -26,7 +26,7 @@ export interface EngineContacts {
   /** In the order they joined the book. */
   all: EngineContact[]
   /** The most recently used first. */
-  wallets: EngineWallet[]
+  l1Wallets: EngineL1Wallet[]
   /** The tags of the contacts the account last paid or was paid by, newest first. */
   recent: string[]
   /** False until the page has read the book and the transfers, so an empty list may not be empty yet. */
@@ -45,7 +45,7 @@ export interface ContactName extends TagQuery {
 }
 
 /** A wallet's new name. A blank one names it by its address again. */
-export interface WalletName {
+export interface L1WalletName {
   address: string
   name: string
 }
@@ -59,5 +59,5 @@ export interface ContactRequests {
   renameContact: { params: ContactName; result: null }
   /** Takes a contact out of the book. Their transfers stay in the activity. */
   removeContact: { params: TagQuery; result: null }
-  renameWallet: { params: WalletName; result: null }
+  renameL1Wallet: { params: L1WalletName; result: null }
 }

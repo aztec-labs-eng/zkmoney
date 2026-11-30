@@ -3,7 +3,7 @@ import type {
   EngineAccount,
   EngineActivity,
   EngineFailure,
-  EngineWallet,
+  EngineL1Wallet,
   OperationView,
   PaymentRun,
   PaymentRunningStep,
@@ -15,7 +15,7 @@ import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
-import { shortAddress, walletAt } from "../withdraw/withdraw.ts"
+import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 
 /** How long Wallet says a send went before the notice goes. */
@@ -333,8 +333,8 @@ type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
  */
 export const payeeOf = (
   { tag, address }: Pick<Payee, "tag" | "address">,
-  wallets?: readonly EngineWallet[],
-) => (tag ? `@${tag}` : address && (walletAt(wallets, address)?.name ?? shortAddress(address)))
+  l1Wallets?: readonly EngineL1Wallet[],
+) => (tag ? `@${tag}` : address && (l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)))
 
 const aboutOf = (payment: Payee): PaymentAbout => ({
   amount: shownAmount(payment.amount),

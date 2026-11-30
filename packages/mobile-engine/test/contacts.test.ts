@@ -89,7 +89,7 @@ describe("the contact list", () => {
         { tag: "bob", name: "bob", address: BOB, autoAdded: true },
         { tag: "cleo", name: "cleo", address: CLEO },
       ],
-      wallets: [{ address: `0x${"11".repeat(20)}`, name: "MetaMask" }],
+      l1Wallets: [{ address: `0x${"11".repeat(20)}`, name: "MetaMask" }],
       recent: ["cleo", "bob", "ada"],
       complete: true,
     })
@@ -190,7 +190,7 @@ describe("an Ethereum wallet", () => {
         name: "External Wallet",
         lastUsedAt,
       })
-    expect(opened.list.get().wallets).toEqual([{ address: ETHERFI }, { address: RAINBOW }])
+    expect(opened.list.get().l1Wallets).toEqual([{ address: ETHERFI }, { address: RAINBOW }])
   })
 
   it("renames a wallet, and names it by its address again when the name is blank", async () => {
@@ -201,18 +201,18 @@ describe("an Ethereum wallet", () => {
       provenance: "saved-recipient",
       name: "External Wallet",
     })
-    await opened.renameWallet({
+    await opened.renameL1Wallet({
       address: ETHERFI.toUpperCase().replace("0X", "0x"),
       name: " etherfi ",
     })
-    expect(opened.list.get().wallets).toEqual([{ address: ETHERFI, name: "etherfi" }])
-    await opened.renameWallet({ address: ETHERFI, name: " " })
-    expect(opened.list.get().wallets).toEqual([{ address: ETHERFI }])
+    expect(opened.list.get().l1Wallets).toEqual([{ address: ETHERFI, name: "etherfi" }])
+    await opened.renameL1Wallet({ address: ETHERFI, name: " " })
+    expect(opened.list.get().l1Wallets).toEqual([{ address: ETHERFI }])
   })
 
   it("saves a wallet known only from its activity when it is first renamed", async () => {
     const { opened } = book()
-    await opened.renameWallet({ address: RAINBOW, name: "rainbow" })
-    expect(opened.list.get().wallets).toEqual([{ address: RAINBOW, name: "rainbow" }])
+    await opened.renameL1Wallet({ address: RAINBOW, name: "rainbow" })
+    expect(opened.list.get().l1Wallets).toEqual([{ address: RAINBOW, name: "rainbow" }])
   })
 })

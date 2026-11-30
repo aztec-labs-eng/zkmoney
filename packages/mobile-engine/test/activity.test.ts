@@ -212,15 +212,15 @@ describe("activityItems", () => {
   })
 
   it("names the wallet that funded a deposit, but none for an address nobody funded", () => {
-    const wallet = `0x${"4d".repeat(20)}`
+    const l1Wallet = `0x${"4d".repeat(20)}`
     const [funded, unfunded] = activityItems(
       [
-        deposit({ phase: "funded", walletAddress: wallet }),
-        deposit({ phase: "resolved", walletAddress: wallet }),
+        deposit({ phase: "funded", walletAddress: l1Wallet }),
+        deposit({ phase: "resolved", walletAddress: l1Wallet }),
       ],
       url,
     )
-    expect(funded).toMatchObject({ kind: "deposit", from: wallet })
+    expect(funded).toMatchObject({ kind: "deposit", from: l1Wallet })
     expect(unfunded).not.toHaveProperty("from")
   })
 
@@ -316,7 +316,7 @@ describe("activityItems", () => {
 })
 
 describe("a withdrawal", () => {
-  const WALLET = `0x${"3c".repeat(20)}`
+  const L1_WALLET = `0x${"3c".repeat(20)}`
   const withdrawal = (recipientAlias?: string) =>
     ({
       id: "w-1",
@@ -326,7 +326,7 @@ describe("a withdrawal", () => {
       kind: "withdrawal",
       record: {
         localId: "w-1",
-        recipient: WALLET,
+        recipient: L1_WALLET,
         amount: "20",
         phase: "done",
         l2TxHash: "0xburn",
@@ -337,9 +337,9 @@ describe("a withdrawal", () => {
       },
     } as unknown as FeedItem)
   const saved = (name: string): ContactRow => ({
-    id: `l1:manual:${WALLET}`,
+    id: `l1:manual:${L1_WALLET}`,
     name,
-    address: WALLET.toUpperCase().replace("0X", "0x"),
+    address: L1_WALLET.toUpperCase().replace("0X", "0x"),
     addressKind: "ethereum-l1",
   })
 
@@ -351,7 +351,7 @@ describe("a withdrawal", () => {
     expect(named).toMatchObject({
       kind: "withdrawal",
       title: "etherfi",
-      address: WALLET,
+      address: L1_WALLET,
       ts: 2_000,
     })
     const sentWith = "Old name"
