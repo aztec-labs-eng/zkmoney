@@ -16,9 +16,13 @@ function fixture() {
     onError: vi.fn(),
     onBusy: vi.fn(),
   }
+  const shown = new AbortController()
+  const handoff = createScanHandoff(() => options)
+  handoff.start(shown.signal)
   return {
     options,
-    handoff: createScanHandoff(options),
+    handoff,
+    shown,
     complete: (result: ScanResult) => complete(result),
   }
 }
@@ -60,10 +64,10 @@ describe("scanner handoff", () => {
     await retry
     expect(f.options.onDestination).toHaveBeenCalledOnce()
   })
-  it("ignores a pending result after close or Scan/Share switching", async () => {
+  it("ignores a pending result after the scanner goes", async () => {
     const f = fixture()
     const pending = f.handoff.submit("@alice")
-    f.handoff.dispose()
+    f.shown.abort()
     f.complete(valid)
     await pending
     await f.handoff.submit("@alice")
@@ -71,5 +75,14 @@ describe("scanner handoff", () => {
     expect(f.options.onError).not.toHaveBeenCalled()
     expect(f.options.onBusy).not.toHaveBeenCalledWith(false)
     expect(f.options.resolve).toHaveBeenCalledOnce()
+  })
+  it("takes a submission again after a replayed start", async () => {
+    const f = fixture()
+    f.shown.abort()
+    f.handoff.start(new AbortController().signal)
+    const submitted = f.handoff.submit("@alice")
+    f.complete(valid)
+    await submitted
+    expect(f.options.onDestination).toHaveBeenCalledWith({ to: "/contacts/alice" })
   })
 })

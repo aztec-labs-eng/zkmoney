@@ -60,7 +60,7 @@ import { ModalSteps } from "../../parts/Modal"
 import { Hops, MoveReview } from "../../parts/MoveReview/MoveReview"
 import { useProvingOutcome } from "../../parts/hooks"
 import { DepositFact } from "../../parts/DepositFact"
-import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
+import { ScreeningBlockedReport, ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { Warning } from "../../parts/Warning"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -311,7 +311,7 @@ export function WithdrawFlow({
   const fieldName = addressName(typed, typedName, match?.name, ens.name)
 
   // A bridge-out's recipient is screened on the chain it lands on.
-  const screened = useScreenedAddress(recipient, "withdraw", {
+  const screened = useScreenedAddress(recipient, {
     chainId: s.route.chainId === l1ChainId ? undefined : s.route.chainId,
     debounceMs: 300,
     waitMs: READ_WAIT_MS,
@@ -607,6 +607,7 @@ export function WithdrawFlow({
       {screened.verdict &&
         (screened.verdict.status === "blocked" || screened.verdict.status === "error") && (
           <ScreeningNotice
+            flow="withdraw"
             verdict={screened.verdict}
             checkingCopy={copy.address.screening.checking}
             blockedFallback={copy.address.screening.blocked}
@@ -702,6 +703,9 @@ export function WithdrawFlow({
                   ? privacyCopy.level[privacy.level]
                   : copy.address.historyChecking}
               </span>
+              {!reading && blocked && screened.verdict && (
+                <ScreeningBlockedReport address={screened.verdict.address} flow="withdraw" />
+              )}
               {failed && !blocked && !reading && (
                 <p className={styles.privacyRetry}>
                   <button
@@ -890,6 +894,7 @@ export function WithdrawFlow({
           )}
           {target && !screened.cleared ? (
             <ScreeningNotice
+              flow="withdraw"
               verdict={screened.verdict}
               checkingCopy={copy.address.screening.checking}
               blockedFallback={copy.address.screening.blocked}
