@@ -15,8 +15,10 @@ import { buildSponsoredTeeOperation } from "../tee/sponsoredTeeOperation.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import {
   type ClaimSponsorContext,
+  type PreauthorizedIntents,
   authorizeSponsoredBatch,
   chainInfoFields,
+  preauthorizedBatch,
   registerSponsorFpc,
 } from "../claimFpc/claimSponsor.js"
 import { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
@@ -40,6 +42,24 @@ import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { publishAndLockOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
+
+/** A sponsored transfer as its intent fixes it; `meta` comes from the send's display fields. */
+function sponsoredTransferOp(
+  from: AztecAddress,
+  to: AztecAddress,
+  amount: bigint,
+  authwitNonce: Fr,
+  display: Parameters<typeof buildTransferMetaForSend>[0],
+): Operation {
+  return {
+    kind: "transfer",
+    from,
+    to,
+    amount,
+    authwitNonce,
+    meta: buildTransferMetaForSend(display),
+  }
+}
 
 /** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
 export interface SponsoredExitPlanOptions {
@@ -750,6 +770,10 @@ export class TokenService extends ServiceContractBase {
       onTxHash?: TxHashCallback
       /** Stops the send up to its passkey prompt. */
       signal?: AbortSignal
+      /** The transfer's authwit nonce; a fresh one when absent. */
+      authwitNonce?: Fr
+      /** An earlier signature covers the transfer's intent: the send asks for none. */
+      preauthorized?: PreauthorizedIntents
     }>,
   ): Promise<{
     txHash: string
@@ -785,31 +809,39 @@ export class TokenService extends ServiceContractBase {
 
     // The fresh nonce salts the authwit hash, so repeat sends of the same amount to the same
     // recipient never collide on the authwit nullifier.
-    const authwitNonce = Fr.random()
-    const transferOp: Operation = {
-      kind: "transfer",
-      from: user,
-      to: recipient,
-      amount: rawAmount,
-      authwitNonce,
-      meta: buildTransferMetaForSend(options ?? {}),
-    }
-    const transferInteraction = buildTokenOperationCall(tokenContract, transferOp, [])
+    const transferOp = sponsoredTransferOp(
+      user,
+      recipient,
+      rawAmount,
+      options?.authwitNonce ?? Fr.random(),
+      options ?? {},
+    )
     const intentHash = await computeAuthWitMessageHash(
-      { caller: sponsor.fpcAddress, action: transferInteraction },
+      {
+        caller: sponsor.fpcAddress,
+        action: buildTokenOperationCall(tokenContract, transferOp, []),
+      },
       { chainId, version },
     )
     options?.signal?.throwIfAborted()
-    const authorized = await authorizeSponsoredBatch(
-      this.wallet,
-      this.contractService,
-      sponsor,
-      user,
-      userAccount.getAuthProvider(),
-      [intentHash],
-      { chainId, version },
-      options?.signal,
-    )
+    const authorized = options?.preauthorized
+      ? await preauthorizedBatch(
+          this.wallet,
+          this.contractService,
+          user,
+          intentHash,
+          options.preauthorized,
+        )
+      : await authorizeSponsoredBatch(
+          this.wallet,
+          this.contractService,
+          sponsor,
+          user,
+          userAccount.getAuthProvider(),
+          [intentHash],
+          { chainId, version },
+          options?.signal,
+        )
 
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
@@ -859,6 +891,27 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
+   * The intent a sponsored transfer of `amount` from `from` to `recipient` under `authwitNonce`
+   * carries, as `sendTokenSponsored` computes it for a send with no meta: what an earlier signature
+   * has to cover for that send to ask for none.
+   */
+  public async sponsoredTransferIntent(
+    from: AztecAddress,
+    recipient: AztecAddress,
+    amount: bigint,
+    sponsor: Pick<ClaimSponsorContext, "fpcAddress">,
+    authwitNonce: Fr,
+  ): Promise<Fr> {
+    await this.ensureContractsRegistered()
+    const tokenContract = await this.getTokenContract()
+    const op = sponsoredTransferOp(from, recipient, amount, authwitNonce, {})
+    return computeAuthWitMessageHash(
+      { caller: sponsor.fpcAddress, action: buildTokenOperationCall(tokenContract, op, []) },
+      await chainInfoFields(this.wallet),
+    )
+  }
+
+  /**
    * ClaimFPC-sponsored, TEE-attested exit to L1 — the `NO_FROM`, gasless counterpart of
    * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
@@ -882,6 +935,10 @@ export class TokenService extends ServiceContractBase {
       /** See {@link exitToL1Private}. */
       proverTip?: bigint
       onTxHash?: TxHashCallback
+      /** Intents of later sends the burn's one signature also covers, at most three. */
+      alsoAuthorize?: Fr[]
+      /** Hears the list the signature covers, the burn's own intent first, before the burn is sent. */
+      onAuthorized?: (batch: { intents: Fr[]; witness: AuthWitness }) => Promise<void>
     }>,
   ): Promise<{
     txHash: string
@@ -919,9 +976,13 @@ export class TokenService extends ServiceContractBase {
       sponsor,
       user,
       userAccount.getAuthProvider(),
-      [intentHash],
+      [intentHash, ...(options.alsoAuthorize ?? [])],
       chainInfo,
     )
+    await options.onAuthorized?.({
+      intents: authorized.intentHashes,
+      witness: authorized.combinedAuthWitness,
+    })
 
     const op = await buildSponsoredTeeOperation(
       {

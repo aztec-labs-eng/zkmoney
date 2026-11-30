@@ -168,3 +168,21 @@ describe("notification target -> activity detail", () => {
     }
   })
 })
+
+describe("the earlier address's move notification", () => {
+  it("opens Settings at Account history, where the move runs", () => {
+    expect(notificationRoute(entry({ type: "previous.move" }), session)).toEqual({
+      to: "/settings",
+      state: { openAccountHistory: "move" },
+    })
+  })
+})
+
+describe("a backup add's notification", () => {
+  it("opens the Passkeys sheet, which shows the add's current screen", () => {
+    expect(notificationRoute(entry({ type: "backup.add" }), session)).toEqual({
+      to: "/activity",
+      state: { openPasskeys: "backup" },
+    })
+  })
+})

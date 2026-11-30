@@ -12,8 +12,9 @@ import copy from "@obsidion/wallet-features/backupPasskey/screens/DoneScreen/Don
 
 const ROLE = { "sign-up": copy.signUp, "backup": copy.backup, "unknown": copy.other } as const
 
+/** Where the key lives, as the browser's prompt names it; its own name where no manager is known. */
 const keyDetail = ({ name, provider }: Pick<BackupKey, "name" | "provider">) =>
-  [name, provider].filter(Boolean).join(copy.separator) || copy.unnamed
+  provider || name || copy.unnamed
 
 const savedDetail = (saved?: BackupSaved) =>
   !saved ? copy.added : "securityKey" in saved ? copy.securityKey : saved.manager
@@ -23,7 +24,7 @@ export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
   const { keys, unlisted, paid, failure, relanding } = screen
   return (
     <SheetShell
-      hero="success"
+      hero="protected"
       title={copy.title}
       lead={copy.lead}
       primary={{ label: copy.done, onClick: actions.finish, testId: "backup-done" }}
@@ -41,7 +42,13 @@ export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
           />
         ))}
         {unlisted && (
-          <KeyStatusRow name={copy.backup} detail={savedDetail(unlisted.savedIn)} status="added" />
+          <KeyStatusRow
+            name={copy.backup}
+            detail={savedDetail(unlisted.savedIn)}
+            status="added"
+            {...(unlisted.savedIn &&
+              "securityKey" in unlisted.savedIn && { icon: "security-key" as const })}
+          />
         )}
       </SheetCard>
       {paid !== undefined && (

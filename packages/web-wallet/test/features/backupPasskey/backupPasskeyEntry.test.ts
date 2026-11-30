@@ -20,6 +20,7 @@ describe("the add entry's conditions", () => {
       "savings",
       "withdrawal",
       "link",
+      "upgrade",
       "migration",
       "balance",
       "pieces",
@@ -62,6 +63,16 @@ describe("the add entry's conditions", () => {
     ])
     expect(open({ plan: false })).toMatchObject([{ id: "synced" }])
     expect(open({ usesLeft: false })).toMatchObject([{ id: "uses" }])
+  })
+
+  it("holds the add while an upgrade run has yet to finish, as the upgrade's one row", () => {
+    expect(open({ upgradeUnfinished: true })).toEqual([
+      { id: "upgrade", done: false, action: "migration" },
+    ])
+    expect(open({ upgradeUnfinished: true, historicBalance: true })).toMatchObject([
+      { id: "upgrade" },
+    ])
+    expect(open({ upgradeUnfinished: false })).toEqual([])
   })
 
   it("lists every unmet condition at once, in order", () => {

@@ -48,6 +48,7 @@ const ICON: Record<string, string> = {
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
+  "key": "passkey",
 }
 
 export interface NotificationRoute {
@@ -89,6 +90,8 @@ export function notificationRoute(
   if (t.type === "migration.residuals") return { migration: "residuals" }
   if (t.type === "migration.run") return { migration: "run" }
   if (t.type === "withdraw.oldVersion") return { to: "/activity" }
+  if (t.type === "backup.add") return { to: "/activity", state: { openPasskeys: "backup" } }
+  if (t.type === "previous.move") return { to: "/settings", state: { openAccountHistory: "move" } }
   if (t.type === "registration.pending") {
     // A payment link's registration is Home's: its claim runs there and its review reports it, so
     // the wizard's deposit ask is never the place to land.
