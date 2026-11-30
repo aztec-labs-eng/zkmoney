@@ -1,4 +1,7 @@
-/** Guards: /claim resumes a funded registration, starting the token only for a link-funded one. */
+/**
+ * Guards: /claim resumes a funded registration, starting the token only for a link-funded one, and
+ * reads a retired address's balance before it says what the address holds.
+ */
 import { act, Component, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -69,12 +72,19 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { ClaimRoute } = await import("../../../src/ui/paylink/PaylinkOnboardingScreen")
 const { seedRegistration } = await import("../../support/registrationFixtures")
+const { default: copy } = await import(
+  "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
+)
+const { fmt } = await import("../../../src/lib/fmt")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`
 
 /** An open reservation at its pending step, funded by a payment link or by an external deposit. */
-async function seedPending(funding: "paylink" | "external") {
+async function seedPending(
+  funding: "paylink" | "external",
+  over: Partial<PendingRegistrationRecord> = {},
+) {
   await seedRegistration({
     account: ACCOUNT,
     tag: "taga",
@@ -98,6 +108,7 @@ async function seedPending(funding: "paylink" | "external") {
       feeWaived: true,
       ...(funding === "paylink" ? { paylinkFunded: true, paylinkId: "id:paylink-frag" } : {}),
     },
+    ...over,
   } as PendingRegistrationRecord)
 }
 
@@ -183,5 +194,20 @@ describe("the signup wizard with the token started", () => {
     expect(crash()).toBeNull()
     expect(container.textContent).toContain("@taga")
     expect(started()).toBe(false)
+  })
+})
+
+describe("the retired pending step", () => {
+  it("says it is checking the address until its balance is read", async () => {
+    await seedPending("external", { retiredAt: Date.now() })
+    await render(
+      "/claim/taga",
+      <Boundary>
+        <ClaimRoute />
+      </Boundary>,
+    )
+    expect(crash()).toBeNull()
+    expect(container.textContent).toContain(fmt(copy.pendingBody.retiredUnread, { tag: "taga" }))
+    expect(container.textContent).not.toContain(fmt(copy.pendingBody.retiredEmpty, { tag: "taga" }))
   })
 })

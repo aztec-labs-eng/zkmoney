@@ -44,6 +44,7 @@ import { GateStep } from "../../identity/PhoneSteps"
 import { openCeremonyGate } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
+import { depositAddressRetired } from "@obsidion/wallet-features/flows/registration/registrationSurfaces"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
@@ -127,6 +128,11 @@ export function DepositExitModal({
   const registration = unread
     ? null
     : registrationRecordForSipa(session.registrations, record.sipaAddress)
+  // Unknown while the registrations are unread: the unsweepable line waits rather than advise a
+  // top-up at an address a redeploy may have retired.
+  const retired = useStore(session.registrations.view, (view) =>
+    depositAddressRetired(view, record),
+  )
 
   const [destination, setDestination] = useState("")
   const ceremony = useScreenFlow(session, (latest) => openCeremonyGate(latest))
@@ -261,7 +267,10 @@ export function DepositExitModal({
               )}
             />
           )}
-          <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+          <p
+            data-testid="exit-reason"
+            style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
+          >
             {canSweep
               ? sweepBlocked
                 ? copy.sweepSummary
@@ -272,14 +281,15 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? copy.registrationQuote
               : reason === "unsweepable"
-              ? unsweepableCopy(record, {
+              ? retired !== undefined &&
+                unsweepableCopy(record, {
                   amounts: depositAmounts(
                     record,
                     settlementDecimals(depositTokens, record.tokenAddress),
                   ),
                   nativeEth: isNativeEth(record.tokenAddress),
                   txAmountCap,
-                  retired: registration?.retiredAt !== undefined,
+                  retired,
                 })
               : stranded
               ? copy.stranded
