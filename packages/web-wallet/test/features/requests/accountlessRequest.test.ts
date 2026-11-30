@@ -1,7 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
-import type { PublicClient } from "viem"
+import {
+  ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
+  encodeErrorResult,
+  type PublicClient,
+} from "viem"
+import { SIPAResolverAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
   linkDeployment,
@@ -398,7 +404,14 @@ describe("resolveAccountlessRequest", () => {
 
   it("names a requester the resolver holds no wallet for as unregistered", async () => {
     resolveSipaAddressMock.mockRejectedValueOnce(
-      new Error('The contract function "resolve" reverted. Error: Resolver__UserNotFound()'),
+      new ContractFunctionExecutionError(
+        new ContractFunctionRevertedError({
+          abi: SIPAResolverAbi,
+          data: encodeErrorResult({ abi: SIPAResolverAbi, errorName: "Resolver__UserNotFound" }),
+          functionName: "resolve",
+        }),
+        { abi: SIPAResolverAbi, functionName: "resolve", args: [] },
+      ),
     )
     await expect(resolveAccountlessRequest(packet(), deps())).rejects.toMatchObject({
       code: "contact.unregistered",

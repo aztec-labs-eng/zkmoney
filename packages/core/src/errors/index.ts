@@ -239,6 +239,11 @@ export type ErrorCode =
   | "registration.fundingBlocked"
   /** A link's claim can't fund the registration while its address is being published. */
   | "registration.fundingUnpublished"
+  /**
+   * A link's claim waited for the registration's address to be published, and the wait timed out; a
+   * later try may find it landed.
+   */
+  | "registration.publishUnsettled"
   /** A link's claim can't fund the registration for another reason; `detail` names it. */
   | "registration.fundingRefused"
   | "onboarding.alreadyClaimed"
@@ -288,6 +293,8 @@ export type ErrorCode =
   | "paylink.balanceChanged"
   /** No deployment this wallet knows holds the link's token. */
   | "paylink.deploymentUnavailable"
+  /** No deployment this wallet knows holds the token a link's take-back refunds in. */
+  | "paylink.refundTokenUnavailable"
   /** The link's voucher is spent, so it can't pay for the claimer's account. */
   | "paylink.voucherSpent"
   /** Only the account that made a link takes it back. */

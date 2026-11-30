@@ -131,8 +131,8 @@ describe("selectClaimOffer", () => {
     ["counts a claim refused for good as tried", { refused: true }, { tried: true }],
     [
       "says why the link's claim failed in its code's words",
-      { claims: claims({ reasons: new Map([[FRAGMENT, "paylink.voucherUnread"]]) }) },
-      { failure: errorWords["paylink.voucherUnread"], tried: false },
+      { claims: claims({ reasons: new Map([[FRAGMENT, "registration.fundingUncovered"]]) }) },
+      { failure: errorWords["registration.fundingUncovered"], tried: false },
     ],
     [
       "says the unknown failure's words for a code a person never reads",
@@ -145,7 +145,7 @@ describe("selectClaimOffer", () => {
         claims: claims({
           running: new Set(["other"]),
           declined: new Set(["other"]),
-          reasons: new Map([["other", "paylink.voucherUnread"]]),
+          reasons: new Map([["other", "registration.fundingUncovered"]]),
         }),
       },
       { running: false, failure: undefined, tried: false },

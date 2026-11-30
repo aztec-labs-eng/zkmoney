@@ -494,6 +494,49 @@ it("backs off after a failure a later try may get past, kept across a restart, a
   expect(h.calls.claims).toBe(2)
 })
 
+it("backs off when the registration's publish wait times out, and does not end the claim", async () => {
+  vi.useFakeTimers()
+  const h = await harness()
+  const unsettled = new WalletError(
+    "registration.publishUnsettled",
+    "the registration's deposit address is still being published; claim once it lands",
+    { cause: new WalletError("timeout", "timed out after 60000ms") },
+  )
+  h.fail(unsettled, "registration.publishUnsettled")
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(1)
+  const state = h.claims.state.get()
+  expect(state.reasons.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
+  expect(h.calls.shown).toEqual([])
+  h.stop()
+  h.start()
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(h.calls.claims).toBe(2)
+})
+
+it.each([
+  [
+    "a funding refusal",
+    new WalletError("registration.fundingUncovered"),
+    "registration.fundingUncovered",
+  ],
+  [
+    "a window that has not opened",
+    new Error("execution reverted: window not open"),
+    "paylink.windowNotOpen",
+  ],
+] as const)("keeps %s's code as the link's reason", async (_, error, code) => {
+  vi.useFakeTimers()
+  const h = await harness()
+  h.fail(error)
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.claims.state.get().reasons.get(PAYLINK_FRAGMENT)).toBe(code)
+})
+
 describe("an automatic claim that ends without a claim", () => {
   it.each([
     ["a failure", new WalletError("registration.ticketRefused"), 1],

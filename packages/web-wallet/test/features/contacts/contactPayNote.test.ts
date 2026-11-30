@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
-import { TxInFlightError } from "@obsidion/core/errors"
+import { TxInFlightError, WalletError } from "@obsidion/core/errors"
 import { operationRows, type Session } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -314,7 +314,7 @@ describe("approving an unsaved requester", () => {
 
   it("does not approve them when the send is cancelled before proving", async () => {
     vi.clearAllMocks()
-    const cancelled = new Error("Cancelled")
+    const cancelled = new WalletError("aborted", "Cancelled")
     await expect(
       runContactPay(send, (stage) => {
         if (stage === "proving") throw cancelled
@@ -410,7 +410,7 @@ describe("the row a failed send added", () => {
     vi.clearAllMocks()
     await expect(
       runContactPay(send, (stage) => {
-        if (stage === "proving") throw new Error("Cancelled")
+        if (stage === "proving") throw new WalletError("aborted", "Cancelled")
       }),
     ).rejects.toThrow("Cancelled")
     expect(h.removeEntry).toHaveBeenCalledWith({ address: ADDR })

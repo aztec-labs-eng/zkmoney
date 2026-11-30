@@ -62,7 +62,8 @@ export async function findFrozenDeposit(
   sourceChain: OpenSourceChain,
 ): Promise<FrozenDeposit | null> {
   const { sipaDeposits, wallet, account, token, contractService, auth, page } = session
-  if (!account || !token) throw new WalletError("refund.signedOut")
+  if (!account || !token)
+    throw new WalletError("refund.signedOut", "Sign in to refund this deposit.")
   const publicClient = page.chain.l1Client()
   const [current, sources, head] = await Promise.all([
     session.page.chain.oxideTuple.read(),

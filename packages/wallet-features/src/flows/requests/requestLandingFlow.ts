@@ -17,7 +17,6 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
-import {} from "../../requests/accountlessRequestErrors"
 import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
 import { MISMATCH_PROBLEM, type PayProblem } from "../../requests/payProblem"
 import { resolveTagForCommit } from "../contacts/registryResolution"

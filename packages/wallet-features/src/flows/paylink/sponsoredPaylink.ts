@@ -646,7 +646,11 @@ async function voucherSponsor(deps: ReadyPaylinkDeps): Promise<ClaimSponsorConte
     return (await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)).sponsor
   } catch (err) {
     if (err instanceof UnknownRailError) return undefined
-    throw new WalletError("paylink.voucherUnread", undefined, { cause: err })
+    throw new WalletError(
+      "paylink.voucherUnread",
+      "We couldn't check whether this link still pays for its claim. Please try again.",
+      { cause: err },
+    )
   }
 }
 
@@ -671,7 +675,11 @@ async function linkVoucher(
     )
     uses = await within(read, "voucher uses", { ms: timeoutMs })
   } catch (err) {
-    throw new WalletError("paylink.voucherUnread", undefined, { cause: err })
+    throw new WalletError(
+      "paylink.voucherUnread",
+      "We couldn't check whether this link still pays for its claim. Please try again.",
+      { cause: err },
+    )
   }
   return uses > 0 ? sponsor : undefined
 }
@@ -1142,9 +1150,11 @@ export async function registrationSlice(
   }
   const tuple = await deps.session.page.chain.oxideTuple.read()
   const unpriced = (what: string, err: unknown) =>
-    new WalletError("registration.fundingRefused", `the portal's ${what} could not be read`, {
-      cause: err,
-    })
+    new WalletError(
+      "registration.fundingRefused",
+      `the portal's ${what} could not be read: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    )
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
@@ -1199,7 +1209,7 @@ async function registrationPublish(
     })
   } catch (err) {
     throw new WalletError(
-      "registration.fundingUnpublished",
+      "registration.publishUnsettled",
       "the registration's deposit address is still being published; claim once it lands",
       { cause: err },
     )
@@ -1224,7 +1234,9 @@ async function registrationPublish(
   } catch (err) {
     throw new WalletError(
       "registration.fundingUnpublished",
-      "the registration's deposit address cannot be published yet",
+      `the registration's deposit address cannot be published yet: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
       { cause: err },
     )
   }
@@ -1725,7 +1737,10 @@ export async function refundDepsForRow(
   const { config, chain } = deps.session.page
   const historic = await reads.findHistoricTuple(config, tokenAddress)
   if (!historic) {
-    throw new WalletError("paylink.deploymentUnavailable", tokenAddress)
+    throw new WalletError(
+      "paylink.refundTokenUnavailable",
+      `The refund token ${tokenAddress} has no available deployment`,
+    )
   }
   const context = await reads.historicTokenContext(chain, deps.wallet, deps.account, historic)
   return { deps: { ...deps, ...context }, tuple: historic }

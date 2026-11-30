@@ -18,6 +18,11 @@ describe("failureCode", () => {
     expect(failureCode("wallet not ready")).toBe("wallet_not_ready")
   })
 
+  it("names a tag the Resolver holds no wallet for by its code", () => {
+    const err = new WalletError("contact.unregistered", "@alice", { data: { tag: "alice" } })
+    expect(failureCode(err)).toBe("user_not_registered")
+  })
+
   it("names a locked wallet by its code", () => {
     expect(failureCode(new WalletError("account.locked", "no session keys"))).toBe("wallet_locked")
   })

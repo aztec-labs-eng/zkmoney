@@ -12,7 +12,13 @@
  * a contract call.
  */
 
-import { BaseError, HttpRequestError, type Address, type PublicClient } from "viem"
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  HttpRequestError,
+  type Address,
+  type PublicClient,
+} from "viem"
 import { resolveName } from "@obsidion/l1-contracts/sipa_resolver.js"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
@@ -31,9 +37,13 @@ export class SipaNameUndepositableError extends Error {
 const isUndepositableRefusal = (err: unknown) =>
   err instanceof BaseError && !!err.walk((e) => e instanceof HttpRequestError && e.status === 409)
 
-/** The resolver holds no wallet under the name: its revert, or the gateway relaying it, says so. */
+/** The Resolver holds no wallet under the name: its `resolve` reverted with `Resolver__UserNotFound`. */
 export const isSipaNameUnregistered = (err: unknown) =>
-  err instanceof Error && /UserNotFound|User not found/.test(err.message)
+  err instanceof BaseError &&
+  !!err.walk(
+    (e) =>
+      e instanceof ContractFunctionRevertedError && e.data?.errorName === "Resolver__UserNotFound",
+  )
 
 /**
  * CCIP-resolve `name` (e.g. `alice.oxidestaging.eth`) to a SIPA deposit address.

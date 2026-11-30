@@ -204,10 +204,7 @@ export default {
   "refund.incomplete":
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
-  "refund.signedOut": "Sign in to refund this deposit.",
   "refund.nothingLeft": "This deposit has nothing left to refund. It may already be refunded.",
-  "paylink.voucherUnread":
-    "We couldn't check whether this link still pays for its claim. Please try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
