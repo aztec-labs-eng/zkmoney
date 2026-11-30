@@ -34,10 +34,8 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
-import {
-  protectionLevel,
-  recordProtection,
-} from "@obsidion/wallet-features/backupPasskey/protection"
+import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
+import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"

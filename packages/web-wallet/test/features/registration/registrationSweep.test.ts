@@ -269,6 +269,15 @@ describe("runRegistrationSweep", () => {
     expect((await storedRegistration(SIPA))?.retiredAt).toBeUndefined()
   })
 
+  it("signs nothing for a record from before #1643, which pins no passkey", async () => {
+    await seedRail({ phase: "resolved", amount: "5" })
+    const legacy = { ...record, r1Key: undefined, credentialId: undefined }
+    await expect(runRegistrationSweep(deps(), legacy, { keys })).rejects.toMatchObject({
+      code: "invariant",
+    })
+    signedNothing()
+  })
+
   it("refuses an address that holds nothing", async () => {
     hold(TOKEN, 0n)
     await expect(sweep()).rejects.toMatchObject({ code: "deposit.alreadySwept" })

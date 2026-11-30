@@ -351,39 +351,45 @@ interface JsonRpcRequest {
   params?: readonly unknown[]
 }
 
-/** The stub, holding the fetch it passes other requests to. */
-type StubbedFetch = typeof fetch & { passthrough?: typeof fetch }
+/** The stub, holding the fetch it passes other requests to and the handler of each URL it answers. */
+type StubbedFetch = typeof fetch & {
+  passthrough?: typeof fetch
+  routes?: ReadonlyMap<string, RpcHandler>
+}
 
 /**
- * Answer the app's own HTTP L1 client (`l1Transport`) from `handle`, and pass every other request
- * through. Scoped to `rpcUrl` exactly — the demo must not intercept the design-system assets, the
- * dev server's HMR, or anything else the page fetches.
+ * Answer the app's own HTTP client at `rpcUrl` from `handle`, beside the URLs an earlier call
+ * stubbed, and pass every other request through. Scoped to those URLs exactly — the demo must not
+ * intercept the design-system assets, the dev server's HMR, or anything else the page fetches.
  */
 export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
+  const current = globalThis.fetch as StubbedFetch
   // A reseed replaces the stub rather than wrapping it.
-  const passthrough =
-    (globalThis.fetch as StubbedFetch).passthrough ?? globalThis.fetch.bind(globalThis)
+  const passthrough = current.passthrough ?? globalThis.fetch.bind(globalThis)
   // `new URL` adds the trailing slash a bare origin lacks, as the app's client does.
-  const target = new URL(rpcUrl).href
+  const routes = new Map(current.routes).set(new URL(rpcUrl).href, handle)
 
-  const answer = async (request: JsonRpcRequest) => ({
+  const answer = async (handler: RpcHandler, request: JsonRpcRequest) => ({
     jsonrpc: "2.0",
     id: request.id ?? null,
-    result: await handle(request.method, request.params),
+    result: await handler(request.method, request.params),
   })
 
   const stub = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url
-    if (new URL(url, location.href).href !== target) return passthrough(input, init)
+    const handler = routes.get(new URL(url, location.href).href)
+    if (!handler) return passthrough(input, init)
     const body = JSON.parse(String(init?.body ?? "{}")) as JsonRpcRequest | JsonRpcRequest[]
     // `l1Transport` batches, so a same-tick pair of reads arrives as one array.
-    const payload = Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body)
+    const payload = Array.isArray(body)
+      ? await Promise.all(body.map((request) => answer(handler, request)))
+      : await answer(handler, body)
     return new Response(JSON.stringify(payload), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     })
   }
   // The demo answers every L1 client from fixtures by design, wagmi's and the ENS client included.
-  globalThis.fetch = Object.assign(stub, { passthrough })
+  globalThis.fetch = Object.assign(stub, { passthrough, routes })
 }

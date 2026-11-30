@@ -68,12 +68,13 @@ import {
   registerDemoSipaPrediction,
   type SipaPredictions,
 } from "./fakeL1Rpc"
-import { mockOnboarding as onboardingMock } from "./mockOnboarding"
+import { DEMO_PAST_USER, mockOnboarding as onboardingMock } from "./mockOnboarding"
 import { demoDepositAddress } from "./demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
 import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
 import { depositMock } from "./mockDeposit"
 import { payMock } from "./mockPay"
+import { homeMock } from "./mockHome"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
@@ -153,8 +154,12 @@ async function seedWithdrawals(session: Session, records: WithdrawalRecord[]): P
 }
 
 async function seedBridgeIns(session: Session, now: number): Promise<void> {
-  const chains = (acrossBridge(session.page.config)?.chains ?? []).map((c) => c.chainId)
+  const bridgeChains = acrossBridge(session.page.config)?.chains ?? []
+  const chains = bridgeChains.map((c) => c.chainId)
   if (!chains.length) return
+  // The trackers read each origin transaction's receipt on its own chain.
+  for (const chain of bridgeChains)
+    installL1RpcStub(chain.rpcUrl, createL1RpcHandler(chain.chainId))
   const { bridgeIns } = session
   for (const record of demoBridgeIns(now, chains)) await bridgeIns.rebuild(record)
 }
@@ -242,6 +247,7 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
   const { area, name, query } = route
   if (area === "deposit") return depositMock(name, query, config)
   if (area === "withdraw") return withdrawMock(name, config)
+  if (area === "home") return homeMock(name, config)
   return payMock(name, query, config)
 }
 
@@ -306,11 +312,19 @@ export async function seedDemo(
   await page.device.load()
   // A hidden-balance pref the load carried in would blank the seeded figure.
   await writeDeviceKeys(page.database, { hideBalances: "false" })
-  await sessionLoaded(page.switchTo(activeNamespace(page.device)))
+  const opened = page.switchTo(activeNamespace(page.device))
+  await sessionLoaded(opened)
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
+    // `?mock=draft`: Home holds a drawn tag, as after the landing's draw.
+    // `draft-verified` also holds a past user's checked-out wallet; every other mock clears one a
+    // previous seed left.
+    const query = new URLSearchParams(location.search)
+    const name = query.get("mock")
+    if (name?.startsWith("draft")) opened.signup.setDrawnOffer(query.get("handle") ?? "demo")
+    page.pastUser.setVerified(name === "draft-verified" ? DEMO_PAST_USER : undefined)
     return page
   }
   const predictions: SipaPredictions = new Map()
@@ -341,7 +355,7 @@ export async function seedDemo(
   }
   if (mock) {
     if (mock.balance !== undefined) await seedBalance(session, config.network, mock.balance)
-    Object.assign(screens, await mock.seed(session))
+    Object.assign(screens, await mock.seed(session, predictions))
   }
   return page
 }

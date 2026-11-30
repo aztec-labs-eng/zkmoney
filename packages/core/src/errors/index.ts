@@ -222,6 +222,8 @@ export type ErrorCode =
   | "registration.claimConflict"
   | "registration.claimInflight"
   | "registration.claimUnrefreshed"
+  /** A lapsed quote's renewal left no unexpired terms on the record. */
+  | "registration.quoteUnrenewed"
   | "registration.earnedUnconfirmed"
   | "registration.nameLocked"
   | "registration.nameConfirmed"

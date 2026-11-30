@@ -7,7 +7,8 @@ import {
   type Write,
   type StoredRecoveryMetadata,
 } from "@obsidion/front-core"
-import type { AccountKey } from "@obsidion/passkey-web"
+import { base64UrlToBytes, type AccountKey } from "@obsidion/passkey-web"
+import { bytesToHex, type Hex } from "viem"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { DEVICE_KEYS } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"
@@ -122,6 +123,26 @@ export function recordAddress(
 ): string | undefined {
   const entry = entriesOf(map)[credentialId]
   return (entry?.rpId === rpId && entry.l2Address) || undefined
+}
+
+/** Sync probe: the backup passkey this device keeps for `l2Address` under `rpId`, as a registration installs it. */
+export function accountBackupFor(
+  map: string | null,
+  rpId: string,
+  l2Address: string,
+): { pubkeyHex: string; credentialId: Hex; envelope: Hex; userHandle?: string } | undefined {
+  const wanted = l2Address.toLowerCase()
+  const entry = Object.values(entriesOf(map)).find(
+    (e): e is StoredEntry & { backup: NonNullable<StoredEntry["backup"]> } =>
+      e?.rpId === rpId && e.backup !== undefined && e.l2Address.toLowerCase() === wanted,
+  )
+  if (!entry) return undefined
+  return {
+    pubkeyHex: entry.pubkey,
+    credentialId: bytesToHex(base64UrlToBytes(entry.credentialId)),
+    envelope: entry.backup.envelope as Hex,
+    ...(entry.userHandle && { userHandle: entry.userHandle }),
+  }
 }
 
 /** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
