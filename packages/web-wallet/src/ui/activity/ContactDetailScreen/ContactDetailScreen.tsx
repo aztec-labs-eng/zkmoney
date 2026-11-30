@@ -1,5 +1,5 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
-import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
@@ -38,12 +38,7 @@ import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../useFeed"
-import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import {
-  getRequestBroadcaster,
-  getXmtpInboxState,
-  subscribeXmtpInboxState,
-} from "../../../platform/xmtp/xmtpLifecycle"
+import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../../contacts/ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
@@ -69,6 +64,7 @@ import {
   declineRequestById,
   resolveXmtpAddress,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { requestBroadcaster } from "@obsidion/wallet-features/flows/contacts/inbox"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import {
@@ -176,7 +172,7 @@ function ContactDetail() {
     record: SipaDeposit
     amount: string
   }>()
-  const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
+  const inboxState = useStore(session.xmtpCatchUp)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
   // Only a new message scrolls the chat to its end.
@@ -296,7 +292,7 @@ function ContactDetail() {
         amount_bucket: requestAmountBucket(row.amount),
       })
       setRequestDraft(undefined)
-      const broadcaster = getRequestBroadcaster()
+      const broadcaster = requestBroadcaster(session)
       const requesterTag = session.identity.get().value?.handle
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {

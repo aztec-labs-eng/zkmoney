@@ -9,7 +9,7 @@ import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon } from "@obsidion/web-ds"
-import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
+import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -137,7 +137,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             onClose={back}
             onBack={phase === "confirm" && !request ? flow.toAmount : undefined}
           />
-          {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+          {/* A request fails while messaging can't start; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
 
           {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}

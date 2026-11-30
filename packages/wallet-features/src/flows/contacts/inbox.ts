@@ -1,25 +1,36 @@
 /**
- * The account's XMTP inbox over a leader client: payment requests arrive through the driver,
- * gated on the sender and its Registry binding. A fresh installation first imports the history of
- * the account's other installations, and once one catch-up drain completes, or after a bounded wait
- * (KTD-10), the inbox reads "ready" and publishes its own history for them. Transfer receive is
- * chain-native (the `transferScan` task) and independent of XMTP.
+ * The account's XMTP inbox over its client: payment requests arrive through the driver, gated on
+ * the sender and its Registry binding. A fresh installation first imports the history of the
+ * account's other installations, and once one catch-up drain completes, or after a bounded wait
+ * (KTD-10), the inbox reads "ready" and publishes its own history for them. It runs as a Task while
+ * the client service is built. Transfer receive is chain-native (the `transferScan` task) and
+ * independent of XMTP.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  RequestBroadcaster,
   RequestReceiver,
   XmtpInboxReceiverDriver,
   importHistory,
+  memoryStore,
+  openXmtpClient,
   startArchivePublisher,
   startHistoryImporter,
-  withTimeout,
+  task,
+  within,
   type Contacts,
   type DeviceSyncPort,
+  type IXmtpSender,
+  type ReadonlyStore,
   type Requests,
+  type Service,
   type Session,
+  type Task,
   type XmtpClientManagerLike,
   type XmtpCursors,
+  type XmtpInbox,
 } from "@obsidion/front-core/headless"
+import type { ConnectConfirmDeps } from "./connectReceive"
 import {
   createRequestBindingResolver,
   createRequestSenderPolicy,
@@ -29,11 +40,21 @@ import {
 /** Bound on the KTD-10 catch-up gate: after this the inbox reads "ready" with local content. */
 const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
+/** A failed inbox start runs again after this, doubling, as the client's build does. */
+const INBOX_BACKOFF = { baseMs: 5_000, maxMs: 300_000 }
+
 export type InboxState = "idle" | "catching-up" | "ready"
 
-/** What the inbox runs over: the leader's client, which it closes when it stops. */
+/** What the inbox runs over: the account's client, which its service owns and closes. */
 export type InboxClient = XmtpClientManagerLike &
-  DeviceSyncPort & { readonly isFirstInstallation: boolean; close(): void }
+  DeviceSyncPort & { readonly isFirstInstallation: boolean }
+
+/** The account's client: the inbox reads through it, and requests and connect-backs go out on it. */
+export type MessagingClient = InboxClient &
+  IXmtpSender & {
+    sendConnectBack: NonNullable<ConnectConfirmDeps["sendConnectBack"]>
+    close(): void
+  }
 
 export interface InboxInput {
   networkId: string
@@ -52,7 +73,7 @@ export interface InboxInput {
   now(): number
 }
 
-/** The inbox over an already-constructed leader client; closing the handle closes the client. */
+/** The inbox over a built client; closing the handle stops the inbox and leaves the client open. */
 export async function startInbox(
   client: InboxClient,
   signal: AbortSignal,
@@ -73,8 +94,7 @@ export async function startInbox(
   // finish before the driver starts so its cursors still sit at zero.
   if (deviceSync && client.isFirstInstallation) {
     await importHistory(client, console)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (signal.aborted) throw new Error("xmtp client construction abandoned")
+    if (signal.aborted) throw new WalletError("aborted", "xmtp inbox start abandoned")
   }
 
   const receiverLogger = {
@@ -108,7 +128,7 @@ export async function startInbox(
   // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain
   // completes — or after XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't
   // pin "catching-up" forever (the drain keeps running in the background; local content shows
-  // meanwhile). Not awaited here: client construction is bounded by the lifecycle's own timeout.
+  // meanwhile). Not awaited here: the client's build is bounded by its service.
   let disposed = false
   let stopPublisher: (() => void) | null = null
   onState("catching-up")
@@ -116,18 +136,15 @@ export async function startInbox(
   if (signal.aborted) {
     onState("idle")
     driver.stop()
-    // The driver's first poll is already queued; a closed client is what stops it.
-    client.close()
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("xmtp client construction abandoned")
+    throw new WalletError("aborted", "xmtp inbox start abandoned")
   }
   const stopImporter = deviceSync ? startHistoryImporter(client, console) : null
   void driver.startStream()
-  const drain = driver
-    .pollNow()
-    .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
-  // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-  void bestEffort("timeout", withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS)).then(() => {
+  const drain = bestEffort("unknown", driver.pollNow())
+  void bestEffort(
+    "timeout",
+    within(drain, "xmtp catch-up drain", { ms: XMTP_CATCH_UP_TIMEOUT_MS }),
+  ).then(() => {
     if (disposed) return
     onState("ready")
     // Publish history for other installations that can access the sync group.
@@ -141,7 +158,131 @@ export async function startInbox(
       stopImporter?.()
       onState("idle")
       driver.stop()
-      client.close()
     },
+  }
+}
+
+/** What a front that can run the client supplies; a front without it runs no messaging. */
+export interface MessagingPort {
+  /** Whether this browser can run the client at all. */
+  supported: boolean
+  /** The client's database key, derived from the account's secret. Must be 32 bytes. */
+  deriveDbKey(): Promise<Uint8Array>
+  /** Builds the account's client over its inbox store; `signal` fires once the build is given up. */
+  createClient(
+    dbEncryptionKey: Uint8Array,
+    inbox: XmtpInbox,
+    signal: AbortSignal,
+  ): Promise<MessagingClient>
+  /** Whether the network has XMTP's history server: `local` has none. */
+  deviceSync: boolean
+  /** The Settings toggle: whether someone who isn't a contact may send requests. */
+  allowNonContactRequests(): boolean
+}
+
+/** What the account's messaging reads of its session. */
+export interface MessagingSession {
+  account: Service<unknown>
+  wallet: Service<{ networkId: string }>
+  /** Messaging runs only while true: the page shows and the first balance is read. */
+  when: ReadonlyStore<boolean>
+  xmtpInbox: XmtpInbox
+  identity: Session["identity"]
+  contacts: Contacts
+  xmtpCursors: XmtpCursors
+  requests: Requests
+  verifyTag(tag: string): Promise<{ xmtpAddress?: string } | null>
+  now(): number
+}
+
+/** The account's messaging: its client service, and the inbox Task that runs over it. */
+export interface Messaging {
+  client: Service<MessagingClient>
+  /** Where the inbox's catch-up stands, which the inbox Task writes. */
+  catchUp: ReadonlyStore<InboxState>
+  inbox: Task
+}
+
+/** Settles once `signal` aborts: the inbox runs until its client goes. */
+const untilAborted = (signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve()
+    signal.addEventListener("abort", () => resolve(), { once: true })
+  })
+
+/**
+ * The account's client as a service, built while `when` holds, and its inbox as a once Task over
+ * it. The Task runs while the client is ready and stops when it goes, so a rebuilt client starts
+ * a fresh inbox. A request can go the moment the client is built, before the inbox catches up.
+ */
+export function openMessaging(port: MessagingPort, session: MessagingSession): Messaging {
+  const client = openXmtpClient({
+    account: session.account,
+    when: session.when,
+    supported: port.supported,
+    deriveDbKey: port.deriveDbKey,
+    createClient: (key, signal) => port.createClient(key, session.xmtpInbox, signal),
+  })
+  const catchUp = memoryStore<InboxState>("idle")
+  const inbox = task("xmtpInbox", {
+    needs: { client, wallet: session.wallet },
+    every: "once",
+    backoff: INBOX_BACKOFF,
+    run: async ({ client, wallet, signal }) => {
+      const started = await startInbox(client, signal, {
+        networkId: wallet.networkId,
+        identity: session.identity,
+        requests: session.requests,
+        contacts: session.contacts,
+        xmtpCursors: session.xmtpCursors,
+        deviceSync: port.deviceSync,
+        verifyTag: session.verifyTag,
+        allowNonContactRequests: port.allowNonContactRequests,
+        onState: catchUp.set,
+        now: session.now,
+      })
+      try {
+        await untilAborted(signal)
+      } finally {
+        started.close()
+      }
+    },
+  })
+  return { client, catchUp: catchUp.readonly, inbox }
+}
+
+/**
+ * The account's client once it is built. Rejects with its build's code, and with
+ * `messaging.unsupported` in a session that runs no messaging.
+ */
+export function messagingClient(session: Pick<Session, "xmtpClient">): Promise<MessagingClient> {
+  if (!session.xmtpClient)
+    return Promise.reject(
+      new WalletError("messaging.unsupported", "this session runs no messaging"),
+    )
+  return session.xmtpClient.ready()
+}
+
+/**
+ * Requests over the account's client: each send waits for the client to be built, and one whose
+ * build fails reads as failed. Null in a session that runs no messaging.
+ */
+export function requestBroadcaster(
+  session: Pick<Session, "xmtpClient">,
+): RequestBroadcaster | null {
+  if (!session.xmtpClient) return null
+  return new RequestBroadcaster({
+    canMessage: async (addresses) => (await messagingClient(session)).canMessage(addresses),
+    sendRequest: async (peer, content) =>
+      (await messagingClient(session)).sendRequest(peer, content),
+  })
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    /** The account's XMTP client; null for a visitor, or a front that runs no messaging. */
+    xmtpClient: Service<MessagingClient> | null
+    /** Where the inbox's catch-up stands: "idle" while no inbox runs. */
+    xmtpCatchUp: ReadonlyStore<InboxState>
   }
 }

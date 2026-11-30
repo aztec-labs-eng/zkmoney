@@ -54,10 +54,8 @@ export default {
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
   "request.invalidAmount": "Enter a valid amount",
-  "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
-  "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
-  "messaging.starting": "Messaging is still starting up — try again in a moment",
+  "messaging.failed": "We couldn't start messaging. We'll try again shortly.",
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",

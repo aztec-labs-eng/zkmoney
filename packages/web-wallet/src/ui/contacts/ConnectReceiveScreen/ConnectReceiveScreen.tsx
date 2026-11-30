@@ -10,7 +10,6 @@ import {
 } from "@obsidion/web-ds"
 import { Modal } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { getXmtpSender } from "../../../platform/xmtp/xmtpLifecycle"
 import { useSession } from "../../../session/session"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import {
@@ -38,10 +37,6 @@ export function ConnectReceiveScreen() {
           // again (no-op when the fragment is already gone), then consume.
           stashInboundConnect(window.location, window.history, tabStash)
           return takeConnectStash(tabStash)
-        },
-        sendConnectBack: () => {
-          const sender = getXmtpSender()
-          return sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined
         },
       }),
       latest,

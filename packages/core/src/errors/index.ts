@@ -76,10 +76,8 @@ export type ErrorCode =
   | "request.invalidAmount"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
-  | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
-  | "messaging.starting"
   | "passkey.unasked"
   /** A passkey's answer lacks a field the account's verifier needs, or has the wrong size. */
   | "passkey.responseMalformed"

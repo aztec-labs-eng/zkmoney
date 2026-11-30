@@ -23,12 +23,14 @@ import {
   type Session,
   type SponsorParts,
   RAIL_REGISTERED,
+  RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -252,11 +254,7 @@ export async function requestFromContact(
   session: ContactSession,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
-  const { messaging } = session.page.platform
-  const broadcaster = messaging.broadcaster()
-  if (!broadcaster) {
-    throw new WalletError(messaging.unavailableCode())
-  }
+  const broadcaster = new RequestBroadcaster(await messagingClient(session))
   const resolved = await resolveContact(session, args.tag)
   const { tokenService, wallet } = await accountKitOf(session)
   const token = await tokenService.fetchTokenInformation()

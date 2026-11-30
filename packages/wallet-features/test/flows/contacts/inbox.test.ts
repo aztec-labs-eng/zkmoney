@@ -1,22 +1,35 @@
 /**
- * The account's XMTP inbox over a leader client: a fresh installation's history import, the
- * catch-up gate, a received request's row, and what stopping the inbox leaves running. The client
- * is an in-memory fake of the inbox port; the stores are the real ones over memory.
+ * The account's XMTP inbox over its client: a fresh installation's history import, the catch-up
+ * gate, a received request's row, and what stopping the inbox leaves running; then the client
+ * Service and the inbox Task over it, in a Runtime, and the sends that wait for the client. The
+ * client is an in-memory fake; the stores are the real ones over memory.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createContacts,
   createRequests,
   createXmtpCursors,
+  createXmtpInbox,
+  fixed,
   memoryBackend,
   memoryStore,
   openDatabase,
+  startRuntime,
   type IdentityView,
   type InboxConversation,
   type InboxMessage,
   type WalletIdentity,
 } from "@obsidion/front-core/headless"
-import { startInbox, type InboxClient, type InboxInput } from "../../../src/flows/contacts/inbox"
+import {
+  messagingClient,
+  openMessaging,
+  requestBroadcaster,
+  startInbox,
+  type InboxInput,
+  type MessagingClient,
+  type MessagingPort,
+} from "../../../src/flows/contacts/inbox"
+import { sessions } from "../../../../front-core/test/engine/taskTable"
 
 const NOW = 1_700_000_000_000
 const ACCOUNT_L2 = `0x${"22".repeat(32)}`
@@ -46,7 +59,7 @@ const aliceRequest: InboxMessage = {
 }
 
 /**
- * The leader client with one DM from alice. Every network call it receives, and every state the
+ * The account's client with one DM from alice. Every network call it receives, and every state the
  * inbox reports, goes onto one timeline. A wedged client never answers its conversation list.
  */
 function fakeClient(
@@ -57,7 +70,7 @@ function fakeClient(
   const messages = opts.messages ?? []
   const after = async (_: InboxConversation, sentNs: number | bigint) =>
     messages.filter((m) => BigInt(m.sentNs) > BigInt(sentNs))
-  const client: InboxClient & { timeline: string[]; closed: boolean } = {
+  const client: MessagingClient & { timeline: string[]; closed: boolean } = {
     timeline,
     closed: false,
     isFirstInstallation: opts.isFirstInstallation ?? false,
@@ -96,6 +109,15 @@ function fakeClient(
     },
     async syncAllDeviceSyncGroups() {
       timeline.push("syncAllDeviceSyncGroups")
+    },
+    canMessage: async (addresses) => Object.fromEntries(addresses.map((a) => [a, true])),
+    async sendRequest(peer) {
+      timeline.push(`sendRequest:${peer}`)
+      return "sent-1"
+    },
+    async sendConnectBack(peer) {
+      timeline.push(`sendConnectBack:${peer}`)
+      return { ok: true }
     },
     close() {
       client.closed = true
@@ -214,7 +236,7 @@ describe("startInbox", () => {
     expect(states(client)).toEqual([])
   })
 
-  it("an abort while the driver starts reads idle, stops its loops, closes the client and throws", async () => {
+  it("an abort while the driver starts reads idle, stops its loops, leaves the client open and throws", async () => {
     vi.useFakeTimers()
     const client = fakeClient()
     const { input } = inputFor(client)
@@ -228,7 +250,7 @@ describe("startInbox", () => {
 
     expect(states(client)).toEqual(["state:catching-up", "state:idle"])
     expect(client.timeline.slice(stopped)).toEqual([])
-    expect(client.closed).toBe(true)
+    expect(client.closed).toBe(false)
   })
 
   it("an abandoned start stops only its own driver, and a later inbox reads its own client", async () => {
@@ -285,10 +307,10 @@ describe("startInbox", () => {
 
     expect(states(client)).toEqual(["state:catching-up", "state:idle"])
     expect(client.timeline).not.toContain("sendSyncArchive")
-    expect(client.closed).toBe(true)
+    expect(client.closed).toBe(false)
   })
 
-  it("closing stops every loop it started", async () => {
+  it("closing stops every loop it started and leaves the client to its Service", async () => {
     vi.useFakeTimers()
     const client = fakeClient()
     const { input } = inputFor(client)
@@ -311,6 +333,132 @@ describe("startInbox", () => {
     await vi.advanceTimersByTimeAsync(20 * 60_000)
 
     expect(client.timeline.slice(closed)).toEqual([])
-    expect(client.closed).toBe(true)
+    expect(client.closed).toBe(false)
   })
+})
+
+/**
+ * The account's messaging over `builds`, one fake client per build, in a Runtime: `shown` stands for
+ * the page showing with the first balance read.
+ */
+function messagingFor(
+  builds: (() => Promise<MessagingClient>)[],
+  port: Partial<MessagingPort> = {},
+) {
+  const first = fakeClient({ messages: [aliceRequest] })
+  const { input } = inputFor(first, { deviceSync: false })
+  const shown = memoryStore(true)
+  let built = 0
+  const messaging = openMessaging(
+    {
+      supported: true,
+      deriveDbKey: async () => new Uint8Array(32),
+      createClient: () => builds[built++]!(),
+      deviceSync: false,
+      allowNonContactRequests: () => true,
+      ...port,
+    },
+    {
+      account: fixed("account", {}),
+      wallet: fixed("wallet", { networkId: "aztec-dev" }),
+      when: shown.readonly,
+      xmtpInbox: createXmtpInbox({ db: openDatabase(memoryBackend()) }),
+      identity: input.identity,
+      contacts: input.contacts,
+      xmtpCursors: input.xmtpCursors,
+      requests: input.requests,
+      verifyTag: input.verifyTag,
+      now: input.now,
+    },
+  )
+  const runtime = sessions(startRuntime)
+  runtime.tasks.push(messaging.inbox)
+  runtime.start()
+  stops.push(() => {
+    runtime.end()
+    messaging.client.close()
+  })
+  return { messaging, shown, requests: input.requests }
+}
+
+describe("openMessaging", () => {
+  it("runs the inbox once the client is built, and catches up", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient({ messages: [aliceRequest] })
+    const { messaging, requests } = messagingFor([async () => client])
+
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(messaging.catchUp.get()).toBe("ready")
+    expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
+  })
+
+  it("hiding the page stops the inbox and closes the client; showing it builds a new one and a fresh inbox", async () => {
+    vi.useFakeTimers()
+    const first = fakeClient()
+    const second = fakeClient()
+    const { messaging, shown } = messagingFor([async () => first, async () => second])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(messaging.catchUp.get()).toBe("ready")
+
+    shown.set(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(first.closed).toBe(true)
+    expect(messaging.catchUp.get()).toBe("idle")
+    const stopped = first.timeline.length
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    expect(first.timeline.slice(stopped)).toEqual([])
+    expect(second.timeline).toEqual([])
+
+    shown.set(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(messaging.catchUp.get()).toBe("ready")
+    expect(second.timeline).toContain("listConversations")
+  })
+
+  it("a request sent while the client builds goes once it is built", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient()
+    let build!: () => void
+    const building = new Promise<MessagingClient>((resolve) => (build = () => resolve(client)))
+    const { messaging } = messagingFor([() => building])
+    await vi.advanceTimersByTimeAsync(0)
+
+    const status = requestBroadcaster({ xmtpClient: messaging.client })!.signalDeclined({
+      recipientXmtpAddress: ALICE_XMTP,
+      requestId: "0x1",
+      networkId: "aztec-dev",
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(client.timeline).not.toContain(`sendRequest:${ALICE_XMTP}`)
+
+    build()
+    expect(await status).toMatchObject({ status: "sent" })
+    expect(client.timeline).toContain(`sendRequest:${ALICE_XMTP}`)
+  })
+
+  it.each([
+    { name: "a session that runs no messaging", code: "messaging.unsupported", messaging: false },
+    {
+      name: "a browser that cannot run the client",
+      code: "messaging.unsupported",
+      supported: false,
+    },
+    { name: "a client whose build fails", code: "messaging.failed", fails: true },
+  ])(
+    "a send in $name fails with $code",
+    async ({ code, messaging = true, supported = true, fails }) => {
+      vi.useFakeTimers()
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const built = messagingFor(
+        [async () => (fails ? Promise.reject(new Error("network")) : fakeClient())],
+        { supported },
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      const session = { xmtpClient: messaging ? built.messaging.client : null }
+
+      await expect(messagingClient(session)).rejects.toMatchObject({ code })
+      expect(requestBroadcaster(session) === null).toBe(!messaging)
+    },
+  )
 })

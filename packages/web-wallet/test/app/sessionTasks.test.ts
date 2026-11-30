@@ -109,6 +109,7 @@ describe("an account session's tasks", () => {
       "reorg",
       "operationsSettle",
       "interruptedSweep",
+      "xmtpInbox",
       "transferScan",
       "withdrawalRescan",
       "savingsLookup",

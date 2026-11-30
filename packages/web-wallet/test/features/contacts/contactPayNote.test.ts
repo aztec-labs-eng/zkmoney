@@ -12,7 +12,6 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
 
 const h = vi.hoisted(() => ({
-  announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
   requestAdd: undefined as unknown as MockInstance,
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   addEntry: vi.fn(async (_entry: object) => {}),
@@ -31,12 +30,6 @@ const contacts = {
   removeEntry: h.removeEntry,
 } as never
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  RequestBroadcaster: class {
-    announce = h.announce
-  },
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   nextOperationId: () => "op",
@@ -53,9 +46,20 @@ vi.mock("@obsidion/core/constants", async (original) => ({
 }))
 const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
 const { RecipientNotUpgradedError } = contactPay
-const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpLifecycle")
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
+
+/** Each request the account's client sent. */
+const sent: { peer: string; content: object }[] = []
+
+/** The account's client: every recipient can be messaged, and each request it sends is kept. */
+const xmtpClient = {
+  canMessage: async (addresses: string[]) => Object.fromEntries(addresses.map((a) => [a, true])),
+  sendRequest: async (peer: string, content: object) => {
+    sent.push({ peer, content })
+    return "m1"
+  },
+}
 
 /** Where the Registry resolves every tag but "stale". */
 const ADDR = "0x" + "1a".repeat(32)
@@ -103,14 +107,14 @@ beforeEach(() => {
     contractService: {},
     contacts,
     sponsors: { context: async () => ({ subscribe: false, fpcAddress: "0xfpc" } as never) },
+    xmtpClient,
   })
   assignReads(session.page.chain, registry)
   h.requestAdd = vi.spyOn(session.requests, "add")
-  setXmtpSender({} as never)
+  sent.length = 0
 })
 afterEach(() => {
   vi.restoreAllMocks()
-  setXmtpSender(null)
   closeTestSession()
 })
 /** The send's operation, its record; `nextOperationId` names every one "op". */
@@ -118,7 +122,7 @@ const sendOp = () => operationRecord("op")
 
 const token = {
   fetchTokenInformation: async () => ({
-    address: "0xtoken",
+    address: `0x${"33".repeat(32)}`,
     name: "DAI",
     symbol: "DAI",
     decimals: 18,
@@ -188,7 +192,7 @@ describe("contact pay note", () => {
       },
       () => {},
     )
-    expect(h.announce.mock.calls[0][0]).toMatchObject({ note: "dinner" })
+    expect(sent[0]?.content).toMatchObject({ note: "dinner" })
     expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ note: "dinner" })
   })
 

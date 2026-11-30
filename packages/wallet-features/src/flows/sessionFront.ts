@@ -56,6 +56,7 @@ import {
   type Loaded,
   type MoveRail,
   type AccountService,
+  type Milestone,
   type Milestones,
   type NotificationSources,
   type OldVersionWithdrawal,
@@ -132,7 +133,7 @@ import {
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
-import { resolveTagForCommit } from "./contacts/registryResolution"
+import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
@@ -165,6 +166,7 @@ import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
+import { openMessaging, type InboxState, type MessagingPort } from "./contacts/inbox"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
 import { sessionInvite, type Invite } from "./invite/loadInvite"
@@ -205,13 +207,15 @@ const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = me
   ReadonlyMap<string, readonly string[]>
 >(new Map()).readonly
 
-/** Whether the boot sync's move replay is in, or its wait ran out. */
-const movesReplayed = (milestones: Milestones): ReadonlyStore<boolean> =>
-  liveStore(milestones.reached("movesReplayed"), {
+const NO_CATCH_UP: ReadonlyStore<InboxState> = memoryStore<InboxState>("idle").readonly
+
+/** Whether `milestone` is reached, or its wait ran out. */
+const passed = (milestones: Milestones, milestone: Milestone): ReadonlyStore<boolean> =>
+  liveStore(milestones.reached(milestone), {
     whileSubscribed: (set) => {
       const unsubscribed = new AbortController()
       void milestones
-        .after({ movesReplayed: true }, unsubscribed.signal)
+        .after({ [milestone]: true }, unsubscribed.signal)
         .then((over) => over && set(true))
       return () => unsubscribed.abort()
     },
@@ -261,7 +265,7 @@ function views(
     paylinks,
     session.operations,
     session.moves,
-    movesReplayed(milestones),
+    passed(milestones, "movesReplayed"),
     {
       upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.
@@ -448,6 +452,8 @@ export interface FrontPorts {
    * group needs it.
    */
   markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
+  /** The account's XMTP client, which only a front that can build it runs; no messaging when missing. */
+  messaging?: MessagingPort
 }
 
 /**
@@ -517,6 +523,25 @@ export function sessionFront(
     return built
   }
   const signedIn = signIn ? open() : undefined
+  /** The account's XMTP client and its inbox, while the page shows and once the first balance is read. */
+  const messaging =
+    front.messaging && signedIn && account && contacts && core.xmtpCursors && core.xmtpInbox
+      ? openMessaging(front.messaging, {
+          account,
+          wallet,
+          when: derived(
+            [deps.visible, passed(milestones, "firstBalance")],
+            (shown, read) => shown && read,
+          ),
+          xmtpInbox: core.xmtpInbox,
+          identity: core.identity,
+          contacts,
+          xmtpCursors: core.xmtpCursors,
+          requests: signedIn.requests,
+          verifyTag: (tag) => verifyTag(page, tag),
+          now: page.now,
+        })
+      : null
   const metadataRecordState =
     account &&
     metadataRecordStates(page.query, account, (own) =>
@@ -1010,6 +1035,7 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
+    ...tagged("contacts", messaging ? [messaging.inbox] : []),
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = fasterOffers(
@@ -1069,6 +1095,8 @@ export function sessionFront(
     },
     parts: {
       holdBroadcast,
+      xmtpClient: messaging?.client ?? null,
+      xmtpCatchUp: messaging?.catchUp ?? NO_CATCH_UP,
       ...registration.parts,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
@@ -1191,6 +1219,7 @@ export function sessionFront(
       sipaKeys?.close()
       registration.close()
       sipaDiscovery.close()
+      messaging?.client.close()
     },
   }
 }

@@ -56,7 +56,6 @@ import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen"
-import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession, useSessionKey } from "./session/session"
@@ -231,9 +230,6 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
-      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
-          network identity to register, so it renders the seeded stores as-is. */}
-      {!demoMode.active() && <XmtpMount />}
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!demoMode.active() && <BackupRotationMount />}
       <Outlet />

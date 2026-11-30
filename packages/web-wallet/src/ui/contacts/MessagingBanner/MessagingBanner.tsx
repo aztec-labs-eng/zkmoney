@@ -1,24 +1,23 @@
-import { useSyncExternalStore } from "react"
-import { getXmtpUiState, subscribeXmtpUiState, XMTP_STATE_COPY } from "./xmtpLifecycle"
+import { messagingState, NO_SERVICE } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import words from "@obsidion/wallet-features/errorCatalog.copy"
+import { useSession } from "../../../session/session"
+import styles from "./MessagingBanner.module.css"
 
-/** Messaging-state banner for the contacts surfaces. Renders nothing when leader / off. */
+/** The words for each messaging state the banner shows: the ones a send fails with. */
+const SHOWN = {
+  unsupported: words["messaging.unsupported"],
+  failed: words["messaging.failed"],
+} as const
+
+/** Messaging-state banner for the contacts surfaces. Renders nothing unless unsupported or failed. */
 export function MessagingBanner() {
-  const state = useSyncExternalStore(subscribeXmtpUiState, getXmtpUiState)
-  const message = XMTP_STATE_COPY[state]
-  if (!message) return null
+  const { xmtpClient } = useSession()
+  const state = useStore(xmtpClient ?? NO_SERVICE, messagingState)
+  if (state !== "unsupported" && state !== "failed") return null
   return (
-    <div
-      role="status"
-      style={{
-        marginTop: 12,
-        padding: "10px 14px",
-        borderRadius: 12,
-        background: "var(--surface-secondary, rgba(128,128,128,0.12))",
-        color: "var(--text-secondary)",
-        fontSize: 13,
-      }}
-    >
-      {message}
+    <div role="status" className={styles.banner}>
+      {SHOWN[state]}
     </div>
   )
 }

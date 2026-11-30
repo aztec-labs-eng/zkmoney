@@ -197,8 +197,6 @@ folder ui/withdraw/withdrawQuote.tsx no-folder  # ZKM-1668
 folder ui/withdraw/withdrawScreens.tsx no-css  # ZKM-1668
 folder ui/withdraw/withdrawScreens.tsx no-folder  # ZKM-1668
 folder main.tsx no-folder  # ZKM-1668
-folder platform/xmtp/MessagingBanner.tsx no-folder  # ZKM-1668
-folder platform/xmtp/XmtpMount.tsx no-folder  # ZKM-1668
 folder profiling/ProfilePanel.tsx no-css  # ZKM-1668
 folder profiling/ProfilePanel.tsx no-folder  # ZKM-1668
 folder ui/shell/BootErrorScreen.tsx no-copy  # ZKM-1668
@@ -326,7 +324,6 @@ platform platform/sourceRollupWallet.ts -> config/env.ts  # ZKM-1881
 platform platform/wallet.ts -> config/env.ts  # ZKM-1881
 platform platform/wallet.ts -> lib/analytics.ts  # ZKM-1881
 platform platform/wallet.ts -> lib/provingDevice.ts  # ZKM-1881
-platform platform/xmtp/XmtpMount.tsx -> session/session.ts  # ZKM-1881
 rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> ui/requests/NonContactRequestsScreen.tsx  # ZKM-1881
 rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> packages/wallet-features/src/requests/nonContactView.ts  # ZKM-1881
 rank ui/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> ui/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
