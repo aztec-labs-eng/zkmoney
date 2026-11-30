@@ -48,7 +48,6 @@ import {
 import {
   currentRegistration,
   latestRegistration,
-  registrationAt,
   type RegistrationEvent,
   type RegistrationStore,
 } from "../engine/registration/registrations"
@@ -632,6 +631,25 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     }
   }
 
+  // The backup's own session only re-enters a record the first passkey's session opened: a record it
+  // opened would pin the backup as the first passkey too, and install it twice. Without an open
+  // record for this name it refuses here, before the claim: no claim is signed, no ticket redeemed,
+  // no address derived or seeded, and nothing is written.
+  const backupKey = deps.backup?.pubkey
+  const backupSigns =
+    backupKey !== undefined &&
+    eqAddr(backupKey.qx, deps.r1Key.qx) &&
+    eqAddr(backupKey.qy, deps.r1Key.qy)
+  const reentries = backupSigns
+    ? (await loadRecords(registrations.view)).filter(
+        (r) =>
+          eqAddr(r.account, oxideAccount) &&
+          eqAddr(r.nameHash, nameHash) &&
+          !isTerminalRegistrationPhase(r.phase),
+      )
+    : []
+  if (backupSigns && reentries.length === 0) throw new WalletError("account.firstPasskeyRequired")
+
   // The claim comes first: the fee the intent commits is the signed terms' fee when the claim
   // carries terms, so the address cannot be derived until the quote is in hand. The claim is
   // re-requestable and persists nowhere, so nothing is lost if the session dies before the record
@@ -655,17 +673,15 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   deps.onStage?.("derive")
   const { derivation, seed } = await deriveRegistrationAddress(deps, oxideAccount, nameHash, fee)
 
+  // A claim whose fee moved derives another address, which the backup's session would open. It
+  // refuses before the seed and the record: the claim is signed, and a ticket the caller redeems
+  // with it is spent, but no deposit is seeded and nothing is written.
+  if (backupSigns && !reentries.some((r) => eqAddr(r.sipaAddress, derivation.sipaAddress)))
+    throw new WalletError("account.firstPasskeyRequired")
+
   // The rail's claim inputs are recorded the moment the derivation exists — the discovery event
   // cannot identify a registration deposit, so this local seed is what credits the funds.
   await deps.seedSipaDeposit?.(seed)
-
-  // The backup's own session would pin the backup as the first passkey too, and install it twice.
-  const held = registrationAt(await loadRecords(registrations.view), derivation.sipaAddress)
-  const opens = !held || isTerminalRegistrationPhase(held.phase)
-  const backupKey = deps.backup?.pubkey
-  const backupSigns =
-    backupKey && eqAddr(backupKey.qx, deps.r1Key.qx) && eqAddr(backupKey.qy, deps.r1Key.qy)
-  if (opens && backupSigns) throw new WalletError("account.firstPasskeyRequired")
 
   // Durable checkpoint BEFORE the consent: a crash in the signing leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record at the same address is a re-entry: it keeps its
