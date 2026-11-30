@@ -262,7 +262,18 @@ describe("activityItems", () => {
   })
 
   it("lists the request links the account made, unpaid or paid, and no request to a contact", () => {
-    expect(activityItems([request("outgoingLink"), request("incoming"), paidLink()], url)).toEqual([
+    expect(activityItems([paidLink(), request("outgoingLink"), request("incoming")], url)).toEqual([
+      {
+        id: "req-paid",
+        ts: 5_000,
+        direction: "in",
+        pending: false,
+        title: copy.counterparty.requestLink,
+        amount: "+$5.00",
+        label: copy.status.paid,
+        kind: "request",
+        paid: true,
+      },
       {
         id: "req-outgoingLink",
         ts: 4_000,
@@ -274,17 +285,6 @@ describe("activityItems", () => {
         note: "rent",
         kind: "request",
         paid: false,
-      },
-      {
-        id: "req-paid",
-        ts: 5_000,
-        direction: "in",
-        pending: false,
-        title: copy.counterparty.requestLink,
-        amount: "+$5.00",
-        label: copy.status.paid,
-        kind: "request",
-        paid: true,
       },
     ])
   })
@@ -360,5 +360,17 @@ describe("a withdrawal", () => {
       contacts: [saved("External Wallet")],
     })
     expect(unnamed).toMatchObject({ title: sentWith })
+  })
+
+  it("lists by when it was sent or mined, not by the release the feed sorted it by", () => {
+    const between = transfer(
+      "in",
+      { txHash: "0xa9", from: BOB, senderL2Address: BOB },
+      { ts: 2_500 },
+    )
+    expect(activityItems([withdrawal(), between], url).map((item) => item.id)).toEqual([
+      "0xa9",
+      "w-1",
+    ])
   })
 })
