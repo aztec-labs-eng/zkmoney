@@ -125,6 +125,7 @@ async function world(owner: string, rec = record, signDeps: () => Promise<OxideS
         },
         deposits: {
           readBalance: async () => 0n,
+          sweepable: async () => true,
           readSweeps: async () => [],
           readFunding: async () => [],
           floor: async () => 6n,

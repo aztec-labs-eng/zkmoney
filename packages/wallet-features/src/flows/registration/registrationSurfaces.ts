@@ -42,12 +42,18 @@ export function registrationDepositWatched(
   return canManualRegistrationSweep(record)
 }
 
-/** Whether a deposit sits at a registration address a redeploy retired. */
+/**
+ * Whether a deposit sits at a registration address a redeploy retired: undefined for a registration
+ * deposit while the registrations are unread or unreadable, since the answer decides whether to
+ * advise sending more. A plain deposit's address is never a registration's.
+ */
 export function depositAddressRetired(
-  registrations: Pick<RecordSet<PendingRegistrationRecord>, "records">,
-  sipaAddress: string,
-): boolean {
-  return registrationAt(registrations.records, sipaAddress)?.retiredAt !== undefined
+  registrations: RecordSet<PendingRegistrationRecord>,
+  deposit: Pick<SipaDeposit, "sipaAddress" | "intent">,
+): boolean | undefined {
+  if (deposit.intent !== "registration") return false
+  if (!registrations.loaded || registrations.failed) return undefined
+  return registrationAt(registrations.records, deposit.sipaAddress)?.retiredAt !== undefined
 }
 
 /**
@@ -60,7 +66,7 @@ export function retiredRestart(record: PendingRegistrationRecord): "manual" | "p
 
 export interface ManualSweepFacts {
   record: Pick<PendingRegistrationRecord, "replaced">
-  registrations: Pick<RecordSet<PendingRegistrationRecord>, "records">
+  registrations: RecordSet<PendingRegistrationRecord>
   /** The deposit has arrived, held in custody, seen or admitted. */
   arrived: boolean
   /** Why the sweep is held, when it is. */
@@ -78,8 +84,8 @@ export function manualSweepLine(
     return facts.blocker.kind === "capacity" ? "capacity" : "tooLarge"
   if (facts.arrived) return "sweep"
   const replaced = facts.record.replaced
-  if (replaced && depositAddressRetired(facts.registrations, replaced.sipaAddress))
-    return "fundRetired"
+  const predecessor = replaced && registrationAt(facts.registrations.records, replaced.sipaAddress)
+  if (predecessor?.retiredAt !== undefined) return "fundRetired"
   return "fund"
 }
 

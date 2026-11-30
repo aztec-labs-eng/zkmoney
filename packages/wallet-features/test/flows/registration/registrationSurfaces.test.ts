@@ -1,6 +1,6 @@
 // What the pending step and the deposit detail say about a retired or manual-only registration.
 import { describe, expect, it } from "vitest"
-import type { PendingRegistrationRecord } from "@obsidion/front-core/headless"
+import type { PendingRegistrationRecord, SipaDeposit } from "@obsidion/front-core/headless"
 import {
   PENDING_URGENCY_MS,
   depositAddressRetired,
@@ -24,7 +24,7 @@ const record = (over: Partial<PendingRegistrationRecord> = {}) =>
     startTime: NOW,
     ...over,
   } as PendingRegistrationRecord)
-const set = (...records: PendingRegistrationRecord[]) => ({ records })
+const set = (...records: PendingRegistrationRecord[]) => ({ records, loaded: true, failed: false })
 const retiredOld = record({ sipaAddress: OLD, retiredAt: NOW - 1 })
 const liveOld = record({ sipaAddress: OLD })
 
@@ -53,14 +53,29 @@ describe("registrationDepositWatched", () => {
 })
 
 describe("depositAddressRetired", () => {
+  const at = (sipaAddress: string) => ({ sipaAddress, intent: "registration" as const })
   it.each([
-    ["a retired registration address", set(retiredOld), OLD, true],
-    ["the address in another case", set(retiredOld), OLD.toUpperCase().replace("0X", "0x"), true],
-    ["a live registration address", set(liveOld), OLD, false],
-    ["an address no registration holds", set(retiredOld), NEW, false],
-    ["an empty set", set(), OLD, false],
-  ])("reads %s", (_name, registrations, address, retired) => {
-    expect(depositAddressRetired(registrations, address)).toBe(retired)
+    ["a retired registration address", set(retiredOld), at(OLD), true],
+    [
+      "the address in another case",
+      set(retiredOld),
+      at(OLD.toUpperCase().replace("0X", "0x")),
+      true,
+    ],
+    ["a live registration address", set(liveOld), at(OLD), false],
+    ["an address no registration holds", set(retiredOld), at(NEW), false],
+    ["an empty set", set(), at(OLD), false],
+    ["registrations that failed to load", { ...set(retiredOld), failed: true }, at(OLD), undefined],
+    ["registrations not yet loaded", { ...set(), loaded: false }, at(OLD), undefined],
+    ["a plain deposit while they fail", { ...set(), failed: true }, { sipaAddress: OLD }, false],
+    [
+      "an add-passkey deposit",
+      set(retiredOld),
+      { sipaAddress: OLD, intent: "add-passkey" as const },
+      false,
+    ],
+  ])("reads %s as %s", (_name, registrations, deposit, retired) => {
+    expect(depositAddressRetired(registrations, deposit as SipaDeposit)).toBe(retired)
   })
 })
 

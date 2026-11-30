@@ -13,6 +13,7 @@ const SIPA = "0x00000000000000000000000000000000000000c3"
 const deposit = {
   sipaAddress: SIPA,
   phase: "recoverable",
+  intent: "registration",
   tokenAddress: "0x00000000000000000000000000000000000000da",
   tokenSymbol: "DAI",
   amount: "1",

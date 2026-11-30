@@ -129,8 +129,9 @@ export function DepositDetailModal({
   // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
+  // Unknown while the registrations are unread: the note waits rather than advise a top-up.
   const retired = useStore(session.registrations.view, (view) =>
-    depositAddressRetired(view, record.sipaAddress),
+    depositAddressRetired(view, record),
   )
   const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const bridged = bridgeIn?.record
@@ -328,7 +329,7 @@ export function DepositDetailModal({
         )}
       </div>
 
-      {record.phase === "recoverable" && (
+      {record.phase === "recoverable" && retired !== undefined && (
         <p className="ww-sheet__note">
           {unsweepableCopy(record, {
             amounts,
