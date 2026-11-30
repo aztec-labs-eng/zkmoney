@@ -113,7 +113,9 @@ type WorldOptions = Partial<DepositScreenInputs> & {
   demo?: ShownAddress
   addresses?: Pick<SipaAddresses, "depositAddress">
   /** Over a settled name, built services, no user flow and no saved send unless the case says. */
-  account?: Partial<Pick<DepositScreenDeps, "registrations" | "wallet" | "prover" | "holds">>
+  account?: Partial<
+    Pick<DepositScreenDeps, "registrations" | "wallet" | "contractService" | "prover" | "holds">
+  >
 }
 
 function world(
@@ -456,7 +458,7 @@ describe("the deposit modal's sheet", () => {
     const { addresses, pending } = addressSource()
     const handing = world({}, { demo: undefined, addresses })
     // The open's pool read comes back empty before the coin row is picked.
-    await vi.waitFor(() => expect(handing.flow.handOut.state.get().running).toBeUndefined())
+    await settled()
     handing.flow.coin("DAI")
     expect(handing.flow.state.get().sheet).toEqual({ kind: "address" })
     await vi.waitFor(() => expect(pending).toHaveLength(1))
@@ -489,7 +491,7 @@ describe("the deposit modal's sheet", () => {
     const { flow, records } = world({}, { demo: undefined, addresses: { depositAddress } })
     records.set({ records: [publishing(1), publishing(2)] })
     // The open's pool read comes back empty before the coin row is picked.
-    await vi.waitFor(() => expect(flow.handOut.state.get().running).toBeUndefined())
+    await settled()
     flow.coin("DAI")
     await vi.waitFor(() => expect(flow.handOut.state.get().capped).toBe(true))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
@@ -609,17 +611,21 @@ describe("the pool read on open", () => {
   }
   /** The most the hand-out in flight may derive: 0 while the pool is read. */
   const reading = (flow: DepositScreenFlow) => flow.handOut.state.get().running?.limit
-  /** A wallet service the case builds. */
-  function laterWallet() {
-    let build = () => {}
-    const built = new Promise<object>((resolve) => (build = () => resolve({})))
-    return { wallet: service("wallet", { from: [], retry: "manual" }, () => built), build }
+  /** A service the case builds, and builds again on `retry()`. */
+  function laterService(name: string) {
+    const builds: (() => void)[] = []
+    const later = service(
+      name,
+      { from: [], retry: "manual" },
+      () => new Promise<object>((resolve) => builds.push(() => resolve({}))),
+    )
+    return { service: later, build: () => builds.at(-1)?.() }
   }
 
   it("reads the pool once on open, and the coin row asked meanwhile takes the address it holds", async () => {
     const { addresses, asks } = askedSource()
     const { flow } = world({}, { demo: undefined, addresses })
-    expect(reading(flow)).toBe(0)
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
     flow.coin("DAI")
     asks[0]!.resolve({ address: SIPA, name: "alice", source: "pool" })
     await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
@@ -630,6 +636,7 @@ describe("the pool read on open", () => {
   it("reads an empty pool once: changes under the same account and source read nothing again", async () => {
     const { addresses, asks } = askedSource()
     const { flow, records, passedAt } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
     asks[0]!.reject(new WalletError("deposit.addressesPublishing"))
     await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
     records.set({ records: [] })
@@ -669,8 +676,15 @@ describe("the pool read on open", () => {
     {
       holds: "the saved sends are still loading",
       async open() {
-        const holds = sends()
-        return { options: { account: { holds: holds.view } }, lift: () => holds.ready }
+        const holds = memoryStore<RecordSet<UnresolvedSend>>({
+          records: [],
+          loaded: false,
+          failed: false,
+        })
+        return {
+          options: { account: { holds: holds.readonly } },
+          lift: () => holds.set({ ...holds.get(), loaded: true }),
+        }
       },
     },
     {
@@ -691,6 +705,7 @@ describe("the pool read on open", () => {
     const { addresses } = askedSource()
     const { options, lift } = await c.open()
     const w = world(c.initial, { demo: undefined, addresses, ...options })
+    await settled()
     expect(reading(w.flow)).toBeUndefined()
     await lift(w)
     await vi.waitFor(() => expect(reading(w.flow)).toBe(0))
@@ -714,28 +729,54 @@ describe("the pool read on open", () => {
     {
       turns: "the wallet is built",
       open() {
-        const { wallet, build } = laterWallet()
+        const { service: wallet, build } = laterService("wallet")
         return { account: { wallet }, ready: build }
+      },
+    },
+    {
+      turns: "the contract service is built",
+      open() {
+        const { service: contractService, build } = laterService("contractService")
+        return { account: { contractService }, ready: build }
       },
     },
   ])("reads once the address source turns ready: $turns", async (c) => {
     const { addresses } = askedSource()
     const { account, ready } = c.open()
     const { flow } = world({}, { demo: undefined, addresses, account })
+    await settled()
     expect(reading(flow)).toBeUndefined()
     ready()
     await vi.waitFor(() => expect(reading(flow)).toBe(0))
   })
 
-  it("reads nothing for a screen that has gone when the wallet is built", async () => {
+  it("reads nothing for a screen that has gone when the wallet is built, and logs no failure", async () => {
+    const warn = vi.spyOn(console, "warn")
     const { addresses } = askedSource()
-    const { wallet, build } = laterWallet()
+    const { service: wallet, build } = laterService("wallet")
     const gone = world({}, { demo: undefined, addresses, account: { wallet } })
     const shows = world({}, { demo: undefined, addresses, account: { wallet } })
     gone.screen.abort()
     build()
     await vi.waitFor(() => expect(reading(shows.flow)).toBe(0))
     expect(reading(gone.flow)).toBeUndefined()
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it("asks for a picked coin's address while the wallet builds again, instead of refusing", async () => {
+    const { addresses, asks } = askedSource()
+    const wallet = laterService("wallet")
+    const { flow } = world({}, { demo: undefined, addresses, account: { wallet: wallet.service } })
+    wallet.build()
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
+    asks[0]!.reject(new WalletError("deposit.addressesPublishing"))
+    await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
+    wallet.service.retry()
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(asks).toHaveLength(2))
+    expect(asks[1]!.limit).toBeGreaterThan(0)
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
   })
 })
 
