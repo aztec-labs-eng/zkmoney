@@ -6,6 +6,16 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe("noEventWait", () => {
+  it("is true once `ms` has passed, and leaves no timer behind", async () => {
+    let passed: boolean | undefined
+    void noEventWait(100, new AbortController().signal).then((p) => (passed = p))
+    await vi.advanceTimersByTimeAsync(99)
+    expect(passed).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(passed).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("is false once the signal aborts, and leaves no timer behind", async () => {
     const stop = new AbortController()
     const wait = noEventWait(100, stop.signal)
