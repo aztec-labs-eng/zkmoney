@@ -54,13 +54,6 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   /** Our own Sponsored FPC address (set after deployment) */
   private ownSponsorFPCAddress: AztecAddress | null = null
 
-  /**
-   * When true, a deploy with no SponsorFPC pays from the sender's own fee juice
-   * instead of throwing. Enabled only for the mainnet minimal deploy, which
-   * skips the drainable SponsorFPC; testnet/sandbox keep the fail-loud guard.
-   */
-  private allowDirectFeeJuice = false
-
   constructor(pxe: PXE, node: AztecNode, networkId: string, walletOpts?: ObsidionWalletOptions) {
     super(pxe, node, networkId, walletOpts)
   }
@@ -71,18 +64,6 @@ export class ObsidionWalletBackend extends ObsidionWallet {
    */
   setOwnSponsorFPCAddress(address: AztecAddress): void {
     this.ownSponsorFPCAddress = address
-  }
-
-  /** Allow SponsorFPC-less deploys to pay from the sender's own fee juice (mainnet). */
-  setAllowDirectFeeJuice(allow: boolean): void {
-    this.allowDirectFeeJuice = allow
-  }
-
-  /**
-   * Get the address of our own Sponsored FPC
-   */
-  getOwnSponsorFPCAddress(): AztecAddress | null {
-    return this.ownSponsorFPCAddress
   }
 
   static override async create(
@@ -106,29 +87,18 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   }
 
   /**
-   * Default fee payer for backend deploys: our own SponsorFPC once
-   * setOwnSponsorFPCAddress has been called. With no SponsorFPC it throws unless
-   * setAllowDirectFeeJuice(true) was called (the mainnet minimal deploy, which
-   * skips the drainable SponsorFPC), in which case the sender pays from its own
-   * bridged fee juice.
+   * Default fee payer for backend sends: our own SponsorFPC once
+   * setOwnSponsorFPCAddress has been called. Without one it throws, so a caller
+   * that pays some other way passes its own fee options.
    *
    * @param from - The address to send from
    */
   override async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
     if (!this.ownSponsorFPCAddress) {
-      if (!this.allowDirectFeeJuice) {
-        // testnet/sandbox always deploy a SponsorFPC; a null address here means
-        // it is missing, which bricks app boot (initFPC requires it off-mainnet).
-        // Fail loud rather than deploy into a broken registry.
-        throw new Error(
-          "Own Sponsor FPC address not set. Deploy the SponsorFPC first, or enable direct " +
-            "fee-juice payment (mainnet minimal deploy) via setAllowDirectFeeJuice.",
-        )
-      }
-      // Mainnet skips the drainable SponsorFPC: `{ from }` with no fee payer
-      // makes the base wallet select PREEXISTING_FEE_JUICE, so the sender (admin)
-      // pays from its own bridged balance.
-      return { from }
+      throw new Error(
+        "Own Sponsor FPC address not set. Call setOwnSponsorFPCAddress, or pass explicit fee " +
+          "options to the send.",
+      )
     }
 
     return {

@@ -10,6 +10,7 @@ import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import {
+  address,
   cleanCommit,
   l1Artifacts,
   parseJson,
@@ -145,9 +146,20 @@ export function rootCommonInputs(selected: ReturnType<typeof rootSelection>, fil
     registryCodeHash: chain.registryCodeHash,
     rollupVersion: l2.rollupVersion,
     rollup: l2.rollup,
-    portalOwner: deployment.portalOwner,
+    portalOwner: rootPortalOwner(deployment.portalOwner),
   };
   return { common, chain, deployment, bridges };
+}
+
+// The Portal owner as the environment's PORTAL_OWNER param writes it. Oxide's bridge factory recorded the param as
+// written and Oxide's root passed that on, so its case is part of the inputs hash of every contract it owns.
+export function rootPortalOwner(listed: string): string {
+  const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
+  requireValue(
+    owner.toLowerCase() === listed.toLowerCase(),
+    `PORTAL_OWNER ${owner} is not the bridges file's Portal owner ${listed}`,
+  );
+  return owner;
 }
 
 // The root variables of the shared values. The root reads the L2 as its rollup version; the Rollup is evidence.

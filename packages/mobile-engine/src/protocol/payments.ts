@@ -57,13 +57,13 @@ export type PaymentRunningStep =
  * no payment.
  */
 export interface PaymentRun {
-  /** The request that pays: a send to a name, a paylink, or a withdrawal. */
+  /** The request that pays: a send to a name, a paylink, a paylink's claim, or a withdrawal. */
   kind: BusyWork
   /** The `flow` of the Operation the payment records. */
   flow: string
   /** Decimal text in whole tokens, as the request gave it. */
   amount: string
-  /** Whom a send pays, in its registered form without the @. */
+  /** Whom a send pays, or who sent a claimed paylink, in its registered form without the @. */
   tag?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string

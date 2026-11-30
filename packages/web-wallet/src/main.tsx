@@ -9,7 +9,6 @@ import { importOrReload } from "./platform/moduleDownload"
 import { deviceStash } from "./platform/storage/rollupStorage"
 import { RESET_PATH, ResetScreen } from "./ui/shell/ResetScreen"
 import { UnsupportedBrowser } from "./ui/shell/UnsupportedBrowser"
-import { FREEZES, isFrozen, reloadAtFreeze, showFreezePage } from "./upgradeFreeze"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail. Loading it starts
 // the wallet's boot, once per page.
@@ -78,9 +77,4 @@ function startWallet() {
   )
 }
 
-if (FREEZES && isFrozen()) {
-  void showFreezePage()
-} else {
-  if (FREEZES) reloadAtFreeze()
-  startWallet()
-}
+startWallet()

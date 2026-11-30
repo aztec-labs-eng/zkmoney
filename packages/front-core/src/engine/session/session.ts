@@ -23,7 +23,6 @@ import { createAccountRecord, openAccount, type AccountService } from "../accoun
 import { createIdentity } from "../account/identity"
 import { createNameClaims } from "../account/nameClaims"
 import { createSavedPreviousAccount } from "../account/savedPreviousAccount"
-import { createZkJwtProofs } from "../account/zkJwtProofs"
 import { createBackupFunnel } from "../backup/backupFunnel"
 import { createBackupRotations, type UnreadableRotationRow } from "../backup/backupRotations"
 import { createBalanceStore, createBalances, type Balances } from "../balances/balances"
@@ -54,6 +53,7 @@ import type { Loaded } from "../store/recordSource"
 import { derived, memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createOwedClaims } from "../transfers/owedClaims"
 import { createReceiveCodes } from "../transfers/receiveCodes"
+import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
 import { createWithdrawFunnel } from "../withdrawals/withdrawFunnel"
@@ -206,7 +206,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     legacy: { db: deps.database.scoped(deps.storagePrefixes.root), scope: namespace.id },
     transfers,
   })
-  const zkJwtProofs = createZkJwtProofs({ db, now })
   const opened = deps.openedAddress
   const identity = createIdentity({ db, legacy: deps.database, opened })
   const unresolvedSends = createUnresolvedSends({
@@ -234,6 +233,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const receiveVisits = signIn ? createReceiveVisits() : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -266,7 +266,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaDeposits,
     registrations,
     nameClaims,
-    zkJwtProofs,
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
@@ -277,6 +276,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     backupFunnel,
     moves,
     receiveCodes,
+    receiveVisits,
     xmtpCursors,
     xmtpInbox,
     owedClaims: createOwedClaims({ db }),
@@ -390,8 +390,6 @@ export function openSession(deps: SessionDeps): Session {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
-    /** The account's sealed zkJWT proofs for email-locked links. */
-    zkJwtProofs: core.zkJwtProofs,
     /** The account's desktop deposit approved with no known hash, if one is held. */
     unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
@@ -422,6 +420,8 @@ export function openSession(deps: SessionDeps): Session {
     moves: core.moves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
+    /** Receive's showing now: its code and whether it was paid; a visitor has none. */
+    receiveVisits: core.receiveVisits,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */

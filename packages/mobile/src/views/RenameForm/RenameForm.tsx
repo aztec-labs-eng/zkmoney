@@ -1,6 +1,7 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
 import { Button, Field, space, Text } from "@obsidion/mobile-ds"
+import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./RenameForm.copy"
 
@@ -14,6 +15,7 @@ interface Props {
   saving: boolean
   /** Words under the field, or the page's failure. */
   problem?: string | EngineFailure
+  reports: Reports
   onSave(): void
   onCancel(): void
 }
@@ -27,6 +29,7 @@ export function RenameForm({
   onChange,
   saving,
   problem,
+  reports,
   onSave,
   onCancel,
 }: Props) {
@@ -45,7 +48,7 @@ export function RenameForm({
       <Text variant="caption" tone="secondary">
         {hint}
       </Text>
-      {problem && typeof problem !== "string" && <FailureMessage failure={problem} />}
+      {problem && typeof problem !== "string" && <FailureMessage failure={problem} reports={reports} />}
       <View style={styles.buttons}>
         <View style={styles.button}>
           <Button

@@ -8,7 +8,6 @@ import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
@@ -19,7 +18,7 @@ import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPromp
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import type { L1ExitStage } from "@obsidion/front-core"
-import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import { WalletPromptOpenError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
 
 const STAGE_LABEL: Record<L1ExitStage, string> = {
   "signing": "Approve the transaction in your wallet",
@@ -109,7 +108,7 @@ export function ManualExitSheet({
     setPhase("working")
     setStage(undefined)
     setSubmitUrl(undefined)
-    const elapsed = lapTimer()
+    const elapsed = lapTimer(page.now)
     let request: WalletPromptToken | undefined
     // Confirming means the wallet answered; the slot frees before the receipt lands.
     const onStage = (next: L1ExitStage) => {

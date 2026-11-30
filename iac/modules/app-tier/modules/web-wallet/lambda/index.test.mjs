@@ -39,7 +39,7 @@ const OTHER_LOCATION = {
   "cloudfront-viewer-time-zone": "America/Los_Angeles",
 }
 
-function load() {
+function load(reply = () => new Response(null, { status: 204 })) {
   const source = readFileSync(new URL("./index.mjs", import.meta.url), "utf8")
     .replace(/import .* from "@aws-sdk\/client-ssm";/, "")
     .replace("export const handler", "const handler")
@@ -59,7 +59,7 @@ function load() {
     process: { env: { SECRETS_PATH: "/t/", ORIGIN_VERIFY } },
     fetch: async (url, init) => {
       sent.push({ url, headers: { ...init.headers } })
-      return new Response(null, { status: 204 })
+      return reply()
     },
     Response,
     Buffer,
@@ -159,6 +159,76 @@ test("keeps location off every other route and usage path", async () => {
     "x-api-key": "predicate-key",
     "x-forwarded-for": "192.0.2.1",
   })
+})
+
+// Copied out of the handler's realm, so a strict deep comparison sees a plain object.
+async function responseHeaders(rawPath, headers) {
+  const { handler } = load()
+  const response = await call(handler, rawPath, headers)
+  assert.equal(response.statusCode, 204)
+  return { ...response.headers }
+}
+
+test("names the mobile app page's origin on every usage answer, so the page can read it", async () => {
+  for (const origin of ["zkm-engine://app", "https://appassets.androidplatform.net"]) {
+    for (const path of ROUTES.usage.paths) {
+      assert.deepEqual(
+        await responseHeaders(`/svc/usage${path}`, { origin }),
+        {
+          "content-type": "application/json",
+          "access-control-allow-origin": origin,
+          "vary": "origin",
+        },
+        `${origin} ${path}`,
+      )
+    }
+  }
+})
+
+test("names the app page's origin on an error answer too, with its status and body", async () => {
+  const { handler } = load(
+    () =>
+      new Response('{"error":"Too many events"}', {
+        status: 429,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      }),
+  )
+  const response = await call(handler, "/svc/usage/error-reports", { origin: "zkm-engine://app" })
+  assert.equal(response.statusCode, 429)
+  assert.equal(response.body, '{"error":"Too many events"}')
+  assert.deepEqual(
+    { ...response.headers },
+    {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": "zkm-engine://app",
+      "vary": "origin",
+    },
+  )
+})
+
+test("names no other origin, and no origin on any other route", async () => {
+  for (const origin of [
+    undefined,
+    "",
+    "null",
+    "https://wallet.zk.money",
+    "zkm-engine://app.evil.test",
+    "zkm-engine://App",
+    "zkm-engine://app/",
+    "http://appassets.androidplatform.net",
+    "https://appassets.androidplatform.net.evil.test",
+    "zkm-engine://app, https://evil.test",
+  ]) {
+    assert.deepEqual(
+      await responseHeaders("/svc/usage/events", origin === undefined ? {} : { origin }),
+      { "content-type": "application/json" },
+      JSON.stringify(origin),
+    )
+  }
+  assert.deepEqual(
+    await responseHeaders("/svc/predicate/v2/attestation", { origin: "zkm-engine://app" }),
+    { "content-type": "application/json" },
+  )
 })
 
 test("refuses a caller without CloudFront's origin credential before any upstream call", async () => {

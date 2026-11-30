@@ -28,12 +28,15 @@ test("a saved contact opens their page, and one the book holds no @tag for is no
   })
 })
 
-test("paylinks, requests and connect codes are not in the app yet", () => {
+test("a paylink opens its claim sheet on the page's id", () => {
+  assert.deepEqual(afterScan(read({ kind: "paylink", id: "l1" }), []), {
+    kind: "paylink",
+    id: "l1",
+  })
+})
+
+test("requests and connect codes are not in the app yet", () => {
   const cases: [ScanReading, ScanNext][] = [
-    [
-      { kind: "paylink", fragment: "f" },
-      { kind: "missing", feature: "paylink" },
-    ],
     [
       { kind: "request", fragment: "f" },
       { kind: "missing", feature: "request" },
@@ -56,7 +59,11 @@ test("the reader's reason, or a failed request, is a problem the scanner words",
     problem: "ownTag",
   })
   const failed: EngineReply<"readScan"> = { ok: false, failure: { code: "wallet.notReady" } }
-  assert.deepEqual(afterScan(failed, []), { kind: "problem", problem: "failed" })
+  assert.deepEqual(afterScan(failed, []), {
+    kind: "problem",
+    problem: "failed",
+    failure: { code: "wallet.notReady" },
+  })
 })
 
 test("the camera waits for an answer, scans once granted, then asks again or points to Settings", () => {
