@@ -18,7 +18,7 @@ import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPromp
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import type { L1ExitStage } from "@obsidion/front-core"
-import { WalletPromptOpenError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
+import { WalletError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
 import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 const STAGE_LABEL: Record<L1ExitStage, string> = {
@@ -102,7 +102,7 @@ export function ManualExitSheet({
 
   const submit = async () => {
     if (prompt.openElsewhere) {
-      setRefused(prompt.openElsewhere)
+      setRefused(promptCopy.walletPromptOpen)
       return
     }
     setRefused(undefined)
@@ -135,7 +135,7 @@ export function ManualExitSheet({
       onSent?.(elapsed())
     } catch (e) {
       setPhase("form")
-      if (e instanceof WalletPromptOpenError) {
+      if (e instanceof WalletError && e.code === "wallet.promptOpen") {
         setRefused(promptCopy.walletPromptOpen)
         return
       }

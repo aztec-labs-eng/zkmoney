@@ -10,7 +10,7 @@ import {
   type SipaFundingToken,
   UNKNOWN_HASH_MS,
   type Session,
-  SweepRefusedError,
+  isSweepRefusal,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -313,7 +313,7 @@ describe("runRegistrationSweep", () => {
 
 describe("the capacity gate", () => {
   const refusedBeforeSigning = async () => {
-    await expect(sweep()).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(sweep()).rejects.toSatisfy(isSweepRefusal)
     signedNothing()
   }
 
@@ -349,7 +349,7 @@ describe("the capacity gate", () => {
         cause: { data: toFunctionSelector("Caps__GlobalLimitSurpassed()") },
       }),
     )
-    await expect(sweep()).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(sweep()).rejects.toSatisfy(isSweepRefusal)
     expect((await storedRegistration(SIPA))?.sweepTxHash).toBeUndefined()
   })
 
@@ -360,7 +360,7 @@ describe("the capacity gate", () => {
       code: "registration.sweepReverted",
       data: { hash: TX },
     })
-    await expect(sweeping).rejects.not.toBeInstanceOf(SweepRefusedError)
+    await expect(sweeping).rejects.not.toSatisfy(isSweepRefusal)
     const stored = await storedRegistration(SIPA)
     expect(stored?.sweepTxHash).toBeUndefined()
     expect(stored?.submittedSweep).toBeUndefined()

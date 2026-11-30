@@ -15,16 +15,6 @@ export type L1TokenBalance = {
   decimals: number
 }
 
-/** Expected shortfall — form gate should catch this; gateway re-checks before the wallet prompt. */
-export class InsufficientL1BalanceError extends Error {
-  readonly balance: L1TokenBalance
-  constructor(balance: L1TokenBalance) {
-    super(`Not enough ${balance.symbol} — this wallet holds ${balance.display}`)
-    this.name = "InsufficientL1BalanceError"
-    this.balance = balance
-  }
-}
-
 /** True when `amountDisplay` parses and exceeds `balance.raw` (same units as the transfer). */
 export function amountExceedsBalance(amountDisplay: string, balance: L1TokenBalance): boolean {
   try {

@@ -47,7 +47,7 @@ import {
   windowKeys,
   type SipaDiscovery,
   type SipaKeys,
-  RegistrationPendingError,
+  registrationPendingError,
   railPendingOf,
   type RailQuery,
   l1PublicClient,
@@ -358,7 +358,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (job.state === "landed") return null
       if (job.state !== "queued") return undefined
       if (job.wait === "registration")
-        return new RegistrationPendingError(
+        return registrationPendingError(
           railPendingOf(deps.railPending.get()) || { pending: "message" },
         )
       if (job.failures > failures)

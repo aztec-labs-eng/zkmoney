@@ -10,7 +10,7 @@ import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/mem
 import { fixed } from "../../../src/engine/runtime/service"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import {
-  BroadcastDeferred,
+  broadcastDeferredError,
   broadcastJob,
   sipaBroadcasts,
   type BroadcastExecutor,
@@ -295,7 +295,7 @@ describe("sipaBroadcasts", () => {
     const p = page()
     await p.owe(1)
     for (let i = 0; i < 3; i++) {
-      p.prover.next = new BroadcastDeferred(clock + 60_000, "unlock")
+      p.prover.next = broadcastDeferredError(clock + 60_000, "unlock")
       await p.drain()
       expect(p.job(1)).toMatchObject({ state: "queued", failures: 0, wait: "unlock" })
       clock += 60_000
