@@ -23,7 +23,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
 import { deploy, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 /** Sepolia UniversalRouter, pinned in `FPCFunderTestnet`. The mock router is etched here. */
@@ -48,7 +48,7 @@ interface FundingDeposit {
 }
 
 describe('e2e_fpc_funding', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let l1Client: ExtendedViemWalletClient;
   let beneficiary: AztecAddress;
   let inputToken: TokenContract;
@@ -63,7 +63,7 @@ describe('e2e_fpc_funding', () => {
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await LightRollupSetup.start();
     l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
     // This account receives the fee juice but never sends a transaction in these tests.
     beneficiary = rollupSetup.context.accounts[1];

@@ -88,6 +88,20 @@ export const registrationOwed = (own: OpenRegistrationReads): ReadonlyStore<bool
       depositOwedOf({ identity, registrations, deposits, list }),
   )
 
+/**
+ * Whether Home has no registration whose deposit sheet it could show: the wallet is entered and its
+ * records are read, yet none is open, they can't be read, or it failed. Unknown reads false.
+ */
+export const registrationGone = (own: OpenRegistrationReads): ReadonlyStore<boolean> =>
+  derived(
+    [own.identity, own.registrations.view, own.sipaDeposits.view, own.withdrawals.list],
+    ({ value: identity }, registrations, deposits, list) => {
+      if (!identity || !(registrations.loaded || registrations.failed)) return false
+      const open = openRegistrationOf({ identity, registrations, deposits, list })
+      return open === null || open.failed === true || open.stage === "failed"
+    },
+  )
+
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
 export function nameClaimPending(own: OpenRegistrationReads): boolean {
   const open = openRegistration(own)

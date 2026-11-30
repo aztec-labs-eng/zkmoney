@@ -33,7 +33,7 @@ describe("a demo latency", () => {
 
   it("before a journey's step ends on the page clock's first whole second past it", async () => {
     const run = vi.fn(async () => {})
-    playJourney({ page: clock, leaving: memoryStore(false) } as never, [{ at: 1_000, run }])
+    playJourney({ page: clock, leaving: memoryStore("no") } as never, [{ at: 1_000, run }])
     await vi.advanceTimersByTimeAsync(1_000)
     expect(run).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(500)

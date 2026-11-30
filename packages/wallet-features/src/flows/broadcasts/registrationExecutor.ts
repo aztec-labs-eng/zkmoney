@@ -21,10 +21,10 @@ import {
   registrationBroadcastSeen,
   unlockedSessionKeys,
   knownRegistrations,
-  buildRetrySignDeps,
   type Page,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
+import { retrySignDeps } from "../registration/retrySignDeps"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
@@ -92,14 +92,7 @@ async function rebuild(
   keys: NonNullable<Awaited<ReturnType<typeof unlockedSessionKeys>>>,
   session: RegistrationBroadcastStores,
 ): Promise<RegistrationBroadcastPayload> {
-  const signDeps = await buildRetrySignDeps(
-    session.signup.grantToken(record.tag),
-    keys,
-    session.page,
-    networkId,
-    session.sipaDeposits,
-    session.accountRecord,
-  )
+  const signDeps = await retrySignDeps(session, keys, networkId, record)
   const { accountService } = signDeps
   const deps = await front.detectionDeps()
   const result = await rebuildRegistrationBroadcast(deps, record, {

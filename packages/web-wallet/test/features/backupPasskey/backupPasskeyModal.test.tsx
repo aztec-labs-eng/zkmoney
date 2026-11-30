@@ -206,7 +206,15 @@ const start = () => byTestId("backup-start")
 const proceed = () => byTestId("backup-continue")
 /** A3's button, which creates the backup. */
 const save = () => byTestId("backup-add")
-const radios = () => [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
+/** A3's dropdown of where the backup lives. */
+const place = () => byTestId("backup-place-choice")
+/** The option the dropdown holds, read from its open list. */
+const placeChosen = async () => {
+  await act(async () => place()!.click())
+  const chosen = container.querySelector('[role="option"][aria-selected="true"]')
+  await act(async () => place()!.click())
+  return chosen?.getAttribute("data-testid")?.replace("backup-place-option-", "")
+}
 /** A saved attempt's step tracker. */
 /** A tracked step, or step 2's approval, which names its step above the hero instead. */
 const panel = () => container.querySelector('[aria-current="step"], [data-testid="backup-approve"]')
@@ -369,12 +377,9 @@ describe("the Passkeys modal's start screens", () => {
     expect(keyHero()).toBeNull()
     expect(rename()).toBeNull()
     await walkTo("place")
-    expect(radios().find((r) => r.checked)?.value).toBe("phone")
-    await act(async () =>
-      radios()
-        .find((r) => r.value === "key")!
-        .click(),
-    )
+    expect(await placeChosen()).toBe("phone")
+    await act(async () => place()!.click())
+    await act(async () => byTestId("backup-place-option-key")!.click())
     await act(async () => save()!.click())
     await flush(2)
     expect(h.addInputs).toMatchObject([{ choice: "key" }])
@@ -468,7 +473,7 @@ describe("the Passkeys modal's start screens", () => {
     await walkTo("place")
     await act(async () => save()!.click())
     await flush(2)
-    expect(radios().every((r) => r.disabled)).toBe(true)
+    expect(place()?.disabled).toBe(true)
     expect(save()?.disabled).toBe(true)
     expect(seen.signal?.aborted).toBe(false)
     await act(async () => root.unmount())
