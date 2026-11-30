@@ -155,7 +155,7 @@ export const signupIo = (platform: Pick<WalletPlatform, "passkey" | "telemetry" 
 export type SignupIo = ReturnType<typeof signupIo>
 
 /** A proof the tab verified before any passkey: the old wallet's, and the tag its grant went to. */
-type VerifiedPastUser = PastUserClaimRequest & { account: Hex; tag?: string }
+type VerifiedPastUser = PastUserClaimRequest & { account: Hex; tag?: string; spent?: boolean }
 
 /** The page a signup runs on: a sign-in's and a link's, the sign-out it can end in, and the taps the pre-boot screen took. */
 export type SignupPage = SignInPage &
@@ -804,7 +804,7 @@ export function openSignupFlow<P extends CreateTypes>(
    */
   const pickOwnTag = async (name: string) => {
     const verified = pastUser.state.get().verified
-    const free = pastUserPickFree(verified, signup.state.get().grant?.handle, name)
+    const free = pastUserPickFree(verified, name)
     if (verified && free) {
       pastUser.setVerified({ ...verified, tag: name })
       // The pick is what a reload resumes.
@@ -1282,8 +1282,11 @@ export function openSignupFlow<P extends CreateTypes>(
     const { handle } = s()
     const tag = replacing?.refunded?.tag ?? replacing?.replaced?.tag ?? handle
     const verified = pastUser.state.get().verified
-    if (route === "past_user" && verified && !signup.grantToken(tag))
-      signup.stashDrawnGrant(tag, await front.grantPastUser(verified, tag))
+    if (route === "past_user" && verified && !signup.grantToken(tag)) {
+      const token = await front.grantPastUser(verified, tag)
+      pastUser.setVerified({ ...verified, tag, spent: true })
+      signup.stashDrawnGrant(tag, token)
+    }
     const outcome = await io.claimTag(
       front.askRules,
       session,

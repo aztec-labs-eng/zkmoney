@@ -415,7 +415,7 @@ export function ActivationDraft(props: {
   /** Drops the drawn tag and returns to the landing. */
   onBack: () => void
 }) {
-  const { pastUser, device, page, signup } = useSession()
+  const { pastUser, device, page } = useSession()
   const tag = props.chosen ?? props.drawn
   const saved = selectAccountPasskeys(useStore(device), page.config.rpId, tag)
   const root = saved.root ?? props.madePasskey
@@ -423,11 +423,9 @@ export function ActivationDraft(props: {
   const verifying = useStore(pastUser.state, (s) => s.open)
   // A past user's proof is spent only at the claim, so every pick before it is free.
   const verified = useStore(pastUser.state, (s) => s.verified)
-  const grantHandle = useStore(signup.state, (g) => g.grant?.handle)
-  const free = pastUserPickFree(verified, grantHandle)
+  const free = pastUserPickFree(verified)
   // A chosen name is paid unless it is the drawn one kept, or a past user's.
-  const earned =
-    pastUserPickFree(verified, grantHandle, props.chosen) || props.chosen === props.drawn
+  const earned = pastUserPickFree(verified, props.chosen) || props.chosen === props.drawn
   const steps = activationSteps({ account: root !== undefined, deposited: false })
   const deposit = depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT)
   const pick = () => {

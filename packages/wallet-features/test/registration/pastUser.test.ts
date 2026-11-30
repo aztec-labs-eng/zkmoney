@@ -34,20 +34,26 @@ describe("past-user check", () => {
 })
 
 describe("a past user's free pick", () => {
-  const verified = (tag?: string): PastUserVerified => ({
+  const verified = (tag?: string, spent?: boolean): PastUserVerified => ({
     account: OLD,
     proof: "0x01",
     publicInputs: ["0x02", "0x03", "0x04", "0x05"],
     tag,
+    spent,
   })
   it.each([
-    ["no check passed", undefined, undefined, "mine", false],
-    ["a pick before any grant", verified("first"), undefined, "second", true],
-    ["a grant held for a drawn tag", verified("first"), "drawn", "second", true],
-    ["the tag its grant spent the proof on", verified("first"), "first", "first", true],
-    ["another tag after the grant", verified("first"), "first", "second", false],
-    ["a new pick after the grant", verified("first"), "first", undefined, false],
-  ] as const)("%s", (_, check, grantHandle, name, free) => {
-    expect(pastUserPickFree(check, grantHandle, name)).toBe(free)
+    ["no check passed", undefined, "mine", false],
+    ["a pick before any grant", verified("first"), "second", true],
+    ["a new pick before any grant", verified("first"), undefined, true],
+    // The draw's own grant held the drawn tag, so the claim never spent the proof.
+    ["another tag after the drawn name was picked", verified("drawn"), "second", true],
+    ["a new pick after the drawn name was picked", verified("drawn"), undefined, true],
+    ["the tag its grant spent the proof on", verified("first", true), "first", true],
+    // A shuffle's grant replaced the spent one in the tab: the proof stays spent.
+    ["another tag after a shuffle following the grant", verified("first", true), "drawn", false],
+    ["another tag after the grant", verified("first", true), "second", false],
+    ["a new pick after the grant", verified("first", true), undefined, false],
+  ] as const)("%s", (_, check, name, free) => {
+    expect(pastUserPickFree(check, name)).toBe(free)
   })
 })
