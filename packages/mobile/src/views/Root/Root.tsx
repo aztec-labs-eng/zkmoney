@@ -203,21 +203,24 @@ export function Root({
     missed && method && { kind: missed, method: method.kind },
     guest,
   )
-  /** The sign-up sheet, whose opening the page reports as the start of a sign-up. */
-  const offerSignUp = () => {
-    setSignUp(OFFERED)
-    void engine.request("signUpOffered", null)
-  }
   /**
    * Receive: who the money comes from. A guest signs up first, and an account with no money yet adds
    * its own, since its @tag takes payments only once the first deposit registers it.
    */
   const onReceive = () =>
-    page.guest ? offerSignUp() : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
+    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
   }, [engine])
+
+  const offered = !!signUp
+  const paged = !!state
+  useEffect(() => {
+    // The page reports the sheet as a sign-up's start, once per page, so a page iOS or Android
+    // replaced under the open sheet hears it again.
+    if (offered && paged) void engine.request("signUpOffered", null)
+  }, [engine, offered, paged])
 
   /**
    * A sign-in or a sign-up opens its account on Wallet with nothing over it: a sign-out leaves the
@@ -540,7 +543,7 @@ export function Root({
         onUnlock={() => void onReopen()}
         onAnotherPasskey={() => void onSignIn()}
         onForget={() => engine.forgetRemembered()}
-        onCreate={offerSignUp}
+        onCreate={() => setSignUp(OFFERED)}
         onGuest={() => {
           setSignIn(IDLE)
           setGuest(true)
