@@ -57,6 +57,8 @@ export interface PastUserVerified extends PastUserProof {
 /**
  * Whether a past user's pick of `name` is free, or without one whether a new pick is. The claim's
  * grant spends the proof on its tag, so once the tab holds that grant only that tag stays free.
+ * A drawn tag's grant takes the same slot, so a past user who picked the drawn name itself reads as
+ * spent: another pick after that is paid.
  */
 export function pastUserPickFree(
   verified: PastUserVerified | undefined,
