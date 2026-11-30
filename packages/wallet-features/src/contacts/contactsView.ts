@@ -14,6 +14,7 @@ import {
   type InlineResolveResult,
   type Lookup,
   type NameProbe,
+  type QueryState,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import type { ContactSearchState } from "../flows/contacts/contactSearchTransition"
@@ -117,6 +118,18 @@ export function reservedAnswer(read: Lookup<NameProbe>): boolean | null {
   if (read.status === "answered")
     return read.value.status === "reserved" || read.value.status === "blocked-reserved"
   return read.status === "failed" ? false : null
+}
+
+/**
+ * Whether a tag has upgraded, once this screen's own read of it answers. A failed read answers
+ * true: the commit-time resolution is the guard.
+ */
+export function selectRecipientUpgraded(
+  read: QueryState<RegistryTagResolution>,
+): boolean | undefined {
+  if (read.refreshing || read.status === "pending") return undefined
+  if (read.status === "failed" || read.error !== undefined) return true
+  return read.value.status !== "staleRollup"
 }
 
 /** The contact search's save failure, while the query it was for stands and no dismiss followed. */

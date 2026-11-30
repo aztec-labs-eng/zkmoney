@@ -21,17 +21,6 @@ const lint = migrated({
     "src/ui/cutover/parts.tsx",
     "src/ui/cutover/withdrawSheets.tsx",
     "src/ui/migration/OldVersionLeftoversNotice.tsx",
-    // ZKM-1943
-    "src/ui/contacts/ConnectPendingNotice.tsx",
-    "src/ui/contacts/PayAmountForm.tsx",
-    "src/ui/contacts/PayConfirmForm.tsx",
-    "src/ui/contacts/PayWorking.tsx",
-    "src/ui/contacts/TagSearchBar.tsx",
-    "src/ui/withdraw/ExitWalletRow.tsx",
-    "src/ui/withdraw/ManualExitSheet.tsx",
-    "src/ui/withdraw/OldVersionRefundExitModal.tsx",
-    "src/ui/withdraw/WithdrawalExitModal.tsx",
-    "src/ui/withdraw/withdrawQuote.tsx",
     // ZKM-1944
     "src/ui/backupPasskey/BackupPasskeyPanel.tsx",
     "src/ui/backupPasskey/LinkWaitsScreen.tsx",

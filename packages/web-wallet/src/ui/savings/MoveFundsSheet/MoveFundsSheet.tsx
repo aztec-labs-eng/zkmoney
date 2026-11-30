@@ -51,7 +51,8 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
-import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import { ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { LimitNotice } from "../../limits/publicLimit"
 import {
@@ -113,7 +114,9 @@ function priceProblem(
   worth: bigint | undefined,
 ): string {
   const fee = refusedMoveFee(err, direction, position, worth)
-  return fee === undefined ? FEE_UNAVAILABLE_COPY : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
+  return fee === undefined
+    ? quoteCopy.feeUnavailable
+    : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
 }
 
 /** The shares worth `value` dollars, at the position's dollar value; every share for all of it. */

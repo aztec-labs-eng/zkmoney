@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type Address, type Hex, getAddress, keccak256, recoverAddress } from "viem"
+import { type Address, type Hex, getAddress, hexToBytes, keccak256, recoverAddress } from "viem"
 import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
 import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
 import { decodeRegistrationIntentData } from "@obsidion/l1-contracts/intent.js"
@@ -22,8 +22,10 @@ import {
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
+import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   AMR,
+  BACKUP,
   CLAIM,
   CREDENTIAL_ID,
   DERIVATION,
@@ -243,6 +245,34 @@ describe("startOxideRegistrationSession", () => {
         signature: out.payload.r1Install.signature,
       }),
     ).toBe(deriveBootstrapKey(MSK).address)
+  })
+
+  it("installs a backup passkey after the device passkey, in the one signed op", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { keys } = out.payload.r1Install
+    expect(keys.map((k) => k.key)).toEqual([R1KEY, BACKUP.pubkey])
+    const op = buildR1InstallUserOp(OWNER, 0n, keys, EARLIER_R1_GAS)
+    expect(
+      await recoverAddress({
+        hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
+        signature: out.payload.r1Install.signature,
+      }),
+    ).toBe(deriveBootstrapKey(MSK).address)
+    expect((await at(SIPA))?.backup).toEqual(BACKUP)
+  })
+
+  it("installs the backup with the envelope a backup opens the wallet with", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const backup = out.payload.r1Install.keys[1]!
+    expect(parseKeyMetadata(backup.metadata)).toMatchObject({
+      kind: "envelope-prefixed",
+      envelope: hexToBytes(BACKUP.envelope),
+      credentialId: Buffer.from(hexToBytes(BACKUP.credentialId)).toString("base64url"),
+    })
   })
 
   it("derives the SIPA, claims, and returns the broadcast it owes without sending it", async () => {

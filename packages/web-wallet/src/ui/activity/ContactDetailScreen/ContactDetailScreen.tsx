@@ -1,10 +1,9 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { useScreenFlow } from "../../parts/useScreenFlow"
 import {
   requestAmountBucket,
   accountContacts,
@@ -14,7 +13,6 @@ import {
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
-  type Contact,
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -81,15 +79,17 @@ import {
 import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
+import { saveUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import {
-  lookUpUnsavedContact,
-  saveUnsavedContact,
-} from "@obsidion/wallet-features/flows/contacts/unsavedContact"
+  contactLookupFlowDeps,
+  openContactLookupFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactLookupFlow"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../parts/useDomEffect"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
@@ -124,12 +124,11 @@ function ContactDetail() {
   const loaded = useStore(book, (b) => b.loaded)
   const unreadable = useStore(book, (b) => b.failed && !b.loaded)
   // What the visit first read of the book, and the registry's answer when it held nobody.
-  const [first, setFirst] = useState<Contact | null>()
+  const lookup = useScreenFlow({}, () =>
+    openContactLookupFlow(contactLookupFlowDeps(session, book, idOrTag ?? "")),
+  )
+  const { first, unsaved, lookingUp, lookupFailed } = useStore(lookup.state)
   const firstSeen = first !== undefined ? first : stored ?? null
-  if (loaded && first === undefined) setFirst(firstSeen)
-  const [unsaved, setUnsaved] = useState<Contact | null>()
-  const [lookingUp, setLookingUp] = useState(false)
-  const [lookupFailed, setLookupFailed] = useState(false)
   const { entry, saved } = !loaded
     ? { entry: unreadable ? null : undefined, saved: true }
     : contactDetail(stored, firstSeen, unsaved)
@@ -210,33 +209,6 @@ function ContactDetail() {
     pageBottom,
   )
   const requestForm = useRef<HTMLDivElement>(null)
-
-  // A person the book did not hold when the visit first read it is asked of the registry.
-  const asksRegistry = loaded && firstSeen === null
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (!asksRegistry) return
-    let cancelled = false
-    setLookingUp(true)
-    lookUpUnsavedContact(session, idOrTag ?? "", session.identity.get().value?.handle)
-      .then(
-        (contact) => {
-          if (!cancelled) setUnsaved(contact)
-        },
-        (e: unknown) => {
-          console.warn(e)
-          if (cancelled) return
-          setLookupFailed(true)
-          setUnsaved(null)
-        },
-      )
-      .finally(() => {
-        if (!cancelled) setLookingUp(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [asksRegistry, idOrTag, session])
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return

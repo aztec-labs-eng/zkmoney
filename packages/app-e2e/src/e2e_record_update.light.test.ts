@@ -113,7 +113,6 @@ describe('e2e_record_update', () => {
         const executed = await waitForOperationStatus(relayer, operationId, 'Record update', 'executed');
         expect(executed.l2TxHash).toBe(receipt.txHash.toString());
         const result = await readRecordUpdateResult(publicClient, update, { fromBlock });
-        await harness.logRecordUpdateGas(succeeded(result).txHash, update, `${scenario.schema}-${scenario.rollup}`);
         await expectRecordUpdated(harness, fixture, update, result, scenario.schema);
         // The relayer got no payout, and the account paid nothing.
         expect(await fixture.source.token.read.balanceOf([RELAYER_ADDRESS])).toBe(relayerBalanceBefore);
