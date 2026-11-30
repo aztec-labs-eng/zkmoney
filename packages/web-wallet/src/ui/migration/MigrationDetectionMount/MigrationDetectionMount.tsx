@@ -26,6 +26,7 @@ import { Modal } from "../../parts/Modal"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
+import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   checkSpentViaPaylinkService,
@@ -203,9 +204,6 @@ const LOCK_RETRY_MS = 12_000
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
-
-/** The upgrade stopped for the user: the dialog and the bell say why. */
-class UpgradeStopped extends Error {}
 
 function useProfileRepoint({ config, liveProfilePortal }: Session["page"]): boolean {
   const booted = config.oxideProfile.portal.toLowerCase()
@@ -1744,7 +1742,12 @@ export function MigrationDetectionMount({
                 return beforeApproval(approved, total, run.signal)
               },
               onEnd: (sent) => {
-                if (!sent) throw new UpgradeStopped("Upgrade stopped before every source was sent")
+                if (!sent) {
+                  throw new WalletError(
+                    "migration.stopped",
+                    "Upgrade stopped before every source was sent",
+                  )
+                }
               },
             },
           )
@@ -1807,7 +1810,7 @@ export function MigrationDetectionMount({
               run.signal.throwIfAborted()
               if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
                 console.warn("[migration] stopped:", record.error)
-                throw new UpgradeStopped(record.error)
+                throw new WalletError("migration.stopped", record.error)
               }
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
@@ -1873,7 +1876,7 @@ export function MigrationDetectionMount({
         !left.current &&
         !run.signal.aborted &&
         !flowCancelled(session.page.platform)(error) &&
-        !(error instanceof UpgradeStopped)
+        !(error instanceof WalletError && error.code === "migration.stopped")
       ) {
         reportMigrationError(
           session.page.platform,

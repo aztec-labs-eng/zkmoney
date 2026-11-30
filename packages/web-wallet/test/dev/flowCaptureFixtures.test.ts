@@ -25,7 +25,6 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
-import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
 
 const demo = { enabled: true }
 
@@ -280,7 +279,7 @@ describe("capture service boundary contracts", () => {
     )
     await vi.runAllTimersAsync()
     const { error } = await sent
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
     expect(calls).toEqual([
       "preflight",
       "awaiting-browser",

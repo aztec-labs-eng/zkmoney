@@ -1,5 +1,6 @@
 import type { Contact, RegistryTagResolution } from "@obsidion/front-core"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { DemoMode } from "./demoFlag"
 import { demoContacts } from "./demoFixtures"
 
@@ -43,8 +44,7 @@ export async function demoContactResolution(
 ): Promise<RegistryTagResolution> {
   await wait(tag === "slowfriend" ? 2200 : fresh ? 900 : 450)
   if (fresh && tag === "retryfriend" && demo.firstTime("retryVerification"))
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Demo verification unavailable")
+    throw new WalletError("contact.unavailable", "Demo verification unavailable")
   if (tag === "dmitri" || tag === LONG_STALE_TAG) return { status: "staleRollup" }
   if (!["newfriend", "slowfriend", "retryfriend", "mismatchfriend"].includes(tag))
     return { status: "notFound" }

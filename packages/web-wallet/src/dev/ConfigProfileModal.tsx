@@ -268,12 +268,10 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
 
   const loadFromUrl = async () => {
     if (loadingUrl) return
-    let url: URL
-    try {
-      url = new URL(sourceUrl.trim(), location.href)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!sourceUrl.trim() || !["http:", "https:"].includes(url.protocol)) throw new Error()
-    } catch {
+    const input = sourceUrl.trim()
+    const url =
+      input && URL.canParse(input, location.href) ? new URL(input, location.href) : undefined
+    if (!url || !["http:", "https:"].includes(url.protocol)) {
       setUrlError(words.enterUrl)
       return
     }

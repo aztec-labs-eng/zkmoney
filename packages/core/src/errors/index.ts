@@ -38,6 +38,13 @@ export type ErrorCode =
   | "account.assertionUnverified"
   /** Only the account's first passkey signs this change, and the session's is another. */
   | "account.firstPasskeyRequired"
+  /** This device has no passkey session to unlock or sign with; the screen re-enters through `/enter`. */
+  | "account.noPasskeySession"
+  /**
+   * The session changed while a passkey prompt was open (a commit or sign-out here, a logout or
+   * account switch in another tab): the result is dropped, and whoever changed it owns the tab.
+   */
+  | "account.sessionChanged"
   /** account-service refused a request: `data` has `status`, `error`, `reason`, `retryAfterSec`. */
   | "accountService.refused"
   /** account-service answered with a body the wallet cannot read; `detail` names the route. */
@@ -76,6 +83,8 @@ export type ErrorCode =
   | "request.invalidAmount"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
+  /** The printed card did not draw to an image; `detail` says which step. */
+  | "receive.cardUnrendered"
   | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
@@ -85,6 +94,10 @@ export type ErrorCode =
   | "passkey.responseMalformed"
   /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
   | "passkey.cryptoUnavailable"
+  /** A recovery's hinted key is not one its signature recovers to, or not this browser's record's. */
+  | "passkey.hintedKeyMismatch"
+  /** The passkey signed, but not with the key this browser recorded for it. */
+  | "passkey.signerKeyMismatch"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"
@@ -93,6 +106,10 @@ export type ErrorCode =
   | "migration.noResolverRegistry"
   /** A direct migration batch's commitment does not derive from its coordinates. */
   | "migration.batchMismatch"
+  /** An upgrade run stopped for the user; its dialog and the bell say why. `detail` is the run's error. */
+  | "migration.stopped"
+  /** This build has no source generation bundle that reads the node's Aztec version; `detail` says why. */
+  | "migration.generationUnsupported"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
@@ -144,6 +161,28 @@ export type ErrorCode =
   | "deposit.capacityChanged"
   /** No reference L1 time bounds a capacity read; `data.reason` says why. */
   | "deposit.capacityUnbounded"
+  /** zk.money Desktop's launcher predates the send check this transfer needs. */
+  | "desktop.updateRequired"
+  /** zk.money Desktop holds an earlier send whose wallet prompt may still send. */
+  | "desktop.sendOpen"
+  /** The launcher refused the transaction; `detail` holds its answer. */
+  | "desktop.bridgeRefused"
+  /** The launcher no longer knows the transaction request. */
+  | "desktop.requestExpired"
+  /** The helper page stopped the request without saying why. */
+  | "desktop.requestStopped"
+  /** The helper page ended the request and said why; `data.reason` is its own text. */
+  | "desktop.helperStopped"
+  /** A newer transaction request replaced this one. */
+  | "desktop.requestReplaced"
+  /** The helper page failed without saying why. */
+  | "desktop.helperFailed"
+  /** No transaction hash came from the helper page before the deadline. */
+  | "desktop.requestTimedOut"
+  /** The send check did not settle within its budget, so the send was refused. */
+  | "desktop.recheckTimeout"
+  /** An approved send reported no hash: its wallet prompt may still send. `cause` ended the wait. */
+  | "desktop.sendUnresolved"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"
@@ -206,6 +245,8 @@ export type ErrorCode =
   | "name.statusUnread"
   | "pastUser.unsigned"
   | "pastUser.unchecked"
+  /** The wallet that signed is not on the past-user list. */
+  | "pastUser.notListed"
   | "refund.registrationChanged"
   | "refund.depositUnavailable"
   | "refund.depositReached"
@@ -248,6 +289,11 @@ export type ErrorCode =
   | "config.invalid"
   /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
   | "config.unread"
+  /**
+   * The config profile's rollup version is not the one the wallet is pinned to; `data.profile` and
+   * `data.pinned` name them.
+   */
+  | "config.rollupSkew"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"
   /** A holding feature binds a bridge its deployment does not list. */
@@ -297,8 +343,12 @@ export type ErrorCode =
   | "move.signerUnreachable"
   /** The node disagrees with L1 on `data.field`; `data.expected` is L1's, `data.got` the node's. */
   | "node.identityMismatch"
+  /** The node did not answer a request; the transport error rides as `cause`. */
+  | "node.unreachable"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
+  /** The browser has no Web Locks, which the active-tab lock needs. */
+  | "tab.locksUnavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

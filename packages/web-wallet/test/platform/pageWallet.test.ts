@@ -75,18 +75,17 @@ async function page(create: CreateWallet) {
   return {
     built: pageWallet.wallet,
     revokeTab: () => revokeTab(tab),
-    NodeUnreachableError: wallet.NodeUnreachableError,
   }
 }
 
 /** Boots one page to a final state, or to the reload a failed download asks for. */
 async function boot(create: CreateWallet) {
   const reloads = reload.mock.calls.length
-  const { built, NodeUnreachableError } = await page(create)
+  const { built } = await page(create)
   await vi.waitFor(() => {
     expect(built.get().status !== "pending" || reload.mock.calls.length > reloads).toBe(true)
   })
-  return { state: built.get(), NodeUnreachableError }
+  return { state: built.get() }
 }
 
 describe("the page wallet's boot", () => {
@@ -123,9 +122,9 @@ describe("the page wallet's boot", () => {
     const transport = Object.assign(new Error("rpc"), {
       cause: { data: new Error("fetch failed") },
     })
-    const { state, NodeUnreachableError } = await boot(() => Promise.reject(transport))
+    const { state } = await boot(() => Promise.reject(transport))
     const error = state.status === "failed" ? state.error : undefined
-    expect(error).toBeInstanceOf(NodeUnreachableError)
+    expect(error).toMatchObject({ code: "node.unreachable" })
     expect((error as Error).cause).toBe(transport)
     expect(reload).not.toHaveBeenCalled()
   })

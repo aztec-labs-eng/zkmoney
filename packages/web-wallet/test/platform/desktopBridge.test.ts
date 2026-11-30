@@ -4,11 +4,9 @@
  * an approval reports that a send may still land.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
+import { errorCatalog, errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import {
-  DesktopBridgeUpdateRequiredError,
-  DesktopRecheckTimeoutError,
-  DesktopSendOpenError,
-  DesktopSendUnresolvedError,
   getDesktopSettingsPath,
   RECHECK_BUDGET_MS,
   submitViaDesktopBridge,
@@ -85,9 +83,9 @@ describe("submitViaDesktopBridge without a recheck", () => {
   it("refuses a checked send on a launcher without recheck before creating anything", async () => {
     launcher()
     const recheck = vi.fn(async () => {})
-    await expect(submitViaDesktopBridge({ ...params, recheck })).rejects.toBeInstanceOf(
-      DesktopBridgeUpdateRequiredError,
-    )
+    await expect(submitViaDesktopBridge({ ...params, recheck })).rejects.toMatchObject({
+      code: "desktop.updateRequired",
+    })
     expect(fetchMock).not.toHaveBeenCalled()
     expect(recheck).not.toHaveBeenCalled()
   })
@@ -101,7 +99,7 @@ describe("submitViaDesktopBridge without a recheck", () => {
     const beforeApprove = vi.fn()
     await expect(
       submitViaDesktopBridge({ ...params, recheck, beforeApprove }),
-    ).rejects.toBeInstanceOf(DesktopSendOpenError)
+    ).rejects.toMatchObject({ code: "desktop.sendOpen" })
     expect(fetchMock).toHaveBeenCalledOnce()
     expect(recheck).not.toHaveBeenCalled()
     expect(beforeApprove).not.toHaveBeenCalled()
@@ -118,8 +116,21 @@ describe("submitViaDesktopBridge without a recheck", () => {
     launcher(["recheck"])
     statuses = [{ state: "superseded" }]
     const error = await settle(submitViaDesktopBridge(params)).catch((e: unknown) => e)
-    expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
-    expect((error as Error).message).toBe("This transaction request was replaced by a newer one")
+    expect(error).toMatchObject({ code: "desktop.requestReplaced" })
+  })
+
+  it.each([
+    ["refused", "desktop.requestStopped"],
+    ["error", "desktop.helperFailed"],
+  ])("words a %s request by the helper's own reason, else by its code", async (state, silent) => {
+    const reason = "Rejected in the wallet"
+    launcher(["recheck"])
+    statuses = [{ state, message: reason }]
+    const reasoned = await settle(submitViaDesktopBridge(params)).catch((e: unknown) => e)
+    expect(errorCopy(reasoned)).toBe(reason)
+    statuses = [{ state }]
+    const unreasoned = await settle(submitViaDesktopBridge(params)).catch((e: unknown) => e)
+    expect(unreasoned).toMatchObject({ code: silent })
   })
 })
 
@@ -165,7 +176,9 @@ describe("submitViaDesktopBridge with a recheck", () => {
   })
 
   it("refuses before any approval with the recheck's own error: nothing was sent", async () => {
-    const refusal = new Error("x".repeat(600))
+    const refusal = new WalletError("desktop.helperStopped", undefined, {
+      data: { reason: "x".repeat(600) },
+    })
     const recheck = vi.fn(async () => {
       throw refusal
     })
@@ -179,7 +192,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
 
   it("still rethrows the refusal when posting it fails", async () => {
     failAnswers = true
-    const refusal = new Error("Network capacity changed.")
+    const refusal = new WalletError("deposit.capacityChanged")
     statuses = [{ state: "checking", check: 1 }]
     await expect(
       settle(submitViaDesktopBridge({ ...params, recheck: () => Promise.reject(refusal) })),
@@ -187,7 +200,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
   })
 
   it("rejects at once as unresolved when a refusal follows an approval", async () => {
-    const refusal = new Error("Network capacity changed.")
+    const refusal = new WalletError("deposit.capacityChanged")
     const recheck = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(refusal)
     statuses = [
       { state: "checking", check: 1 },
@@ -200,11 +213,11 @@ describe("submitViaDesktopBridge with a recheck", () => {
         endedAfter = Date.now() - start
       }),
     ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
     expect((error as Error).cause).toBe(refusal)
     expect(answers()).toEqual([
       { check: 1, ok: true },
-      { check: 2, ok: false, message: refusal.message },
+      { check: 2, ok: false, message: errorCatalog["deposit.capacityChanged"].words },
     ])
     // The second poll answered check 2; nothing waited for the deadline.
     expect(endedAfter).toBe(4_000)
@@ -220,7 +233,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
     const error = await settle(
       submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
     ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
   })
 
   it("reports an approved send as unresolved when a later status read fails", async () => {
@@ -228,7 +241,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
     const error = await settle(
       submitViaDesktopBridge({ ...params, recheck: async () => {} }),
     ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
   })
 
   it("refuses a recheck that throws synchronously, posting the refusal", async () => {
@@ -238,7 +251,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
       throw refusal
     }
     await expect(settle(submitViaDesktopBridge({ ...params, recheck }))).rejects.toBe(refusal)
-    expect(answers()).toEqual([{ check: 1, ok: false, message: refusal.message }])
+    expect(answers()).toEqual([{ check: 1, ok: false, message: errorCatalog.unknown.words }])
   })
 
   it("stops waiting on a status read that hangs past the deadline", async () => {
@@ -246,7 +259,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
     const error = await settle(
       submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
     ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
   })
 
   it("counts an approval whose post hangs, and stops waiting at the deadline", async () => {
@@ -255,7 +268,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
     const error = await settle(
       submitViaDesktopBridge({ ...params, recheck: async () => {}, timeoutMs: 20_000 }),
     ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
   })
 
   it("refuses a check whose recheck would leave no time to watch for the send", async () => {
@@ -268,8 +281,10 @@ describe("submitViaDesktopBridge with a recheck", () => {
     ).catch((e: unknown) => e)
     finish()
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
-    expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
+    expect(error).toMatchObject({ code: "desktop.recheckTimeout" })
+    expect(answers()).toEqual([
+      { check: 1, ok: false, message: errorCatalog["desktop.recheckTimeout"].words },
+    ])
   })
 
   it("leaves a check first seen too close to the deadline to watch its send unanswered", async () => {
@@ -283,8 +298,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
     ).catch((e: unknown) => e)
     expect(recheck).not.toHaveBeenCalled()
     expect(answers()).toEqual([])
-    expect(error).not.toBeInstanceOf(DesktopSendUnresolvedError)
-    expect((error as Error).message).toMatch(/^Timed out waiting/)
+    expect(error).toMatchObject({ code: "desktop.requestTimedOut" })
   })
 
   it("posts the approval only once it is recorded", async () => {
@@ -311,10 +325,12 @@ describe("submitViaDesktopBridge with a recheck", () => {
     const error = await settle(
       submitViaDesktopBridge({ ...params, recheck: async () => {}, beforeApprove }),
     ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    expect(error).toMatchObject({ code: "desktop.recheckTimeout" })
     record()
     await vi.advanceTimersByTimeAsync(4_000)
-    expect(answers()).toEqual([{ check: 1, ok: false, message: (error as Error).message }])
+    expect(answers()).toEqual([
+      { check: 1, ok: false, message: errorCatalog["desktop.recheckTimeout"].words },
+    ])
   })
 
   it("never records an approval for a recheck that settles after its budget", async () => {
@@ -327,7 +343,7 @@ describe("submitViaDesktopBridge with a recheck", () => {
     )
     finish()
     await vi.advanceTimersByTimeAsync(4_000)
-    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    expect(error).toMatchObject({ code: "desktop.recheckTimeout" })
     expect(beforeApprove).not.toHaveBeenCalled()
   })
 
@@ -340,12 +356,12 @@ describe("submitViaDesktopBridge with a recheck", () => {
     const error = await settle(
       submitViaDesktopBridge({ ...params, recheck, beforeApprove, timeoutMs: 20_000 }),
     ).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(DesktopRecheckTimeoutError)
+    expect(error).toMatchObject({ code: "desktop.recheckTimeout" })
     expect(beforeApprove).not.toHaveBeenCalled()
   })
 
   it("refuses the send when the approval cannot be recorded", async () => {
-    const cannotKeep = new Error("This browser couldn't save the deposit's progress.")
+    const cannotKeep = new WalletError("deposit.holdUnsaved")
     statuses = [{ state: "checking", check: 1 }]
     const error = await settle(
       submitViaDesktopBridge({
@@ -357,7 +373,9 @@ describe("submitViaDesktopBridge with a recheck", () => {
       }),
     ).catch((e: unknown) => e)
     expect(error).toBe(cannotKeep)
-    expect(answers()).toEqual([{ check: 1, ok: false, message: cannotKeep.message }])
+    expect(answers()).toEqual([
+      { check: 1, ok: false, message: errorCatalog["deposit.holdUnsaved"].words },
+    ])
   })
 })
 

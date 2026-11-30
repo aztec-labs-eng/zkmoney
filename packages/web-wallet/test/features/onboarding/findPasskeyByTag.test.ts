@@ -23,7 +23,6 @@ import {
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
 const h = vi.hoisted(() => ({
@@ -1303,15 +1302,14 @@ describe("enterWithPasskey under a credential hint", () => {
     const b = await service.createPasskey("@bob")
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
     const own = { ...account, getAuthProvider: () => a.authProvider } as never
-    const session = {
-      auth: service,
-      page: { platform: { errors: { sessionChanged: () => new SessionChangedError() } } },
-    }
+    const session = { auth: service }
     const keys = await collectOnboardingKeys(session, own)
     expect(keys.authProvider).toBe(a.authProvider)
     expect(keys.secretKey.equals(a.secretKey)).toBe(true)
     await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-    await expect(collectOnboardingKeys(session, own)).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(collectOnboardingKeys(session, own)).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
   })
 
   it("a laptop sign-in another device answered (a cross-platform attachment) enters", async () => {
@@ -1655,7 +1653,9 @@ describe("the backup sign-in event, once the envelope opened", () => {
   it("a session change after the commit leaves the one success standing", async () => {
     const { service, a, hints } = await backupAnswers()
     h.addWebauthnAccount.mockImplementationOnce(async () => service.lockOut())
-    await expect(enter(walletFor(a.secretKey), hints)).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(enter(walletFor(a.secretKey), hints)).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
     expect(outcomes()).toEqual(["succeeded"])
   })
 

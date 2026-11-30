@@ -25,6 +25,7 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
@@ -117,20 +118,17 @@ export async function createWebMetadataMigration(params: {
   const { config, chain: pageChain, platform } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = pageChain.l1MulticallClient()
-  const keys = await collectOnboardingKeys(
-    { auth: params.auth, page: params.own.page },
-    params.account,
-  )
+  const keys = await collectOnboardingKeys({ auth: params.auth }, params.account)
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore
   const { credentialId } = own.device.get()
   if (!storageId || !balances || !platform.session.stillCommitted(own))
-    throw platform.errors.sessionChanged()
+    throw new WalletError("account.sessionChanged")
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!platform.session.stillCommitted(own) || own.device.get().credentialId !== credentialId) {
-      throw platform.errors.sessionChanged()
+      throw new WalletError("account.sessionChanged")
     }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)

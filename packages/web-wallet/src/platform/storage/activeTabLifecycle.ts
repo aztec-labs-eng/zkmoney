@@ -12,18 +12,10 @@
  * the new tab could see the old one write.
  */
 
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 
 export const ACTIVE_TAB_LOCK = "webwallet.active-tab"
-
-/** A browser realm without Web Locks: the passkey policy admits none, so the wallet refuses it. */
-export class WebLocksUnavailableError extends Error {
-  constructor() {
-    super("Web Locks are unavailable in this browser")
-    this.name = "WebLocksUnavailableError"
-  }
-}
 
 /** Between attempts to open a database another tab still holds. */
 export const BUSY_RETRY_MS = 100
@@ -108,8 +100,8 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   takeOver = (): void => {
     const state = this.current.get()
     if (state.kind !== "inactive" || state.claiming) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
+      throw new WalletError(
+        "invariant",
         `Cannot take over while ${state.kind === "inactive" ? "claiming" : state.kind}`,
       )
     }
@@ -124,7 +116,11 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   private claim({ steal }: { steal: boolean }): void {
     const locks = this.deps.locks
     if (typeof locks?.request !== "function") {
-      this.set({ kind: "failed", error: new WebLocksUnavailableError() })
+      // The passkey policy admits no browser realm without Web Locks, so the wallet refuses it.
+      this.set({
+        kind: "failed",
+        error: new WalletError("tab.locksUnavailable", "Web Locks are unavailable in this browser"),
+      })
       return
     }
     const attempt: Attempt<T> = { live: true, blocked: false, overdue: false, timers: new Set() }

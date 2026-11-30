@@ -30,7 +30,6 @@ import {
   selectFeeChanged,
   selectShortfall,
 } from "@obsidion/wallet-features/deposit/fundFromWalletView"
-import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import type { FundDepositParams } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { L1WalletView } from "@obsidion/front-core"
@@ -219,7 +218,7 @@ describe("a send that stops before any transfer", () => {
 
   it("hands an unresolved desktop send to the caller", async () => {
     const { flow, callbacks } = world(async () => {
-      throw new DesktopSendUnresolvedError(new Error("timeout"))
+      throw new WalletError("desktop.sendUnresolved")
     })
     await flow.send()
     expect(callbacks.onSendUnresolved).toHaveBeenCalledOnce()

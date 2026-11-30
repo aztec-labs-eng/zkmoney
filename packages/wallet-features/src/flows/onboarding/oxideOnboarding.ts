@@ -367,7 +367,7 @@ function signInRequest(
  * keeps its class.
  */
 async function enterKeyMaterial(
-  platform: Pick<WalletPlatform, "passkey" | "errors" | "authErrors">,
+  platform: Pick<WalletPlatform, "passkey" | "errors">,
   options: {
     auth: SignInAuth
     gate: AttemptGate
@@ -395,7 +395,9 @@ async function enterKeyMaterial(
       options.own,
     )
   } catch (err) {
-    if (platform.authErrors.isHintedKeyMismatch(err)) throw platform.errors.passkeyMismatch()
+    if (err instanceof WalletError && err.code === "passkey.hintedKeyMismatch") {
+      throw platform.errors.passkeyMismatch()
+    }
     throw err
   }
 }

@@ -17,6 +17,8 @@ export default {
   "account.passkeyLocked": "Unlock the installed account passkey to sign",
   "account.assertionUnverified": "The passkey's assertion did not verify",
   "account.firstPasskeyRequired": "Use your first passkey to approve this change",
+  "passkey.signerKeyMismatch":
+    "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "withdrawal.interrupted":
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
@@ -78,6 +80,20 @@ export default {
   "deposit.switchNetwork": "Switch to the registration network first.",
   "deposit.feeChanged": "The fee changed. Check the new amounts before sending.",
   "deposit.capacityChanged": "Network capacity changed. Review your deposit.",
+  "desktop.updateRequired":
+    "Update zk.money Desktop to send this transfer from your browser wallet.",
+  "desktop.sendOpen":
+    "zk.money Desktop is still waiting on an earlier transfer from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
+  "desktop.requestExpired": "The transaction request expired — try again",
+  "desktop.requestStopped": "This transaction request was stopped — try again",
+  "desktop.helperStopped": "{reason}",
+  "desktop.requestReplaced": "This transaction request was replaced by a newer one",
+  "desktop.helperFailed": "The browser page reported an error",
+  "desktop.requestTimedOut":
+    "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
+  "desktop.recheckTimeout": "Checking this transfer took too long.",
+  "desktop.sendUnresolved":
+    "Your browser wallet may still send this transfer. If it does, zk.money detects it.",
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":

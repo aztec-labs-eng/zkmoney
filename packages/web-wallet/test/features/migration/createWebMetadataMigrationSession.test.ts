@@ -28,7 +28,6 @@ const { createWebMetadataMigration } = await import(
 )
 const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
 const { SourceBusyError } = await import("@obsidion/wallet-features/migration/migrationErrors")
 
@@ -97,8 +96,12 @@ describe("the browser's migration run", () => {
   it("ends once the account is signed in under another passkey", async () => {
     const run = await compose()
     await seedDeviceKeys({ credentialId: "cred-b" })
-    await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
-    expect(() => run.passkey.signChallenge("0xaa")).toThrow(SessionChangedError)
+    await expect(run.storage.setItem("k", "v")).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
+    expect(() => run.passkey.signChallenge("0xaa")).toThrow(
+      expect.objectContaining({ code: "account.sessionChanged" }),
+    )
     expect(h.sign).not.toHaveBeenCalled()
   })
 
@@ -117,6 +120,8 @@ describe("the browser's migration run", () => {
   it("ends once another account is signed in", async () => {
     const run = await compose()
     await seedDeviceKeys({ storageId: "wallet-2" })
-    await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
+    await expect(run.storage.setItem("k", "v")).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
   })
 })

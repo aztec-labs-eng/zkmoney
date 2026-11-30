@@ -7,7 +7,6 @@ import {
   STALLED_AFTER_MS,
   type ActiveTabDeps,
 } from "../../../src/platform/storage/activeTabLifecycle"
-import { WebLocksUnavailableError } from "../../../src/platform/storage/activeTabLifecycle"
 import { FakeLocks } from "../../support/fakeLocks"
 
 class BusyError extends Error {
@@ -402,6 +401,6 @@ describe("ActiveTabLifecycle", () => {
     const a = createTab(undefined, db)
     a.lifecycle.start()
     const state = a.state()
-    expect(state.kind === "failed" && state.error).toBeInstanceOf(WebLocksUnavailableError)
+    expect(state.kind === "failed" && state.error).toMatchObject({ code: "tab.locksUnavailable" })
   })
 })

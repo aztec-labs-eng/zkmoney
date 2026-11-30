@@ -6,7 +6,6 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
 import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { pubkeyHexFrom } from "../../oxide/oxideWebAuthn"
-import type { PlatformErrors } from "../page/page"
 
 export interface OnboardingKeys {
   account: ObsidionAccount
@@ -42,17 +41,15 @@ export async function sessionOwnsAccount(
  * Gather the key material the claim + FPC steps need. Call right after
  * `createAccount`, which drove the session's auth service, so the MSK / auth provider are already
  * committed. The pair is the session's, so the account must be too: one built for a session since
- * replaced is refused with the front's `sessionChanged` error.
+ * replaced is refused with `account.sessionChanged`.
  */
 export async function collectOnboardingKeys(
-  session: KeyedSession & {
-    page: { platform: { errors: Pick<PlatformErrors, "sessionChanged"> } }
-  },
+  session: KeyedSession,
   account: ObsidionAccount,
 ): Promise<OnboardingKeys> {
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")
-  if (!signsFor(keys, account)) throw session.page.platform.errors.sessionChanged()
+  if (!signsFor(keys, account)) throw new WalletError("account.sessionChanged")
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()
   return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }

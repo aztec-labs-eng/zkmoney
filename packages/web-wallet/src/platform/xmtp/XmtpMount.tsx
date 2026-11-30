@@ -7,6 +7,7 @@
  */
 
 import { useEffect } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import type { After, Contacts, Session, XmtpCursors, XmtpInbox } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
@@ -46,8 +47,7 @@ async function createLeaderClient(
   }: Pick<Session, "auth" | "device" | "identity" | "page"> & AccountStores,
 ): Promise<XmtpClientHandle> {
   const msk = await auth.getSecretKey()
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
+  if (!msk) throw new WalletError("invariant", "wallet locked — cannot derive the XMTP identity")
   const client = await WebXmtpClient.create({
     msk,
     dbEncryptionKey,
@@ -57,8 +57,7 @@ async function createLeaderClient(
   })
   if (signal.aborted) {
     client.close()
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("xmtp client construction abandoned")
+    throw new WalletError("aborted", "xmtp client construction abandoned")
   }
   // Sends are usable the moment the client exists — don't hold them behind the inbox's catch-up
   // drain, which can run for a long time on a fresh installation.

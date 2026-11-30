@@ -77,7 +77,7 @@ export interface CatchUpSession
   page: Session["page"] &
     RegistrationPage &
     Pick<Page, "oxideGenerations" | "readAuthKeys"> & {
-      platform: Pick<WalletPlatform, "errors" | "storage" | "generations">
+      platform: Pick<WalletPlatform, "storage" | "generations">
     }
   sessionLock<T>(run: () => Promise<T>): Promise<T>
 }
@@ -251,9 +251,9 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
   // Written only while this commit still owns the session.
   try {
     await committed.sessionLock(async () => {
-      if (!held()) throw page.platform.errors.sessionChanged()
+      if (!held()) throw new WalletError("account.sessionChanged")
       await moveIdentity(session, deps, moved.address, held)
-      if (!held()) throw page.platform.errors.sessionChanged()
+      if (!held()) throw new WalletError("account.sessionChanged")
     })
   } catch (err) {
     throw markCommitted(err)
@@ -307,7 +307,7 @@ async function finishSwitch<S extends CatchUpSession>(
   const staleIdentity = before !== undefined && !sameAddress(before, address)
   if (passkeys === undefined && !staleSnapshot && !staleIdentity) return
   await session.sessionLock(async () => {
-    if (!owns()) throw session.page.platform.errors.sessionChanged()
+    if (!owns()) throw new WalletError("account.sessionChanged")
     if (passkeys) {
       await session.auth.recordRecoveryMetadata(
         recoveryRecord({ ...record, passkeys }, address, slot),
@@ -316,7 +316,7 @@ async function finishSwitch<S extends CatchUpSession>(
     }
     if (staleSnapshot) await deps.applySnapshot(session, snapshot)
     if (staleIdentity) await moveIdentity(session, deps, address, owns)
-    if (!owns()) throw session.page.platform.errors.sessionChanged()
+    if (!owns()) throw new WalletError("account.sessionChanged")
   })
   if (passkeys) markMovedAccount(session.page.platform.storage, address)
   deps.reload(session, address)

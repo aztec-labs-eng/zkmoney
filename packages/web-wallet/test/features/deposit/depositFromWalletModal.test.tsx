@@ -616,21 +616,19 @@ describe("DepositFromWalletModal shared capacity", () => {
   )
 
   it.each([
-    ["the recheck budget ran out", true, "DesktopRecheckTimeoutError"],
-    ["the send was approved without a hash", false, "DesktopSendUnresolvedError"],
+    ["the recheck budget ran out", true, "desktop.recheckTimeout"],
+    ["the send was approved without a hash", false, "desktop.sendUnresolved"],
   ] as const)(
     "when %s, reports the submission as never approved: %s",
-    async (_case, notApproved, name) => {
-      const desktop = await import("../../../src/platform/desktopBridge")
+    async (_case, notApproved, code) => {
+      const { WalletError } = await import("@obsidion/core/errors")
       onApproving.mockResolvedValue(undefined)
       await render("0.5")
       await type("2")
       await act(async () => button("Review").click())
       deposit.mockImplementationOnce(async (params) => {
         await params.beforeApprove?.("submission-1")
-        throw name === "DesktopSendUnresolvedError"
-          ? new desktop.DesktopSendUnresolvedError(new Error("no hash"))
-          : new desktop.DesktopRecheckTimeoutError()
+        throw new WalletError(code)
       })
       await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
       if (notApproved) expect(onNotApproved).toHaveBeenCalledWith("submission-1")
@@ -650,12 +648,14 @@ describe("DepositFromWalletModal shared capacity", () => {
   })
 
   it("hands a possibly funded address back to the caller instead of the form", async () => {
-    const { DesktopSendUnresolvedError } = await import("../../../src/platform/desktopBridge")
+    const { WalletError } = await import("@obsidion/core/errors")
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
     deposit.mockImplementationOnce(async () => {
-      throw new DesktopSendUnresolvedError(new Error("Network capacity changed."))
+      throw new WalletError("desktop.sendUnresolved", undefined, {
+        cause: new WalletError("deposit.capacityChanged"),
+      })
     })
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
     expect(onSendUnresolved).toHaveBeenCalledOnce()
