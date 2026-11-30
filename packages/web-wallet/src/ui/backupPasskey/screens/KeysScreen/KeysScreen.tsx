@@ -1,4 +1,9 @@
-import { InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
+import { InfoBox, KeyStatusRow, PrimaryGradientButton, SheetCard } from "@obsidion/web-ds"
+import { backupPasskeySettingsEnabled } from "../../../../config/features"
+import { fmt } from "../../../../lib/fmt"
+import { usdFromCents } from "../../../parts/format"
+import { KeysHead } from "../KeysHead/KeysHead"
+import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
@@ -7,9 +12,7 @@ import type {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
-import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { useSession } from "../../../../session/session"
-import { keysSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"
 
 /**
  * The user's name for the key and its manager. Signing this session doesn't place a key on this
@@ -19,34 +22,20 @@ const keyDetail = (key: BackupKey): string =>
   [key.name, key.provider].filter(Boolean).join(" · ") ||
   (key.signsHere ? copy.current : copy.added)
 
-/** A1: the account's keys, the backup missing among them, and the button that starts the add. */
+/** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
-  const { keys, add, busy } = screen
+  const { keys, count, add, busy, cost, eta } = screen
   const { telemetry } = useSession().page.platform
-  // The modal lists these keys itself.
-  if (!keysSheetShows(keys.length, backupPasskeySettingsEnabled))
+  // Without the redesign the modal lists these keys itself.
+  if (!backupPasskeySettingsEnabled)
     return screen.cancelled ? (
       <p className="ww-sheet__note" data-testid="backup-cancelled">
         {`${panelCopy.cancelled} ${panelCopy.leftoverPasskey}`}
       </p>
     ) : null
   return (
-    <SheetShell
-      hero="warning"
-      title={copy.title}
-      lead={copy.lead}
-      {...(add.kind !== "none" && {
-        primary: {
-          label: copy.add,
-          onClick: () => {
-            reportAddTapped(telemetry, add)
-            actions.start("intro")
-          },
-          loading: add.kind === "checking" || busy,
-          testId: "backup-start",
-        },
-      })}
-    >
+    <div className={styles.screen}>
+      <KeysHead passkeys={Math.max(1, count)} />
       {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
       {keys.length === 0 ? (
         // An account not registered yet: its keys aren't on the chain to list.
@@ -61,9 +50,29 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
               status="added"
             />
           ))}
-          <KeyStatusRow name={copy.roles.backup} detail={copy.notAdded} />
         </SheetCard>
       )}
-    </SheetShell>
+      {add.kind !== "none" && (
+        <div className={styles.add}>
+          <PrimaryGradientButton
+            title={copy.add}
+            isLoading={screen.starting === true || busy}
+            onClick={() => {
+              reportAddTapped(telemetry, add)
+              actions.start("intro")
+            }}
+            testId="backup-start"
+          />
+          {cost && eta !== undefined && (
+            <p className={styles.addNote} data-testid="backup-add-note">
+              {fmt(copy.addNote, {
+                minutes: Math.ceil(eta / 60),
+                amount: usdFromCents(addCost(cost.funding).fee),
+              })}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

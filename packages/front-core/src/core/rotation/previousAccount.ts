@@ -26,5 +26,16 @@ export function previousRootKey(
   return own === a ? b : a
 }
 
+/**
+ * The identity's root key, as x‖y hex with no prefix: a one-key record's own key, else the root of
+ * its set. The accounts of older networks derive from it, whatever set the wallet signs for now.
+ */
+export function identityRootKey(
+  record: Pick<RecoveryMetadata, "pubkey" | "isMskRoot" | "passkeySet">,
+): string | undefined {
+  if ((record.passkeySet?.length ?? 1) <= 1) return normalKey(record.pubkey)
+  return previousRootKey(record)
+}
+
 /** Whether `amount` is below the dust floor, the smallest amount Home shows. */
 export const isDust = (amount: bigint, dust: bigint): boolean => amount < dust

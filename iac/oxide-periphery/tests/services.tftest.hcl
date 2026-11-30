@@ -315,7 +315,7 @@ run "records_keep_every_service" {
     error_message = "The recorded relayer is kept, named after the target, with the Oxide environment on its metrics."
   }
   assert {
-    condition     = aws_ssm_parameter.release["relayer/rly-a"].value == local.recorded["relayer/rly-a"] && aws_ssm_parameter.release["l1-observer"].value == local.recorded["l1-observer"]
+    condition     = aws_ssm_parameter.relayer_release["rly-a"].value == local.recorded["relayer/rly-a"] && aws_ssm_parameter.release["l1-observer"].value == local.recorded["l1-observer"]
     error_message = "A run that sets no release rewrites no record."
   }
 }
@@ -334,7 +334,7 @@ run "a_release_changes_only_its_own_record" {
     }
   }
   assert {
-    condition     = aws_ssm_parameter.release["l1-observer"].value == jsonencode(var.l1_observer) && aws_ssm_parameter.release["relayer/rly-a"].value == local.recorded["relayer/rly-a"]
+    condition     = aws_ssm_parameter.release["l1-observer"].value == jsonencode(var.l1_observer) && aws_ssm_parameter.relayer_release["rly-a"].value == local.recorded["relayer/rly-a"]
     error_message = "The observer's record takes the new release, the relayer's stays."
   }
 }

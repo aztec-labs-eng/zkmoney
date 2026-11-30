@@ -64,7 +64,6 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
-import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
@@ -541,8 +540,6 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      {/* Without the add, the card shows only a move from the earlier address left unfinished. */}
-      <BackupNudge />
       {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
       <MovedAccountLine />
       <HomeActions actions={actions} phone={phone} />

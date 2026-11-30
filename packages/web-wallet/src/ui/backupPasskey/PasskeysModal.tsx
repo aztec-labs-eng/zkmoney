@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   GlassCircleButton,
   GradientText,
@@ -7,11 +7,13 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import { UNREAD, serviceStatus, type QueryState } from "@obsidion/front-core"
+import { UNREAD, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import { AccountProtection } from "./AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "./BackupPasskeyHost/BackupPasskeyHost"
+import { useAccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
 import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
@@ -24,7 +26,6 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
 import { LeaveSheet } from "./screens/LeaveSheet/LeaveSheet"
-import { hostSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"
 import { Modal } from "../parts/Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
@@ -145,12 +146,8 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const session = useSession()
-  const contracts = useStore(session.contractService, serviceStatus)
-  const { database, device, identity, page } = session
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const address = useStore(identity, (s) => s.value?.address)
-  const entry =
-    contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
+  const { database, device } = session
+  const entry = useAccountKeys(session)
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
   // The state a read the user asked for waits to see replaced.
@@ -175,18 +172,6 @@ export function PasskeysModal({
 
   // The record the host reads.
   const saved = useBackupRotation(session, typeof keys === "object" ? keys.owner : undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    if (
-      state.status === "ready" &&
-      !state.refreshing &&
-      state.error === undefined &&
-      typeof state.value === "object" &&
-      state.value.authKeyCount > 1
-    )
-      page.backupReminder.seenOnChain.set(true)
-  }, [page, state])
-
   const read: KeysRead =
     typeof keys === "object"
       ? {
@@ -195,17 +180,14 @@ export function PasskeysModal({
         }
       : keys
   const record = pendingRecord(read, saved)
-  const list =
-    (keys === "unverified" || typeof keys === "object") &&
-    !hostSheetShows(
-      keys === "unverified" ? 0 : keys.rows.length,
-      record,
-      backupPasskeySettingsEnabled,
-    )
+  // With the redesign on, the backup's own sheet lists the keys.
+  const list = (keys === "unverified" || typeof keys === "object") && !backupPasskeySettingsEnabled
   // The modal's title stays over its own list and its key-read lines. With the flag on, the
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
-  const own = list || keys === undefined || unreadLine
+  // With the redesign on, the backup's sheet draws its own head while the keys are read.
+  const loadingLine = keys === undefined && !backupPasskeySettingsEnabled
+  const own = list || loadingLine || unreadLine
   const drive = useRotationDrive(session, record?.owner ?? "")
   const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
@@ -223,7 +205,7 @@ export function PasskeysModal({
         {own && (
           <div className="ww-passkeys__head">
             <span className="ww-deposit__connect-icon">
-              <Icon name="key" size={24} color="#fff" />
+              <Icon name="passkey" size={24} color="#fff" />
             </span>
             <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
               {copy.title}
@@ -232,7 +214,7 @@ export function PasskeysModal({
         )}
         {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
         <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
-          {keys === undefined && <p className="ww-sheet__note">{copy.loading}</p>}
+          {loadingLine && <p className="ww-sheet__note">{copy.loading}</p>}
           {unreadLine && (
             <p className="ww-sheet__note">
               {copy.unreadable}{" "}
@@ -245,6 +227,9 @@ export function PasskeysModal({
                 {panelCopy.tryAgain}
               </button>
             </p>
+          )}
+          {list && (
+            <AccountProtection passkeys={typeof keys === "object" ? keys.authKeyCount : 1} />
           )}
           {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}
           {typeof keys === "object" && list && (

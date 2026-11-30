@@ -238,6 +238,8 @@ interface RouterState {
   openRequestId?: string
   /** A bridge-in's origin hash. */
   openBridgeIn?: string
+  /** A backup add's notification: the Passkeys sheet, at the add's screen. */
+  openPasskeys?: true
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
@@ -299,6 +301,7 @@ export function ActivityDetailHost({
     openUpgradeRun,
     openRequestId,
     openBridgeIn,
+    openPasskeys,
     notice: routedText,
     noticeStaleOn: routedStale,
   } = (useLocation().state as RouterState | null) ?? {}
@@ -491,10 +494,14 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
-    if (sheet && "passkeys" in sheet) {
-      const { back } = sheet.passkeys
+    // A bell entry opens the sheet through router state, which closing it clears, so a back or
+    // refresh doesn't reopen it.
+    const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
+    if (passkeys) {
+      const { back } = passkeys
+      const leave = openPasskeys ? () => navigate(".", { replace: true, state: null }) : close
       return (
-        <PasskeysSheet from="activity" onClose={back ? () => open(back) : close} onLeave={close} />
+        <PasskeysSheet from="activity" onClose={back ? () => open(back) : leave} onLeave={leave} />
       )
     }
     if (!detail) return null

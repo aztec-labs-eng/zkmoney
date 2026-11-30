@@ -212,7 +212,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
         }
       })
       .catch((error: Error) => {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         if (!controller.signal.aborted && !userSelectedText.current) setLoadError(error.message)
       })
       .finally(() => {
@@ -226,7 +225,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     try {
       return { value: spec.validate(text) }
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       return { error: (error as Error).message }
     }
   }, [spec, text])
@@ -244,7 +242,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       saveConfigDraft(spec.kind, PROFILE_URL, text)
       void reloadPage()
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       setSaveError((error as Error).message)
     }
   }
@@ -254,7 +251,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       clearConfigDraft(spec.kind)
       void reloadPage()
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       setSaveError((error as Error).message)
     }
   }
@@ -297,7 +293,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       setText(candidate)
       setSaveError(undefined)
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       if (!controller.signal.aborted) setUrlError((error as Error).message)
     } finally {
       if (!controller.signal.aborted) setLoadingUrl(false)

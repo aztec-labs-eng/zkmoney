@@ -90,6 +90,11 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     return direct || entry.value;
   }
 
+  function newWallet<T>(args: string[], env?: NodeJS.ProcessEnv): T {
+    const output = execFileSync('cast', ['wallet', 'new', '--json', ...args], { encoding: 'utf8', env });
+    return (JSON.parse(output) as { data: T[] }).data[0]!;
+  }
+
   async function generate(entry: Entry): Promise<[string | undefined, string]> {
     const provided = supplied(entry);
     if (provided) return [provided, entry.kind === 'input' ? '' : 'operator supplied'];
@@ -97,24 +102,15 @@ export async function seedAwsParams(args: string[]): Promise<void> {
       case 'input':
         return [undefined, ''];
       case 'ethereum-key': {
-        const wallet = (
-          JSON.parse(execFileSync('cast', ['wallet', 'new', '--json'], { encoding: 'utf8' })) as {
-            private_key: string;
-            address: string;
-          }[]
-        )[0]!;
+        const wallet = newWallet<{ private_key: string; address: string }>([]);
         return [wallet.private_key, `address ${wallet.address}`];
       }
       case 'ethereum-keystore': {
         const password = randomBytes(32).toString('base64url');
-        const wallet = (
-          JSON.parse(
-            execFileSync('cast', ['wallet', 'new', '--json', scratch, 'keystore'], {
-              encoding: 'utf8',
-              env: { ...process.env, CAST_PASSWORD: password },
-            }),
-          ) as { path: string; address: string }[]
-        )[0]!;
+        const wallet = newWallet<{ path: string; address: string }>([scratch, 'keystore'], {
+          ...process.env,
+          CAST_PASSWORD: password,
+        });
         return [JSON.stringify({ keystore: readFileSync(wallet.path, 'utf8'), password }), `address ${wallet.address}`];
       }
       case 'aztec-key': {

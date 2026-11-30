@@ -202,6 +202,69 @@ export const Approve: Story = {
   },
 }
 
+/** B6: step 2 approves the backup, on a security key here. */
+export const ApproveKey: Story = {
+  args: {
+    hero: "key",
+    title: "Approve adding your backup security key",
+    lead: "Your account only accepts a new passkey when your current one approves it.",
+    primary: { label: "Approve adding security key", onClick: noop },
+    secondary: { label: "Cancel", onClick: noop },
+    children: (
+      <>
+        <SheetCard label="Adding">
+          <KeyStatusRow name="Backup security key" detail="Saved just now" icon="security-key" />
+        </SheetCard>
+        <SheetCard label="Approve with">
+          <KeyStatusRow name="Sign-up passkey" detail="iCloud Keychain" status="added" />
+        </SheetCard>
+        <InfoBox>
+          When your browser asks, pick your iCloud Keychain passkey, not the new security key.
+        </InfoBox>
+      </>
+    ),
+  },
+}
+
+/** B8: one approval pays and approves the move; the footnote sits under the primary. */
+export const MoveFunds: Story = {
+  args: {
+    hero: "key",
+    title: "Move your money to your new account",
+    lead: "Your money moves once your backup is confirmed, in about 25 min.",
+    primary: { label: "Approve and pay $0.84", onClick: noop },
+    secondary: { label: "Cancel", onClick: noop },
+    footnote: "Once paid it can’t be cancelled.",
+    children: (
+      <FactBox
+        facts={[
+          {
+            label: "Moving",
+            value: "$1,800.00",
+            breakdown: [
+              { label: "Main Account", value: "$1,240.00" },
+              { label: "Savings", value: "$560.00" },
+              { label: "1 paylink, cancelled", value: "Moves too" },
+            ],
+          },
+          {
+            label: "Fee",
+            value: "$0.84",
+            hint: {
+              label: "How the fee adds up",
+              title: "How the fee adds up",
+              rows: [
+                { label: "Withdrawal fee", value: "$0.49" },
+                { label: "Account change fee", value: "$0.35" },
+              ],
+            },
+          },
+        ]}
+      />
+    ),
+  },
+}
+
 /** A5 */
 export const Adding: Story = {
   args: {
@@ -254,6 +317,30 @@ export const Done: Story = {
           />
         </SheetCard>
         <FactBox facts={[{ label: "Cost", value: "$0.70" }]} />
+      </>
+    ),
+  },
+}
+
+/** B12: the add is done; the protected hero replaces the success mark. */
+export const Protected: Story = {
+  args: {
+    hero: "protected",
+    title: "Your account is protected",
+    lead: "If you lose access to your sign-up passkey, you can now recover your funds with your backup passkey.",
+    primary: { label: "Done", onClick: noop },
+    children: (
+      <>
+        <SheetCard label="On this account">
+          <KeyStatusRow name="Sign-up passkey" detail="This Mac · iCloud Keychain" status="added" />
+          <KeyStatusRow
+            name="Backup passkey"
+            detail="Security key"
+            status="added"
+            icon="security-key"
+          />
+        </SheetCard>
+        <FactBox facts={[{ label: "Cost", value: "$0.84" }]} />
       </>
     ),
   },
