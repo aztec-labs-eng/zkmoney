@@ -13,6 +13,8 @@ import { useAfter, useStore } from "@obsidion/front-core/react"
 import { gatedLinks } from "../../backupPasskey/backupEntryGate"
 import { upgradeMovedFunds, type oldVersionHoldings } from "../migration/oldVersionBalance"
 import type { CheckedLock, UpgradeLockPage } from "../migration/upgradeLock"
+import { upgradeRunUnfinished } from "../../migration/upgradeState"
+import { useUpgradeStatus } from "../migration/useMigrationDialog"
 import {
   chainFacts,
   readChainReads,
@@ -97,6 +99,7 @@ export function useBackupEntryFacts(
   const contracts = useStore(session.contractService, serviceStatus)
   const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(session.identity, (s) => s.value?.address)
+  const upgradeState = useUpgradeStatus().state
   const links = useBackupLinks(
     session,
     identity,
@@ -154,6 +157,7 @@ export function useBackupEntryFacts(
         (!!identity &&
           upgradeMovedFunds(session.page, identity) === true &&
           holdings.recordedMain + holdings.recordedSavings > 0n),
+      upgradeUnfinished: upgradeRunUnfinished(upgradeState, upgrade),
     },
     refresh,
   }

@@ -13,7 +13,7 @@ import {
   type WalletAction,
 } from "../actionGate"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/useBackupRotations"
-import { accountCurrent, type UpgradeLockPage } from "./migration/upgradeLock"
+import { accountCurrent, type UpgradeLockSession } from "./migration/upgradeLock"
 import { useRecordState } from "./migration/useRecordState"
 import { useUpgradeLock } from "./migration/useUpgradeLock"
 import { openMigrationDialog, useUpgradeStatus } from "./migration/useMigrationDialog"
@@ -27,8 +27,7 @@ export type ActionSession = OpenRegistrationReads &
   Parameters<typeof useBalanceMoving>[0] &
   Parameters<typeof useRecordState>[0] & {
     railPending: RailQuery
-    page: UpgradeLockPage
-  }
+  } & UpgradeLockSession
 
 export function useActionState(session: ActionSession, demo: boolean): ActionState {
   const identity = useStore(session.identity).value
