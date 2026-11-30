@@ -213,15 +213,16 @@ export async function runRegistrationSweep(
       nameHash: record.nameHash as Hex,
       l2Address: record.l2Address as Hex,
       fee: BigInt(record.fee),
-      beneficiary: record.beneficiary as Address,
       masterSecret: opts.keys.secretKey,
     },
     record.sipaAddress as Address,
     seededRegistrationSalt(deps.sipaDeposits),
   )
-  if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) {
-    throw new WalletError("registration.sweepAddressMismatch")
-  }
+  const lands = derivation.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase()
+  // The address is the intent's under the deployment that minted it; one that re-derives elsewhere
+  // belongs to a replaced deployment, whose controller refuses its sweep. Recovery frees it.
+  await deps.registrations.apply(record.sipaAddress, { type: "derived", lands })
+  if (!lands) throw new WalletError("registration.addressRetired")
 
   // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
   // from one that cannot price this address, so it decides whether the service is asked at all.

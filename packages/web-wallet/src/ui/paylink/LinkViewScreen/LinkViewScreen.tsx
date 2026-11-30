@@ -13,7 +13,7 @@ import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { enteredIdentity } from "../../../session/account"
 import { OnboardingLayout } from "../../parts/OnboardingLayout"
-import { BootSplash } from "../../shell/PxeBoot"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { PaylinkVisitorScreen } from "../PaylinkVisitorScreen/PaylinkVisitorScreen"
 import { openLinkPageFlow } from "@obsidion/wallet-features/flows/paylink/linkPageFlow"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
@@ -21,6 +21,7 @@ import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import copy from "@obsidion/wallet-features/paylink/LinkViewScreen/LinkViewScreen.copy"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -72,7 +73,7 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <ScreenNavBar title={copy.title} onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div
             style={{
@@ -141,12 +142,10 @@ function FullLinkView({ fragment }: { fragment: string }) {
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <ScreenNavBar title={copy.title} onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            {unsupported
-              ? "Email-locked payment links aren't supported in this wallet. Ask the sender for a new link."
-              : "This link is malformed or incomplete. Check that the full URL was copied."}
+            {unsupported ? copy.unsupported : copy.malformed}
           </div>
         </Card>
       </div>

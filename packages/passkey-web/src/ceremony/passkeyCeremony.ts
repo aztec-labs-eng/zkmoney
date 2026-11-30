@@ -298,7 +298,7 @@ export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean 
 function announce(slot: TabSlot, active: boolean, kept = false): void {
   // A listener never fails a ceremony.
   for (const listener of slot.listeners ?? [])
-    bestEffortSync(() => listener(active, kept), undefined)
+    bestEffortSync("unknown", () => listener(active, kept), undefined)
 }
 
 const PENDING_REQUEST_RE = /request is already pending/i

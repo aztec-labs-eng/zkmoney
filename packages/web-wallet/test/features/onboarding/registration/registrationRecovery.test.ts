@@ -55,7 +55,6 @@ const steps = { run: h.run, registrationDeriver: h.makeDeriver }
 afterEach(closeTestSession)
 const sipa = `0x${"33".repeat(20)}` as Address
 const owner = `0x${"44".repeat(20)}` as Address
-const beneficiary = `0x${"55".repeat(20)}` as Address
 const nameHash = `0x${"66".repeat(32)}` as Hex
 const l2Address = `0x${"77".repeat(32)}` as Hex
 const sipaArgs = {
@@ -88,7 +87,6 @@ beforeEach(() => {
     l1ChainId: 31337,
     sipaAddress: sipa,
     fee: "12345678901234567890",
-    beneficiary,
     depositToken: h.tuple.token as Address,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -102,7 +100,7 @@ beforeEach(() => {
 
 describe("registration recovery derivation", () => {
   it.each(["12345678901234567890", "0"])(
-    "uses the stored fee %s and beneficiary for the original address",
+    "uses the stored fee %s for the original address",
     async (fee) => {
       h.readDeployed.mockResolvedValueOnce(false)
       pending.fee = fee
@@ -116,7 +114,6 @@ describe("registration recovery derivation", () => {
         nameHash,
         l2Address,
         fee: BigInt(fee),
-        beneficiary,
         masterSecret: secret,
       })
       expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([
@@ -125,16 +122,13 @@ describe("registration recovery derivation", () => {
     },
   )
 
-  it.each(["fee", "beneficiary"] as const)(
-    "does not invent a registration candidate when the stored %s is absent",
-    async (field) => {
-      delete pending[field]
-      await seedRegistration(pending)
-      await recoverDeposit(deposit, { session, destination: owner }, steps)
-      expect(h.makeDeriver).not.toHaveBeenCalled()
-      expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
-      // A deployed legacy address can still use the existing direct-recovery path.
-      await expect(h.run.mock.calls[0][0].deployment.readDeployed(sipa)).resolves.toBe(true)
-    },
-  )
+  it("does not invent a registration candidate when the stored fee is absent", async () => {
+    Reflect.deleteProperty(pending, "fee")
+    await seedRegistration(pending)
+    await recoverDeposit(deposit, { session, destination: owner }, steps)
+    expect(h.makeDeriver).not.toHaveBeenCalled()
+    expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
+    // A deployed legacy address can still use the existing direct-recovery path.
+    await expect(h.run.mock.calls[0][0].deployment.readDeployed(sipa)).resolves.toBe(true)
+  })
 })

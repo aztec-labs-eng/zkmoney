@@ -30,6 +30,7 @@ import {
   statSync,
   readdirSync,
   mkdirSync,
+  mkdtempSync,
   writeFileSync,
   readFileSync,
   rmSync,
@@ -37,6 +38,7 @@ import {
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { moveChanged } from "./move-changed.mjs"
 import { extractOxidePin, hasOxidePin } from "./oxide-pins.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -256,7 +258,6 @@ const EXTRA_EXCLUDES = {
   [DEPLOYER]: ["src/test/**"],
 }
 
-// Returns whether the config changed, since a dest/ built under other excludes is stale however new it is.
 function writeBuildConfig(buildConfig, pkg) {
   const config =
     JSON.stringify(
@@ -267,28 +268,38 @@ function writeBuildConfig(buildConfig, pkg) {
       null,
       2,
     ) + "\n"
-  if (existsSync(buildConfig) && readFileSync(buildConfig, "utf8") === config) return false
-  writeFileSync(buildConfig, config)
-  return true
+  if (!existsSync(buildConfig) || readFileSync(buildConfig, "utf8") !== config) {
+    writeFileSync(buildConfig, config)
+  }
+  return config
 }
+
+// The config a dest/ was built under, kept inside it so that a cache restores the two together.
+// A dest/ built under other excludes is stale however new it is.
+const BUILD_STAMP = ".wallet-build.json"
 
 for (const pkg of BUILT_PACKAGES) {
   const dir = packageDir(pkg)
   const dest = outDir(pkg)
   const src = resolve(dir, "src")
   const buildConfig = resolve(dir, "tsconfig.wallet-build.json")
-  const configChanged = writeBuildConfig(buildConfig, pkg)
-  if (!configChanged && existsSync(dest) && newestMtime(src) <= newestMtime(dest)) {
+  const config = writeBuildConfig(buildConfig, pkg)
+  const stamp = resolve(dest, BUILD_STAMP)
+  const sameConfig = existsSync(stamp) && readFileSync(stamp, "utf8") === config
+  if (sameConfig && newestMtime(src) <= newestMtime(dest)) {
     continue
   }
   console.error(`Building @oxide/${pkg} ${outDir(pkg).slice(dir.length + 1)}/ ...`)
+  // tsc emits beside dest/, at its depth so the source maps' paths match, and only what changed
+  // moves in: sandbox-env's deploy and `build:e2e-harness` run this beside tests that read dest/.
+  const emitted = mkdtempSync(`${dest}.`)
   try {
-    execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
-  } catch (err) {
-    // tsc emits what it could before failing, which leaves dest/ newer than src/ — the
-    // staleness check above would then treat the half-built package as current and skip it,
-    // so a second run reports success over a broken build. Drop the partial output.
-    rmSync(dest, { recursive: true, force: true })
-    throw err
+    execFileSync(tsc, ["-p", buildConfig, "--outDir", emitted], { stdio: "inherit" })
+    moveChanged(emitted, dest)
+    // Last, so a failed build leaves dest/ stale, and one that moved nothing leaves it newer
+    // than src/.
+    writeFileSync(stamp, config)
+  } finally {
+    rmSync(emitted, { recursive: true, force: true })
   }
 }

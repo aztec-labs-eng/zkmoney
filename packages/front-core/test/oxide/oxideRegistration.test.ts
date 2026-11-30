@@ -26,7 +26,6 @@ import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   AMR,
   BACKUP,
-  BENEFICIARY,
   CLAIM,
   CREDENTIAL_ID,
   DERIVATION,
@@ -64,9 +63,8 @@ describe("registrationData encoding", () => {
     // The sweep decodes with these bytes; a client-side encoding that drifts from oxide's derives a
     // SIPA no relayer can sweep, so pin the codec against the decoder rather than a literal. The
     // decoder returns checksummed addresses.
-    const { beneficiary: _, ...intent } = RECORD
     expect(decodeRegistrationIntentData(encodeRegistrationData(RECORD))).toEqual({
-      ...intent,
+      ...RECORD,
       owner: getAddress(OWNER),
       record: { ...RECORD.record, resolverOperator: getAddress(RESOLVER) },
     })
@@ -288,7 +286,6 @@ describe("startOxideRegistrationSession", () => {
     expect(await at(SIPA)).toMatchObject({
       phase: "awaiting_deposit",
       fee: "1",
-      beneficiary: BENEFICIARY,
       broadcast: false,
     })
   })

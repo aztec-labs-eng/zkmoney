@@ -143,15 +143,19 @@ function load(platform: FunnelPlatform, account: string): Funnel {
 
 /** A failed write leaves the next step to report without the times. */
 function save(platform: FunnelPlatform, account: string, funnel: Funnel | undefined): void {
-  bestEffortSync(() => {
-    if (funnel) platform.storage.wallet.setItem(key(account), JSON.stringify(funnel))
-    else platform.storage.wallet.removeItem(key(account))
-  }, undefined)
+  bestEffortSync(
+    "storage.unavailable",
+    () => {
+      if (funnel) platform.storage.wallet.setItem(key(account), JSON.stringify(funnel))
+      else platform.storage.wallet.removeItem(key(account))
+    },
+    undefined,
+  )
 }
 
 /** Analytics must never break the upgrade. */
 function safely(report: () => void): void {
-  bestEffortSync(report, undefined)
+  bestEffortSync("unknown", report, undefined)
 }
 
 /** The offer and each answer to it; `shown` once per tab. */

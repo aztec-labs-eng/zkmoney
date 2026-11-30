@@ -1928,22 +1928,26 @@ export function emitLinkOpened(
   fragment: string,
 ): void {
   // A malformed fragment: the screen shows its own error card.
-  bestEffortSync(() => {
-    const params = decodePaylinkInline(fragment)
-    const flavor: LinkFlavor =
-      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    void bestEffort(
-      "unknown",
-      paylinkPh({ rollupAddress, secret: params.secret }).then((ph) =>
-        telemetry.paylinkEvent({
-          stage: "link_opened",
-          flavor,
-          amount_bucket: "unknown",
-          paylink_ph: ph,
-        }),
-      ),
-    )
-  }, undefined)
+  bestEffortSync(
+    "unknown",
+    () => {
+      const params = decodePaylinkInline(fragment)
+      const flavor: LinkFlavor =
+        params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+      void bestEffort(
+        "unknown",
+        paylinkPh({ rollupAddress, secret: params.secret }).then((ph) =>
+          telemetry.paylinkEvent({
+            stage: "link_opened",
+            flavor,
+            amount_bucket: "unknown",
+            paylink_ph: ph,
+          }),
+        ),
+      )
+    },
+    undefined,
+  )
 }
 
 /**

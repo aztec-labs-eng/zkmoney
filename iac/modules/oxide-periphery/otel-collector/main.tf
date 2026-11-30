@@ -54,7 +54,7 @@ locals {
         type    = namespace
         regions = [var.region]
         # Envs can share an account; anchored so dev does not match devnext.
-        searchTags                = [{ key = "Environment", value = "^${var.env_name}$" }]
+        searchTags                = [{ key = var.aws_metrics_search_tag.key, value = "^${var.aws_metrics_search_tag.value}$" }]
         dimensionNameRequirements = job.dimensions
         period                    = var.aws_metrics_interval_seconds
         length                    = 2 * var.aws_metrics_interval_seconds

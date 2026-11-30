@@ -1,5 +1,6 @@
-aws_region  = "eu-west-2"
-github_repo = "aztec-labs-eng/obsidion-wallet"
+aws_region              = "eu-west-2"
+github_repo             = "aztec-labs-eng/zkmoney"
+github_sub_claim_prefix = "repo:aztec-labs-eng@278675722/zkmoney@880588873"
 
 # Must match address_registry_bucket_name's staging branch (iac/zkmoney-app/environment.tf) —
 # this root only needs the name to build a deterministic ARN for the plan role's policy

@@ -224,7 +224,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     decline: (requestId) => requests.decline(requestId),
   }
 
-  const driver = XmtpInboxReceiverDriver.getOrCreate({
+  const driver = new XmtpInboxReceiverDriver({
     xmtp,
     requestReceiver: new RequestReceiver(requestStoreWrites, receiverLogger),
     currentAccount: async () => ({

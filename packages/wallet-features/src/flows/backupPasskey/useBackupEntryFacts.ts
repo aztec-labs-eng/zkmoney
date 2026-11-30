@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useMemo } from "react"
 import {
   serviceStatus,
+  UNREAD,
   type After,
   type BackupLinkHold,
   type Page,
   type PaylinkRecord,
+  type QueryState,
   type ReadonlyStore,
   type RecordSet,
   type Session,
@@ -17,7 +19,6 @@ import { upgradeRunUnfinished } from "../../migration/upgradeState"
 import { useUpgradeStatus } from "../migration/useMigrationDialog"
 import {
   chainFacts,
-  readChainReads,
   savingsMoving,
   selectBackupLinks,
   unadoptedBurns,
@@ -55,6 +56,14 @@ function useBackupLinks(
 /** A fresh device has a Savings move it has no record of only once the replay rebuilds its burn. */
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
+/** The chain's read as the entry shows it: checking while it reads, again included. */
+const chainRead = (s: QueryState<ChainReads & { token: string }>) =>
+  s.status === "pending" || s.refreshing
+    ? "checking"
+    : s.status === "failed" || s.error !== undefined
+    ? "unreadable"
+    : s.value
+
 /**
  * The entry's facts for the signed-in account, while `active`: the chain's read once the device has
  * synced, whenever Main's balance changes and on `refresh`; the rest kept current and gated by
@@ -63,8 +72,7 @@ const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
  * lock's state.
  */
 export function useBackupEntryFacts(
-  session: Parameters<typeof readChainReads>[0] &
-    LinksSession &
+  session: LinksSession &
     Pick<
       Session,
       | "wallet"
@@ -74,6 +82,7 @@ export function useBackupEntryFacts(
       | "moves"
       | "balances"
       | "withdrawals"
+      | "backupChainReads"
     > & { page: UpgradeLockPage },
   active: boolean,
   {
@@ -90,50 +99,29 @@ export function useBackupEntryFacts(
   facts: "checking" | "unreadable" | EntryFacts
   refresh: () => void
 } {
-  const [chain, setChain] = useState<"checking" | "unreadable" | (ChainReads & { token: string })>(
-    "checking",
-  )
-  const [run, setRun] = useState(0)
   const withdrawals = useStore(session.withdrawals.list)
   const wallet = useStore(session.wallet, serviceStatus)
   const contracts = useStore(session.contractService, serviceStatus)
   const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(session.identity, (s) => s.value?.address)
   const upgradeState = useUpgradeStatus().state
+  const synced = useAfter(session.milestones, READ_AFTER)
+  const moves = useStore(session.moves.view)
+  // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
+  const balance = useStore(session.balances.view, (view) => view.main?.atomic)
+  const reads =
+    active && built && synced && identity ? session.backupChainReads(identity, balance) : undefined
+  const chain = useStore(reads ?? UNREAD, chainRead)
   const links = useBackupLinks(
     session,
     identity,
     typeof chain === "string" ? undefined : chain.token,
   )
-  const synced = useAfter(session.milestones, READ_AFTER)
-  const moves = useStore(session.moves.view)
-  // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
-  const balance = useStore(session.balances.view, (view) => view.main?.atomic)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    // Each tap of Add reads afresh: an earlier tap's figures may have gone stale.
-    if (!active) return setChain("checking")
-    if (!built || !synced) return
-    let stale = false
-    setChain("checking")
-    readChainReads(session).then(
-      (facts) => {
-        if (!stale) setChain(facts)
-      },
-      (err: unknown) => {
-        console.warn("[backup passkey] entry facts read failed", err)
-        if (!stale) setChain("unreadable")
-      },
-    )
-    return () => {
-      stale = true
-    }
-  }, [active, session, built, synced, run, balance])
   const sweep = session.paylinkSweep
   const refresh = useCallback(() => {
-    setRun((n) => n + 1)
+    reads?.refresh()
     sweep.recheck()
-  }, [sweep])
+  }, [reads, sweep])
   if (typeof chain === "string") return { facts: chain, refresh }
   const open = gatedLinks({
     links,

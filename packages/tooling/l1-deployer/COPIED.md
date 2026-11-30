@@ -192,6 +192,16 @@ oxide#1678 deletes these files.
 | `deployer/src/test/test_verify_etherscan.ts` | `src/test/test_verify_etherscan.ts` | byte for byte |
 | `deployer/src/test/test_withdrawal_executor_pins.ts` | `src/test/test_withdrawal_executor_pins.ts` | byte for byte |
 
+## Ported from Oxide temp-main
+
+Oxide temp-main f7496754 adds these files. The wallet keeps only the parts its root calls.
+
+| Oxide path at f7496754 | Wallet path | |
+| --- | --- | --- |
+| `deployer/src/names/row_bridges.ts` | `src/names/row_bridges.ts` | adapted |
+| `deployer/src/names/sipa_factories.ts` | `src/names/sipa_factories.ts` | adapted |
+| `deployer/src/names/table_rows.ts` | `src/names/table_rows.ts` | adapted |
+
 ## New in the wallet
 
 - `bash/lib/periphery_root.sh`
@@ -199,6 +209,8 @@ oxide#1678 deletes these files.
 - `bash/shared/build_service_image.sh`
 - `bash/lib/service_images.sh`, `bash/lib/targets.sh`, `src/lib/targets.ts`, `src/deployment/run_local_root.ts`, `src/test/test_run_local_root.ts`
 - `src/bridge/bridges_file.ts`
+- `etherplan/modules/name-core/registration-factory/main.ethp`
+- `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`, `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6d.json`
 - `src/test/fixtures/oxide-c6806ecc-root.json`
 - `src/test/fixtures/root-inputs.json`
 - `src/test/test_root_reuse.ts`

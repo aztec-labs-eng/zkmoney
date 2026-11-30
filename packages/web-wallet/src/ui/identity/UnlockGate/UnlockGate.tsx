@@ -1,5 +1,5 @@
 import { leavePage } from "../../../platform/storage/walletStorage"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import {
   memoryStore,
@@ -26,7 +26,9 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
 import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useAsyncAction } from "../../parts/hooks"
-import { BootSplash } from "../../shell/PxeBoot"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
@@ -186,20 +188,11 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const [toEnter, setToEnter] = useState(false)
   // The key was recovered but front-core could not install the account; its reason is shown.
   const [installFailed, setInstallFailed] = useState(false)
-  const attempt = useRef<AbortController | undefined>(undefined)
   const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
+  // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
+  const attempt = useScreenFlow({ attempt: attemptRef }, (latest) => openScreenAttempt(latest))
   // Whether the last unlock was steered to the phone, so its retry is too.
   const phoneRef = useRef(false)
-
-  // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(
-    () => () => {
-      attemptRef.current?.unmounted()
-      attempt.current?.abort()
-    },
-    [],
-  )
 
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
   if (unlocked || demoMode.active()) return <>{children}</>
@@ -221,10 +214,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     setInstallFailed(false)
     // A newer tap supersedes the attempt behind any open prompt: its abort tears that prompt down
     // and lets the service start a fresh flight rather than a second, competing one.
-    attempt.current?.abort()
+    const signal = attempt.begin()
     attemptRef.current?.superseded()
-    const controller = new AbortController()
-    attempt.current = controller
     const tracked = analytics.passkeys.tracker.begin({ ceremony: "unlock", flow: "unlock" })
     attemptRef.current = tracked
     void run(async () => {
@@ -232,11 +223,11 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         await tracked.run((own) =>
           session.auth.unlock(
             async (msk, passkeys) => {
-              const wallet = await session.wallet.ready(controller.signal)
+              const wallet = await session.wallet.ready(signal)
               return (await wallet.deriveAccountAddress(msk, passkeys)).toString()
             },
             {
-              signal: controller.signal,
+              signal,
               own,
               ...(phone ? { phone } : {}),
               ...(key ? { credentialId: key } : {}),
@@ -245,7 +236,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         )
       } catch (e) {
         // A superseded attempt's late answer belongs to nobody: the newer tap owns the pane.
-        if (controller.signal.aborted) return
+        if (signal.aborted) return
         if (isPasskeyNotOffered(e)) {
           if (cameFrom) setRefusal(cameFrom)
           return
@@ -287,7 +278,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         }
         throw e
       }
-      if (controller.signal.aborted) return
+      if (signal.aborted) return
       await retryUnlock(session.account)
       // An installed account unmounts this pane; a pane still here means the install failed and
       // `unlockError` carries the reason.
@@ -300,7 +291,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
    * that just returned the wrong key, so the screen hides its row instead of offering it again.
    */
   const chooseAnotherPasskey = (avoid?: string) => {
-    attempt.current?.abort()
+    attempt.abort()
     attemptRef.current?.userCancelled()
     void run(async () => {
       await signOut(session.page)
@@ -312,7 +303,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
 
   /** Sign out and open the sign-in screen on this wallet's keys, read from the chain there. */
   const pickKey = () => {
-    attempt.current?.abort()
+    attempt.abort()
     attemptRef.current?.userCancelled()
     void run(async () => {
       await signOut(session.page)

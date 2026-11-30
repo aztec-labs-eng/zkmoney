@@ -31,7 +31,6 @@ export const FACTORY = "0x00000000000000000000000000000000000000f0" as Address
 export const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
 export const OWNER = "0x00000000000000000000000000000000000000a1" as Address
 export const SIPA = "0x00000000000000000000000000000000000000b2" as Address
-export const BENEFICIARY = "0x00000000000000000000000000000000000000b5" as Address
 export const REGISTRATION_SIPA = "0x00000000000000000000000000000000000000c5" as Address
 export const L2 = `0x${"cd".repeat(32)}` as Hex
 export const NO_NAME = `0x${"00".repeat(32)}` as Hex
@@ -46,7 +45,6 @@ export const RECORD: RegistrationIntent = {
     resolverOperator: RESOLVER,
   },
   fee: 1n,
-  beneficiary: BENEFICIARY,
   recipientCommitment: `0x${"ef".repeat(32)}`,
   namePortalRecipient: `0x${"cd".repeat(32)}`,
 }
@@ -125,7 +123,6 @@ export const recordAt = (
   l1ChainId: 31337,
   sipaAddress: SIPA,
   fee: "1",
-  beneficiary: BENEFICIARY,
   depositToken: FEE_TOKEN,
   broadcast: true,
   phase: "awaiting_deposit",
@@ -175,7 +172,6 @@ export function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     masterSecret: MSK,
     l2Address: L2,
     accountService: { signDomain },
-    beneficiary: BENEFICIARY,
     scheduleFee: async () => 1n,
     r1Key: R1KEY,
     credentialId: CREDENTIAL_ID,
