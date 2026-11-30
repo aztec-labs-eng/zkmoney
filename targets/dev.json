@@ -50,7 +50,7 @@
       "features": ["sky", "multistep"]
     },
     "l1ObserverTokenSymbols": ["TST", "sUSDS"],
-    "globalOtelEndpoint": "https://otel.aztec-labs.com",
+    "globalMetricsEnabled": true,
     "bridgeSite": "https://v6-dev.oxide.dev.zk.money/v6/v6-dev/"
   }
 }
