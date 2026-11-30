@@ -170,6 +170,40 @@ describe("resumeOxideRegistration", () => {
     expect((await at(SIPA))?.phase).toBe("funded")
   })
 
+  it("closes an empty address the live controller no longer sweeps as replaced", async () => {
+    const sweepable = vi.fn(async () => false)
+    const { deps, at } = resumeDeps({ broadcast: true }, {})
+    ;(deps as { deposits: { sweepable: unknown } }).deposits.sweepable = sweepable
+    expect((await resumeOxideRegistration(deps)).outcome).toBe("failed")
+    expect(sweepable).toHaveBeenCalledWith(SIPA)
+    expect(await at(SIPA)).toMatchObject({ phase: "replaced", retiredAt: expect.any(Number) })
+  })
+
+  it("retires a funded address the live controller no longer sweeps, holding it for recovery", async () => {
+    const { deps, at, deposits } = resumeDeps({ broadcast: true })
+    deposits.readBalance.mockResolvedValue(50n)
+    ;(deps as { deposits: { sweepable: unknown } }).deposits.sweepable = async () => false
+    expect((await resumeOxideRegistration(deps)).outcome).toBe("pending")
+    expect(await at(SIPA)).toMatchObject({ phase: "funded", retiredAt: expect.any(Number) })
+  })
+
+  it("closes a retired address once its deposit is recovered", async () => {
+    const { deps, at } = resumeDeps({ broadcast: true, retiredAt: 1_000 })
+    expect((await resumeOxideRegistration(deps)).outcome).toBe("failed")
+    expect((await at(SIPA))?.phase).toBe("replaced")
+  })
+
+  it.each([true, undefined])(
+    "leaves an empty address open while the controller sweeps it or the check cannot tell (%s)",
+    async (answer) => {
+      const { deps, at } = resumeDeps({ broadcast: true })
+      ;(deps as { deposits: { sweepable: unknown } }).deposits.sweepable = async () => answer
+      expect((await resumeOxideRegistration(deps)).outcome).toBe("pending")
+      expect(await at(SIPA)).toMatchObject({ phase: "awaiting_deposit" })
+      expect(await at(SIPA)).not.toHaveProperty("retiredAt")
+    },
+  )
+
   it("rejects when a tick's read fails, so the caller backs off", async () => {
     const { deps, l1 } = resumeDeps({})
     l1.readUserAddress.mockRejectedValue(new Error("rpc"))

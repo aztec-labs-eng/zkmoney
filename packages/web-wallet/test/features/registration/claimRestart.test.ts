@@ -278,6 +278,28 @@ describe("a replacement of an address nothing reached", () => {
   })
 })
 
+it("caches a fresh claim over an earlier one when an earlier address spent the account's rail", async () => {
+  const fresh = randomClaim()
+  harness.h.sign.mockResolvedValue(fresh)
+  // The earlier address's claim, priced the same, its terms signed for a since-replaced controller.
+  await session.nameClaims.put({
+    address: L2,
+    handle: "demo",
+    nameHash: HASH,
+    signature: "0xbb",
+    nonce: "1",
+    deadline: fresh.deadline,
+    terms: { ...fresh.terms!, signature: "0xbb" },
+  })
+  await pending(claim({ requireEarnedQuote: false }))
+  expect(current().replaced?.broadcastSpent).toBe(true)
+  expect(await session.nameClaims.get(L2)).toMatchObject({
+    nameHash: composeWireNameHash("demo", ENV.ensDomain),
+    signature: fresh.signature,
+    terms: { signature: fresh.terms!.signature },
+  })
+})
+
 it("stamps no waiver for a claim that signed no schedule", async () => {
   const unpriced = nameClaim()
   harness.h.sign.mockResolvedValue(unpriced)

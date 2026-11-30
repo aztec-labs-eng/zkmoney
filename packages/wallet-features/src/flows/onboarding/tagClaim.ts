@@ -10,6 +10,7 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import {
   accountServiceFor,
   activeWithdrawalFee,
+  composeWireNameHash,
   goldenTicketCoverage,
   matchWireNameHash,
   startOxideRegistrationSession,
@@ -377,18 +378,19 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
     // shows the address + claim, and the detection task confirms once the relayer sweeps.
     case "awaiting_deposit": {
-      // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
-      if (prior) {
-        await deps.nameClaims.put({
-          address: prior.l2Address,
-          handle,
-          nameHash: prior.nameHash,
-          signature: result.claim.signature,
-          nonce: result.claim.nonce,
-          deadline: result.claim.deadline,
-          terms: result.claim.terms,
-        })
-      }
+      // A manual sweep reads the cached claim, and this session's own broadcast may never cache it:
+      // a replacement's rail, or one an earlier address of the account spent, publishes nothing. A
+      // claim left from that earlier address may carry terms signed for a controller a redeploy
+      // has since replaced, which the sweep would submit while its deadline lasts.
+      await deps.nameClaims.put({
+        address: session.l2Address,
+        handle,
+        nameHash: composeWireNameHash(handle, session.env.ensDomain),
+        signature: result.claim.signature,
+        nonce: result.claim.nonce,
+        deadline: result.claim.deadline,
+        terms: result.claim.terms,
+      })
       // The sheet that shows the address owes its broadcast; the first attempt reuses this payload.
       if (result.broadcastOwed) deps.payloads.set(result.sipaAddress.toLowerCase(), result.payload)
       return {

@@ -462,6 +462,21 @@ export function createRegistrationDepositReader(deps: {
           throw new WalletError("unknown", "registration schedule unreadable")
         return schedule.fee
       }),
+    // Asked of the registry's live controller, as minting asks: the manifest's pin moves with the
+    // redeploy that strands the address.
+    sweepable: async (sipa) => {
+      const factory = (await recordOf(sipa))?.origin?.sipaFactory
+      if (!factory) return undefined
+      try {
+        const controller = await readRegistrationController(deps.publicClient, deps.registry)
+        return await readIsRegistrationFactory(deps.publicClient, controller, factory)
+      } catch (err) {
+        logger.warn("registration factory check failed; the address stays sweepable", {
+          error: String(err),
+        })
+        return undefined
+      }
+    },
   }
 }
 
