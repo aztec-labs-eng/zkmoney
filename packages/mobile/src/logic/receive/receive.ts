@@ -1,4 +1,4 @@
-import type { EngineDeposit } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineDeposit } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 
 /**
@@ -61,4 +61,21 @@ export function searchTokens<T extends { symbol: string; name: string }>(
 export function addressParts(address: string) {
   if (address.length <= 12) return { head: address, middle: "", tail: "" }
   return { head: address.slice(0, 7), middle: address.slice(7, -5), tail: address.slice(-5) }
+}
+
+/**
+ * The Activity item that says the request link `id` was paid: the paying transfer once it
+ * succeeded, else the paid link.
+ */
+export function paidRequest(
+  items: readonly ActivityItem[] | undefined,
+  id: string | undefined,
+): ActivityItem | undefined {
+  if (id === undefined) return undefined
+  return items?.find(
+    (item) =>
+      item.id === id &&
+      ((item.kind === "transfer" && item.state === "success") ||
+        (item.kind === "request" && item.paid)),
+  )
 }
