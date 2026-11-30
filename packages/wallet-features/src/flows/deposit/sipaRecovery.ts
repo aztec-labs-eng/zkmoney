@@ -356,9 +356,9 @@ async function recoveryDeployment(
         continue
       const implementation =
         (candidate.depositSIPAImplementation as Address | undefined) ??
-        (await readDepositSIPAImplementation(publicClient, candidate.sipaFactory as Address).catch(
-          // eslint-disable-next-line local/no-swallow -- ZKM-1671
-          () => undefined,
+        (await bestEffort(
+          "unknown",
+          readDepositSIPAImplementation(publicClient, candidate.sipaFactory as Address),
         ))
       if (implementation)
         deployments.push({
