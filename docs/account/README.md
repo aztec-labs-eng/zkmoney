@@ -595,6 +595,9 @@ calls. The four-element input is length-domain-separated from the
 five-element combined `[app_payload_hash, ...intent_hashes]` form
 (`compute_intents_only_signature_hash`, `lib/src/utils.nr`).
 
+
+A signature over intents need not be spent in the transaction that carries it. The backup add's pay signs its own burn and the move's first three sends together, and signs each further four the same way, at the same step, so the move asks for nothing later ([Backup passkeys](./secret-key.md#backup-passkeys)). Each later batch passes the same intent list as its capsule (`preauthorizedBatch` in the SDK's `claimSponsor.ts`). While no transaction has written that list's note it also carries the stored signature and the `authorize_intents` call that writes it; after that the note authorizes it with no signature. The token's authwit nullifier spends each intent once, so a signed list authorizes only those exact sends.
+
 ### Why per-intent witnesses are empty
 
 Because the single combined-payload signature already binds the intent hashes, the **per-intent

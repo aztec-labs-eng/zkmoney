@@ -13,12 +13,16 @@ import {
   loadDepositTokens,
   loadRecords,
   settlementOf,
+  within,
   type ReadonlyStore,
   type Session,
   type SipaDeposit,
 } from "@obsidion/front-core/headless"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
+import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
+import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+import { until } from "@obsidion/wallet-features/operations/operations"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
@@ -30,6 +34,9 @@ import type {
   EngineDeposit,
   RecordsView,
 } from "../protocol"
+
+/** How long the registration's address may take to be known once the registration is owed. */
+const TARGET_MS = 30_000
 
 const ARRIVING: readonly SipaDeposit["phase"][] = ["funding", "funded", "sweeping", "pendingClaim"]
 const STUCK: readonly SipaDeposit["phase"][] = ["failed", "recoverable", "recovered"]
@@ -142,16 +149,34 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         page.chain.oxideTuple.read(),
       ])
       const now = page.now()
+      const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
+      const max = usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals))
+      // A registration still owed its deposit takes it at its own address, whose sweep registers
+      // the tag: its fee is the registration's, and its least is the registration's ask.
+      if (registrationDepositOwed(session)) {
+        const target = await within(
+          until(registrationDepositTarget(session), (known) => known),
+          "registration deposit address",
+          { ms: TARGET_MS },
+        )
+        const least = target.ask ?? target.floor
+        return {
+          address: getAddress(target.address.address),
+          fee: usdFigure(formatUnits(target.fee ?? 0n, row.decimals)),
+          min: least === undefined ? MINIMUM_DEPOSIT : usdFigure(formatUnits(least, row.decimals)),
+          max,
+          minutes: depositArrivalMinutes(seconds),
+        }
+      }
       const records = await loadRecords(session.sipaDeposits.view)
       const shown = shownUnfunded(records, account, now, tuple, picked.address)
       if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
       const address = shown ?? (await derive())
-      const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
       return {
         address: getAddress(address),
         fee: usdFigure(facts.fee),
         min: MINIMUM_DEPOSIT,
-        max: usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals)),
+        max,
         minutes: depositArrivalMinutes(seconds),
       }
     },
@@ -159,7 +184,8 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
     list: derived(
       [session.sipaDeposits.view, sipaPipeline.observedAt] as const,
       ({ records, loaded, failed }) => ({
-        records: records.filter((r) => r.slot).map(engineDeposit),
+        // The account's own addresses, and its registration's.
+        records: records.filter((r) => r.slot || r.intent === "registration").map(engineDeposit),
         loaded,
         failed,
       }),

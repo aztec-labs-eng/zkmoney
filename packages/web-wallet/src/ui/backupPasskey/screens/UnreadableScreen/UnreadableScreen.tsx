@@ -17,7 +17,8 @@ const RETRY_IDS: Record<BackupRead, string> = {
 
 /**
  * B3, a read that failed: what did not load, that nothing changed, and a retry. Only the add's own
- * read has a screen to close back to. With the flag off, a key or record read keeps today's line.
+ * read offers Close, which leaves the sheet. With the flag off, a key or record read keeps today's
+ * line.
  */
 export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreadable">) {
   if (!backupPasskeySettingsEnabled) return <BackupStandIn screen={screen} actions={actions} />
@@ -34,7 +35,11 @@ export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreada
         testId: RETRY_IDS[read],
       }}
       {...(read === "entry" && {
-        secondary: { label: copy.close, onClick: () => actions.start() },
+        secondary: {
+          label: copy.close,
+          onClick: () => actions.close?.(),
+          testId: "backup-entry-close",
+        },
       })}
     >
       {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
