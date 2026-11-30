@@ -17,13 +17,14 @@ const stepTitle = "Step stopped"
 describe("errorPayload over the catalog", () => {
   const codes = Object.keys(errorCatalog) as ErrorCode[]
 
-  it.each(codes)("offers %s's report and button as its entry says", (code) => {
+  it.each(codes)("offers %s's report, button and link as its entry says", (code) => {
     const entry: ErrorEntry = errorCatalog[code]
     const payload = errorPayload(new WalletError(code), "test:step", { retry: step })
     expect(!!payload.showReport).toBe(entry.severity === "failure")
     if (entry.retry === "step") expect(payload.retry).toBe(step)
     if (entry.retry === "reload") expect(payload.retry?.label).toBe(reload)
     if (entry.retry === "none") expect(payload.retry).toBeUndefined()
+    expect(payload.link?.href).toBe(entry.link && LIMITS_DOCS_URL)
   })
 
   it.each(codes.filter((code) => (errorCatalog[code] as ErrorEntry).title))(
@@ -42,13 +43,6 @@ describe("errorPayload over the catalog", () => {
 
 describe("errorPayload", () => {
   afterEach(() => vi.unstubAllGlobals())
-
-  it("links a batch priced above the sponsor's fee cap to the docs on sponsored fees", () => {
-    const overCap = new Error("Assertion failed: Gas settings exceed whitelist max_fee")
-    const payload = errorPayload(overCap, "paylink:create")
-    expect(payload.link?.href).toBe(LIMITS_DOCS_URL)
-    expect(payload.title).toBe(errorCatalog["sponsorship.feesTooHigh"].title)
-  })
 
   it("keeps the frames of each cause a failure wraps in its detail", () => {
     const closed = new Error("socket closed")

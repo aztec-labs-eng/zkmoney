@@ -6,7 +6,6 @@ import {
   isWedgedTabError,
   passkeyReportEnvFor,
 } from "@obsidion/passkey-web"
-import { sponsorshipErrorCode } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
 import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
 import { createContext, useContext } from "react"
@@ -96,7 +95,7 @@ export function errorPayload(
       retry: reloadRetry,
     }
   }
-  const code = sponsorshipErrorCode(raw, context) ?? toFailure(raw).code
+  const code = toFailure(raw).code
   const entry: ErrorEntry = errorCatalog[code]
   const words = errorCopy(raw) ?? (code === "unknown" ? undefined : entry.words)
   const retry =

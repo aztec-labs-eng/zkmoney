@@ -1,10 +1,11 @@
 /**
  * An ended operation's entry: the panel reads which operation it stands for off its id, and its
- * failure takes the flow's own refusal first, then the sponsor's, then the activity row's or the
- * store's cause, and the flow's thrown text last.
+ * failure takes the flow's own refusal first, then the sponsor's by its code, then the activity
+ * row's or the store's cause, and the flow's thrown text last.
  */
 import { describe, expect, it } from "vitest"
 import type { OperationRecord } from "@obsidion/front-core/headless"
+import { errorCatalog } from "../../src/errorCatalog"
 import copy from "../../src/operations/operation.copy"
 import {
   operationIdOf,
@@ -23,11 +24,9 @@ describe("operationText", () => {
   const SUMMARY = "$1"
   const ROW = "the row's words"
   const NAMED = "the flow's words"
-  const REFUSED = "the sponsor's words"
   const words: FailureWords = {
     interrupted: (flow) => (flow === "paylink-claim" ? ROW : undefined),
     named: (flow, error) => (flow === "paylink-claim" && error === "window" ? NAMED : undefined),
-    refused: (error, context) => (error === "sponsor" ? [REFUSED, context].join(" ") : undefined),
   }
   const failed = (record: Partial<OperationRecord>) =>
     operationText(
@@ -43,14 +42,11 @@ describe("operationText", () => {
   const line = (...parts: string[]) => [SUMMARY, parts.join("")].join(". ")
 
   it("takes the flow's own refusal alone, before the sponsor's", () => {
-    expect(failed({ flow: "paylink-claim", error: "window" })).toBe(NAMED)
-    expect(failed({ flow: "paylink-claim", error: "sponsor" })).toBe(
-      line([REFUSED, "paylink-claim"].join(" ")),
+    const paused = { code: "sponsorship.paused" } as const
+    expect(failed({ flow: "paylink-claim", error: "window", failure: paused })).toBe(NAMED)
+    expect(failed({ flow: "paylink-claim", error: "sponsor", failure: paused })).toBe(
+      line(errorCatalog["sponsorship.paused"].words),
     )
-  })
-
-  it("reports the sponsor's refusal under the context the flow's screen reports under", () => {
-    expect(failed({ error: "sponsor" })).toBe(line([REFUSED, "contact:send"].join(" ")))
   })
 
   it("takes the activity row's tab-close text over the store's, where the row writes one", () => {
@@ -59,6 +55,8 @@ describe("operationText", () => {
   })
 
   it("falls back to the flow's thrown text for an error nobody names", () => {
-    expect(failed({ error: "boom" })).toBe(line(copy.failure.thrown, copy.failure.kept))
+    expect(failed({ error: "boom", failure: { code: "tx.failed" } })).toBe(
+      line(copy.failure.thrown, copy.failure.kept),
+    )
   })
 })

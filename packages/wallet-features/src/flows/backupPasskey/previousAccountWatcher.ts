@@ -25,7 +25,6 @@ import {
   type Page,
   type Session,
   type TxOutcome,
-  RAIL_REGISTERED,
   type SponsorParts,
   unlockedSessionKeys,
   getOxideToken,
@@ -34,6 +33,7 @@ import {
   type QueryEntry,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   normalizePubkeyHex,
   readSpendShape,
   type AlphaAuthProvider,

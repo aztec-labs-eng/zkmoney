@@ -29,7 +29,6 @@ import {
   type Task,
   readSipaDeployed,
   getSipaSweepRoutes,
-  RAIL_REGISTERED,
   registeredBroadcaster,
   noteSubscribed,
   type SponsorParts,
@@ -39,6 +38,7 @@ import {
   type KeyedSession,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,

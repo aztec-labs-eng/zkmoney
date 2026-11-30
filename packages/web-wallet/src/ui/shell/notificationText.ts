@@ -31,7 +31,6 @@ import {
   rowLabels,
   stepCounter,
 } from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/trackerSteps"
-import { sponsorshipErrorWords } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   operationText,
   type FailureWords,
@@ -78,7 +77,6 @@ const FAILURE_WORDS: FailureWords = {
     const windowCode = flow === "paylink-claim" && claimWindowRevertCode(paylinkWindowRevert(error))
     return windowCode ? errorCatalog[windowCode].words : undefined
   },
-  refused: (error, context) => sponsorshipErrorWords(error, context),
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/

@@ -10,7 +10,6 @@ import {
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { describe, expect, it } from "vitest"
-import { sponsorshipErrorWords } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
@@ -81,27 +80,27 @@ describe("an operation's entry", () => {
       state: "settled",
       summary: "$3",
     } as OperationRecord
-    const none = { interrupted: () => undefined, named: () => undefined, refused: () => undefined }
+    const none = { interrupted: () => undefined, named: () => undefined }
     expect(notificationText({ about: { kind: "operation", record } })).toEqual(
       operationText(record, none),
     )
   })
 
-  it.each([
-    ["Assertion failed: Gas settings exceed whitelist max_fee", /network fees are too high/],
-    ["Assertion failed: allowance exhausted", /no sponsored transactions left/],
-  ])("words a send the sponsorship refused after its screen handed off: %s", (refusal, words) => {
-    const record = {
-      operationId: "op-h",
-      flow: "send",
-      state: "failed",
-      summary: "$1",
-      error: refusal,
-    } as OperationRecord
-    const { description } = notificationText({ about: { kind: "operation", record } })
-    expect(description).toBe(["$1", sponsorshipErrorWords(refusal, "contact:send")!].join(". "))
-    expect(description).toMatch(words)
-  })
+  it.each(["sponsorship.feesTooHigh", "sponsorship.allowanceExhausted"] as const)(
+    "words a send the sponsorship refused after its screen handed off: %s",
+    (code) => {
+      const record = {
+        operationId: "op-h",
+        flow: "send",
+        state: "failed",
+        summary: "$1",
+        error: "Assertion failed",
+        failure: { code },
+      } as OperationRecord
+      const { description } = notificationText({ about: { kind: "operation", record } })
+      expect(description).toBe(["$1", errorCatalog[code].words].join(". "))
+    },
+  )
 
   it.each([
     ["send", INTERRUPTED_ERRORS.send],

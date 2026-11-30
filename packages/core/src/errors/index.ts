@@ -321,6 +321,23 @@ export type ErrorCode =
   | "invariant"
   | "unknown"
 
+/** Why the ClaimFPC refused to sponsor a batch: the codes the sdk's wallet throws for one. */
+export type SponsorshipRefusalCode = Extract<
+  ErrorCode,
+  "sponsorship.paused" | "sponsorship.feesTooHigh" | "sponsorship.allowanceExhausted"
+>
+
+const SPONSORSHIP_REFUSALS: ReadonlySet<ErrorCode> = new Set<SponsorshipRefusalCode>([
+  "sponsorship.paused",
+  "sponsorship.feesTooHigh",
+  "sponsorship.allowanceExhausted",
+])
+
+/** Whether `code` is the ClaimFPC refusing to sponsor a batch. */
+export function isSponsorshipRefusal(code: ErrorCode | undefined): code is SponsorshipRefusalCode {
+  return code !== undefined && SPONSORSHIP_REFUSALS.has(code)
+}
+
 /** What a record keeps of a failure. `detail` is debug text and is never rendered. */
 export interface Failure {
   code: ErrorCode

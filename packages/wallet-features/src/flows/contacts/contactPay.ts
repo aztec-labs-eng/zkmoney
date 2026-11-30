@@ -7,7 +7,7 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { nextOperationId } from "@obsidion/sdk"
+import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
   trackSubmission,
@@ -22,7 +22,6 @@ import {
   type Requests,
   type Session,
   type SponsorParts,
-  RAIL_REGISTERED,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"

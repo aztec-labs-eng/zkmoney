@@ -55,8 +55,6 @@ import {
   paylinkWindows,
   type PendingRegistrationRecord,
   quoteExpired,
-  RAIL_REGISTERED,
-  RAIL_VOUCHER,
   readPaylinkNote,
   recordBurnDuration,
   refundRuns,
@@ -76,7 +74,6 @@ import {
   type WalletPlatform,
   withdrawalAmounts,
   withdrawalExecutorFee,
-  withdrawalFailure,
   withdrawalRecipients,
   type WithdrawalRecord,
   within,
@@ -84,6 +81,8 @@ import {
   type PageChainCore,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
   PaylinkService,
   type ContractService,
   encodePaylinkInline,
@@ -122,6 +121,7 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
+  burnFailure,
   burnPayout,
   currentDeployment,
   payoutOptions,
@@ -141,7 +141,6 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 import type { CreateStage, LinkFlavor, PaymentLink } from "../../paylink/types"
-import { sponsorshipErrorWords } from "../../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -1403,13 +1402,10 @@ async function seedRegistrationBurn(
           void deps.session.wake(deps.session.withdrawalTracker)
           return broadcast
         }
-        const message =
-          sponsorshipErrorWords(err, "registration:burn") ??
-          (err instanceof Error ? err.message : "Withdrawal failed")
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
-          const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+          const failed = { phase: "failed", failure: burnFailure(err) } as const
           await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
         }
         return null

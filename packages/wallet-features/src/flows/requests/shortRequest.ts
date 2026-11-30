@@ -5,11 +5,11 @@ import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  RAIL_REGISTERED,
   noteSubscribed,
   type ClaimSponsorDeps,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   base64UrlToBytes,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,

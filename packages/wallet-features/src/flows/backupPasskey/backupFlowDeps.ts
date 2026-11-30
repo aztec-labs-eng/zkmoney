@@ -37,7 +37,6 @@ import {
   type OnboardingKeys,
   type StoredRecoveryMetadata,
   type Write,
-  RAIL_REGISTERED,
   generationFactories,
   within,
   unlockedSessionKeys,
@@ -53,6 +52,7 @@ import {
   INTENTS_PER_SIGNATURE,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   assertBackupSweepProfitable,
   backupSweepRefused,
   buildBackupSweep,
@@ -920,7 +920,6 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
                   onAuthorized,
                 },
               ),
-            reportContext: "backup:fund",
           }),
       )
       if (!result) return
