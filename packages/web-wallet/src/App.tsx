@@ -60,7 +60,6 @@ import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession, useSessionKey } from "./session/session"
-import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
@@ -234,8 +233,6 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!demoMode.active() && <XmtpMount />}
-      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
-      {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
       {/* Last so the upgrade dialog stacks above route-level sheets. */}
       <MigrationDetectionMount

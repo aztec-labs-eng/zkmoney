@@ -1,22 +1,39 @@
-import { useSyncExternalStore } from "react"
-import type { RotationDrive, RotationDriver, Session } from "@obsidion/front-core/headless"
+import { useMemo } from "react"
+import {
+  memoryStore,
+  NO_SERVICE,
+  serviceStatus,
+  type RotationDrive,
+  type ServiceStatus,
+} from "@obsidion/front-core/headless"
+import { useStore } from "@obsidion/front-core/react"
+import type { BackupRotationWork } from "./backupRotationTask"
 
-declare module "@obsidion/front-core/headless" {
-  interface SessionParts {
-    /** The session's driver of its saved rotations; the wallet's mount starts it for the session. */
-    rotationDriver: RotationDriver
-  }
+const NO_DRIVES = memoryStore<ReadonlyMap<string, RotationDrive>>(new Map()).readonly
+
+/** The drive of `owner`'s record; undefined while the session drives none. */
+export function useRotationDrive(
+  work: BackupRotationWork | null,
+  owner: string,
+): RotationDrive | undefined {
+  return useStore(work?.drives ?? NO_DRIVES, (drives) => drives.get(owner.toLowerCase()))
 }
 
-type Drives = Pick<Session, "rotationDriver">
-
-/** What the driver holds for `owner`'s record; undefined while it drives none. */
-export function useRotationDrive(session: Drives, owner: string): RotationDrive | undefined {
-  const driver = session.rotationDriver
-  return useSyncExternalStore(driver.subscribe, () => driver.drive(owner))
+/** Every owned record's drive, by lowercased owner. */
+export function useRotationDrives(
+  work: BackupRotationWork | null,
+): ReadonlyMap<string, RotationDrive> {
+  return useStore(work?.drives ?? NO_DRIVES)
 }
 
-export function useRotationDrives(session: Drives): ReadonlyMap<string, RotationDrive> {
-  const driver = session.rotationDriver
-  return useSyncExternalStore(driver.subscribe, driver.getSnapshot)
+/**
+ * Whether the rotation flow's dependencies for `owner` are built, which reading them starts, and
+ * the build again after a failed one.
+ */
+export function useRotationDeps(
+  work: BackupRotationWork | null,
+  owner: string | undefined,
+): { status: ServiceStatus; retry(): void } {
+  const deps = useMemo(() => (work && owner ? work.deps(owner) : undefined), [work, owner])
+  return { status: useStore(deps ?? NO_SERVICE, serviceStatus), retry: () => deps?.retry() }
 }

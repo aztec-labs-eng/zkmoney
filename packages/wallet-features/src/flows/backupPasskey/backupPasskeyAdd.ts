@@ -12,7 +12,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
 import type { Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
-import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
+import type { BackupFlowDeps } from "./backupFlowDeps"
 import type { BackupAddChoice } from "./backupScreen"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
@@ -48,8 +48,11 @@ export interface BackupPasskeyDeps {
     /** Where the account's upgrade stands, read when the add starts. */
     upgrade: Pick<ReadonlyStore<UpgradeStatus>, "get">
   }): Promise<BackupAddDeps>
-  /** The rotation flow's deps for the session and `owner`. */
-  flow(input: Omit<BackupFlowInput, "front">): Promise<BackupFlowDeps>
+  /**
+   * The rotation flow's deps for the session and `owner`; the front's own re-root hands the page
+   * the two-key account.
+   */
+  flow(input: { session: Session; owner: Address }): Promise<BackupFlowDeps>
 }
 
 declare module "@obsidion/front-core/headless" {

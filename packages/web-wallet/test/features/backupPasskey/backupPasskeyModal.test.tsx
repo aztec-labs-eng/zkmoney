@@ -133,6 +133,7 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
@@ -281,6 +282,19 @@ let release: Store<QueryState<BackupAddRelease>>
 let releaseReads = 0
 let releaseEntry: ReadonlyStore<QueryState<BackupAddRelease>> & { refresh: () => void }
 let session: ReturnType<typeof openTestSession>
+/** Each test's rotations Task, ended after it. */
+const ends: (() => void)[] = []
+
+/**
+ * The session's rotations part over `store`, as the session builds it for the signed-in account,
+ * its flow's dependencies built by the session's backup deps.
+ */
+function rotationsOver(store: BackupRotations) {
+  const work = rotationWork(store, {} as never, { address: L2_ADDRESS })
+  work.flow.mockImplementation(backupPasskeyDeps.flow as never)
+  ends.push(work.end)
+  return work.work
+}
 /** A minute to land and a 10 minute release, or three minutes with Faster's tip. */
 const RELEASE: BackupAddRelease = {
   landingSeconds: 60,
@@ -316,6 +330,7 @@ beforeEach(async () => {
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
+    backupRotation: rotationsOver(rotations),
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
     backupAddRelease: () => {
@@ -353,6 +368,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  for (const end of ends.splice(0)) end()
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()
@@ -788,7 +804,13 @@ describe("the Passkeys modal's add entry", () => {
       JSON.stringify({ owner: OWNER, phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
+    openTestSession({
+      ...chain(),
+      auth: fakeAuth(),
+      backupRotations: rotations,
+      backupRotation: rotationsOver(rotations),
+      backupPasskeyDeps,
+    })
     h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)
