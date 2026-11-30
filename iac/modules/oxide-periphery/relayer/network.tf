@@ -22,12 +22,3 @@ resource "aws_security_group" "relayer" {
   }
   tags = { Name = "${local.name}-host" }
 }
-
-# The collector rule was a separate resource, which an inline egress list removes on every apply. The inline rule above
-# now holds it, so the old resource leaves the state without revoking the rule.
-removed {
-  from = aws_vpc_security_group_egress_rule.relayer_to_otel_collector
-  lifecycle {
-    destroy = false
-  }
-}
