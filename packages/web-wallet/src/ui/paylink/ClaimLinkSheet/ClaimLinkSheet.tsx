@@ -8,6 +8,7 @@ import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
@@ -71,7 +72,11 @@ export function ClaimLinkSheet({
   const claimDeps = usePaylinkDeps(session)
   const chainNow = usePolledChainSeconds(session)
   const guard = useScreenFlow(
-    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
     openActionGuard,
   ).press
   const claimVerdict = useActionVerdict(session, "claim", session.page.demo.active())

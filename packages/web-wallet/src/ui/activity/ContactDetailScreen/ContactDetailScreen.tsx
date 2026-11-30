@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import {
   requestAmountBucket,
   accountContacts,
@@ -110,7 +111,11 @@ function ContactDetail() {
   const session = useSession()
   const navigate = useNavigate()
   const guard = useScreenFlow(
-    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
     openActionGuard,
   ).press
   const phone = usePhoneLayout()

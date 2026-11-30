@@ -21,6 +21,9 @@ vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending
 
 const { useActionState } = await import("@obsidion/wallet-features/flows/useActionGate")
 const { openActionGuard } = await import("@obsidion/wallet-features/flows/actionGuard")
+const { openMigrationDialog } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+)
 const { useScreenFlow } = await import("../../src/ui/parts/useScreenFlow")
 const { claimVerdictNow } = await import("@obsidion/wallet-features/flows/claimVerdict")
 const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
@@ -50,7 +53,7 @@ describe("starting an action from a press", () => {
     function Probe() {
       const session = useSession()
       guard = useScreenFlow(
-        { state: useActionState(session, false), page: session.page },
+        { state: useActionState(session, false), page: session.page, openMigrationDialog },
         openActionGuard,
       ).press
       return null

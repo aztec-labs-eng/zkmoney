@@ -1,8 +1,7 @@
 /** The press guard: what a press starts, holds or asks for, per showing of the screen that pressed it. */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { ActionState, WalletAction } from "../../src/actionGate"
-import { openActionGuard } from "../../src/flows/actionGuard"
-import { migrationDialogReason } from "../../src/flows/migration/useMigrationDialog"
+import { openActionGuard, type ActionGuardInputs } from "../../src/flows/actionGuard"
 
 const ready: ActionState = {
   named: true,
@@ -22,9 +21,11 @@ const ready: ActionState = {
 
 /** A guard over `state` on a screen that shows, with the presses it started counted. */
 function world(state: Partial<ActionState>) {
+  const openMigrationDialog = vi.fn<ActionGuardInputs["openMigrationDialog"]>()
   const flow = openActionGuard(() => ({
     state: { ...ready, ...state },
     page: { platform: { errors: { notice: () => {} } } },
+    openMigrationDialog,
   }))
   let shown = new AbortController()
   flow.start(shown.signal)
@@ -39,19 +40,18 @@ function world(state: Partial<ActionState>) {
       if (again) flow.start(shown.signal)
     },
     runs: () => runs,
+    /** What the upgrade sheet last opened for. */
+    sheet: () => openMigrationDialog.mock.lastCall?.[0],
   }
 }
-
-/** The press the upgrade sheet holds, if any. */
-const held = () => migrationDialogReason() as { action: WalletAction; then?: () => void }
 
 describe("the press guard", () => {
   it("holds a press in the upgrade sheet while the check runs, and starts it when none is needed", () => {
     const w = world({ upgrade: "checking" })
     w.press("savings")
     expect(w.runs()).toBe(0)
-    expect(held().action).toBe("savings")
-    held().then!()
+    expect(w.sheet()?.action).toBe("savings")
+    w.sheet()!.then!()
     expect(w.runs()).toBe(1)
   })
 
@@ -59,7 +59,7 @@ describe("the press guard", () => {
     const w = world({ upgrade: "checking" })
     w.leave(true)
     w.press("claim")
-    held().then!()
+    w.sheet()!.then!()
     expect(w.runs()).toBe(1)
   })
 
@@ -67,7 +67,7 @@ describe("the press guard", () => {
     const w = world({ upgrade: "checking" })
     w.press("claim")
     w.leave()
-    held().then!()
+    w.sheet()!.then!()
     expect(w.runs()).toBe(0)
   })
 
@@ -78,6 +78,6 @@ describe("the press guard", () => {
     const offered = world({ upgrade: "offered" })
     offered.press("requests", { hold: false })
     expect(offered.runs()).toBe(0)
-    expect(migrationDialogReason()).toEqual({ action: "requests" })
+    expect(offered.sheet()).toEqual({ action: "requests" })
   })
 })

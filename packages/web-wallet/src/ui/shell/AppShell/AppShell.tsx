@@ -12,6 +12,7 @@ import { AnalyticsConsentPrompt } from "../../onboarding/AnalyticsConsentModal/A
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
@@ -162,7 +163,11 @@ export function SidebarLayout({
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
   const guard = useScreenFlow(
-    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
     openActionGuard,
   ).press
   // An unpicked drawn tag is never shown: no account button and no share.

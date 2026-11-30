@@ -9,12 +9,13 @@
  */
 import type { WalletPlatform } from "@obsidion/front-core/headless"
 import { actionVerdict, actionWaitNotice, type ActionState, type WalletAction } from "../actionGate"
-import { openMigrationDialog } from "./migration/useMigrationDialog"
 
 export interface ActionGuardInputs {
   /** The screen's action state (`useActionState`). */
   state: ActionState
   page: { platform: { errors: Pick<WalletPlatform["errors"], "notice"> } }
+  /** Opens the upgrade sheet titled for the action (`openMigrationDialog`). */
+  openMigrationDialog: (reason: { action: WalletAction; then?: () => void }) => void
 }
 
 export function openActionGuard(latest: () => ActionGuardInputs) {
@@ -24,7 +25,7 @@ export function openActionGuard(latest: () => ActionGuardInputs) {
       showing = signal
     },
     press(action: WalletAction, run: () => void, { hold = true }: { hold?: boolean } = {}) {
-      const { state, page } = latest()
+      const { state, page, openMigrationDialog } = latest()
       const verdict = actionVerdict(action, state)
       const notice = actionWaitNotice(action, verdict)
       if (verdict === "upgrade") openMigrationDialog({ action })

@@ -36,6 +36,7 @@ import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
@@ -119,7 +120,11 @@ function QuickActions() {
   const navigate = useNavigate()
   const session = useSession()
   const guard = useScreenFlow(
-    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
     openActionGuard,
   ).press
   const row = useRef<HTMLDivElement>(null)
@@ -315,7 +320,11 @@ function Home() {
     | null
   >(null)
   const guard = useScreenFlow(
-    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
     openActionGuard,
   ).press
   const openMove = (direction: SavingsDirection, amount?: string) =>

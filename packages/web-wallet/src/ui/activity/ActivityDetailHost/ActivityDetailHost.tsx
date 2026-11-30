@@ -52,6 +52,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
@@ -228,7 +229,11 @@ export function ActivityDetailHost({
   const navigate = useNavigate()
   const session = useSession()
   const guard = useScreenFlow(
-    { state: useActionState(session, session.page.demo.active()), page: session.page },
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
     openActionGuard,
   ).press
   const pauseForMove = useBalanceMovingPause(session)

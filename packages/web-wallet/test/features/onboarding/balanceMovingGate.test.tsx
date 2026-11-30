@@ -34,6 +34,9 @@ vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
 const { ActionGate, ContactRoute } = await import("../../../src/App")
 const { useActionState } = await import("@obsidion/wallet-features/flows/useActionGate")
 const { openActionGuard } = await import("@obsidion/wallet-features/flows/actionGuard")
+const { openMigrationDialog } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+)
 const { useScreenFlow } = await import("../../../src/ui/parts/useScreenFlow")
 const { useBalanceMovingPause } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
@@ -139,7 +142,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     function Probe() {
       const session = useSession()
       guard = useScreenFlow(
-        { state: useActionState(session, false), page: session.page },
+        { state: useActionState(session, false), page: session.page, openMigrationDialog },
         openActionGuard,
       ).press
       return null
@@ -166,7 +169,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     function Probe() {
       const session = useSession()
       guard = useScreenFlow(
-        { state: useActionState(session, false), page: session.page },
+        { state: useActionState(session, false), page: session.page, openMigrationDialog },
         openActionGuard,
       ).press
       return null
