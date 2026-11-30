@@ -758,9 +758,14 @@ export function openSignupFlow<P extends CreateTypes>(
    * A passkey is made for its tag: the account made for the tag just replaced is signed out, and
    * the next passkey is made for the new tag. The managers are asked to delete the passkeys this
    * page made for it before any claim; one from an earlier page load, or one a claim ran for, is
-   * left alone.
+   * left alone. A save of the held passkey still running can commit its account, so the drop
+   * stops the attempt, waits for the save, and then signs out the account it saved.
    */
   const dropAccount = async (step?: Step) => {
+    if (saving) {
+      abandonOp()
+      await Promise.allSettled([saving])
+    }
     if (made) {
       const ids = [made.credentialId, madeBackup?.credentialId]
       made = undefined
@@ -906,23 +911,32 @@ export function openSignupFlow<P extends CreateTypes>(
     return next
   }
   const defersAccount = front.signupBackup !== undefined && !fromPaylink
-  /** Saves the held passkey's account, and hands it to the session. */
-  const saveMade = async (held: MadePasskey): Promise<OnboardingKeys> => {
-    const wallet = valueOf(session.wallet)
-    if (!wallet) throw new WalletError("wallet.notReady")
-    const built = await io.saveMadeAccount(
-      { wallet, authService: session.auth, accounts: () => front.signIn(session).accounts() },
-      held,
-      () => {},
-      { prod: config.network !== Network.SANDBOX },
-    )
-    if (made === held) made = undefined
-    session = front.signIn(session).handOff(session, built)
-    const keys = await collectOnboardingKeys(session, built)
-    const address = built.getAddress().toString()
-    // In hand before the backup is saved: a retry after its failure claims with these.
-    dispatch({ type: "keys", keys, address, created: address, recovered: s().recovered })
-    return withBackup(keys)
+  /** The held passkey's save while it runs; a cancel leaves it running, since it can still commit. */
+  let saving: Promise<OnboardingKeys> | undefined
+  /** Saves the held passkey's account, and hands it to the session. A save still running is reused. */
+  const saveMade = (held: MadePasskey): Promise<OnboardingKeys> => {
+    if (saving) return saving
+    const run = (async () => {
+      const wallet = valueOf(session.wallet)
+      if (!wallet) throw new WalletError("wallet.notReady")
+      const built = await io.saveMadeAccount(
+        { wallet, authService: session.auth, accounts: () => front.signIn(session).accounts() },
+        held,
+        () => {},
+        { prod: config.network !== Network.SANDBOX },
+      )
+      if (made === held) made = undefined
+      session = front.signIn(session).handOff(session, built)
+      const keys = await collectOnboardingKeys(session, built)
+      const address = built.getAddress().toString()
+      // In hand before the backup is saved: a retry after its failure claims with these.
+      dispatch({ type: "keys", keys, address, created: address, recovered: s().recovered })
+      return withBackup(keys)
+    })()
+    saving = run
+    const settled = () => void (saving = undefined)
+    void run.then(settled, settled)
+    return run
   }
 
   /** Home's backup button asked for the keys: the passkey card opens on its backup picker. */
