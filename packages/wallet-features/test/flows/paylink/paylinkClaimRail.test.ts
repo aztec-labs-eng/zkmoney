@@ -79,4 +79,14 @@ describe("claimRail — a claim that funds the registration", () => {
     claimSponsorRail.mockRejectedValueOnce(new Error("record read timed out"))
     await expect(claimRail(deps, params, true)).rejects.toBeInstanceOf(VoucherReadError)
   })
+
+  it("stops with the read's error once a voucher read never answers", async () => {
+    vi.useFakeTimers()
+    paylinkVoucherUses.mockReturnValueOnce(new Promise<never>(() => {}))
+    const failure = claimRail(deps, params, true).catch((err: unknown) => err)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await failure).toBeInstanceOf(VoucherReadError)
+    expect(((await failure) as Error).cause).toMatchObject({ code: "timeout" })
+    vi.useRealTimers()
+  })
 })

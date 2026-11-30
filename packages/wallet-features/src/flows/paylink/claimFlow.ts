@@ -396,12 +396,15 @@ export function openClaimFlow(
       if (running() && !latest().requested) return latest().onDone()
       shown = true
       set({ link, seedOnly: readBefore(session.page, fragment) })
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-      const detect = setTimeout(
-        () => latest().detecting && set({ detectExpired: true }),
-        DETECT_BUDGET_MS,
-      )
+      const detectEnds = session.page.seconds.get() + DETECT_BUDGET_MS
+      let detectPassed = false
+      const detected = () => {
+        if (detectPassed || session.page.seconds.get() < detectEnds) return
+        detectPassed = true
+        if (latest().detecting) set({ detectExpired: true })
+      }
       const stops = [
+        session.page.seconds.subscribe(detected),
         session.page.seconds.subscribe(stalled),
         session.withdrawals.list.subscribe(react),
         session.registrations.view.subscribe(react),
@@ -414,7 +417,6 @@ export function openClaimFlow(
         session.claims.fund(latest().funding)
         shown = false
         stopWatch?.()
-        clearTimeout(detect)
         for (const stop of stops) stop()
       })
     },
