@@ -34,6 +34,7 @@ import {
   type ResumeAnswer,
   type RotationDrive,
   type Service,
+  type ServiceStatus,
   type Session,
   type Task,
 } from "@obsidion/front-core/headless"
@@ -47,6 +48,8 @@ export interface BackupRotationWork {
   drives: ReadonlyStore<ReadonlyMap<string, RotationDrive>>
   /** The rotation flow's dependencies for an owner: one build serves the Task and the sheet. */
   deps: KeyedService<[owner: string], BackupFlowDeps>
+  /** The account's unlock, which the dependencies build over; the sheet retries a failed one. */
+  account: Service<unknown>
   /**
    * Runs the record's next step, which may prompt for the passkey a chunk's send needs, in the
    * record's turn. `signal` aborts when the tapping screen closes, so no prompt arrives after it.
@@ -57,6 +60,18 @@ export interface BackupRotationWork {
   /** The user's recheck: the record is resumed again, and shows it until that resume answers. */
   check(owner: string): void
 }
+
+/**
+ * How the sheet reads the flow's dependencies for a record: an account that failed to unlock is
+ * their failure, and Try again retries the account; otherwise their own build's status.
+ */
+export const rotationDepsRead = (
+  account: ServiceStatus,
+  deps: ServiceStatus,
+): { status: ServiceStatus; retries: "account" | "deps" } =>
+  account === "failed"
+    ? { status: "failed", retries: "account" }
+    : { status: deps, retries: "deps" }
 
 /**
  * The work over the account's records. A resume never asks for a passkey; `approve` and `retry`, which
@@ -199,6 +214,7 @@ export function backupRotationWork({
       task: rotationTask,
       drives,
       deps,
+      account,
       approve: (owner, signal) =>
         userStep(owner, signal, (flow, record) =>
           resumeRotation(flow, record, { prompt: true, signal }),
