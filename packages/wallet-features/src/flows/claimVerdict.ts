@@ -20,6 +20,7 @@ export async function claimVerdictNow(
   return actionVerdict("claim", {
     named: true,
     claimPending: false,
+    registrationsUnread: false,
     depositOwed: false,
     railPending: false,
     rerootPending: false,
