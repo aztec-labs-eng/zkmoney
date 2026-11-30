@@ -119,6 +119,17 @@ export function contactPayUpgraded(
 }
 
 /**
+ * Whether the form is blocked: nobody was found or the person couldn't be looked up, the target's
+ * upgrade is still being read, or a send found the recipient on a retired rollup. A request names
+ * who it pays, so finding nobody for it blocks nothing.
+ */
+export const contactPayBlocked = (s: ContactPayState, route: ContactPayRoute) =>
+  (s.entry === null && !route.request) ||
+  !!s.lookupFailure ||
+  contactPayUpgraded(s, route) === undefined ||
+  s.refused
+
+/**
  * Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved
  * by paying their request.
  */

@@ -14,10 +14,12 @@ import {
   type ContactPayInputs,
 } from "../../../src/flows/contacts/contactPayFlow"
 import {
+  contactPayBlocked,
   contactPaySavesPayee,
   contactPayStart,
   contactPayUpgraded,
   type ContactPayRoute,
+  type ContactPayState,
 } from "../../../src/flows/contacts/contactPayTransition"
 
 const ALICE: Contact = { name: "Alice", tag: "alice", address: "0x11", addressKind: "aztec-l2" }
@@ -190,6 +192,44 @@ describe("who the screen pays", () => {
   ])("saves the payee: $saves", ({ route, entry, saves }) => {
     const full = { mode: "send" as const, idOrTag: "alice", ...route }
     expect(contactPaySavesPayee({ ...contactPayStart(full), entry }, full)).toBe(saves)
+  })
+
+  const UPGRADED = new Map([["alice", true]])
+  it.each<{
+    name: string
+    route: Partial<ContactPayRoute>
+    state: Partial<ContactPayState>
+    blocked: boolean
+  }>([
+    {
+      name: "the book can't be read",
+      route: {},
+      state: { lookupFailure: "contact.unavailable" },
+      blocked: true,
+    },
+    {
+      name: "a request's payee isn't in the book",
+      route: { request: REQUEST },
+      state: { entry: null, upgrades: UPGRADED },
+      blocked: false,
+    },
+    { name: "nobody has the tag", route: {}, state: { entry: null }, blocked: true },
+    { name: "the upgrade is still read", route: {}, state: { entry: ALICE }, blocked: true },
+    {
+      name: "the send was refused",
+      route: {},
+      state: { entry: ALICE, upgrades: UPGRADED, refused: true },
+      blocked: true,
+    },
+    {
+      name: "an upgraded person is found",
+      route: {},
+      state: { entry: ALICE, upgrades: UPGRADED },
+      blocked: false,
+    },
+  ])("blocks the form when $name: $blocked", ({ route, state, blocked }) => {
+    const full = { mode: "send" as const, idOrTag: "alice", ...route }
+    expect(contactPayBlocked({ ...contactPayStart(full), ...state }, full)).toBe(blocked)
   })
 })
 
