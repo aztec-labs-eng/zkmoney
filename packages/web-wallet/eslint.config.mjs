@@ -10,6 +10,7 @@ export default migrated({
   // Direct storage access the slices have not removed yet: seedDemo.ts goes with ZKM-1625.
   storageBaseline: ["src/dev/seedDemo.ts"],
   browserStorage: ["src/dev/**/*.ts"],
+  messageReaders: ["src/dev/**"],
   // fakeL1Rpc.ts says beside its `globalThis.fetch` assignment why the demo patches the page's fetch.
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
@@ -20,11 +21,6 @@ export default migrated({
     "src/ui/cutover/parts.tsx",
     "src/ui/cutover/withdrawSheets.tsx",
     "src/ui/migration/OldVersionLeftoversNotice.tsx",
-    // ZKM-1941
-    "src/ui/receive/PrintedCard/PrintedCard.tsx",
-    "src/ui/receive/ReceiveCodeFace.tsx",
-    "src/ui/receive/ReceiveScreen/ReceiveScreen.tsx",
-    "src/ui/requests/NonContactRequestsScreen.tsx",
     // ZKM-1942
     "src/ui/paylink/ClaimProgressModal.tsx",
     "src/ui/paylink/LinkRecoverModal.tsx",
@@ -189,7 +185,6 @@ export default migrated({
     "test/support/fakeReads.ts",
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
-    "test/features/backupPasskey/backupNudge.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
     "test/features/savings/savingsEstimate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",

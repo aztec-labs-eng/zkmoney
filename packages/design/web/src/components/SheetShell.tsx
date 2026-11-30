@@ -12,7 +12,7 @@ export interface SheetAction {
 }
 
 /** key = a step of a flow; warning = a wait or a fix; error = a failure; success = done. */
-export type SheetHero = "key" | "warning" | "error" | "success"
+export type SheetHero = "key" | "protected" | "warning" | "error" | "success"
 
 export interface SheetShellProps {
   hero: SheetHero
@@ -26,6 +26,8 @@ export interface SheetShellProps {
   secondary?: SheetAction
   /** A line above the primary that stays in view with it, e.g. which passkey to pick. */
   note?: string
+  /** A quiet line under the primary, e.g. that a payment is final. */
+  footnote?: string
   ref?: Ref<HTMLDivElement>
 }
 
@@ -35,6 +37,12 @@ function SheetHeroMark({ hero }: { hero: SheetHero }) {
       return (
         <span className="zkm-sheet-shell__key" aria-hidden>
           <Icon name="key-fill" size={32} color="#fff" />
+        </span>
+      )
+    case "protected":
+      return (
+        <span className="zkm-sheet-shell__key zkm-sheet-shell__key--protected" aria-hidden>
+          <Icon name="shield-check" size={28} color="#fff" />
         </span>
       )
     case "warning":
@@ -58,6 +66,7 @@ export function SheetShell({
   primary,
   secondary,
   note,
+  footnote,
   ref,
 }: SheetShellProps) {
   return (
@@ -85,6 +94,7 @@ export function SheetShell({
               testId={primary.testId}
             />
           )}
+          {footnote && <p className="zkm-sheet-shell__footnote">{footnote}</p>}
           {secondary && (
             <button
               type="button"

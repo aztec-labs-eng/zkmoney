@@ -25,8 +25,20 @@ import {
   settle,
   type KeptTurn,
 } from "../../logic/signIn/signIn"
-import { afterSignOut, SIGNED_IN, stoppedByLogOut } from "../../logic/signOut/signOut"
-import { afterSignUp, OFFERED, reach, trying, type SignUp } from "../../logic/signUp/signUp"
+import {
+  afterSignOut,
+  lostByLogOut,
+  SIGNED_IN,
+  stoppedByLogOut,
+} from "../../logic/signOut/signOut"
+import {
+  afterSignUp,
+  closable,
+  OFFERED,
+  reach,
+  trying,
+  type SignUp,
+} from "../../logic/signUp/signUp"
 import {
   back,
   backAction,
@@ -312,14 +324,18 @@ export function Root({
     })
   })
 
+  /** Logs out. An account whose @tag never registered goes with its data, so the phone forgets it. */
   const onSignOut = async () => {
+    const lost = lostByLogOut(state?.account, remembered)
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)
     setReceiving(undefined)
     setSignIn(IDLE)
     setSignOut({ leaving: true })
-    setSignOut(afterSignOut(await engine.request("signOut", null)))
+    const out = afterSignOut(await engine.request("signOut", null))
+    if (lost && out.leaving) engine.forgetRemembered(lost)
+    setSignOut(out)
   }
 
   /** A remembered account, chosen on the log-in sheet: Face ID for the one the phone kept, else its passkey. */
@@ -505,7 +521,7 @@ export function Root({
         reports={engine.reports}
         canAsk={route?.kind === "prompt"}
         onContinue={() => void onSignUp()}
-        onClose={signUp.busy ? undefined : () => setSignUp(undefined)}
+        onClose={closable(signUp) ? () => setSignUp(undefined) : undefined}
       />
     ) : !account && page.sheet ? (
       <WayInSheet
@@ -519,7 +535,10 @@ export function Root({
         onOpen={onOpenAccount}
         onRemove={onRemoveAccount}
         onCreate={() => setSignUp(OFFERED)}
-        onGuest={() => setGuest(true)}
+        onGuest={() => {
+          setSignIn(IDLE)
+          setGuest(true)
+        }}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
         onCancelTag={() => {
           // The sheet stays up and turns into the way in's once the page drops the sign-in.

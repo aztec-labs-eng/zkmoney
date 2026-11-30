@@ -130,7 +130,10 @@ export const TICKET_CLAIM_IO = {
 
 /** The task's calls, with the front's verdict on whether no upgrade or balance move holds a claim. */
 export type TicketClaimIo = typeof TICKET_CLAIM_IO & {
-  open(own: Pick<Session, "page" | "backupRotations">, address: string): Promise<boolean>
+  open(
+    own: Pick<Session, "page" | "backupRotations" | "rotationMarks">,
+    address: string,
+  ): Promise<boolean>
 }
 
 export function linkOf(page: LinkPage & StashPage, fragment: string): PaymentLink | null {
@@ -153,6 +156,7 @@ export function ticketClaim(
   own: PaylinkSession & {
     claims: Claims
     backupRotations: BackupRotations | null
+    rotationMarks: Session["rotationMarks"]
   },
   io: TicketClaimIo,
 ): Task {

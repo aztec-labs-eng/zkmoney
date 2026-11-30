@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { EnginePayment } from "../payment/payment.ts"
-import { afterSignOut, stoppedByLogOut } from "./signOut.ts"
+import { afterSignOut, lostByLogOut, stoppedByLogOut } from "./signOut.ts"
 
 const DELETE_FAILED = { code: "unknown", detail: "the delete failed" }
 const NOT_REACHED = { code: "wallet.notReady", detail: "no page" }
@@ -43,4 +43,15 @@ test("Log out goes ahead once the node has the payment, and for none", () => {
   ]
   for (const payment of after) assert.equal(stoppedByLogOut(payment), undefined, payment.step)
   assert.equal(stoppedByLogOut(undefined), undefined)
+})
+
+test("Log out loses an account whose @tag never registered, so the phone forgets its passkey", () => {
+  const remembered = [
+    { tag: "new-otter", credentialId: "cred-new" },
+    { tag: "leo", credentialId: "cred-leo" },
+  ]
+  assert.equal(lostByLogOut({ tag: "new-otter", unregistered: true }, remembered), "cred-new")
+  assert.equal(lostByLogOut({ tag: "new-otter" }, remembered), undefined)
+  assert.equal(lostByLogOut({ tag: "mia", unregistered: true }, remembered), undefined)
+  assert.equal(lostByLogOut(undefined, remembered), undefined)
 })

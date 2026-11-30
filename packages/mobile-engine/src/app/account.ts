@@ -15,6 +15,7 @@ import {
   drawTag,
   isLogoutBlockedByRegistration,
   loadedRegistrations,
+  registrationUiState,
   within,
   type ReadonlyStore,
   type Usage,
@@ -266,6 +267,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       registering: derived([session.registrations.view, session.identity], () =>
         isLogoutBlockedByRegistration(session),
       ),
+      unregistered: derived([session.registrations.view, session.identity], () => {
+        if (isLogoutBlockedByRegistration(session)) return false
+        const address = session.identity.get().value?.address.toLowerCase()
+        const now = session.page.now()
+        const records = loadedRegistrations(session.registrations).filter(
+          (r) => r.l2Address.toLowerCase() === address,
+        )
+        return records.length > 0 && records.every((r) => registrationUiState(r, now) !== "none")
+      }),
       refresh: session.accountSync.refresh,
       claim,
       queued: await openQueued(session.db),

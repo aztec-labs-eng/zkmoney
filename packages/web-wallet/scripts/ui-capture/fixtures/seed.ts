@@ -8,7 +8,7 @@ import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
 import { parseUnits } from "viem"
-import { WalletError } from "@obsidion/front-core"
+import { STAGE_NOTHING, WalletError } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   DEMO_COMPLETE_ADDRESS,
@@ -74,7 +74,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
   if (identity) {
     if (identity !== "pending") throw new Error(`Unknown identity fixture: ${identity}`)
     const current = session.identity.get().value
-    if (current) await saveIdentity(seeded, { ...current, pending: true })
+    if (current) await saveIdentity(seeded, { ...current, pending: true }, STAGE_NOTHING)
   }
   const processing = query.get("processingFixture")
   if (processing) await seedProcessing(session, processing)
@@ -100,7 +100,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
   if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)
   else if (savings) await seedSavings(session, savings)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
-  // one-device verdict from, and the fixture's keys carry their names and managers on this device.
+  // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()
   if (backup) {
     const records = new WebPasskeyIdentityMap(seeded.database, config.rpId)
@@ -114,13 +114,14 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
       await writeDeviceKeys(seeded.database, { passkeyNames: JSON.stringify(names) })
       // A record per key this browser saw created, which the key list reads the manager from.
       for (const key of backup.keys) {
-        if (!key.aaguid) continue
+        if (!key.aaguid && !key.securityKey) continue
         await records.upsert({
-          credentialId: `capture-${key.role}`,
+          credentialId: key.session ? DEMO_CREDENTIAL_ID : `capture-${key.role}`,
           l2Address: DEMO_L2_ADDRESS,
           pubkey: keyPubkey(key, own),
           isMskRoot: key.role === "sign-up",
-          prfAaguid: key.aaguid,
+          ...(key.aaguid && { prfAaguid: key.aaguid }),
+          ...(key.securityKey && { securityKey: true }),
         })
       }
     }

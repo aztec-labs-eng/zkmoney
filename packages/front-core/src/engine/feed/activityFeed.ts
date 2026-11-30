@@ -140,6 +140,8 @@ export interface FeedSources {
   processing: ReadonlyMap<string, SipaProcessingState>
   /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
   rotations: readonly BackupRotationRecord[] | "unread"
+  /** The read of `rotations` failed, on a saved row it cannot read; they stay `unread`. */
+  rotationsFailed?: boolean
   catchingUp: boolean
   now: number
 }

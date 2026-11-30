@@ -27,6 +27,7 @@ import {
   type Session,
   type Task,
   type TransferScanDeps,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import { signedWithoutSchedule } from "../registration/registrationAsk"
@@ -115,7 +116,7 @@ export function registrationWork(
     sipaDeposits,
     identity,
     signedIn: ports.signedIn,
-    save: (saved) => page.platform.session.saveIdentity(page, saved),
+    save: (saved) => page.platform.session.saveIdentity(page, saved, STAGE_NOTHING),
     now: page.now,
   })
   const recovery = registrationRecovery(askRules, session)

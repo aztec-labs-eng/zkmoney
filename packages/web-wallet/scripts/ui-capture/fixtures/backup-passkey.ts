@@ -11,10 +11,11 @@ import {
 import {
   backupAddOptionsFor,
   BackupPasskeyRefusedError,
+  markPasskeyWritten,
   type BackupAddOptions,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
-import { GPM_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
 import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import type { Address, Hex } from "viem"
@@ -58,6 +59,7 @@ export interface FixtureKey {
   name?: string
   /** The manager id this browser recorded at the key's creation. */
   aaguid?: string
+  securityKey?: true
 }
 
 /** What the sheet's key read answers. */
@@ -69,13 +71,14 @@ interface BackupFixture {
   keys: FixtureKeys
   /** What overrides the host's own input. */
   input: Partial<BackupScreenInput>
-  /** The session passkey lives on one device: Settings shows its card and badge. */
+  /** The session passkey lives on one device: its protection reads Poor. */
   oneDevice?: true
 }
 
 const SIGN_UP: FixtureKey = { role: "sign-up", session: true, name: "This Mac" }
 /** Unnamed, so the key list names its manager. */
-const SIGN_UP_GPM: FixtureKey = { role: "sign-up", session: true, aaguid: GPM_AAGUID }
+const SIGN_UP_ICLOUD: FixtureKey = { role: "sign-up", session: true, aaguid: APPLE_ICLOUD_AAGUID }
+const SIGN_UP_SECURITY_KEY: FixtureKey = { role: "sign-up", session: true, securityKey: true }
 const BOTH: readonly FixtureKey[] = [SIGN_UP, { role: "backup", session: false, name: "iPhone" }]
 /** A session signed in with a key the account doesn't list as installed here. */
 const ELSEWHERE: readonly FixtureKey[] = [{ ...SIGN_UP, session: false }]
@@ -111,6 +114,7 @@ const FACTS: EntryFacts = {
   withdrawalInFlight: false,
   links: 0,
   historicBalance: false,
+  upgradeUnfinished: false,
   quote: {
     total: FUNDING - CREDITED,
     fixed: (35n * DAI) / 100n,
@@ -136,6 +140,15 @@ const PLACE: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
+  signUpManager: "iCloud Keychain",
+})
+const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
+  reach: "ok",
+  extension: "bitwarden",
+  protonKept: false,
+  ignoresHints: false,
+  os: "macos",
+  signUpManager: "iCloud Keychain",
 })
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   allowance: ALLOWANCE,
@@ -290,6 +303,37 @@ const run = (chunks: Chunk[], resume: ResumeAnswer, over: Partial<Run> = {}) =>
     resume,
     { tokens: TOKENS },
   )
+/** What the pay's approval authorized: the link's refund, then Main Account's and Savings' moves. */
+const PREAUTH: NonNullable<BackupRotationRecord["preauth"]> = {
+  funding: "attempt-1",
+  batches: [{ intents: [word(0x31), word(0x32), word(0x33), word(0x34)], witness: "0x5a" }],
+  sends: [
+    { link: "capture-link", nonce: word(0x40), batch: 0 },
+    { token: MAIN, amount: (60n * DAI).toString(), nonce: word(0x41), batch: 0 },
+    { token: SAVINGS, amount: (60n * DAI).toString(), nonce: word(0x42), batch: 0 },
+  ],
+}
+/** B10: the covered move under way, nothing to approve. */
+const automatic = (chunks: Chunk[]) =>
+  saved(
+    moving({
+      phase: "rerooted",
+      refunds: { links: [{ ...TAKEN.refunds!.links[0]!, preauth: 0 }] },
+      preauth: PREAUTH,
+      move: {
+        runs: [
+          {
+            plannedAt: 1,
+            m: chunks.length,
+            depositBound: false,
+            chunks: chunks.map((c, i) => ({ ...c, preauth: i + 1 })),
+          },
+        ],
+      },
+    }),
+    { wait: "chunk" },
+    { tokens: TOKENS },
+  )
 const parked = (
   attention: BackupRotationRecord["attention"],
   over: Partial<BackupRotationRecord> = {},
@@ -327,10 +371,25 @@ export const BACKUP_FIXTURES = {
     input: { saved: signed(), deps: "building" },
   },
   // A1. Only Settings reads the one-device flag; `keys` names the sign-up key's manager.
-  "keys": { screen: "keys", keys: [SIGN_UP_GPM], input: start() },
-  "keys-one-device": { screen: "keys", keys: [SIGN_UP], input: start(), oneDevice: true },
-  "keys-two": { screen: "keys", keys: BOTH, input: { saved: null } },
+  "keys": {
+    screen: "keys",
+    keys: [SIGN_UP_ICLOUD],
+    input: start({ release: RELEASE, offer: CAPTURE_OFFER }),
+  },
+  "keys-one-device": {
+    screen: "keys",
+    keys: [SIGN_UP_SECURITY_KEY],
+    input: start({ release: RELEASE, offer: CAPTURE_OFFER }),
+    oneDevice: true,
+  },
+  "keys-two": {
+    screen: "keys",
+    keys: [SIGN_UP_ICLOUD, { role: "backup", session: false }],
+    input: { saved: null },
+  },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
+  // A1 once Add is tapped, while the add's cost and time are read.
+  "keys-adding": { screen: "keys", keys: [SIGN_UP], input: start({ start: "intro" }) },
   // A2, A3
   "intro": {
     screen: "intro",
@@ -342,7 +401,24 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER, entry: TIP_SHORT }),
   },
+  // A2 over an open paylink the add takes back.
+  "intro-links": {
+    screen: "intro",
+    keys: [SIGN_UP],
+    input: start({
+      start: "intro",
+      release: RELEASE,
+      offer: CAPTURE_OFFER,
+      entry: entry({ facts: { ...FACTS, links: 1 } }),
+    }),
+  },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
+  // A3 with the security key picked, where a password manager's extension answers passkeys.
+  "place-key": {
+    screen: "place",
+    keys: [SIGN_UP],
+    input: start({ start: "place", picked: "key", entry: entry({ place: PLACE_EXTENSION }) }),
+  },
   // B1-B4
   "blocked": {
     screen: "blocked",
@@ -388,6 +464,19 @@ export const BACKUP_FIXTURES = {
   },
   // A4, the pay step, C3
   "approve": { screen: "approve", keys: [SIGN_UP], input: saved(created(), null) },
+  // B6: approving a backup on a security key.
+  "approve-key": {
+    screen: "approve",
+    keys: [SIGN_UP_ICLOUD],
+    input: saved(
+      created({
+        backup: { ...created().backup, securityKey: true },
+        // Saved moments before the fixture's clock, as on a fresh attempt.
+        createdAt: CAPTURE_NOW - 30_000,
+      }),
+      null,
+    ),
+  },
   "approve-publish": { screen: "approve", keys: [SIGN_UP], input: saved(signed()) },
   "approve-pay": {
     screen: "approve",
@@ -414,6 +503,12 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: saved(signed({ phase: "funded", ...funding() }), {}, LANDED),
   },
+  // B9: paid, the move already approved
+  "adding-automatic": {
+    screen: "adding",
+    keys: [SIGN_UP],
+    input: saved(signed({ phase: "funded", ...funding(), preauth: PREAUTH }), {}, LANDED),
+  },
   "adding-delayed": {
     screen: "adding",
     keys: [SIGN_UP],
@@ -429,6 +524,12 @@ export const BACKUP_FIXTURES = {
     screen: "finish",
     keys: [SIGN_UP],
     input: saved(moving(), { wait: "approval" }),
+  },
+  // B10: the move runs on the approval given with the pay
+  "finish-automatic": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: automatic([chunk(MAIN, "submitted"), chunk(SAVINGS, "planned")]),
   },
   "finish-declined": {
     screen: "finish",
@@ -509,7 +610,12 @@ export const BACKUP_FIXTURES = {
     ),
   },
   // A7
-  "done": { screen: "done", keys: BOTH, input: saved(signed({ phase: "done" })) },
+  // B12, with the frame's keys and what the add charged.
+  "done": {
+    screen: "done",
+    keys: [SIGN_UP_ICLOUD, { role: "backup", session: false, securityKey: true }],
+    input: saved(signed({ phase: "done", ...funding("swept") })),
+  },
   "done-relanding": {
     screen: "done",
     keys: BOTH,
@@ -529,6 +635,20 @@ export const BACKUP_FIXTURES = {
       failure: {
         step: "add",
         error: new BackupPasskeyRefusedError("key-no-prf", { userAgent: DEVICE }),
+      },
+    }),
+  },
+  // B5: the backup landed beside the sign-up passkey.
+  "failed-same-manager": {
+    screen: "failed",
+    keys: [SIGN_UP],
+    input: start({
+      picked: "computer",
+      failure: {
+        step: "add",
+        error: markPasskeyWritten(
+          new BackupPasskeyRefusedError("same-manager", { providerName: "iCloud Keychain" }),
+        ),
       },
     }),
   },

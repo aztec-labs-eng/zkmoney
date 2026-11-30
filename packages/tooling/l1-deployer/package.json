@@ -15,8 +15,6 @@
     "deploy": "node dist/cli.js"
   },
   "dependencies": {
-    "@obsidion/contracts": "workspace:*",
-    "@obsidion/l1-contracts": "workspace:*",
     "@aztec-labs/accounts": "v6.0.0",
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-labs/constants": "v6.0.0",

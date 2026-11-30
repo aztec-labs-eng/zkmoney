@@ -27,6 +27,12 @@ export function reach(current: SignUp, step: SignUpStep | undefined): SignUp {
   return { ...current, reached: step }
 }
 
+/**
+ * Whether the sheet may close. Not while a try runs, and not once the page opened the account: the
+ * page holds that account until its tag is claimed, so it can't log in to another one before then.
+ */
+export const closable = ({ busy, reached }: SignUp): boolean => !busy && reached !== "claiming"
+
 /** A try asked: the last try's words go, and the step it reached stays. */
 export const trying = ({ reached }: SignUp): SignUp => ({ busy: true, ...(reached && { reached }) })
 

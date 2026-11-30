@@ -1,4 +1,5 @@
 import type { EngineFailure, EngineReply } from "@obsidion/mobile-engine/protocol"
+import type { RememberedAccount, WalletAccount } from "../engineClient/engineClient.ts"
 import { shownAmount } from "../pay/pay.ts"
 import type { EnginePayment, PaymentAbout } from "../payment/payment.ts"
 
@@ -34,4 +35,16 @@ export function stoppedByLogOut(payment: EnginePayment | undefined): PaymentAbou
   if (payment.step === "sent" || payment.step === "settled" || payment.step === "failed")
     return undefined
   return { amount: shownAmount(payment.amount), ...(payment.tag && { tag: payment.tag }) }
+}
+
+/**
+ * The passkey of the account a log out loses, which the phone then forgets: an account whose @tag
+ * never registered, so its passkey can't log back in once the page deletes its data.
+ */
+export function lostByLogOut(
+  account: Pick<WalletAccount, "tag" | "unregistered"> | undefined,
+  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId">[],
+): string | undefined {
+  if (!account?.unregistered || !account.tag) return undefined
+  return remembered.find(({ tag }) => tag === account.tag)?.credentialId
 }

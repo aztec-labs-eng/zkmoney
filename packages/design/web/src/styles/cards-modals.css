@@ -517,6 +517,9 @@
   background: var(--gradient-brand);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
+.zkm-sheet-shell__key--protected {
+  background: linear-gradient(135deg, var(--accent-green) 0%, #0099ff 100%);
+}
 .zkm-sheet-shell__titles {
   display: flex;
   flex-direction: column;
@@ -585,6 +588,14 @@
   color: var(--text-primary);
   text-wrap: balance;
 }
+.zkm-sheet-shell__footnote {
+  margin: -20px 0 -12px;
+  padding-top: 4px;
+  font-size: 13px;
+  line-height: 17px;
+  text-align: center;
+  color: var(--text-secondary);
+}
 .zkm-sheet-shell__secondary {
   align-self: center;
   padding: 2px;
@@ -601,8 +612,7 @@
 .zkm-sheet-shell__secondary:focus-visible,
 .zkm-sheet-link:focus-visible,
 .zkm-fact-hint__button:focus-visible,
-.zkm-nudge-card__action:focus-visible,
-.zkm-nudge-card__dismiss:focus-visible,
+.zkm-next-steps__toggle:focus-visible,
 .zkm-holding-row--button:focus-visible,
 .zkm-holding-select__change:focus-visible {
   outline: 2px solid var(--blue-400);
@@ -744,13 +754,35 @@
   color: var(--accent-pink);
 }
 
-/* Next steps, in a sheet card */
+/* Next steps, folded in a dashed card */
+.zkm-next-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-12);
+  border: 1px dashed rgba(var(--ink-rgb), 0.15);
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+}
 .zkm-next-steps__title {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--text-primary);
+}
+.zkm-next-steps__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.zkm-next-steps__list[hidden] {
+  display: none;
 }
 .zkm-next-steps__list {
   display: flex;
@@ -762,24 +794,22 @@
 }
 .zkm-next-steps__item {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: var(--space-12);
 }
 .zkm-next-steps__number {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  width: 20px;
+  height: 20px;
   border-radius: var(--radius-full);
-  background: var(--gradient-brand);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-  color: #fff;
+  background: rgba(var(--ink-rgb), 0.08);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-secondary);
 }
 .zkm-next-steps__text {
   display: flex;
@@ -790,7 +820,6 @@
 }
 .zkm-next-steps__label {
   font-size: 15px;
-  font-weight: 600;
   line-height: 1.3;
   color: var(--text-primary);
 }
@@ -841,6 +870,40 @@
   gap: 12px;
   font-size: 14px;
   line-height: normal;
+}
+.zkm-fact-box__row--breakdown {
+  flex-wrap: wrap;
+}
+.zkm-fact-box__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  color: inherit;
+}
+.zkm-fact-box__breakdown {
+  display: flex;
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-12);
+  background: var(--surface-popover);
+}
+.zkm-fact-box__part {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.zkm-fact-box__part-value {
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 .zkm-fact-box__label {
   position: relative;
@@ -1131,80 +1194,88 @@
   color: var(--surface-canvas);
 }
 
-/* Nudge card */
-.zkm-nudge-card {
-  position: relative;
+.zkm-protection {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 12px;
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent-gold) 35%, transparent);
+  padding: 16px;
+  border: 1px solid;
   border-radius: var(--radius-16);
-  background: color-mix(in srgb, var(--accent-gold) 14%, transparent);
   font-family: var(--font-body);
 }
-.zkm-nudge-card__icon {
+.zkm-protection--poor {
+  border-color: color-mix(in srgb, var(--accent-pink) 50%, transparent);
+  background: color-mix(in srgb, var(--accent-pink) 10%, transparent);
+}
+.zkm-protection--good {
+  border-color: color-mix(in srgb, var(--accent-gold) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-gold) 10%, transparent);
+}
+.zkm-protection--excellent {
+  border-color: color-mix(in srgb, var(--accent-green) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-green) 10%, transparent);
+}
+.zkm-protection__head {
   display: flex;
-  flex: none;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
+  gap: 8px;
+  width: 100%;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
 }
-.zkm-nudge-card__content {
-  display: flex;
+.zkm-protection__title {
   flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
+  font-size: 15px;
+  line-height: 19px;
 }
-.zkm-nudge-card--dismissible .zkm-nudge-card__text {
-  padding-right: 30px;
+.zkm-protection__head .zkm-protection-level {
+  font-size: 14px;
+  font-weight: 700;
 }
-.zkm-nudge-card__text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.zkm-protection__chevron {
+  flex: none;
+  transition: transform 0.2s;
 }
-.zkm-nudge-card__title {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.35;
+.zkm-protection__chevron--open {
+  transform: rotate(180deg);
+}
+.zkm-protection__bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.zkm-protection__bar > i {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(var(--ink-rgb), 0.18);
+}
+.zkm-protection--poor .zkm-protection__part--on {
+  background: var(--accent-pink);
+}
+.zkm-protection--good .zkm-protection__part--on {
+  background: var(--accent-gold);
+}
+.zkm-protection--excellent .zkm-protection__part--on {
+  background: var(--accent-green);
+}
+.zkm-protection__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--text-primary);
 }
-.zkm-nudge-card__body {
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--text-secondary);
-}
-/* The canvas color reads on the gold in both themes. */
-.zkm-nudge-card__action {
-  align-self: flex-end;
-  padding: 8px 16px;
-  border-radius: var(--radius-full);
-  background: var(--accent-warning);
+.zkm-protection-level {
   font-size: 14px;
-  font-weight: 600;
-  line-height: 19px;
-  color: var(--surface-canvas);
+  font-weight: 500;
+  text-align: right;
 }
-.zkm-nudge-card__dismiss {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-full);
-  background: rgba(var(--ink-rgb), 0.12);
-  color: rgba(var(--ink-rgb), 0.6);
+.zkm-protection-level--poor {
+  color: var(--accent-pink);
 }
-/* A 16px circle is too small to tap; the hit area reaches 8px past it. */
-.zkm-nudge-card__dismiss::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
+.zkm-protection-level--good {
+  color: var(--accent-gold);
+}
+.zkm-protection-level--excellent {
+  color: var(--accent-green);
 }

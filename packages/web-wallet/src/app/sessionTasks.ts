@@ -5,7 +5,6 @@
  */
 import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
 import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
-import { backupPasskeySettingsEnabled } from "../config/features"
 import type { DemoMode } from "../dev/demoFlag"
 import { contractAddresses } from "../session/contractAddresses"
 import { signedInAccount } from "../session/session"
@@ -22,7 +21,6 @@ export const webPorts = (demo: Pick<DemoMode, "active">): FrontPorts => ({
     applySnapshot: (session, snapshot) => signedInAccount(session).apply(snapshot),
     reload: reloadIfSessionSwitched,
   },
-  backupPasskeySettings: backupPasskeySettingsEnabled,
   demo,
   markWalletOpened,
 })

@@ -2,9 +2,15 @@ import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { bestEffortSync } from "@obsidion/core/errors"
 import {
+  chainOf,
+  LINK_REREAD_MS,
   latestChainSeconds,
   peekClaimStash,
   peekTicketSignup,
+  type ChainSession,
+  type PageChainCore,
+  type Query,
+  type QueryState,
   type Session,
   type TabStash,
   type WalletPlatform,
@@ -14,10 +20,9 @@ import { linkIdentity } from "./linkIdentity"
 import { decodeLink, viewLink, type LinkPage, type ViewLinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "../../paylink/types"
 
-const NOTE_RETRY_MS = 5_000
 const NOTE_RETRIES = 12
 /** How long the reads of a link retry a note they keep missing before they stop. */
-export const LINK_READ_BUDGET_MS = NOTE_RETRIES * NOTE_RETRY_MS
+export const LINK_READ_BUDGET_MS = NOTE_RETRIES * LINK_REREAD_MS
 const READ_CACHE_PREFIX = "obsidion.link-read:"
 
 /** The page a read of a link's note keeps it on: its config and the tab's stash. */
@@ -27,6 +32,25 @@ export type StashPage = Pick<Session["page"], "config"> & {
 
 /** A link read that keeps what it read in the tab's stash. */
 export type StashLinkDeps = ViewLinkDeps & { session: { page: StashPage } }
+
+/** One read of a link's status. */
+export interface LinkStatus {
+  /** The link as the read found it, with what this tab knew of its note when the read missed it. */
+  link: PaymentLink
+  /** The read missed an unclaimed link's note, which only a read here supplies in full. */
+  missed: boolean
+}
+
+/** Each link's status, read again while its reader follows it: the **Session**'s `linkStatus`. */
+export type LinkStatuses = Query<[fragment: string], LinkStatus>
+
+/**
+ * The session a link's status is read in: its page's links and stash, and its wallet and
+ * contracts.
+ */
+export type LinkStatusSession = ChainSession & {
+  page: LinkPage & StashPage & { chain: Pick<PageChainCore, "resolveTag"> }
+}
 
 /** What a read of the escrow note says that never changes: the amount, the window, the memo and sender, the funding tx. */
 type NoteRead = Pick<
@@ -113,14 +137,32 @@ export function seededLink(page: LinkPage & StashPage, fragment: string): Paymen
 }
 
 /**
- * Read a link's status, then keep re-reading while an unclaimed link's note is unread: the PXE
- * trails the tip, so a fresh escrow's note becomes readable only a few blocks after creation, and
- * `from_claimable` lives in that note. A read that misses the note keeps what an earlier read
- * found, since the note never changes, but reads on for what was not kept (the token). `onLink`
- * fires per read; the returned function cancels.
+ * A read of a link's status. A read that misses an unclaimed link's note keeps what an earlier read
+ * or this tab found, since the note never changes: the PXE trails the tip, so a fresh escrow's note
+ * becomes readable only a few blocks after creation, and `from_claimable` lives in that note.
+ */
+export async function readLinkStatus(
+  session: LinkStatusSession,
+  fragment: string,
+  held: LinkStatus | undefined,
+  signal: AbortSignal,
+  view = viewLink,
+): Promise<LinkStatus> {
+  const fresh = await view({ session, ...(await chainOf(session, signal)) }, fragment)
+  const missed = fresh.status === "unclaimed" && fresh.claimableFrom == null
+  if (!missed) return { link: fresh, missed }
+  const earlier = held && noteRead(held.link)
+  return { link: { ...fresh, ...knownRead(session.page, fragment), ...earlier }, missed }
+}
+
+/**
+ * Follows a link's status from a read now: the **Session**'s `linkStatus` reads it again while an
+ * unclaimed link's note is unread, for what the reads did not keep (the token), up to its budget.
+ * Each read lands in this tab's stash and in `onLink`. The reads stop at a failure, at the note or
+ * a closed link, or at the budget; the returned function stops them.
  */
 export function watchLink(
-  deps: StashLinkDeps,
+  session: { linkStatus: LinkStatuses; page: StashPage },
   fragment: string,
   onLink: (link: PaymentLink) => void,
   onError: (e: unknown) => void,
@@ -130,41 +172,43 @@ export function watchLink(
    * before.
    */
   onSettled?: (noteRead: boolean) => void,
-  view = viewLink,
 ): () => void {
-  let cancelled = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const { page } = deps.session
-  const stash = page.platform.storage.tabStash
-  let known = knownRead(page, fragment)
-  const read = (attempt: number) =>
-    view(deps, fragment)
-      .then((fresh) => {
-        if (cancelled) return
-        const missed = fresh.status === "unclaimed" && fresh.claimableFrom == null
-        const link = missed && known ? { ...fresh, ...known } : fresh
-        if (link.status === "unclaimed") {
-          known = noteRead(link) ?? known
-          if (known) writeRead(stash, fragment, known)
-        } else writeRead(stash, fragment, null)
-        onLink(link)
-        if (missed && attempt < NOTE_RETRIES) {
-          // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-          timer = setTimeout(() => read(attempt + 1), NOTE_RETRY_MS)
-        } else {
-          onSettled?.(!missed)
-        }
-      })
-      .catch((e: unknown) => {
-        if (cancelled) return
-        onError(e)
-        onSettled?.(false)
-      })
-  void read(0)
-  return () => {
-    cancelled = true
-    clearTimeout(timer)
+  const entry = session.linkStatus(fragment)
+  const stash = session.page.platform.storage.tabStash
+  let reads = 0
+  let off = () => {}
+  const stop = () => {
+    off()
+    off = () => {}
   }
+  const answerOf = (s: QueryState<LinkStatus>) => ({
+    value: s.status === "ready" ? s.value : undefined,
+    error: s.error,
+  })
+  /** The read and failure last handled: a notice with neither new is a read starting. */
+  let handled = answerOf({ status: "pending", refreshing: false })
+  const landed = () => {
+    const s = entry.get()
+    const answer = answerOf(s)
+    if (answer.value === handled.value && answer.error === handled.error) return
+    handled = answer
+    if (s.status !== "ready" || s.error !== undefined) {
+      stop()
+      onError(s.error)
+      return onSettled?.(false)
+    }
+    const { link, missed } = s.value
+    reads++
+    if (link.status !== "unclaimed") writeRead(stash, fragment, null)
+    else if (noteRead(link)) writeRead(stash, fragment, link)
+    onLink(link)
+    if (missed && reads <= NOTE_RETRIES) return
+    stop()
+    onSettled?.(!missed)
+  }
+  entry.refresh()
+  off = entry.subscribe(landed)
+  return stop
 }
 
 /**
