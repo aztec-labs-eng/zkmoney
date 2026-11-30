@@ -12,8 +12,10 @@ import {
   type PasskeyCeremonyProps,
   type PasskeyRequestScope,
 } from "@obsidion/passkey-web"
+import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import {
   openSignupFlow,
+  type SignupBackupFront,
   type SignupInputs,
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
@@ -63,6 +65,7 @@ async function open(
   drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
   draftTag?: string,
   over: Partial<SignupInputs> = {},
+  signupBackup?: SignupBackupFront,
 ) {
   const session = openTestSession({
     wallet: { networkId: "0xnet" },
@@ -106,7 +109,11 @@ async function open(
     ...over,
   }
   const flow = openSignupFlow(
-    { session, front: session.page.signupFront(session.page), io: io as never },
+    {
+      session,
+      front: { ...session.page.signupFront(session.page), ...(signupBackup && { signupBackup }) },
+      io: io as never,
+    },
     () => inputs,
   )
   /** A rerender: a new inputs object, as the screen makes each render. */
@@ -552,5 +559,35 @@ describe("a completed signup's resumed flag", () => {
     await flow.settlePendingPaylink()
     expect(io.reuse).toHaveBeenCalledOnce()
     expect(completions(io)).toEqual([expect.objectContaining({ resumed: true })])
+  })
+})
+
+describe("the sign-up's backup passkey", () => {
+  it("goes back to the picker, refused, when the backup's credential id is longer than a backup key carries", async () => {
+    const backup: SignupBackupFront = {
+      passkeyOf: () => ({ securityKey: false, deviceBound: false }),
+      // What the add throws for a 129-byte credential id, before it writes anything.
+      add: async () => {
+        throw new BackupCredentialIdLengthError(129)
+      },
+      sameManager: () => false,
+    }
+    const { flow, io, session } = await open(undefined, undefined, {}, backup)
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.createAccount.mockResolvedValueOnce({
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    })
+    flow.leaveTerms(true)
+    await vi.waitFor(() => expect(flow.state.get().step).toBe("ready"))
+    flow.pickBackup()
+    flow.addBackup()
+    await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
+    expect(flow.state.get()).toMatchObject({
+      step: "backup",
+      backupRefused: "credential-too-long",
+      modalError: undefined,
+    })
   })
 })
