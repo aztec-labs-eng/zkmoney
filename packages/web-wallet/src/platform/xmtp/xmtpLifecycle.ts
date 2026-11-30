@@ -15,7 +15,7 @@ import {
   type IXmtpSender,
   memoryStore,
 } from "@obsidion/front-core"
-import words from "../../errors/catalog.copy"
+import words from "@obsidion/wallet-features/errorCatalog.copy"
 import type { InboxState } from "@obsidion/wallet-features/flows/contacts/inbox"
 import type { WebXmtpClient } from "./WebXmtpClient"
 

@@ -46,7 +46,7 @@ variable "viewer_request_function_arn" {
 }
 
 variable "aliases" {
-  description = "Public CNAMEs (e.g. ens-gateway.staging.obsidion.xyz)."
+  description = "Public CNAMEs (e.g. account.<zone>)."
   type        = list(string)
   default     = []
 }

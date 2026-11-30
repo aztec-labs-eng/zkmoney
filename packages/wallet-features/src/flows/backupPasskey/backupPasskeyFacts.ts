@@ -10,7 +10,7 @@ import {
   isMoveSettled,
   operationIndex,
   unreadDeposits,
-  withNotes,
+  preauthorizedTransfers,
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
   type BackupAddQuote,
@@ -23,6 +23,8 @@ import {
   type WithdrawalRecord,
   type KeyedSession,
   type PageChainConfig,
+  type Query,
+  type QueryFactory,
   type Session,
   unlockedSessionKeys,
 } from "@obsidion/front-core/headless"
@@ -34,13 +36,7 @@ import {
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import {
-  moveCount,
-  readMoveBalances,
-  spendShapes,
-  type MoveBalance,
-  type MoveReads,
-} from "./backupMoveTokens"
+import { readMoveBalances, spendShapes, type MoveBalance, type MoveReads } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
 export interface ChainFacts {
@@ -81,9 +77,19 @@ export function chainFacts(
   const { funding, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
-  // A throw means no plan over this balance and cap; the entry says so.
+  // Counted as signing plans them, over what the funding leaves Main Account with the refunds
+  // landed; the labels only tell Main Account from the shares. A throw means no plan over this
+  // balance and cap; the entry says so.
   const moves = bestEffortSync<number | undefined>(
-    () => moveCount([{ shape: withNotes(shape, refunds), cap }, ...others]),
+    () =>
+      preauthorizedTransfers({
+        pay: { token: "main", amount },
+        holdings: [
+          { token: "main", shape, cap },
+          ...others.map((o) => ({ token: "shares", ...o })),
+        ],
+        refunds: refunds.map((refund) => ({ token: "main", amount: refund })),
+      }).length,
     undefined,
   )
   const fit = (at: bigint) => fundingFits(at, cap, shape, deposits)
@@ -109,10 +115,11 @@ type ChainReadsSession = KeyedSession &
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
   session: ChainReadsSession,
+  signal?: AbortSignal,
 ): Promise<ChainReads & { token: string }> {
   const [wallet, contractService] = await Promise.all([
-    session.wallet.ready(),
-    session.contractService.ready(),
+    session.wallet.ready(signal),
+    session.contractService.ready(signal),
   ])
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "wallet locked")
@@ -139,6 +146,20 @@ export async function readChainReads(
   ])
   return { funding, ...main!, others }
 }
+
+/**
+ * The entry's chain reads for an account at Main Account's balance: a deposit that lands changes
+ * the spend shape, so a new balance is a new read. Every subscribe reads again, unless a read is
+ * already out, which it shares.
+ */
+export const backupChainReads = (
+  query: QueryFactory,
+  session: ChainReadsSession,
+): Query<[account: string, balance: bigint | undefined], ChainReads & { token: string }> =>
+  query<[account: string, balance: bigint | undefined], ChainReads & { token: string }>(
+    "backupChainReads",
+    { load: (_account, _balance, signal) => readChainReads(session, signal), stale: 0 },
+  )
 
 /**
  * The open paylinks `account` made that the add takes back among `links`, each funded as its
@@ -200,4 +221,11 @@ export type EntryFacts = ChainFacts & {
   linkHold?: BackupLinkHold
   /** Money on an old version still to move, or an upgrade not yet finished here. */
   historicBalance: boolean
+  upgradeUnfinished: boolean
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    backupChainReads: ReturnType<typeof backupChainReads>
+  }
 }

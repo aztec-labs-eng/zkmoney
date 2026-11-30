@@ -45,6 +45,8 @@ The Oxide periphery role has its own boundary, in oxide_periphery_deploy_boundar
 
 Account, organization, Identity Center and registrar administration are excluded, as in the app boundary. Everything else, S3, SSM and KMS included, is open at the service level.
 
+The production account-service domainOwner key has a separate key-policy deny for this deploy role and its mutable `zkmoney-*` and `oxide-otel-collector-*` role namespaces. Those principals cannot sign with that key, change its policy, or create grants on it. The existing account-service task and operator permissions remain unchanged, as do permissions on Oxide's own keys. The restriction is applied in place through the production app root, which owns the key policy; no key or alias is replaced. It governs KMS calls by these principals, not code executing as the account-service task.
+
 ## Records in `dns.tf`
 
 | Name | Type | Points to |

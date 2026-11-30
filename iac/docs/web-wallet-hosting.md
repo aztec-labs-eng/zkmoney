@@ -26,7 +26,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 | Rule | Why | If it breaks |
 | --- | --- | --- |
-| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving; the X sign-in popup relies on COOP exactly | Proving fails; X sign-in breaks |
+| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving | Proving fails |
 | SPA fallback only for paths without an extension | Missing `/assets/*` or `*.wasm` must 404 | `index.html` is served as wasm and the PXE hangs at boot |
 | `/link`, `/request` and `/pay/<tag>` serve `link.html`, `request.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
 | `.wasm` served as `application/wasm` | Set as S3 metadata by the publish script | PXE hangs at boot |
@@ -205,10 +205,10 @@ A link opens the Android app instead of the browser only when the app's intent f
 
 | Host | Answered by | App |
 | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | staging: `money.zk.mobile.staging`; prod and dev: none yet |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
 | the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `android_link_apps`) | the same |
 
-Each entry carries the fingerprint of the key that signs the installed app: the team's staging key for the staging build. The store build, `money.zk.mobile`, joins on prod with Google Play's app signing key (not the upload key) once that key is known. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+Each entry carries the fingerprints of the keys that sign the installed app: Google Play's three app signing keys for the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and later check; never the upload key), the same three `auth.zk.money` lists, and the team's staging key for the staging build. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
 
 Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 
@@ -255,7 +255,6 @@ Wallet and marketing preview publication and cleanup use `github-actions-preview
 2. **Delegation.** Make the `preview` NS record in `iac/accounts/prod/dns.tf` match, apply prod, and wait until `dig NS preview.zk.money +short` answers. The certificate validates in this zone.
 3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF and the `web-wallet/prod-preview/*` facts. Note the output `web_wallet_prod_preview_auth_kvs_arn`.
 4. **GitHub.** Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`. `WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS` = `true` turns on backup passkeys in prod-backed previews (adding one from settings, plus Windows Hello and Proton Pass at sign-up). It is set on its own, not copied from `production`'s `WEB_WALLET_BACKUP_PASSKEY_SETTINGS`, which stays unset. Set it on `preview-prod` only (a repository or organization variable of that name would reach these builds too), and only once mainnet's Oxide deployment lists the add-passkey route, the prod profile pins that deployment, and adding a backup passkey takes turns with the upgrade's record update ([metadata migration](../../docs/state-migration/metadata-migration.md)).
-5. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
 
 Before the first preview, confirm prod's node gateway, L1 RPC keys and Oxide enclave accept the `*.preview.zk.money` origin.
 

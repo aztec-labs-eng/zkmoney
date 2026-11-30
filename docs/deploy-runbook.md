@@ -130,7 +130,7 @@ oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
   no wallet pays through it, so mainnet bridges no float into it.
-- **`passwordFPC`** pays for the deploy itself and funds the oidc-jwk-cron JWK sync. It is
+- **`passwordFPC`** pays for the deploy itself. It is
   bootstrapped before the step graph rather than deployed by it. Its bridge record
   (`.deploy-state/<network>/passwordFpcBootstrap.json`, round-tripped through S3) is a marker
   before the L1 send and the claim once it mines: a run that finds a marker refuses rather than
@@ -160,8 +160,7 @@ those endpoints.
 There is no factory step in this runbook. Oxide owns the `OxideAccountFactory` on every network
 and publishes its address in their env-registry manifest; the deploy reads it from the manifest
 tuple, and wallets resolve the same field at runtime. Sponsorship and bundling are Pimlico-hosted,
-so no obsidion-owned L1 contract exists on mainnet at all — the self-mode `OxidePaymaster` that
-`deploy-and-fund.local.ts` deploys serves the anvil/sandbox dev stack only.
+so no obsidion-owned L1 contract exists on mainnet at all.
 
 Two failure modes stop a deploy by design:
 

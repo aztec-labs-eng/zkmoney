@@ -972,7 +972,10 @@ async function rebuildBody(
       record.fundedAt !== undefined ||
       record.sweptAt !== undefined ||
       record.fundingTxHash !== undefined
-    if (custodial) return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
+    if (custodial) {
+      await registrations.apply(sipa, { type: "derived", lands: false })
+      return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
+    }
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
@@ -988,6 +991,7 @@ async function rebuildBody(
     await deps.close(record, { type: "replaced" })
     return { kind: "closed", outcome: "failed" }
   }
+  await registrations.apply(sipa, { type: "derived", lands: true })
   if (signDeps.seedSipaDeposit)
     await bestEffort(
       "unknown",

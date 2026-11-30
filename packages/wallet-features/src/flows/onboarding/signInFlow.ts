@@ -9,6 +9,8 @@ import {
   latestRegistration,
   loadedRegistrations,
   loadTicketSignupAttempt,
+  lookup,
+  type LookupState,
   memoryStore,
   type Navigate,
   normalizeTag,
@@ -24,7 +26,9 @@ import {
   type WalletKey,
   type WalletPlatform,
   WalletError,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
@@ -118,6 +122,14 @@ export const signInIo = (
 
 export type SignInIo = ReturnType<typeof signInIo>
 
+/**
+ * What the field learns of a tag: that the list shows it, or what L1 says of it and whether a tag
+ * with no account names a reserved signup.
+ */
+type TagRead =
+  | { kind: "listed" }
+  | { kind: "read"; found: Awaited<ReturnType<SignInIo["lookup"]>>; reserved: boolean }
+
 export interface SignInDeps {
   /** The session the screen opened under: its auth is the front's sign-in auth service. */
   session: SignInSession
@@ -191,7 +203,6 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   })
   const dispatch = (event: SignInEvent) => state.set(signInTransition(state.get(), event))
   const s = () => state.get()
-  const failureCode = (error: unknown) => platform.telemetry.failureCode(error)
 
   /** The running action: starting another aborts it, as do the user's cancel and leaving. */
   let op: AbortController | undefined
@@ -206,9 +217,10 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   let chooseAll = false
   /** The arrival handle seeds the field once per arrival; Back returns to a blank field. */
   let seeded = false
-  /** The tag read in flight, and the pause before one: only the current one may land. */
-  let read = new AbortController()
-  let pause: ReturnType<typeof setTimeout> | undefined
+  /** The tag the field reads once it holds: none while the field is empty or invalid. */
+  const tagKey = memoryStore<string | undefined>(undefined)
+  /** A listed tag the user asked to read anyway, until the field changes. */
+  let unlisted: string | undefined
   let preparing = new AbortController()
   let rowRead = new AbortController()
   /** A recovered-but-unnamed claim and its rebuilt account, threaded to the confirm step. */
@@ -274,12 +286,38 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     return latest().gate.gate(options)
   }
 
-  /** Ends the resolve in flight and the pause that would start one; nothing they answer is taken. */
+  /**
+   * Each tag's read, read afresh each time the field asks. A tag the list shows answers that it is
+   * listed, and L1 reads nothing.
+   */
+  const tagReads = session.page.query<[string, boolean], TagRead>("signInTag", {
+    load: async (tag, listed) => {
+      if (listed) return { kind: "listed" }
+      const found = await io.lookup(tag, { page: session.page, resolveTag: resolveSignInTag })
+      if (found.kind !== "notFound") return { kind: "read", found, reserved: false }
+      const { status } = await io.probeName(session.page, tag)
+      return {
+        kind: "read",
+        found,
+        reserved: status === "reserved" || status === "blocked-reserved",
+      }
+    },
+    stale: 0,
+  })
+  /** The typed tag's read, once it holds: the field shows the tag as resolving while L1 reads it. */
+  const tagAnswer = lookup(
+    tagKey,
+    (tag) => {
+      const shown = listed(tag)
+      if (!shown) dispatch({ type: "resolving", on: true })
+      return tagReads(tag, shown)
+    },
+    { delayMs: RESOLVE_DEBOUNCE_MS },
+  )
+
+  /** Ends the tag's read and the wait before one; nothing they answer is taken. */
   const dropResolve = () => {
-    read.abort()
-    read = new AbortController()
-    clearTimeout(pause)
-    pause = undefined
+    tagKey.set(undefined)
     dispatch({ type: "resolving", on: false })
   }
 
@@ -352,6 +390,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     await platform.session.saveIdentity(
       platform.session.handOff(session, account).page,
       { ...entered, claimedAt: session.page.now() },
+      STAGE_NOTHING,
       ours,
     )
     if (!ours()) return
@@ -399,6 +438,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     await platform.session.saveIdentity(
       platform.session.handOff(result.session, result.account).page,
       identity,
+      STAGE_NOTHING,
       ours,
     )
     if (!ours()) return
@@ -669,52 +709,48 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   }
 
   /**
-   * Read `tag` on L1. Only the current read's answer lands, so an older one can neither repopulate
-   * the field after an edit nor overwrite a newer notice; nothing here starts a prompt, and nothing
-   * here touches the sign-in operation.
+   * What the tag's read answers, on the field. The lookup drops the answer of a tag the field has
+   * left, so an older read can neither repopulate the field after an edit nor overwrite a newer
+   * notice; nothing here starts a prompt, and nothing here touches the sign-in operation.
    */
-  const readTag = (tag: string) => {
-    const { signal } = read
-    dispatch({ type: "resolving", on: true })
-    void io.lookup(tag, { page: session.page, resolveTag: resolveSignInTag }).then(
-      async (found) => {
-        if (signal.aborted) return
-        if (found.kind === "resolved") {
-          const resolved: AccountFound = {
-            tag,
-            l2Address: found.l2Address,
-            hints: { account: found.account, l2Address: found.l2Address, keys: found.keys },
-            moreKeys: found.moreKeys,
-          }
-          return dispatch({
-            type: "field",
-            found: { ...resolved, keys: keyOptions(platform, passkeyMap(), resolved) },
-          })
-        }
-        failByTag(found.kind === "inconclusive" ? "INCONCLUSIVE" : found.kind)
-        if (found.kind !== "notFound")
-          return dispatch({ type: "field", notice: { kind: found.kind, tag } })
-        // No account on the network yet: a reserved name is one whose signup still waits for its
-        // deposit, and its way in is the passkey it was reserved with.
-        const { status } = await io.probeName(session.page, tag)
-        if (signal.aborted) return
-        const reserved = status === "reserved" || status === "blocked-reserved"
-        dispatch({ type: "field", notice: { kind: reserved ? "reserved" : "notFound", tag } })
-      },
-      () => {
-        if (signal.aborted) return
-        failByTag("lookupFailed")
-        dispatch({ type: "field", notice: { kind: "lookupFailed", tag } })
-      },
-    )
+  const land = (answer: LookupState<string, TagRead>) => {
+    const tag = answer.key
+    if (tag === undefined) return
+    if (answer.status === "failed") {
+      failByTag("lookupFailed")
+      return dispatch({ type: "field", notice: { kind: "lookupFailed", tag } })
+    }
+    if (answer.status !== "answered") return
+    if (answer.value.kind === "listed")
+      return dispatch({ type: "field", notice: { kind: "listed", tag } })
+    const { found, reserved } = answer.value
+    if (found.kind === "resolved") {
+      const resolved: AccountFound = {
+        tag,
+        l2Address: found.l2Address,
+        hints: { account: found.account, l2Address: found.l2Address, keys: found.keys },
+        moreKeys: found.moreKeys,
+      }
+      return dispatch({
+        type: "field",
+        found: { ...resolved, keys: keyOptions(platform, passkeyMap(), resolved) },
+      })
+    }
+    failByTag(found.kind === "inconclusive" ? "INCONCLUSIVE" : found.kind)
+    if (found.kind !== "notFound")
+      return dispatch({ type: "field", notice: { kind: found.kind, tag } })
+    // No account on the network yet: a reserved name is one whose signup still waits for its
+    // deposit, and its way in is the passkey it was reserved with.
+    dispatch({ type: "field", notice: { kind: reserved ? "reserved" : "notFound", tag } })
   }
 
-  /** Read `tag` as it is typed. A tag the list shows is that row's sign-in: nothing is read. */
+  /** A tag the list shows is that row's sign-in: L1 never reads it, unless the user asks. */
+  const listed = (tag: string) => tag !== unlisted && candidates().some((c) => c.usertag === tag)
+
+  /** Read `tag` now. A listed tag names its row. */
   const resolve = (tag: string) => {
-    dropResolve()
-    if (candidates().some((c) => c.usertag === tag))
-      return dispatch({ type: "field", notice: { kind: "listed", tag } })
-    readTag(tag)
+    tagKey.set(tag)
+    tagAnswer.retry()
   }
 
   /**
@@ -830,11 +866,13 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       )
     },
     start(signal: AbortSignal) {
+      const offAnswer = tagAnswer.subscribe(() => land(tagAnswer.get()))
       signal.addEventListener("abort", () => {
         // Leaving ends the attempt behind any open prompt too: the gate's attempt is what the
         // ceremony and every write behind it run under. A replayed start seeds again.
         end("unmounted")
         dropResolve()
+        offAnswer()
         seeded = false
       })
       io.landing("login")
@@ -844,13 +882,13 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     prepare,
     tagChanged(value: string) {
       dropResolve()
+      unlisted = undefined
       dispatch({ type: "typed", typed: value })
       // Typing a tag leaves the selected row: one account's keys show at a time.
       closeRow()
       const tag = normalizeTag(value)
       if (!tag) return
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-      pause = setTimeout(() => resolve(tag), RESOLVE_DEBOUNCE_MS)
+      tagKey.set(tag)
     },
     // A blur runs a pending read at once, and reads a tag nothing has answered yet — never one that
     // already resolved, which would disable Login under the click that blurred the field. A read the
@@ -860,16 +898,16 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       const tag = normalizeTag(typed)
       if (!tag) return
       const answered = notice?.tag === tag && notice.kind !== "lookupFailed"
-      if (!pause && (resolving || found?.tag === tag || answered)) return
+      if (resolving || found?.tag === tag || answered) return
       resolve(tag)
     },
     /** A remembered tag's way in with a passkey its row does not hold: read like any other tag. */
     differentPasskey() {
       const { notice } = s()
       if (notice?.kind !== "listed") return
-      dropResolve()
       dispatch({ type: "field" })
-      readTag(notice.tag)
+      unlisted = notice.tag
+      resolve(notice.tag)
     },
     // The screen's ways in. Each ends the resolve first: nothing it answers may land on a screen
     // that has moved on.

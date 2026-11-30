@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Releases one relayer: applies its release of iac/oxide-periphery, the host and the secret containers together. The
-# host starts the relayer only when relayer_start runs after the secrets are seeded.
+# plan targets only the relayer's own addresses, so drift elsewhere in the root doesn't block it. The host starts the
+# relayer only when relayer_start runs after the secrets are seeded.
 set -euo pipefail
 [[ $# -ge 2 && $# -le 3 ]] || { echo 'usage: apply_relayer CONFIG_JSON OUT_DIR [all|plan|apply-plan]' >&2; exit 2; }
 # shellcheck source=bash/lib/relayer_common.sh
@@ -22,7 +23,7 @@ if [[ $phase != apply-plan ]]; then
       {relayers: {($id): ({portal, major_version, rollup_version, manifest_url, aztec_node_url_parameter, policy}
         + {image_digest: $digest})}}
     ' "$relayer_config" > "$relayer_out/release.tfvars.json"
-  periphery_plan "$relayer_out/release.tfvars.json" "$plan" "${relayer_scopes[@]}"
+  periphery_plan "$relayer_out/release.tfvars.json" "$plan" "${relayer_scopes[@]}" -- "${relayer_scopes[@]/#/-target=}"
   if [[ $phase == plan ]]; then echo "Saved $plan"; exit 0; fi
 else
   [[ -f $plan ]] || { echo 'Saved relayer plan missing' >&2; exit 1; }

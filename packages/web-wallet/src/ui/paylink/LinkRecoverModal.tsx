@@ -9,12 +9,14 @@ import { Modal } from "../parts/Modal"
  * the one mapped to friendly copy, everything else stays reportable.
  */
 import { useRef, useState } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
   TxInFlightError,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
@@ -22,7 +24,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
-import { failureCode, useAnalytics } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
@@ -105,10 +107,7 @@ export function LinkRecoverModal({
 
   const submit = async () => {
     if (!deps) {
-      showReportableError(
-        new Error("The wallet is still loading. Try again in a moment."),
-        ACTION_TAG[action],
-      )
+      showReportableError(new WalletError("paylink.recoverLoading"), ACTION_TAG[action])
       return
     }
     setPhase("working")

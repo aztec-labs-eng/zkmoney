@@ -142,6 +142,7 @@ export async function registrationSessionDeps(
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
+  const { tuple, env, publicClient } = await page.chain.oxideEnv.read()
   return {
     ...(await registrationAddressDeps(
       handle,
@@ -153,6 +154,13 @@ export async function registrationSessionDeps(
       undefined,
       own.signup.grantToken(handle),
     )),
+    // Only a session mints an address a deposit will be asked for; recovery's search never does.
+    deriveRegistrationSipa: createRegistrationSipaDeriver({
+      publicClient,
+      env,
+      tuple,
+      mints: true,
+    }),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),

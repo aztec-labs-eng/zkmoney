@@ -153,6 +153,7 @@ export function feedBase(
       processing,
       // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
       rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",
+      rotationsFailed: rotations.failed,
       catchingUp: catching,
       now,
     }),

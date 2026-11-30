@@ -44,6 +44,7 @@ import {
   type AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
+import { nodeRefusal } from "./TxRejectedError.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -152,7 +153,7 @@ export interface ObsidionWalletOptions {
    */
   chainInfo?: WalletChainInfo
   /** The page's: every receipt wait reads on it. Plain timers when absent. */
-  pace?: Pick<Pace, "wait">
+  pace?: Pick<Pace, "wait" | "mark">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
   /** The page's prover: every send waits its turn on it. Turns in call order when absent. */
@@ -278,7 +279,7 @@ export class ObsidionWallet extends BaseWallet {
   private builtContractService: ContractService | undefined
 
   /** What every receipt wait reads on. */
-  public readonly pace: Pick<Pace, "wait">
+  public readonly pace: Pick<Pace, "wait" | "mark">
   /** Grants the anchor pin to one send at a time. */
   private readonly prover: SendTurns
   /** Where token calls read a token's name, symbol, decimals and the immutables the PXE stores. */
@@ -1213,7 +1214,7 @@ export class ObsidionWallet extends BaseWallet {
           this.log.debug(`Sending transaction ${txHash}`)
 
           await this.aztecNode.sendTx(tx).catch((err) => {
-            throw this.contextualizeError(err, inspect(tx))
+            throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
           })
           this.submitted = { txHash, expiresAtMs }
           this.log.info(`Sent transaction ${txHash}`)
