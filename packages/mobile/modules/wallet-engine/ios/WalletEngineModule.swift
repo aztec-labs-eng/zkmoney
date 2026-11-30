@@ -73,9 +73,17 @@ public final class WalletEngineModule: Module {
       let (reply, created) = try await host.creator.approving {
         try await host.request(method: method, params: params)
       }
+      // A sign-up that failed after its passkey tries again with that passkey, which the page
+      // doesn't create again.
+      let signingUp = method == "signUp"
+      let credential = created ?? (signingUp ? Self.signUpPasskey : nil)
+      if signingUp { Self.signUpPasskey = Self.accepted(reply) ? nil : credential }
       // The page creates a passkey only while no account is signed in, and the account that
-      // follows opens with it.
-      if Self.accepted(reply), let created { host.signer.credential = created }
+      // follows opens with it. A sign-up's account is the one the phone remembers.
+      if Self.accepted(reply), let credential {
+        host.signer.credential = credential
+        if signingUp { Self.remember(reply, credential.base64url) }
+      }
       return reply
     }
 
@@ -190,7 +198,9 @@ public final class WalletEngineModule: Module {
   }
 
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
-  private static let creating: Set<String> = ["createPasskey"]
+  private static let creating: Set<String> = ["createPasskey", "signUp"]
+  /// The passkey a sign-up created whose account the page has not opened yet.
+  @MainActor private static var signUpPasskey: Data?
   /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a
   /// release build refuses from JavaScript.
   private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord", "reopen"]

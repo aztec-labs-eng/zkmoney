@@ -81,6 +81,7 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
       onClick: () =>
         primary === "cancel" ? actions.cancel("failure_sheet") : actions.askCancel("failure_sheet"),
     },
+    close: { label: panelCopy.cancel, onClick: () => (actions.close ?? actions.dismiss)() },
     keys: {
       label: copy.check,
       onClick: () => {

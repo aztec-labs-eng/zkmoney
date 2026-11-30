@@ -18,6 +18,7 @@
  * passkey keeps its raw credential id as metadata, so the readers accept both layouts.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
   type Address,
@@ -120,18 +121,12 @@ export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Arr
   const sealed = input.envelope.subarray(2 + NONCE_BYTES)
   for (const prf of tries) {
     const key = await keyEncryptionKey(prf)
-    try {
-      return new Uint8Array(
-        await subtle().subtle.decrypt(
-          { name: "AES-GCM", iv: nonce, additionalData: aad },
-          key,
-          sealed,
-        ),
-      )
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A wrong key or AAD fails the tag check; the next output may still open it.
-    }
+    // A wrong key or AAD fails the tag check; the next output may still open it.
+    const opened = await bestEffort(
+      "unknown",
+      subtle().subtle.decrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, key, sealed),
+    )
+    if (opened) return new Uint8Array(opened)
   }
   throw new PasskeyEnvelopeError("decrypt")
 }

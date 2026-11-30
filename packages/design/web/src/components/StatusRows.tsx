@@ -1,5 +1,5 @@
 import { useId } from "react"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 
 export interface ChecklistRowProps {
   /** Green tick when done; gold warning when it still needs doing. */
@@ -51,21 +51,23 @@ export interface KeyStatusRowProps {
   /** e.g. "Sign-up passkey". */
   name: string
   /** e.g. "This Mac · iCloud Keychain" or "Not added". */
-  detail: string
+  detail?: string
   /** No mark when left out, e.g. for a missing key the sheet already warns about. */
   status?: "added" | "missing"
+  /** Defaults to the passkey's key. */
+  icon?: IconName
 }
 
 /** One passkey on the account: key icon, name and where it lives, then a tick or a warning. */
-export function KeyStatusRow({ name, detail, status }: KeyStatusRowProps) {
+export function KeyStatusRow({ name, detail, status, icon = "passkey" }: KeyStatusRowProps) {
   return (
     <div className="zkm-key-status-row">
       <span className="zkm-key-status-row__icon">
-        <Icon name="key-fill" size={18} color="var(--ink)" />
+        <Icon name={icon} size={18} color="var(--ink)" />
       </span>
       <span className="zkm-key-status-row__text">
         <span className="zkm-key-status-row__name">{name}</span>
-        <span className="zkm-key-status-row__detail">{detail}</span>
+        {detail && <span className="zkm-key-status-row__detail">{detail}</span>}
       </span>
       {status === "added" && (
         <span className="zkm-key-status-row__added">
