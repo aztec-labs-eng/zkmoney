@@ -24,6 +24,7 @@ const NAMES: IconName[] = [
   "link",
   "history-clock",
   "person",
+  "users",
   "check",
   "clock",
   "clock-outline",

@@ -49,6 +49,13 @@ export type ActivityItem = {
     }
   | { kind: "deposit" }
   | {
+      /** A withdrawal to an Ethereum address, which oxide's relayer pays on L1. */
+      kind: "withdrawal"
+      /** `failed` too once a recovery paid the funds back. */
+      state: TxState
+      address: string
+    }
+  | {
       /**
        * A request link this account made, with an amount. A paid one lists as the transfer that
        * paid it once the page holds that transfer.

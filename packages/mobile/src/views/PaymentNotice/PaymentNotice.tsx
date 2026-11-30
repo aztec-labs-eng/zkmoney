@@ -5,6 +5,7 @@ import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   droppedNotice,
+  payeeOf,
   paymentNotice,
   retryOf,
   SENT_NOTE_MS,
@@ -96,8 +97,9 @@ function Tile({ notice, retry, report, onRetry }: TileProps) {
 }
 
 function wordsOf(notice: Said): { title: string; body?: string } {
-  const values = { amount: notice.amount, tag: `@${notice.tag ?? ""}` }
-  const link = notice.tag === undefined
+  const payee = payeeOf(notice)
+  const values = { amount: notice.amount, tag: payee ?? "" }
+  const link = payee === undefined
   switch (notice.kind) {
     case "running":
       return {

@@ -372,6 +372,8 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
     kind: "link",
     amount: "12.5",
   })
+  const address = `0x${"ab".repeat(20)}`
+  assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
 })
 
 test("a send's row leads Wallet's activity from its proof until the page lists its transfer", () => {

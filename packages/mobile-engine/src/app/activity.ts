@@ -21,6 +21,9 @@ import {
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { usdFigure } from "@obsidion/wallet-features/format"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
   depositRow,
   linkRow,
@@ -158,6 +161,28 @@ export function activityItems(
             ...labeled(row.statusLabel),
             ...(hash && url && { tx: { hash, url } }),
             kind: "deposit",
+          },
+        ]
+      }
+      case "withdrawal": {
+        // The page sends only plain withdrawals. The web's other burns list there.
+        if (item.intent) return []
+        const { record } = item
+        return [
+          {
+            ...base,
+            title: record.recipientAlias ?? shortenAddressSm(record.recipient),
+            amount: `-${usdFigure(record.amount)}`,
+            ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
+            ...onChain(record.l2TxHash),
+            kind: "withdrawal",
+            state:
+              record.phase === "done"
+                ? "success"
+                : record.phase === "failed" || record.phase === "recovered"
+                ? "failed"
+                : "pending",
+            address: record.recipient,
           },
         ]
       }

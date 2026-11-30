@@ -15,7 +15,12 @@ import {
   voucherAvailable,
   type CreateLinkSession,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { formatUnits } from "viem"
+import {
+  submitSponsoredWithdrawal,
+  type WithdrawSession,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import type { AddressScreener } from "@obsidion/front-core/headless"
+import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import type { Bridged } from "./storeBridge"
 
@@ -58,6 +63,10 @@ export interface BridgedDeps extends Pick<BridgedSession, "prepare"> {
   tag: string
   /** What a link names its rollup by. */
   networkId: string
+  /** Checks a withdrawal's recipient before its burn. */
+  screener: AddressScreener
+  /** Main's decimals, which a withdrawal's amount is typed in. */
+  decimals: number
 }
 
 /** An Operation's fields that the app reads. */
@@ -75,17 +84,22 @@ const operationView = (r: OperationRecord): OperationView => ({
 const WORK: Record<string, BusyWork> = {
   "send": "send",
   "paylink-create": "createPaylink",
+  "withdraw": "withdraw",
   "paylink-claim": "claimPaylink",
 }
 
 /**
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's payout name
- * it, and a paylink's link record holds its amount.
+ * it, a paylink's link record holds its amount, and a withdrawal's record holds it.
  */
 async function paidBy(
-  session: Pick<CreateLinkSession, "paylinks">,
+  session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
   op: OperationRecord,
-): Promise<Pick<PaymentRun, "amount" | "tag" | "url"> | undefined> {
+): Promise<Pick<PaymentRun, "amount" | "tag" | "url" | "address"> | undefined> {
+  if (op.flow === "withdraw") {
+    const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
+    return record && { amount: record.amount, address: record.recipient }
+  }
   if (op.kind === "send") {
     const { amountAtomic, token, toTag } = op.payload
     return {
@@ -108,7 +122,7 @@ async function paidBy(
 }
 
 export function bridgedSession(
-  session: SendSession & CreateLinkSession,
+  session: SendSession & CreateLinkSession & WithdrawSession,
   deps: BridgedDeps,
 ): BridgedSession {
   return {
@@ -177,6 +191,23 @@ export function bridgedSession(
             voucher: await voucherAvailable(linkDeps),
           })
           return { txHash: made.txHash, url: made.url }
+        },
+      },
+      withdraw: {
+        flow: "withdraw",
+        async run({ amount, address }) {
+          // viem's getAddress re-checksums a mistyped address rather than refusing it.
+          if (!isAddress(address))
+            throw new WalletError("invariant", "the address fails its checksum")
+          const record = await submitSponsoredWithdrawal(
+            { screener: deps.screener, session },
+            getAddress(address),
+            parseUnits(amount, deps.decimals),
+            () => {},
+          )
+          // The burn's hash is stamped when it is submitted.
+          if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
+          return { txHash: record.l2TxHash }
         },
       },
     },

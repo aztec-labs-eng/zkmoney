@@ -6,6 +6,14 @@ export const copy = {
     submit: "Send",
     submitAmount: "Send {amount}",
   },
+  /** Proposed. `{address}` is a short Ethereum address, `{fee}` dollars. */
+  address: {
+    title: "Send to {address}",
+    subtitle: "Ethereum wallet",
+    note: "Includes a {fee} network fee.",
+    /** Under the amount, when it does not cover the fee. */
+    belowFee: "Enter more than the {fee} fee",
+  },
   link: {
     title: "Send a paylink",
     subtitle: "Anyone with the link can claim it, no address needed.",

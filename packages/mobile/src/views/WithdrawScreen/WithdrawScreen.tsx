@@ -1,0 +1,123 @@
+import * as Clipboard from "expo-clipboard"
+import { useState } from "react"
+import { StyleSheet, View } from "react-native"
+import {
+  Button,
+  Card,
+  Disc,
+  Field,
+  Notice,
+  ScreenHeader,
+  size,
+  space,
+  StatusBadge,
+  Text,
+  TextButton,
+} from "@obsidion/mobile-ds"
+import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { isEthAddress, shortAddress } from "../../logic/withdraw/withdraw"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy } from "./WithdrawScreen.copy"
+
+interface Props {
+  engine: EngineClient
+  onBack(): void
+  /** Opens the pay sheet to the address. */
+  onSend(address: string): void
+}
+
+/** Send to yourself: the Ethereum address a withdrawal pays. */
+export function WithdrawScreen({ engine, onBack, onSend }: Props) {
+  const [text, setText] = useState("")
+  /** The text came from Paste, so it is checked at once. */
+  const [pasted, setPasted] = useState(false)
+  const address = text.trim()
+  const { quote, failure, retry } = useWithdrawQuote(
+    engine,
+    isEthAddress(address) ? address : undefined,
+  )
+  const valid = isEthAddress(address) && quote?.valid !== false
+  // A typed address gets words only once it is as long as one, or holds what none holds.
+  const invalid =
+    !valid &&
+    !!address &&
+    (pasted || address.length >= 42 || !/^(0(x[0-9a-fA-F]*)?)?$/.test(address))
+  // The warning shows unless the page confirms an earlier withdrawal there.
+  const firstTime = !(quote?.valid && !quote.firstTime)
+
+  return (
+    <>
+      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
+      <Field
+        pill
+        label={copy.field}
+        placeholder={copy.placeholder}
+        value={text}
+        onChangeText={(typed) => {
+          setText(typed)
+          setPasted(false)
+        }}
+        autoCapitalize="none"
+        error={invalid ? copy.invalid : undefined}
+        trailing={
+          text ? (
+            <TextButton
+              label={copy.clear}
+              onPress={() => {
+                setText("")
+                setPasted(false)
+              }}
+            />
+          ) : (
+            <TextButton
+              label={copy.paste}
+              onPress={() =>
+                void Clipboard.getStringAsync().then((pasted) => {
+                  setText(pasted)
+                  setPasted(true)
+                })
+              }
+            />
+          )
+        }
+      />
+      {valid && (
+        <>
+          <View style={styles.about}>
+            <Card padding={space[20]} style={styles.card}>
+              <View style={styles.who}>
+                <Disc icon="wallet" tone="control" size={size.rowMark} />
+                <View>
+                  <Text variant="label">{shortAddress(address)}</Text>
+                  <Text variant="caption" tone="secondary">
+                    {copy.l1Wallet}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.badge}>
+                <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
+              </View>
+            </Card>
+            {firstTime && <Notice compact icon="alert" tone="warn" title={copy.firstTime} />}
+          </View>
+          {failure && <FailureMessage failure={failure} reports={engine.reports} onRetry={retry} />}
+          {quote?.valid && (
+            <View style={styles.foot}>
+              <Button title={copy.send} onPress={() => onSend(address)} />
+            </View>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  about: { gap: space[12] },
+  card: { gap: space[16] },
+  who: { flexDirection: "row", alignItems: "center", gap: space[12] },
+  badge: { alignSelf: "flex-start" },
+  // The button sits at the foot of the page, as the redesign's do.
+  foot: { flexGrow: 1, justifyContent: "flex-end" },
+})

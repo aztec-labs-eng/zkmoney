@@ -111,6 +111,7 @@ const bridged = (
       flow: "paylink-create",
       run: over.createPaylink ?? ((_params, link) => (link(PAYLINK.url), Promise.resolve(PAYLINK))),
     },
+    withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
   },
   prepare: () => Promise.resolve(),
   lastPayment: () => Promise.resolve(undefined),
@@ -136,6 +137,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  quoteWithdrawal: () => Promise.resolve({ valid: false }),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
@@ -192,7 +194,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 10, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 11, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
