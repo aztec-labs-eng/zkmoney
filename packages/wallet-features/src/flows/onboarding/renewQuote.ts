@@ -3,7 +3,7 @@ import {
   claimRecord,
   loadedRegistrations,
   quoteExpired,
-  type OxideSignDeps,
+  type OxideResumeDeps,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core/headless"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
@@ -14,19 +14,20 @@ import type { SignupFront, SignupSession } from "./signupFlow"
  * Re-signs a lapsed quote in a forced detection tick. The tick reads the Registry first: a name
  * this account now holds needs no quote, and a name someone else holds closes the record, which
  * `taken` says. Any other outcome that leaves the quote lapsed throws, so Activate can try again.
- * `signDeps` builds what the re-sign needs from the account's keys.
+ * `signDeps` builds what the re-sign needs from the account's keys; none leaves the tick pending.
  */
 export async function renewRegistrationQuote(
   session: SignupSession,
   front: Pick<SignupFront, "askRules" | "detectionDeps">,
   rec: PendingRegistrationRecord,
-  signDeps: () => Promise<OxideSignDeps>,
+  signDeps: NonNullable<OxideResumeDeps["getSignDeps"]>,
 ): Promise<{ taken: boolean }> {
   await session.registrations.apply(rec.sipaAddress, { type: "broadcastReset" })
   const saves: Promise<unknown>[] = []
   const detection = await front.detectionDeps(session, {
-    getSignDeps: async () => {
-      const built = await signDeps()
+    getSignDeps: async (record) => {
+      const built = await signDeps(record)
+      if (!built) return null
       // The terms follow a re-issued claim.
       const { accountService } = built
       return {

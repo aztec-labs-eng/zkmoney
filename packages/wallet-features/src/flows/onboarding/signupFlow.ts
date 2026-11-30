@@ -6,7 +6,6 @@ import {
   boundToTicketSignup,
   broadcastJob,
   broadcastSettled,
-  buildRetrySignDeps,
   cacheConfirmedNameClaim,
   chainOf,
   type ChosenTag,
@@ -61,6 +60,7 @@ import {
   STAGE_NOTHING,
   lapTimer,
 } from "@obsidion/front-core/headless"
+import { retrySignDeps } from "../registration/retrySignDeps"
 import { failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -1510,14 +1510,7 @@ export function openSignupFlow<P extends CreateTypes>(
         const { keys } = s()
         const wallet = valueOf(session.wallet)
         if (!keys || !wallet) return null
-        const signDeps = await buildRetrySignDeps(
-          signup.grantToken(rec.tag),
-          keys,
-          session.page,
-          wallet.networkId,
-          session.sipaDeposits,
-          session.accountRecord,
-        )
+        const signDeps = await retrySignDeps(session, keys, wallet.networkId, rec)
         // The terms follow a re-issued claim; a ticket's refusal is kept for the tick to report.
         const { accountService } = signDeps
         return {

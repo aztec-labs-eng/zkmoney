@@ -1,6 +1,5 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
-  buildRetrySignDeps,
   collectOnboardingKeys,
   memoryStore,
   quoteExpired,
@@ -10,6 +9,7 @@ import {
   type Service,
   type Store,
 } from "@obsidion/front-core/headless"
+import { retrySignDeps } from "../registration/retrySignDeps"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { registrationTagConfirmed } from "../registration/openRegistration"
 import { renewRegistrationQuote } from "./renewQuote"
@@ -56,15 +56,8 @@ export function openActivationHomeFlow({
     if (!session.account) throw new WalletError("wallet.notReady")
     const [wallet, account] = await Promise.all([session.wallet.ready(), session.account.ready()])
     const keys = await collectOnboardingKeys(session, account)
-    return renewRegistrationQuote(session, front, lapsed, () =>
-      buildRetrySignDeps(
-        session.signup.grantToken(lapsed.tag),
-        keys,
-        session.page,
-        wallet.networkId,
-        session.sipaDeposits,
-        session.accountRecord,
-      ),
+    return renewRegistrationQuote(session, front, lapsed, (record) =>
+      retrySignDeps(session, keys, wallet.networkId, record),
     )
   }
   return {
