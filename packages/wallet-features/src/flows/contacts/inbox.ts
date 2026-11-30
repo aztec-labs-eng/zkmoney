@@ -5,7 +5,7 @@
  * (KTD-10), the inbox reads "ready" and publishes its own history for them. Transfer receive is
  * chain-native (the `transferScan` task) and independent of XMTP.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   RequestReceiver,
   XmtpInboxReceiverDriver,
@@ -73,8 +73,7 @@ export async function startInbox(
   // finish before the driver starts so its cursors still sit at zero.
   if (deviceSync && client.isFirstInstallation) {
     await importHistory(client, console)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (signal.aborted) throw new Error("xmtp client construction abandoned")
+    if (signal.aborted) throw new WalletError("aborted", "xmtp client construction abandoned")
   }
 
   const receiverLogger = {
@@ -118,8 +117,7 @@ export async function startInbox(
     driver.stop()
     // The driver's first poll is already queued; a closed client is what stops it.
     client.close()
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("xmtp client construction abandoned")
+    throw new WalletError("aborted", "xmtp client construction abandoned")
   }
   const stopImporter = deviceSync ? startHistoryImporter(client, console) : null
   void driver.startStream()

@@ -193,7 +193,7 @@ async function harness(
   readEarlier(read)
   await seedRegistration(pendingRecord({ terms: ticket }))
   const claims = createClaims()
-  const calls = { claims: 0, shown: [] as string[] }
+  const calls = { claims: 0, shown: [] as unknown[] }
   let answer: () => Promise<string> = async () => "0xclaim"
   const session = openTestSession()
   const needs = {
@@ -225,7 +225,7 @@ async function harness(
         open: async () => true,
         claim: () => (calls.claims++, answer()),
         claimed: async () => false,
-        showFailure: (_, reason) => void calls.shown.push(reason),
+        showFailure: (e) => void calls.shown.push(e),
         ...io,
       },
     ),

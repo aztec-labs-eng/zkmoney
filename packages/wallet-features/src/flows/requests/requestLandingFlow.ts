@@ -17,10 +17,7 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-} from "../../requests/accountlessRequestErrors"
+import {} from "../../requests/accountlessRequestErrors"
 import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
 import { MISMATCH_PROBLEM, type PayProblem } from "../../requests/payProblem"
 import { resolveTagForCommit } from "../contacts/registryResolution"
@@ -233,9 +230,10 @@ async function resolvePanel({
     if (problem) return { kind: "problem", problem }
     return { kind: "resolved", result: await (early ?? resolve()) }
   } catch (e) {
-    if (e instanceof RequestDecimalsMismatchError) return { kind: "problem", problem: "wrongToken" }
-    if (e instanceof RequesterNotUpgradedError) return { kind: "problem", problem: "notUpgraded" }
-    if (e instanceof WalletError && e.code === "contact.requestMismatch") {
+    const code = e instanceof WalletError ? e.code : undefined
+    if (code === "request.decimalsMismatch") return { kind: "problem", problem: "wrongToken" }
+    if (code === "contact.notUpgraded") return { kind: "problem", problem: "notUpgraded" }
+    if (e instanceof WalletError && code === "contact.requestMismatch") {
       const reason = e.data?.reason as RequesterMismatch
       return { kind: "problem", problem: MISMATCH_PROBLEM[reason] }
     }

@@ -45,7 +45,6 @@ export interface HandOutInputs {
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
-  friendlyError: (e: unknown) => string,
   { telemetry, errors, now }: Pick<WalletPlatform, "telemetry" | "errors" | "now">,
 ) {
   const state = memoryStore<HandOut>({ capped: false, failed: false })
@@ -108,7 +107,7 @@ export function openDepositHandOutFlow(
           duration_ms: elapsed(),
           code: failureCode(e),
         })
-        errors.report(e, "deposit:resolve", { message: friendlyError(e) })
+        errors.report(e, "deposit:resolve", { message: errors.message(e) })
         set({ failed: true })
       }
       return false

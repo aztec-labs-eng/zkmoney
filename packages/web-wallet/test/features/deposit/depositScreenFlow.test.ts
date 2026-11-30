@@ -145,7 +145,6 @@ function world(
       owed: owed.readonly,
       quotes,
       target: memoryStore(target).readonly,
-      friendlyError: String,
     },
     latest,
   )

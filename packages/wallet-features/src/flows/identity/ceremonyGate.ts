@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
 import { memoryStore, type PasskeyPolicy, type ReadonlyStore } from "@obsidion/front-core/headless"
 
@@ -87,15 +88,12 @@ export type CeremonyGate<P extends PasskeyTypes = PasskeyTypes> = (
 /** What a ceremony asks of a gate: the attempt before its first prompt, and the tap before a second. */
 export type AttemptGate = (options?: { again?: AbortSignal }) => Promise<{ signal: AbortSignal }>
 
-export class GateCancelledError extends Error {
-  constructor() {
-    super("The passkey step was cancelled before it started.")
-    this.name = "GateCancelledError"
-  }
-}
+/** The gate was cancelled before the passkey step started, so no prompt opened. */
+export const gateCancelled = () =>
+  new WalletError("passkey.gateCancelled", "The passkey step was cancelled before it started.")
 
 export function isGateCancelled(err: unknown): boolean {
-  return err instanceof Error && err.name === "GateCancelledError"
+  return err instanceof WalletError && err.code === "passkey.gateCancelled"
 }
 
 const IDLE = { kind: "idle" } as const
@@ -189,7 +187,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(
 
   /** The sheet goes — the screen is moving on — but an attempt past its prompt runs on. */
   const dismiss = () => {
-    pending?.reject(new GateCancelledError())
+    pending?.reject(gateCancelled())
     pending = undefined
     state.set(IDLE)
   }
@@ -228,7 +226,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(
     if (params.probeFirst) {
       state.set({ kind: "probing" })
       probed = await Promise.race([probe(passkey, screen.auth), cancelled])
-      if (pending !== waiter) throw new GateCancelledError()
+      if (pending !== waiter) throw gateCancelled()
       if (params.purpose === "create" && !passkey.mayStartLaptopCeremony(probed.reach)) {
         pending = undefined
         state.set(IDLE)
@@ -242,7 +240,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(
         if (now && sameList(now.supported, supported)) {
           pending = undefined
           state.set(IDLE)
-          if (!mounted) throw new GateCancelledError()
+          if (!mounted) throw gateCancelled()
           return { ...probed, choice }
         }
         // The pick no longer means what the user saw: the sheet again, never another device in
@@ -268,7 +266,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(
       })
     })
     // The screen may have gone between the tap and this continuation; its prompt goes with it.
-    if (!mounted) throw new GateCancelledError()
+    if (!mounted) throw gateCancelled()
     return { ...probed, choice }
   }
 
@@ -279,7 +277,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(
     const purpose = options?.purpose ?? "sign-in"
     if (options?.again) {
       const signal = options.again
-      if (signal.aborted || !mounted) throw new GateCancelledError()
+      if (signal.aborted || !mounted) throw gateCancelled()
       await hold(screen, { prompt: "approve-again", purpose, probeFirst: false })
       return { signal, reach: passkey.unprobed.reach }
     }

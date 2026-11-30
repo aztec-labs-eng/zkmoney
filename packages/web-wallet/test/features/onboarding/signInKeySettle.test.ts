@@ -87,7 +87,7 @@ const { reusePasskeyAccount } = await import(
 )
 const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
-const { GateCancelledError, isGateCancelled } = await import(
+const { gateCancelled, isGateCancelled } = await import(
   "@obsidion/wallet-features/flows/identity/ceremonyGate"
 )
 const { deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, memoryStore, readInstalledPasskeyKey } =
@@ -199,7 +199,7 @@ function gateFor(again: (signal: AbortSignal) => Promise<void> = async () => {})
   const controller = new AbortController()
   const gate = vi.fn(async (options?: { again?: AbortSignal }) => {
     if (options?.again) {
-      if (options.again.aborted) throw new GateCancelledError()
+      if (options.again.aborted) throw gateCancelled()
       await again(options.again)
       return { signal: options.again, reach: "unknown" as const }
     }
@@ -425,7 +425,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     installs(REAL)
     h.readInstalledPasskeyKey.mockResolvedValueOnce({ kind: "incomplete" })
     const { gate } = gateFor()
-    await expect(enter(gate)).rejects.toMatchObject({ name: "PasskeySetUnreadError" })
+    await expect(enter(gate)).rejects.toMatchObject({ code: "passkey.setUnread" })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(begun.settle).not.toHaveBeenCalled()
     expectNothingAdopted()

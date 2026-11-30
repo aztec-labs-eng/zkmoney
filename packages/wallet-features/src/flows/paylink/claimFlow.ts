@@ -1,4 +1,6 @@
 /** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
+import type { ErrorCode } from "@obsidion/core/errors"
+import { toFailure } from "@obsidion/core/errors"
 import {
   bestEffort,
   clearClaimStash,
@@ -27,7 +29,7 @@ import { fmt } from "../../fmt"
 import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import { claimWindowRevertCopy } from "../../paylink/claimWindowRevert"
+import { claimWindowRevertCode, claimWindowRevertCopy } from "../../paylink/claimWindowRevert"
 import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"
 import {
   LINK_READ_BUDGET_MS,
@@ -48,7 +50,6 @@ import {
   ticketSignupContinuation,
   ticketSignupSpent,
 } from "./ticketContinuation"
-import { fundingRefusalCopy } from "../../paylink/ticketHold"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import type { PaymentLink } from "../../paylink/types"
 import { failureCodeOf, retryableFailure } from "../../operations/operations"
@@ -168,27 +169,22 @@ export function retryable(e: unknown): boolean {
 const cancelled = (platform: Pick<ClaimPlatform, "passkey">, e: unknown) =>
   platform.passkey.isCancelled(e)
 
-/** Why a claim failed, for its review; undefined for a cancel, which says nothing. */
-export function claimFailureReason(e: unknown, platform: ClaimPlatform): string | undefined {
+/** Why a claim failed, as a code for its review; undefined for a cancel, which says nothing. */
+export function claimFailureReason(e: unknown, platform: ClaimPlatform): ErrorCode | undefined {
   if (cancelled(platform, e)) return undefined
-  return (
-    claimWindowRevertCopy(paylinkWindowRevert(e))?.message ??
-    fundingRefusalCopy(e) ??
-    (e instanceof Error ? platform.errors.message(e) : copy.unknownFailure)
-  )
+  return claimWindowRevertCode(paylinkWindowRevert(e)) ?? toFailure(e).code
 }
 
 /** The error sheet for a failed claim. */
-export function showClaimFailure(
-  e: unknown,
-  reason: string,
-  platform: Pick<WalletPlatform, "errors">,
-): void {
+export function showClaimFailure(e: unknown, platform: Pick<WalletPlatform, "errors">): void {
   const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
   if (windowCopy) {
     platform.errors.notice(windowCopy)
   } else {
-    platform.errors.report(e, "paylink:claim", { title: copy.claimFailed, message: reason })
+    platform.errors.report(e, "paylink:claim", {
+      title: copy.claimFailed,
+      message: platform.errors.message(e),
+    })
   }
 }
 
@@ -460,7 +456,7 @@ export function openClaimFlow(
             // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
             if (!onScreen()) return
             set({ claiming: false })
-            if (reason !== undefined) showClaimFailure(e, reason, platform)
+            if (reason !== undefined) showClaimFailure(e, platform)
           },
         )
       return true

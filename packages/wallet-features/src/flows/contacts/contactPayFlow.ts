@@ -28,7 +28,6 @@ import { findContactEntry } from "../../contacts/contactsView"
 import { fireRequestOpened } from "../requestOpened"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import {
-  RecipientNotUpgradedError,
   recipientUpgraded,
   runContactPay,
   type ContactSession,
@@ -231,7 +230,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       if (s().failedOnce) telemetry.event("retry_clicked", { flow: isSend ? "send" : "request" })
       if (isSend) outcome.start("resolving")
       dispatch({ type: "working" })
-      const cancellation = new Error("Cancelled")
+      const cancellation = new WalletError("aborted", "Cancelled")
       cancelled = false
       const elapsed = lapTimer(deps.clock.now)
       // Range only — never the exact amount or tag.
@@ -315,7 +314,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         }
         outcome.finish()
         // Nothing was sent and nothing failed: the sheet shows the hint.
-        if (e instanceof RecipientNotUpgradedError) {
+        if (e instanceof WalletError && e.code === "contact.notUpgraded") {
           dispatch({ type: "refused" })
           return
         }

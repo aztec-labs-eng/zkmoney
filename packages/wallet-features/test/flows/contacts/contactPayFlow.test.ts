@@ -6,7 +6,7 @@ import {
   WalletError,
   type Contact,
 } from "@obsidion/front-core/headless"
-import { RecipientNotUpgradedError, type PayStage } from "../../../src/flows/contacts/contactPay"
+import type { PayStage } from "../../../src/flows/contacts/contactPay"
 import {
   openContactPayFlow,
   type ContactPayArgs,
@@ -273,7 +273,7 @@ describe("a submit", () => {
   it("shows the send-time refusal without reporting it", async () => {
     const w = await opened(world())
     const { done, paying } = await submitted(w)
-    paying.reject(new RecipientNotUpgradedError("alice"))
+    paying.reject(new WalletError("contact.notUpgraded", undefined, { data: { tag: "alice" } }))
     await done
     expect(w.flow.state.get()).toMatchObject({ phase: "confirm", refused: true, failedOnce: false })
     expect(w.reported).toEqual([])

@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest"
 import type { ClaimsState } from "@obsidion/front-core/headless"
 import { selectClaimOffer, type ClaimOffer } from "../../src/paylink/claimOffer"
+import { errorCatalog } from "../../src/errorCatalog"
+import errorWords from "../../src/errorCatalog.copy"
 import { PAYLINK_CLAIM_MARGIN_SECONDS } from "../../src/paylink/claimWindow"
 import type { PaymentLink } from "../../src/paylink/types"
 
@@ -128,9 +130,14 @@ describe("selectClaimOffer", () => {
     ],
     ["counts a claim refused for good as tried", { refused: true }, { tried: true }],
     [
-      "keeps why the link's claim failed",
-      { claims: claims({ reasons: new Map([[FRAGMENT, "refused"]]) }) },
-      { failure: "refused", tried: false },
+      "says why the link's claim failed in its code's words",
+      { claims: claims({ reasons: new Map([[FRAGMENT, "paylink.voucherUnread"]]) }) },
+      { failure: errorWords["paylink.voucherUnread"], tried: false },
+    ],
+    [
+      "says the unknown failure's words for a code a person never reads",
+      { claims: claims({ reasons: new Map([[FRAGMENT, "invariant"]]) }) },
+      { failure: errorCatalog.unknown.words, tried: false },
     ],
     [
       "leaves the link untried by another link's claims",
@@ -138,7 +145,7 @@ describe("selectClaimOffer", () => {
         claims: claims({
           running: new Set(["other"]),
           declined: new Set(["other"]),
-          reasons: new Map([["other", "refused"]]),
+          reasons: new Map([["other", "paylink.voucherUnread"]]),
         }),
       },
       { running: false, failure: undefined, tried: false },

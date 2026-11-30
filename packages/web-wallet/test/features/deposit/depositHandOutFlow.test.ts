@@ -72,7 +72,7 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
 function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
   const records = memoryStore({ records: held })
   const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
-  const flow = openDepositHandOutFlow(live, records.readonly, String, testPlatform())
+  const flow = openDepositHandOutFlow(live, records.readonly, testPlatform())
   const screen = new AbortController()
   flow.start(screen.signal)
   return { flow, screen, records }

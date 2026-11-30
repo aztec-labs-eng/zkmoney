@@ -301,9 +301,7 @@ describe("claimLinkToL1", () => {
     escrowAmount = parseUnits(String(LIMIT), 18) + 1n
     const screen = vi.fn(async () => ({ compliant: true }))
     const run = claimLinkToL1(deps(), "frag-over-limit", RECIPIENT, { screen } as never, vi.fn())
-    await expect(run).rejects.toThrow(
-      `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
-    )
+    await expect(run).rejects.toMatchObject({ code: "paylink.overPublicLimit" })
     expect(screen).not.toHaveBeenCalled()
     expect(claimToL1).toHaveBeenCalledTimes(1)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(

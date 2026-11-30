@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
@@ -22,10 +23,7 @@ import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import {
-  RecipientNotUpgradedError,
-  requestFromContact,
-} from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
@@ -175,7 +173,7 @@ export function ReceiveScreen() {
       await bestEffort("unknown", flow.clearAmount())
       navigate(REQUESTS_PATH)
     } catch (e) {
-      if (e instanceof RecipientNotUpgradedError) {
+      if (e instanceof WalletError && e.code === "contact.notUpgraded") {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
         setSendError(errorCopy(e) ?? copy.sendFailed)

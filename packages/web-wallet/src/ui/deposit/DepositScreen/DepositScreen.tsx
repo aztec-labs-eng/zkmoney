@@ -31,9 +31,7 @@ import {
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
-import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -174,15 +172,6 @@ const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
 const defaultCoin = (tokens: DepositTokens) =>
   tokens.offered.find((t) => t.address === tokens.settlement.address) ?? tokens.offered[0]!
 
-/** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
-function friendlyError(e: unknown): string {
-  const msg = errorMessage(e)
-  if (/UserNotFound|User not found/i.test(msg)) {
-    return depositCopy.userNotFound
-  }
-  return errorCopy(e) ?? msg
-}
-
 /**
  * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
  * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
@@ -281,7 +270,6 @@ function DepositScreenBody({
         owed: registrationOwed(session),
         quotes: session.page.depositQuote,
         target: registrationDepositTarget(session),
-        friendlyError,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the
         // privacy step. The default pick, when Main offers it: a pinned product row is never offered.
         initial: depositScreenStart(start, {

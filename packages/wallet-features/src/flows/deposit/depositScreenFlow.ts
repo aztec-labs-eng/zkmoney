@@ -70,7 +70,6 @@ export interface DepositScreenDeps {
   quotes: (token: Address, intent: SipaIntentName) => QueryEntry<DepositDisplayFacts>
   /** The registration's address, shown in place of a handed-out one. */
   target: ReadonlyStore<DepositTarget | undefined>
-  friendlyError: (e: unknown) => string
 }
 
 export interface DepositScreenFlow {
@@ -130,7 +129,6 @@ export function openDepositScreenFlow(
     owed,
     quotes,
     target,
-    friendlyError,
   }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
@@ -138,7 +136,6 @@ export function openDepositScreenFlow(
   const handOut = openDepositHandOutFlow(
     () => ({ ...latest(), sheetOpen: state.get().sheet?.kind === "address" }),
     records,
-    friendlyError,
     platform,
   )
   const dispatch = (event: DepositScreenEvent) =>

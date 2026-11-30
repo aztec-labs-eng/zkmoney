@@ -3,6 +3,7 @@
  * portal: the refund proof for that address's deposits alone, paid to an Ethereum address the user
  * picks. The user's L1 wallet submits it and pays the gas.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
@@ -33,7 +34,6 @@ import {
   type FrozenExitProgress,
   type FrozenExitRuntime,
 } from "../withdraw/frozenExitRun"
-import copy from "../../deposit/recovery/sipaRecovery.copy"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */
 export interface FrozenDeposit {
@@ -62,8 +62,7 @@ export async function findFrozenDeposit(
   sourceChain: OpenSourceChain,
 ): Promise<FrozenDeposit | null> {
   const { sipaDeposits, wallet, account, token, contractService, auth, page } = session
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!account || !token) throw new Error(copy.signInToRefund)
+  if (!account || !token) throw new WalletError("refund.signedOut")
   const publicClient = page.chain.l1Client()
   const [current, sources, head] = await Promise.all([
     session.page.chain.oxideTuple.read(),
@@ -160,8 +159,7 @@ export async function refundFrozenDeposit(
         recipient,
       ),
     )
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!result.hashes.length) throw new Error(copy.nothingToRefund)
+    if (!result.hashes.length) throw new WalletError("refund.nothingLeft")
     return result
   } finally {
     // The old version holds less now: Home and Withdraw read it again.
