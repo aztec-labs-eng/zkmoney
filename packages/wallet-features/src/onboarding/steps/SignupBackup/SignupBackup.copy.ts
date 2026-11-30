@@ -1,6 +1,8 @@
 export default {
   /** The protection card's title in the ready steps' list. */
   protection: "Account protection",
+  // Proposed copy, pending review: the passkey-ready card was redrawn, and every string under
+  // `ready` is new or reworded.
   ready: {
     title: "Your passkey is ready",
     signup: "Sign-up passkey",
@@ -40,7 +42,7 @@ export default {
     createTitle: "Create your backup passkey",
     add: "Add backup passkey",
     // Proposed copy, pending review: the refusal card's way back to the picker.
-    chooseAnother: "Choose another place",
+    chooseAnother: "Choose another",
   },
   accountReady: {
     title: "Your account is ready",

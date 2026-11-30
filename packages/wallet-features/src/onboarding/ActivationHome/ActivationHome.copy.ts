@@ -1,8 +1,10 @@
 export default {
   titles: {
+    // Proposed copy, pending review: reworded from "Save your account".
     passkey: "Set up your account",
     deposit: "Deposit funds",
   },
+  // Proposed copy, pending review: reworded from "Save your account, then deposit, …".
   tagPitch: "Set up your account, then deposit, to use private payments.",
   tagPitchOne: "Complete this step to use private payments.",
   passkeyPitch: "No password, syncs across your devices.",
@@ -15,7 +17,6 @@ export default {
   reroll: "Shuffle tag",
   chooseOwnFree: "Choose your own for free",
   chooseOwnPaid: "Choose your own · {price}",
-  // Proposed copy, pending review: a past user's free tag is picked, so another costs the price.
   addPasskey: "Add passkey",
   // Proposed copy, pending review: the backup row before a backup exists, and its button.
   backupMissing: "Not added",
@@ -28,13 +29,15 @@ export default {
   pastUser: {
     verifiedTitle: "Verified as past zk.money user",
     title: "Used zk.money before?",
-    verifiedBody: "Welcome back old friend, activate your account to use private payments.",
+    // Proposed copy, pending review: reworded per the Content System's past-user line.
+    verifiedBody: "Welcome back. Activate your account to use private payments.",
     body: "Verify your old wallet and choose your own tag for free.",
     checking: "Checking…",
     verify: "Verify",
   },
   depositProgress:
     "{seen} of {total} received. Deposit at least {remaining} more to activate your account.",
+  // Proposed copy, pending review: the deposit step's button before a claim holds the tag.
   activate: "Activate account",
   deposit: "Deposit {amount}",
   claimFree: "Claim for free",

@@ -65,7 +65,7 @@ export default {
     "The previous attempt did not finish saving this signup. No ticket was redeemed. Creating another passkey starts a new account; the previous passkey may remain in your password manager.",
   startOver: "Start over",
   // Proposed copy, pending review: a refused passkey's way back to the picker.
-  chooseAnother: "Choose another place",
+  chooseAnother: "Choose another",
   ticket: {
     amountUnread: "Couldn't check this payment's amount. Go back to the payment and try again.",
     uncovered: "This payment cannot cover the account deposit.",
