@@ -16,6 +16,7 @@ import {
 } from "@obsidion/mobile-ds"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
+import { unfunded } from "../../logic/receive/receive"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
@@ -30,6 +31,8 @@ interface Props {
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
+  /** No account yet, by the person's choice: the figure is $0, with a line on how to start. */
+  guest?: boolean
   /** Send waits for the balance. */
   send: boolean
   /** The row of a payment Wallet carries, until the page lists its transfer. */
@@ -42,7 +45,8 @@ interface Props {
 
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
- * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ * until the account opens and reads them, and each skeleton cross-fades into what it stood for. A
+ * guest's $0, and an account's until its first money, carry a line on how to start.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
  * wallet's does, hidden or not.
  */
@@ -52,6 +56,7 @@ export function HomeScreen({
   onHide,
   notice,
   receive,
+  guest,
   send,
   payment,
   onReceive,
@@ -61,7 +66,7 @@ export function HomeScreen({
 }: Props) {
   const { color } = usePalette()
   const balance = account?.balance
-  const figure = balance && dollars(balance.atomic, balance.decimals)
+  const figure = balance ? dollars(balance.atomic, balance.decimals) : guest ? dollars("0", 0) : undefined
   const parts = figure && splitCents(figure)
   const incomplete = !!balance && !balance.complete
   return (
@@ -116,6 +121,11 @@ export function HomeScreen({
             </CrossFade>
           )}
         </View>
+        {(guest || unfunded(account)) && (
+          <Text variant="caption" tone="secondary" align="center">
+            {copy.start}
+          </Text>
+        )}
       </View>
       <View style={styles.actions}>
         <View style={styles.action}>

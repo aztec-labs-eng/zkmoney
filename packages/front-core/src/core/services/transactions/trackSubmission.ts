@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
@@ -74,13 +75,9 @@ export function trackSubmission(
     },
     async survived(node) {
       if (!txHash) return null
-      try {
-        if (isFailedSubmission(await node.getTxReceipt(TxHash.fromString(txHash)))) return null
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        // No receipt is not evidence of failure.
-      }
-      return txHash
+      // No receipt is not evidence of failure.
+      const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(txHash)))
+      return receipt && isFailedSubmission(receipt) ? null : txHash
     },
     stop: off,
   }
