@@ -14,6 +14,11 @@ export interface EngineConfig {
   linkOrigin?: string
   /** Screens a withdrawal's recipient, under the web wallet's `VITE_PREDICATE_*` names. */
   predicate?: PredicateScreeningConfig
+  /**
+   * The wallet proxy the page posts its usage data and error reports to, of the tier the build
+   * reports to (`vite.config.ts`). Without it the page sends none.
+   */
+  usageUrl?: string
 }
 
 type Env = Partial<
@@ -27,7 +32,8 @@ type Env = Partial<
     | "VITE_PREDICATE_VERIFICATION_HASH"
     | "VITE_PREDICATE_CHAIN"
     | "VITE_PREDICATE_API_KEY"
-    | "VITE_PREDICATE_BASE_URL",
+    | "VITE_PREDICATE_BASE_URL"
+    | "VITE_ZKMONEY_API_URL",
     string
   >
 >
@@ -49,5 +55,6 @@ export function readEngineConfig(env: Env): EngineConfig {
         baseUrl: env.VITE_PREDICATE_BASE_URL || undefined,
       },
     }),
+    usageUrl: env.VITE_ZKMONEY_API_URL?.replace(/\/$/, "") || undefined,
   }
 }

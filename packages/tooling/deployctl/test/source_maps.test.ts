@@ -100,7 +100,6 @@ test("the build wrapper moves the build's source maps out of dist, with their re
     )
     const built = run(root, join(REPOSITORY, WEB, "build_wallet_bundle.sh"), ["staging"], {
       DEPLOY_TARGETS_DIR: join(root, "targets"),
-      VITE_ADMISSION_GATE: "true",
       VITE_PASSKEY_ENVIRONMENT: "staging",
       VITE_APP_VERSION: COMMIT,
     })

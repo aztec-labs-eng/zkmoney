@@ -142,7 +142,7 @@ variable "ecs_enable_container_insights" {
 }
 
 variable "ecs_enable_fargate_spot" {
-  description = "Add FARGATE_SPOT as a capacity provider. OK for staging HTTP services; the bridge-relayer service should still pin to FARGATE in its own service config."
+  description = "Add FARGATE_SPOT as a capacity provider. OK for staging HTTP services; a service that must not run on Spot sets is_critical in its own service config."
   type        = bool
   default     = true
   # nullable=false: callers pass null to mean "use this default".

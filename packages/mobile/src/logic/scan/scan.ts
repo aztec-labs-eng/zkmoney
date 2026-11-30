@@ -1,7 +1,12 @@
-import type { EngineContact, EngineReply, ScanProblem } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineContact,
+  EngineFailure,
+  EngineReply,
+  ScanProblem,
+} from "@obsidion/mobile-engine/protocol"
 
 /** What a code asks for that the app can't do yet. `untagged`: a saved contact with no @tag. */
-export type Missing = "paylink" | "request" | "connect" | "untagged"
+export type Missing = "request" | "connect" | "untagged"
 
 /** Where a read code takes the scanner. */
 export type ScanNext =
@@ -9,16 +14,18 @@ export type ScanNext =
   | { kind: "send"; tag: string }
   /** A saved contact's page. */
   | { kind: "contact"; contact: EngineContact }
+  /** The claim sheet, on the paylink the page holds as `id`. */
+  | { kind: "paylink"; id: string }
   | { kind: "missing"; feature: Missing }
-  /** `failed`: the page gave no reading at all. */
-  | { kind: "problem"; problem: ScanProblem | "failed" }
+  /** `failed`: the page gave no reading at all, for `failure`. */
+  | { kind: "problem"; problem: ScanProblem | "failed"; failure?: EngineFailure }
 
 /** Where the page's reading of a scanned or pasted text takes the scanner. */
 export function afterScan(
   reply: EngineReply<"readScan">,
   contacts: readonly EngineContact[],
 ): ScanNext {
-  if (!reply.ok) return { kind: "problem", problem: "failed" }
+  if (!reply.ok) return { kind: "problem", problem: "failed", failure: reply.failure }
   const reading = reply.value
   switch (reading.kind) {
     case "searchTag":
@@ -32,7 +39,7 @@ export function afterScan(
       return contact ? { kind: "contact", contact } : { kind: "missing", feature: "untagged" }
     }
     case "paylink":
-      return { kind: "missing", feature: "paylink" }
+      return { kind: "paylink", id: reading.id }
     case "request":
       return { kind: "missing", feature: "request" }
     case "connect":

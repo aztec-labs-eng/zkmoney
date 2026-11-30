@@ -3,7 +3,7 @@ import {
   type Appearance,
   type AppearanceChoice,
 } from "../appearance/appearance.ts"
-import type { EngineClient, WalletState } from "../engineClient/engineClient.ts"
+import type { EngineClient, UnlockMethod, WalletState } from "../engineClient/engineClient.ts"
 import type { WalletSheet } from "../walletFirst/walletFirst.ts"
 import { createDemoEngineClient, type DemoClock } from "./demoEngine.ts"
 
@@ -37,14 +37,18 @@ export interface DemoSession {
   appearance: Appearance
 }
 
-/** The demo, starting from the phone's look, which `show` draws as the app does. */
+/**
+ * The demo, starting from the phone's look, which `show` draws as the app does. `unlockMethod` is
+ * how the phone checks its owner, which the demo's Settings names as the app's does.
+ */
 export function startDemo(
   look: AppearanceChoice,
   show: (choice: AppearanceChoice) => void,
   clock?: DemoClock,
+  unlockMethod?: () => UnlockMethod | undefined,
 ): DemoSession {
   return {
-    engine: createDemoEngineClient(clock),
+    engine: createDemoEngineClient(clock, unlockMethod),
     appearance: createAppearance(
       { appearance: () => JSON.stringify(look), setAppearance: () => undefined },
       show,

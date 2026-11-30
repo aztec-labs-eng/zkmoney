@@ -117,7 +117,8 @@ test("a pay sheet spends the balance less the payment the page still holds", () 
   const balance = { atomic: "100000000", decimals: 6 }
   for (const last of [at("proving"), SENT])
     assert.equal(spendable(balance, last)?.atomic, "75000000")
-  for (const last of [MINED, failed("sent"), undefined])
+  const claim = at("proving", {}, { kind: "claimPaylink", amount: "25", since: NOW })
+  for (const last of [MINED, failed("sent"), claim, undefined])
     assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
   assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
   assert.equal(spendable(undefined, SENT), undefined)
@@ -336,6 +337,12 @@ test("Wallet's notice goes once the payment is in a block, and stays when the pa
   assert.equal(paymentNotice(GAVE_UP, NOTHING, false, NOW)?.kind, "unconfirmed")
   // Until the page lists the transfer, which settles what the page could not.
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
+})
+
+test("Wallet's notice leaves a paylink's claim to the claim sheet", () => {
+  const CLAIM = { kind: "claimPaylink", amount: "25", tag: "leo", since: NOW - 1_000 }
+  assert.equal(paymentNotice(at("proving", {}, CLAIM), NOTHING, false, NOW), undefined)
+  assert.equal(paymentNotice(failed("proving", CLAIM), NOTHING, false, NOW), undefined)
 })
 
 test("Wallet's notice says a payment it carried failed", () => {

@@ -1,9 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createEngineClient, type EngineNative } from "./engineClient.ts"
+import {
+  createEngineClient,
+  type EngineNative,
+  type KeptMiss,
+  type UnlockMethod,
+} from "./engineClient.ts"
 
 const LOADING = {
-  protocol: 10,
+  protocol: 11,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -24,7 +29,13 @@ function fakeNative(
   let post: (event: { state: string | null }) => void = () => {}
   const calls: string[] = []
   const answer = () => (reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply))
-  const phone = { remembered }
+  const phone = {
+    remembered,
+    kept: false,
+    method: null as UnlockMethod | null,
+    /** How the person answered Face ID, when it didn't open the account. */
+    missed: undefined as KeptMiss | undefined,
+  }
   const native: EngineNative = {
     start: () => (calls.push("start"), Promise.resolve(last && JSON.stringify(last))),
     // Each echoes which native call ran, so a request sent the wrong way shows.
@@ -37,6 +48,15 @@ function fakeNative(
     rememberedAccount: () => phone.remembered,
     forgetRememberedAccount: () => void (phone.remembered = null),
     signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
+    keepsAccount: () => phone.kept,
+    unlockMethod: () => phone.method,
+    openKeptAccount() {
+      calls.push("open kept")
+      if (phone.missed) return Promise.resolve({ outcome: phone.missed })
+      return answer().then((text) =>
+        text === null ? { outcome: "none" as const } : { outcome: "opened" as const, reply: text },
+      )
+    },
     addListener(event: string, listener: (event: never) => void) {
       if (event === "onState") post = listener as typeof post
       return { remove() {} }
@@ -107,6 +127,26 @@ test("only a confirmed payment or sign-up goes the way that lets iOS sign or cre
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
 })
 
+test("Report asks the page's sendReport, and a page that cannot answer leaves it unsent", async () => {
+  const { native } = fakeNative(null, '{"ok":true,"value":true}')
+  const asked: [string, unknown][] = []
+  const client = createEngineClient({
+    ...native,
+    request: (method, params) => (
+      asked.push([method, JSON.parse(params)]), native.request(method, params)
+    ),
+  })
+  await client.reports.send({ code: "tx.failed", report: "r-1" }, "The payment didn't go through.")
+  assert.deepEqual(asked, [
+    ["sendReport", { failure: "r-1", title: "The payment didn't go through." }],
+  ])
+  assert.equal(client.reports.status("r-1"), "sent")
+
+  const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
+  await silent.reports.send({ code: "tx.failed", report: "r-1" }, "The payment didn't go through.")
+  assert.equal(silent.reports.status("r-1"), "unsent")
+})
+
 test("a passkey sign-in gives the page's reply, and nothing for a dismissed sheet", async () => {
   const signedIn = createEngineClient(
     fakeNative(null, '{"ok":true,"value":{"address":"0x1"}}').native,
@@ -135,6 +175,51 @@ test("a passkey sign-in starts the page first, and asks for the passkey it is gi
   await client.start()
   await client.signInWithPasskey()
   assert.deepEqual(calls, ["start", "ask bWF5YQ", "ask null"])
+})
+
+test("a kept account opens with Face ID, and nothing opens when the phone keeps none", async () => {
+  const { native, calls, phone } = fakeNative(
+    null,
+    '{"ok":true,"value":{"address":"0x1","tag":"ada"}}',
+  )
+  const client = createEngineClient(native)
+  assert.equal(client.keepsAccount(), false)
+  phone.kept = true
+  assert.equal(client.keepsAccount(), true)
+  assert.deepEqual(await client.openKeptAccount(), {
+    outcome: "opened",
+    reply: { ok: true, value: { address: "0x1", tag: "ada" } },
+  })
+  assert.deepEqual(calls, ["start", "open kept"])
+
+  const none = createEngineClient(fakeNative(null, null).native)
+  assert.deepEqual(await none.openKeptAccount(), { outcome: "none" })
+})
+
+test("a closed Face ID, a choice of the passkey and a key that no longer opens say so", async () => {
+  const { native, phone } = fakeNative(null, null)
+  const client = createEngineClient(native)
+  for (const missed of ["cancelled", "fallback", "invalidated"] as const) {
+    phone.missed = missed
+    assert.deepEqual(await client.openKeptAccount(), { outcome: missed })
+  }
+})
+
+test("a kept account the phone could not hand over is a reply, never a rejection", async () => {
+  const failure = async (reply: Error) => {
+    const opening = await createEngineClient(fakeNative(null, reply).native).openKeptAccount()
+    return opening.outcome === "opened" && !opening.reply.ok && opening.reply.failure.code
+  }
+  assert.equal(await failure(coded("WalletEnginePageNotLoaded")), "wallet.notReady")
+  assert.equal(await failure(new Error("the Keychain refused")), "wallet.notReady")
+})
+
+test("the phone's Face ID, Touch ID or fingerprint is read each time it is asked", () => {
+  const { native, phone } = fakeNative(null, null)
+  const client = createEngineClient(native)
+  assert.equal(client.unlockMethod(), undefined)
+  phone.method = { kind: "faceID", ready: false }
+  assert.deepEqual(client.unlockMethod(), { kind: "faceID", ready: false })
 })
 
 test("a sign-in names a phone with no passkey and a page that did not load in time", async () => {

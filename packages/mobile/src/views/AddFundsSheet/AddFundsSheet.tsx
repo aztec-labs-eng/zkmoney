@@ -107,6 +107,7 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
         {failure && (
           <FailureMessage
             failure={failure}
+            reports={engine.reports}
             onRetry={() => {
               setFailure(undefined)
               setAttempt((n) => n + 1)

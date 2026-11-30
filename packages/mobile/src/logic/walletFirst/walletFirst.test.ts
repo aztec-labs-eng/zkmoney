@@ -3,18 +3,18 @@ import { test } from "node:test"
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { afterSignIn, asking, IDLE, type SignIn } from "../signIn/signIn.ts"
 import { LONG_SYNC_MS, SLOW_FIND_MS, wayIn } from "../wayIn/wayIn.ts"
-import { walletFirst, type WalletFirst } from "./walletFirst.ts"
+import { walletFirst, type KeptMissed, type WalletFirst } from "./walletFirst.ts"
 import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 10,
+  protocol: 11,
   build: "b",
   network: "staging",
   threads: true,
   prover: "native",
-  prefs: { hideBalances: false },
+  prefs: { hideBalances: false, biometricUnlock: true },
 } as const
 const LOADING: WalletState = { ...page, wallet: "loading" }
 const READY: WalletState = { ...page, wallet: "ready" }
@@ -47,9 +47,13 @@ const opened = (ago: number, balance?: true): WalletState => ({
 function show(
   state: WalletState | undefined,
   signIn: SignIn,
-  { remembered = TAG as string | null, askingSoon = false } = {},
+  {
+    remembered = TAG as string | null,
+    askingSoon = false,
+    unlock = undefined as KeptMissed | undefined,
+  } = {},
 ): WalletFirst {
-  return walletFirst(wayIn(state, signIn, NOW), remembered ?? undefined, askingSoon)
+  return walletFirst(wayIn(state, signIn, NOW), remembered ?? undefined, askingSoon, unlock)
 }
 
 const AVATAR = { kind: "avatar", tag: TAG } as const
@@ -97,6 +101,30 @@ test("a closed passkey sheet brings up Welcome back, and keeps a boot's trouble 
   assert.equal(show(READY, CLOSED).notice, undefined)
   assert.equal(show(LOADING, CLOSED).notice, undefined)
   assert.deepEqual(show(OFFLINE, CLOSED).notice, { kind: "offline" })
+})
+
+test("a boot fault the person can report shows on the sheet over its notice, below a sign-in's own failure", () => {
+  const fault: EngineFailure = { code: "config.invalid", report: "r-1" }
+  const faulted: WalletState = { ...page, wallet: "failed", failure: fault }
+  assert.deepEqual(show(faulted, IDLE, { remembered: null }), {
+    mark: { kind: "tile" },
+    notice: { kind: "retrying", failure: fault },
+    sheet: { kind: "firstRun", closed: false, failure: fault },
+    ...SHUT,
+  })
+  assert.deepEqual(show(faulted, CLOSED).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: true,
+    failure: fault,
+  })
+  assert.deepEqual(show(faulted, failed(UNREACHABLE)).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: false,
+    failure: UNREACHABLE,
+  })
+  assert.deepEqual(show(BROKEN, IDLE).sheet, { kind: "welcomeBack", tag: TAG, closed: false })
 })
 
 test("a passkey that opens no wallet offers to try again, and the remembered account when there is one", () => {
@@ -173,6 +201,51 @@ test("a passkey that answered before the boot ended says so while the wallet sta
     confirmed: true,
   })
   assert.deepEqual(show(step(OFFLINE, "waiting", 2_000), ASKED).notice, { kind: "offline" })
+})
+
+test("an account the phone kept opens with no word of a passkey, and no sheet offers one", () => {
+  const kept = (state: WalletState, at: "waiting" | "clearing" | "opening") => {
+    const stepped = step(state, at, 1_000)
+    return { ...stepped, signIn: { ...stepped.signIn, kept: true as const } }
+  }
+  assert.deepEqual(show(kept(LOADING, "waiting"), IDLE).notice, {
+    kind: "starting",
+    confirmed: false,
+  })
+  assert.deepEqual(show(kept(READY, "clearing"), IDLE).notice, { kind: "clearing", kept: true })
+  assert.deepEqual(show(kept(READY, "opening"), IDLE), {
+    mark: AVATAR,
+    ...SHUT,
+    notice: { kind: "opening", kept: true },
+  })
+  // Before the phone hands the key over, the app holds the sheet back as for an early ask.
+  assert.deepEqual(show(READY, IDLE, { askingSoon: true }).notice, {
+    kind: "starting",
+    confirmed: false,
+  })
+})
+
+test("Welcome back tells why Face ID didn't open the account the phone kept, and a first run never does", () => {
+  const closed = { kind: "cancelled", method: "faceID" } as const
+  assert.deepEqual(show(READY, IDLE, { unlock: closed }).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: false,
+    unlock: closed,
+  })
+  const changed = { kind: "invalidated", method: "biometrics" } as const
+  assert.deepEqual(show(READY, CLOSED, { unlock: changed }).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: true,
+    unlock: changed,
+  })
+  assert.deepEqual(show(READY, IDLE, { remembered: null, unlock: closed }).sheet, {
+    kind: "firstRun",
+    closed: false,
+  })
+  // While Face ID is up, as while a passkey is about to be asked, no sheet shows.
+  assert.equal(show(READY, IDLE, { askingSoon: true, unlock: closed }).sheet, undefined)
 })
 
 test("Receive opens with the account while the sync runs, Send waits, and a long first sync shows its time", () => {

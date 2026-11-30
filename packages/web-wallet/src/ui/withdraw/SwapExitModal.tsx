@@ -23,7 +23,9 @@ import {
   withdrawalOutput,
   type L1ExitStage,
   withdrawKind,
+  lapTimer,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -38,7 +40,7 @@ import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { Modal } from "../parts/Modal"
-import { failureCode, lapTimer, useAnalytics } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
@@ -192,7 +194,7 @@ export function SwapExitModal({
     setPhase("working")
     setStage(undefined)
     setSubmitUrl(undefined)
-    const elapsed = lapTimer()
+    const elapsed = lapTimer(session.page.now)
     let request: WalletPromptToken | undefined
     const opts = {
       destination: target ?? undefined,

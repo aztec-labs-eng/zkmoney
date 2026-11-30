@@ -198,6 +198,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
       {failure && (
         <FailureMessage
           failure={failure}
+          reports={engine.reports}
           onRetry={() => {
             setFailure(undefined)
             setAttempt((n) => n + 1)

@@ -407,9 +407,6 @@ export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
   }
 }
 
-/** @deprecated Use `encodeRecoverCall`, which also encodes `recoverETH`. */
-export const encodeRecoverErc20Call = encodeRecoverCall
-
 type RecoveryDeployment =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
   | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }

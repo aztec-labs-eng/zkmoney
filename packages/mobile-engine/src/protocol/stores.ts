@@ -2,6 +2,7 @@
 import type { EngineActivity } from "./activity"
 import type { EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
+import type { LinkClaim } from "./links"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 import type { WithdrawTo } from "./withdraw"
 
@@ -36,7 +37,15 @@ export interface BridgedStores {
   contacts: EngineContacts
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>
+  /**
+   * The paylink the app opened last, until it closes. The page's own Store, which needs no account
+   * and outlives a sign-in. Undefined while no paylink is open.
+   */
+  linkClaim: LinkClaim | undefined
 }
+
+/** The Stores the page holds for itself, which the app reads before any account signs in. */
+export type PageStoreName = "linkClaim"
 
 export type StoreName = keyof BridgedStores
 
@@ -64,6 +73,11 @@ export interface BridgedActions {
    * claim. It asks for one signature.
    */
   createPaylink: { params: Payment; result: Sent & { url: string } }
+  /**
+   * wallet-features' `openClaimFlow` claim: moves the paylink the page holds as `id` to the account,
+   * paid by the link's voucher or the account's ClaimFPC rail. It asks for one signature.
+   */
+  claimPaylink: { params: { id: string }; result: Sent }
   /**
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
    * oxide's relayer pays on L1, less its fee, and saves the address as the account's wallet unless
