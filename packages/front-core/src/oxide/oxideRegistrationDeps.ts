@@ -229,22 +229,31 @@ export async function registrationCommitments(
 }
 
 /**
+ * Whether the registry's live controller sweeps registration SIPAs from `factory`. The registry
+ * names the live controller; the manifest's own pin is stale while a redeploy moves it.
+ */
+export async function readRegistrationFactoryAccepted(
+  publicClient: PublicClient,
+  registry: Address,
+  factory: Address,
+): Promise<boolean> {
+  const controller = await readRegistrationController(publicClient, registry)
+  return readIsRegistrationFactory(publicClient, controller, factory)
+}
+
+/**
  * Refuses a manifest whose SIPA factory the live controller does not sweep from. While a redeploy
  * moves the controller before the manifest, every address derived here would revert its sweep with
- * `CallerNotSIPA` and hold its deposit until recovered. The registry names the live controller; the
- * manifest's own pin is stale in exactly that window.
+ * `CallerNotSIPA` and hold its deposit until recovered.
  */
 async function acceptedFactory(
-  publicClient: PublicClient,
-  tuple: OxideEnvTuple,
+  accepts: (factory: Address) => Promise<boolean>,
   sipaFactory: Address,
 ): Promise<void> {
-  const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
-  const controller = await readRegistrationController(publicClient, registry)
-  if (!(await readIsRegistrationFactory(publicClient, controller, sipaFactory)))
+  if (!(await accepts(sipaFactory)))
     throw new WalletError(
       "registration.deploymentMoving",
-      `controller ${controller} does not sweep from ${sipaFactory}, the manifest's factory`,
+      `the live controller does not sweep from ${sipaFactory}, the manifest's factory`,
     )
 }
 
@@ -259,9 +268,10 @@ export function createRegistrationSipaDeriver(deps: {
   tuple: OxideEnvTuple
   /** The SIPA factory's address prediction; a test passes a fake. */
   predict?: typeof predictSIPA
-  /** It derives addresses a deposit will be asked for, so it first checks that the live controller
-   *  sweeps from the manifest's factory. Re-deriving or recovering a committed address never asks. */
-  mints?: true
+  /** Given when it derives addresses a deposit will be asked for: whether the live controller sweeps
+   *  from a factory, checked against the manifest's first. Re-deriving or recovering a committed
+   *  address never asks. */
+  accepts?: (factory: Address) => Promise<boolean>
 }): RegistrationSipaDeriver {
   const predict = deps.predict ?? predictSIPA
   // The NameRegistry's controller takes only the per-type factory's registration SIPAs.
@@ -280,7 +290,7 @@ export function createRegistrationSipaDeriver(deps: {
   let implementationRead: Promise<Address> | undefined
   const registrationImplementation = () => {
     const read = (implementationRead ??= (
-      deps.mints ? acceptedFactory(deps.publicClient, deps.tuple, sipaFactory) : Promise.resolve()
+      deps.accepts ? acceptedFactory(deps.accepts, sipaFactory) : Promise.resolve()
     ).then(() => readRegistrationSIPAImplementation(deps.publicClient, deps.tuple)))
     void bestEffort("unknown", read).then((implementation) => {
       if (implementation === undefined && implementationRead === read)
@@ -390,6 +400,8 @@ export function createRegistrationDepositReader(deps: {
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
   /** The rail's records, one per SIPA, the registration address's among them. */
   store: Pick<SipaDeposits, "get">
+  /** Whether the live controller sweeps from a factory: the page's one read of it. */
+  accepts: (factory: Address) => Promise<boolean>
 }): RegistrationDepositReader {
   const recordOf = (sipa: Address) => deps.store.get(sipa)
   const scheduleHolder = deps.registrationController ?? deps.registry
@@ -462,20 +474,11 @@ export function createRegistrationDepositReader(deps: {
           throw new WalletError("unknown", "registration schedule unreadable")
         return schedule.fee
       }),
-    // Asked of the registry's live controller, as minting asks: the manifest's pin moves with the
-    // redeploy that strands the address.
+    // Asked of the live controller, as minting asks: the manifest's pin moves with the redeploy that
+    // strands the address.
     sweepable: async (sipa) => {
       const factory = (await recordOf(sipa))?.origin?.sipaFactory
-      if (!factory) return undefined
-      try {
-        const controller = await readRegistrationController(deps.publicClient, deps.registry)
-        return await readIsRegistrationFactory(deps.publicClient, controller, factory)
-      } catch (err) {
-        logger.warn("registration factory check failed; the address stays sweepable", {
-          error: String(err),
-        })
-        return undefined
-      }
+      return factory ? deps.accepts(factory as Address) : undefined
     },
   }
 }

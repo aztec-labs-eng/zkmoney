@@ -26,10 +26,11 @@ export default {
       open: "@{tag} is reserved{heldFor}. Open the payment link you were sent again to claim it and fund the tag.",
     },
   },
+  // Proposed copy, pending review: Home's notice for a registration address a redeploy retired.
   retired: {
-    label: "Get a new address for @{tag}",
+    label: "New address needed for @{tag}. Recover any deposit and get a new address.",
     title: "New address needed for @{tag}",
-    body: "This address can no longer register your name. Open it to recover any deposit and get a new address.",
+    body: "Your deposit address can no longer register @{tag}. Recover any deposit and get a new one.",
   },
   recovery: {
     label: "Check registration for @{tag}",

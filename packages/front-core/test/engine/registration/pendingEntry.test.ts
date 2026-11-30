@@ -40,6 +40,7 @@ function facts(over: Partial<PendingEntryFacts> = {}): PendingEntryFacts {
     depositAdmitted: false,
     refunded: false,
     depositSeen: 0n,
+    depositRead: true,
     shown: 0n,
     sweepFee: 0n,
     expectedEarned: false,
@@ -193,6 +194,46 @@ describe("a retired address", () => {
   it("is replaced whatever the earned quote says", () => {
     const earned = facts({ record: retired, expectedEarned: true, refunded: true, sweepFee: 99n })
     expect(selectPendingEntry(earned)).toMatchObject({ needsRefund: false, replaceUnfunded: true })
+  })
+
+  it.each<[string, Partial<PendingEntryFacts>, string]>([
+    ["a deposit held", { depositSeen: 1n }, "deposit"],
+    ["an unread balance", { depositRead: false }, "unread"],
+    ["a link's burn on its way", { terms: ticketBoundTerms(), stage: "funding" }, "incoming"],
+    ["a deposit this wallet recovered", { refunded: true }, "recovered"],
+    ["a deposit gone some other way", { record: { ...retired, fundedAt: 1 } }, "nothing now"],
+    ["nothing ever sent", {}, "nothing sent"],
+  ])("says what the address holds after %s", (_, over, holds) => {
+    expect(selectPendingEntry(facts({ record: retired, ...over })).retiredHolds).toBe(holds)
+  })
+
+  it("offers neither recovery nor a new address until its balance is read", () => {
+    expect(selectPendingEntry(facts({ record: retired, depositRead: false }))).toMatchObject({
+      retired: true,
+      needsRefund: false,
+      replaceUnfunded: false,
+    })
+  })
+
+  it("is not replaced while a link's burn is on its way to it", () => {
+    const burning = facts({ record: retired, terms: ticketBoundTerms(), stage: "funding" })
+    expect(selectPendingEntry(burning).replaceUnfunded).toBe(false)
+  })
+
+  it("lets a confirmed record leave the pending step", () => {
+    expect(
+      selectPendingExit({
+        record: { ...retired, phase: "confirmed" },
+        identityTag: record.tag,
+        entered: true,
+        admitted: false,
+        refunded: false,
+        keysHeld: true,
+        signedIn: true,
+        recoveryVisit: false,
+        entryFailed: false,
+      }),
+    ).not.toBe("stay")
   })
 
   it("keeps the pending step, the only place it is recovered and replaced", () => {

@@ -7,6 +7,7 @@ import {
   createRegistrationSipaDeriver,
   NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
+  readRegistrationFactoryAccepted,
 } from "../../src/oxide/oxideRegistrationDeps"
 
 const FACTORY = "0x0000000000000000000000000000000000000013"
@@ -34,9 +35,10 @@ const chain = (accepted: Address) => ({
   },
 })
 
-const deriveOn = (accepted: Address, mints?: true) =>
-  createRegistrationSipaDeriver({
-    publicClient: chain(accepted) as never,
+const deriveOn = (accepted: Address, mints?: true) => {
+  const publicClient = chain(accepted) as never
+  return createRegistrationSipaDeriver({
+    publicClient,
     env: oxideEnvFromTuple(TUPLE, {
       resolverOperator: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
       l1ChainId: 1,
@@ -46,7 +48,10 @@ const deriveOn = (accepted: Address, mints?: true) =>
     tuple: TUPLE,
     predict: (async (_client: unknown, _factory: unknown, args: { intentHash: Hex }) =>
       `0x${args.intentHash.slice(-40)}` as Address) as never,
-    ...(mints ? { mints } : {}),
+    ...(mints && {
+      accepts: (factory: Address) =>
+        readRegistrationFactoryAccepted(publicClient, TUPLE.registry as Address, factory),
+    }),
   })({
     owner: "0x00000000000000000000000000000000000000c3",
     nameHash: `0x${"0d".repeat(32)}`,
@@ -54,6 +59,7 @@ const deriveOn = (accepted: Address, mints?: true) =>
     fee: 5n * 10n ** 17n,
     masterSecret: new Fr(7n),
   })
+}
 
 describe("createRegistrationSipaDeriver against the live controller", () => {
   it("mints no address while the controller sweeps from another factory than the manifest's", async () => {

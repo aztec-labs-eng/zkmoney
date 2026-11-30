@@ -110,6 +110,7 @@ export async function buildDetectionDeps(
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(session.page, publicClient as never),
       store: sipaDeposits,
+      accepts: (factory) => session.page.chain.registrationFactoryAccepted(factory).read(),
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {

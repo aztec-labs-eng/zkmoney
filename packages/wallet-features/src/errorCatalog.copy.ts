@@ -108,8 +108,9 @@ export default {
     "Sweep transaction {hash} failed, and the wallet could not determine why. A relayer may have swept this deposit first, in which case it is already on its way into your balance.",
   "sweep.revertedCapacity":
     "Sweep transaction {hash} failed, and the wallet could not determine why. A relayer may have swept this deposit first, in which case it is already on its way into your balance. Network capacity is currently insufficient for this deposit.",
+  // Proposed copy, pending review.
   "sweep.refusedBeforeSend":
-    "The network refused this sweep before it was sent, so no money moved. Try again later, or recover the deposit.",
+    "Your deposit couldn't be completed, so no money moved. Try again later.",
   "sweep.tipDestinationMissing": "Enter the Ethereum address that should receive the network tip.",
   "sweep.capacity":
     "Network capacity is currently insufficient for this deposit, so the sweep was stopped before signing. Check again later, or recover the deposit.",
@@ -130,7 +131,7 @@ export default {
   "sweep.addressBlocked": "This address can't be used here. Use a different one.",
   "sweep.addressRefused": "{reason}",
   "registration.addressRetired":
-    "This address belongs to contracts zk.money has since replaced, so it can't register your name. Recover the deposit, then register again.",
+    "This address belongs to contracts zk.money has since replaced, so it can't register your name. Recover the deposit, then get a new address.",
   "registration.deploymentMoving":
     "zk.money is moving to new contracts. Try again in a few minutes.",
   "registration.priceCommitted":

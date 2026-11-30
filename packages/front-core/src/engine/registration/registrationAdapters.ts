@@ -158,7 +158,7 @@ export async function registrationSessionDeps(
       publicClient,
       env,
       tuple,
-      mints: true,
+      accepts: (factory) => page.chain.registrationFactoryAccepted(factory).read(),
     }),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),

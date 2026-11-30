@@ -40,6 +40,11 @@ describe("showReportableError", () => {
     expect(shown(uncatalogued).detail).toContain(uncatalogued.message)
   })
 
+  it("keeps the detail of an unknown error, whose generic words say nothing", () => {
+    const unknown = new WalletError("unknown", "registration schedule unreadable")
+    expect(shown(unknown).detail).toContain(unknown.message)
+  })
+
   it("links a batch priced above the sponsor's fee cap to the docs on sponsored fees", () => {
     const overCap = new Error("Assertion failed: Gas settings exceed whitelist max_fee")
     expect(shown(overCap).link?.href).toBe(LIMITS_DOCS_URL)

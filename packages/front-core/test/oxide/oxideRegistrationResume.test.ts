@@ -325,8 +325,8 @@ describe("rebuildRegistrationBroadcast", () => {
     expect(sign.accountService.signDomain).toHaveBeenCalledOnce()
   })
 
-  // A clean record whose derivation moved closes as replaced, and only once the chain confirms the
-  // old address is empty. Every other hold keeps it open.
+  // A record whose derivation moved is retired and held open, whatever its old address holds: the
+  // pending step recovers and replaces it.
   it.each([
     ["its old address cannot be read", {}, () => Promise.reject(new Error("rpc"))],
     ["its old address holds funds", {}, async () => 3n],
@@ -344,13 +344,29 @@ describe("rebuildRegistrationBroadcast", () => {
     expect(await at(MOVED)).toMatchObject({ phase: record.phase })
   })
 
-  it("closes a clean record whose derivation moved as replaced, keeping its address", async () => {
-    const { deps, at, record } = resumeDeps({ broadcast: false, sipaAddress: MOVED })
-    expect(await rebuildRegistrationBroadcast(deps, record, signDeps())).toEqual({
-      kind: "closed",
-      outcome: "failed",
+  it("retires a clean record whose derivation moved, keeping it open and the user signed in", async () => {
+    const close = vi.fn()
+    const { deps, at, record } = resumeDeps({ broadcast: false, sipaAddress: MOVED }, { close })
+    expect(await rebuildRegistrationBroadcast(deps, record, signDeps())).toMatchObject({
+      kind: "wait",
     })
-    expect(await at(MOVED)).toMatchObject({ phase: "replaced", endTime: expect.any(Number) })
+    expect(await at(MOVED)).toMatchObject({
+      phase: "awaiting_deposit",
+      retiredAt: expect.any(Number),
+    })
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it("decides nothing about an address whose seeded salt cannot be read", async () => {
+    const { deps, at, record } = resumeDeps({ broadcast: false, sipaAddress: MOVED })
+    const sign = {
+      ...signDeps(),
+      seededSipaSalt: vi.fn(async () => Promise.reject(new Error("db"))),
+    }
+    await expect(rebuildRegistrationBroadcast(deps, record, sign)).rejects.toMatchObject({
+      code: "unknown",
+    })
+    expect(await at(MOVED)).not.toHaveProperty("retiredAt")
   })
 
   it("rebuilds an address shown before the wallet's salt key from the salt seeded with it", async () => {

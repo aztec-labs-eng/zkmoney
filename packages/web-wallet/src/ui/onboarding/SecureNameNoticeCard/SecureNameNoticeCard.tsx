@@ -207,7 +207,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">{fmt(copy.retired.title, { tag: record.tag })}</span>
-          <span className="ww-banner__body">{copy.retired.body}</span>
+          <span className="ww-banner__body">{fmt(copy.retired.body, { tag: record.tag })}</span>
         </span>
         <img src={paylinkCoins} alt="" />
         <span className="ww-banner__chevron">

@@ -97,9 +97,9 @@ export async function assertSweepCapacity(
 }
 
 /**
- * Submit a sweep, turning a portal refusal decoded from the estimate into its own copy, and any other revert the
- * estimate reports into a refusal that says nothing was sent. A deploy-and-sweep batch hides the portal's revert,
- * and so does the desktop helper page; those failures pass through unchanged.
+ * Submit a sweep, turning a portal refusal decoded from the estimate into its own copy, and any other revert viem
+ * reports, a deploy-and-sweep batch's hidden one included, into a refusal that says nothing was sent. Only a failure
+ * from outside viem, such as the desktop helper page's, passes through unchanged.
  */
 export async function submitSweep(channel: L1ExitChannel, to: Address, data: Hex): Promise<Hex> {
   try {

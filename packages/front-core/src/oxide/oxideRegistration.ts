@@ -400,9 +400,9 @@ export interface RegistrationDepositReader {
   floor(token: Address, account: string): Promise<bigint | null | undefined>
   /** The controller's current schedule fee, base units: what a terms-less quote commits. */
   scheduleFee(): Promise<bigint>
-  /** Whether the live controller sweeps from the factory that minted `sipa`. Undefined while
-   *  either is unknown: the address has no seeded origin, or a read failed. */
-  sweepable?(sipa: Address): Promise<boolean | undefined>
+  /** Whether the live controller sweeps from the factory that minted `sipa`. Undefined when the
+   *  address has no seeded origin. */
+  sweepable(sipa: Address): Promise<boolean | undefined>
 }
 
 /** What rebuilding a broadcast needs: the unlocked wallet's keys and the claim server. */
@@ -837,11 +837,11 @@ async function resumeTickBody(
   // factory that minted it. The record stays open for the pending step, which recovers what the
   // address holds and replaces it with one the current factory mints. A close here would end the
   // claim with no way back to the tag.
-  if (!swept && record.sweptAt === undefined && record.sweepTxHash === undefined) {
+  const sweptBefore = record.sweptAt !== undefined || record.sweepTxHash !== undefined
+  if (!swept && !sweptBefore) {
     const retired =
       record.retiredAt !== undefined ||
-      (await bestEffort("unknown", deposits.sweepable?.(sipa) ?? Promise.resolve(undefined))) ===
-        false
+      (await bestEffort("unknown", deposits.sweepable(sipa))) === false
     if (retired && record.retiredAt === undefined)
       await registrations.apply(sipa, { type: "derived", lands: false })
     if (retired) return backoff(deps.pace.gateMs(RESUME_DETECT_POLL_MS))
@@ -857,7 +857,6 @@ async function resumeTickBody(
   //    rail has nothing to publish: only a manual sweep registers it, and a forced tick only
   //    renews its claim. ──
   const spent = record.replaced?.broadcastSpent === true
-  const sweptBefore = record.sweptAt !== undefined || record.sweepTxHash !== undefined
   if (swept || sweptBefore || (spent && !opts.force))
     return backoff(deps.pace.gateMs(RESUME_DETECT_POLL_MS))
   if (!opts.force || (!spent && record.broadcast))
@@ -910,8 +909,12 @@ export async function deriveRecordedRegistrationSipa(
 ): Promise<RegistrationDerivation> {
   const derivation = await derive(input)
   if (eqAddr(derivation.sipaAddress, sipaAddress)) return derivation
-  // An unread seed is no salt: the wallet key's derivation stands.
-  const salt = seededSalt && (await bestEffort("unknown", seededSalt(sipaAddress)))
+  // An unread seed is no answer: the address may be one the seed derives, so nothing is decided.
+  const salt =
+    seededSalt &&
+    (await seededSalt(sipaAddress).catch((cause: unknown) => {
+      throw new WalletError("unknown", "seeded SIPA salt unreadable", { cause })
+    }))
   if (!salt) return derivation
   const replayed = await derive({ ...input, sharedSecretSalt: salt })
   return eqAddr(replayed.sipaAddress, sipaAddress) ? replayed : derivation
@@ -970,32 +973,11 @@ async function rebuildBody(
     signDeps.seededSipaSalt,
   )
   // A derivation that no longer lands at the recorded SIPA means the system iterated under the
-  // record (new derivation scheme, redeployed stack). A clean record closes as replaced, and the
-  // caller falls back to a fresh claim. A record money already touched holds for manual recovery:
-  // funds follow the address.
+  // record (new derivation scheme, redeployed stack). The record is retired and stays open: the
+  // pending step recovers what the address holds and replaces it, keeping the user on the tag.
   if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
-    const custodial =
-      record.fundedAt !== undefined ||
-      record.sweptAt !== undefined ||
-      record.fundingTxHash !== undefined
-    if (custodial) {
-      await registrations.apply(sipa, { type: "derived", lands: false })
-      return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
-    }
-    // Those flags are written by deposit detection, which only ever polls the record's CURRENT
-    // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
-    // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
-    // old address makes the record custodial no matter what the flags say. An unread balance is
-    // no proof the address is empty, so the record holds for a read that can tell.
-    const held = await bestEffort(
-      "unknown",
-      deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address),
-    )
-    if (held === undefined || held > 0n)
-      return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
-    // Closed, not dropped: the old address stays recoverable on the registration route.
-    await deps.close(record, { type: "replaced" })
-    return { kind: "closed", outcome: "failed" }
+    await registrations.apply(sipa, { type: "derived", lands: false })
+    return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
   }
   await registrations.apply(sipa, { type: "derived", lands: true })
   if (signDeps.seedSipaDeposit)

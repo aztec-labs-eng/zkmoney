@@ -192,6 +192,7 @@ export function resumeDeps(
     readSweeps: vi.fn<RegistrationDepositReader["readSweeps"]>(async () => []),
     floor: vi.fn<RegistrationDepositReader["floor"]>(async () => 10n),
     scheduleFee: vi.fn<RegistrationDepositReader["scheduleFee"]>(async () => 1n),
+    sweepable: vi.fn<RegistrationDepositReader["sweepable"]>(async () => true),
   } satisfies RegistrationDepositReader
   const l1 = l1Reads()
   const deps = {

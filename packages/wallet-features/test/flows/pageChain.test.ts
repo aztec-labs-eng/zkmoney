@@ -246,6 +246,7 @@ describe("createPageChain", () => {
       manifestDeployments: reads.manifestDeployments,
       portalTuple: reads.portalTuple(PORTAL),
       oxideEnv: reads.oxideEnv,
+      registrationFactoryAccepted: reads.registrationFactoryAccepted(FEE_TOKEN),
       tokenImmutables: reads.tokenImmutables(PORTAL),
       tokenImmutablesOf: reads.tokenImmutablesOf(FEE_TOKEN),
       sipaPortalTerms: reads.sipaPortalTerms(

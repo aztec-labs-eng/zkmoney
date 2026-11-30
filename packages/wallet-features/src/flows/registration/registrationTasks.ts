@@ -204,6 +204,7 @@ export function pendingEntry(
     depositAdmitted: depositAdmitted(rules, record, deposit),
     refunded: own.registrationRecovery.refunded(record),
     depositSeen: depositShown(rules, deposit),
+    depositRead: deposit?.observedFrom !== undefined,
     shown: depositShown(rules, deposit),
     sweepFee: valueOf(own.sweepFee),
     expectedEarned: earned,

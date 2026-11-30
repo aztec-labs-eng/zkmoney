@@ -8,6 +8,7 @@ import { LIMITS_DOCS_URL } from "../lib/links"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { WalletError } from "@obsidion/core/errors"
 
 /**
  * Module-level emitter for the global error/info modal, callable from any
@@ -103,12 +104,15 @@ export function showReportableError(
     })
     return
   }
-  // A catalogued error's words say what happened: its stack stays in the report, off the screen.
+  // A catalogued error's words say what happened: its stack stays in the report, off the screen. The
+  // generic "unknown" copy says nothing, so its detail stays visible.
   const catalogued = errorCopy(raw)
+  const explained =
+    catalogued !== undefined && !(raw instanceof WalletError && raw.code === "unknown")
   showErrorModal({
     title: options.title ?? "Unexpected error",
     message: options.message ?? catalogued ?? error.message,
-    ...(catalogued === undefined ? { detail: error.stack } : {}),
+    ...(explained ? {} : { detail: error.stack }),
     error,
     showReport: true,
     context,

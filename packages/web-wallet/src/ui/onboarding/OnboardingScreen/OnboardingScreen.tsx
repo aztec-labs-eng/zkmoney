@@ -116,6 +116,16 @@ import { useAnalytics } from "../../../lib/analytics"
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
 
+/** The retired step's body, by what the address holds. */
+const RETIRED_BODY = {
+  "deposit": copy.pendingBody.retired,
+  "incoming": copy.pendingBody.retiredIncoming,
+  "unread": copy.pendingBody.retiredUnread,
+  "recovered": copy.pendingBody.retiredRecovered,
+  "nothing now": copy.pendingBody.retiredNow,
+  "nothing sent": copy.pendingBody.retiredEmpty,
+} as const
+
 /** Where the deposit is sent, for copy: the L1 by name, or the sandbox's local chain. */
 function depositChainLabel(config: WebWalletConfig): string {
   return config.network === Network.SANDBOX ? "the sandbox L1" : config.l1Chain.name
@@ -436,6 +446,7 @@ export function OnboardingScreen({
     ticketBlocked,
     depositSeenAny,
     retired,
+    retiredHolds,
     needsRefund,
     quoteExpired,
     quoteMismatch,
@@ -450,6 +461,7 @@ export function OnboardingScreen({
     depositAdmitted,
     refunded,
     depositSeen,
+    depositRead: Boolean(mock) || watchedDeposit.record?.observedFrom !== undefined,
     shown,
     sweepFee: relayerFee,
     expectedEarned,
@@ -484,14 +496,7 @@ export function OnboardingScreen({
   })()
   const pendingBody = (() => {
     const tag = { tag: pendingTag }
-    if (retired) {
-      const body = needsRefund
-        ? copy.pendingBody.retired
-        : refunded
-        ? copy.pendingBody.retiredRecovered
-        : copy.pendingBody.retiredEmpty
-      return fmt(body, tag)
-    }
+    if (retiredHolds) return fmt(RETIRED_BODY[retiredHolds], tag)
     if (needsRefund) {
       return refunded
         ? copy.pendingBody.refunded

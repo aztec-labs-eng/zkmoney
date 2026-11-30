@@ -134,6 +134,9 @@ export async function registrationBroadcastPayload(
     throw new WalletError("deposit.addressRetired", "registration ended")
   if (record.replaced?.broadcastSpent)
     throw new WalletError("deposit.addressRetired", "registration broadcast spent")
+  // No sweep lands at a retired address, so publishing it would only invite deposits there.
+  if (record.retiredAt !== undefined)
+    throw new WalletError("deposit.addressRetired", "registration address retired")
   const keys = await unlockedSessionKeys(session, wallet)
   const owned =
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()

@@ -49,9 +49,13 @@ const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, SweepRefusedError 
   "@obsidion/front-core"
 )
 const { sweepChannel } = await import("@obsidion/wallet-features/flows/sipa/selfSweep")
-const { BaseError, ExecutionRevertedError, encodeErrorResult, toFunctionSelector } = await import(
-  "viem"
-)
+const {
+  BaseError,
+  ContractFunctionRevertedError,
+  ExecutionRevertedError,
+  encodeErrorResult,
+  toFunctionSelector,
+} = await import("viem")
 const { STUCK_SWEEP_MS } = await import("@obsidion/front-core")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
@@ -399,7 +403,17 @@ describe("selfSweepDeposit", () => {
       await expect(sweep).rejects.toMatchObject({ code: "sweep.refusedBeforeSend" })
     })
 
-    it("passes an unexplained failure through unchanged, including a hidden batch revert", async () => {
+    it("names a contract revert viem decodes as a refusal that sent nothing", async () => {
+      const decoded = new BaseError("The contract function reverted.", {
+        cause: new ContractFunctionRevertedError({ abi: [], functionName: "aggregate3" }),
+      })
+      channel.sendTransaction.mockRejectedValueOnce(decoded)
+      await expect(selfSweepDeposit(record(), deps())).rejects.toMatchObject({
+        code: "sweep.refusedBeforeSend",
+      })
+    })
+
+    it("passes a failure from outside viem through unchanged, such as the helper page's", async () => {
       const batch = Object.assign(new Error("execution reverted"), {
         cause: {
           data: encodeErrorResult({

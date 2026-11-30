@@ -38,6 +38,7 @@ describe("registration deposit floor", () => {
       publicClient,
       registrationRoute: ROUTE,
       registry: REGISTRY,
+      accepts: async () => true,
       store: STORE,
     })
     // 5 DAI against the 11 floor is the bug this guards: min+fee, not the mirrored constants.
@@ -50,6 +51,7 @@ describe("registration deposit floor", () => {
       publicClient,
       registrationRoute: ROUTE,
       registry: REGISTRY,
+      accepts: async () => true,
       store: STORE,
       termsFor: (account) =>
         account === "0xsigned" ? { fee: SWEEP, minDeposit: 2n * DAI } : undefined,
@@ -64,6 +66,7 @@ describe("registration deposit floor", () => {
       publicClient,
       registrationRoute: ROUTE,
       registry: REGISTRY,
+      accepts: async () => true,
       store: STORE,
       termsFor: (account) =>
         account === "0xshort" ? { fee: SWEEP - 1n, minDeposit: 2n * DAI } : undefined,
@@ -79,6 +82,7 @@ describe("registration deposit floor", () => {
       publicClient,
       registrationRoute: ROUTE,
       registry: REGISTRY,
+      accepts: async () => true,
       store: STORE,
     })
     await reader.floor(TOKEN, "0xacc1")
@@ -98,6 +102,7 @@ describe("registration deposit floor", () => {
       publicClient,
       registrationRoute: ROUTE,
       registry: REGISTRY,
+      accepts: async () => true,
       store: STORE,
     })
     expect(await reader.floor(TOKEN, "0xacc1")).toBeUndefined()
@@ -112,6 +117,7 @@ describe("registration deposit floor", () => {
       publicClient,
       registrationRoute: ROUTE,
       registry: REGISTRY,
+      accepts: async () => true,
       store: STORE,
     })
     expect(await reader.floor(TOKEN, "0xacc1")).toBeUndefined()
@@ -129,6 +135,7 @@ describe("registration deposit state", () => {
       publicClient: {} as PublicClient,
       registrationRoute: ROUTE,
       registry: REGISTRY,
+      accepts: async () => true,
       store: { load: async () => {}, get: () => record as never },
     })
 
@@ -158,5 +165,20 @@ describe("registration deposit state", () => {
       await reader({ fundingTxHash: "0xf0", heldBalance: "7" }).readFunding(SIPA, TOKEN),
     ).toEqual([{ amount: 7n, txHash: "0xf0" }])
     expect(await reader({ heldBalance: "7" }).readFunding(SIPA, TOKEN)).toEqual([])
+  })
+
+  it("asks the live controller about the factory that minted the address, unknown without one", async () => {
+    const FACTORY = "0x00000000000000000000000000000000000000f0"
+    const accepts = vi.fn(async () => false)
+    const minted = createRegistrationDepositReader({
+      publicClient: {} as PublicClient,
+      registrationRoute: ROUTE,
+      registry: REGISTRY,
+      accepts,
+      store: { load: async () => {}, get: () => ({ origin: { sipaFactory: FACTORY } } as never) },
+    })
+    expect(await minted.sweepable(SIPA)).toBe(false)
+    expect(accepts).toHaveBeenCalledWith(FACTORY)
+    expect(await reader({ heldBalance: "7" }).sweepable(SIPA)).toBeUndefined()
   })
 })

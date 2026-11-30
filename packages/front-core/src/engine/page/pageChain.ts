@@ -4,6 +4,7 @@
  * it once per page over the resolved config, so every front reads the same facts.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   getBroadcasterArtifact,
@@ -29,6 +30,7 @@ import type { ChainReads } from "../../oxide/chainReads"
 import {
   fetchSignupResolverRecord,
   oxideEnvFromTuple,
+  readRegistrationFactoryAccepted,
   resolveOxideAccountFactory,
 } from "../../oxide/oxideRegistrationDeps"
 import { resolveTagViaRegistry } from "../../oxide/registryTagResolution"
@@ -47,6 +49,8 @@ export const CHAIN_READS_PREFIX = "webwallet.chain."
 
 /** How long a signup's resolver operator is reused before the registry is read again. */
 export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
+/** How long a controller's answer about a registration factory stands before it is read again. */
+const REGISTRATION_FACTORY_CHECK_MS = 60_000
 
 type SourceRollupFacts = NonNullable<ChainFactsConfig["sourceRollups"]>[number]
 
@@ -171,6 +175,9 @@ export interface PageChainCore
   nodeGenerations: NodeGenerations
   /** The oxide env every onboarding rail builds. */
   oxideEnv: QueryEntry<OxideEnv>
+  /** Whether the registry's live controller sweeps registration SIPAs from a factory: minting and
+   *  the detection tick read it here, one read per factory a minute. */
+  registrationFactoryAccepted: (factory: string) => QueryEntry<boolean>
   /** `tag`'s Registry resolution, read again on every call. */
   resolveTag: TagResolver
 }
@@ -192,6 +199,16 @@ export function openPageChain(
 ): PageChainCore {
   const facts = createChainFacts(config, { query, client }, primed)
   const scans = deploymentScans(query, client, database.scoped(CHAIN_READS_PREFIX))
+  /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
+  const oxideEnv = query<[], OxideEnv>("oxideEnv", {
+    load: async (signal) => {
+      const pinned = await facts.oxideTuple.read(signal)
+      const publicClient = client()
+      const record = await fetchSignupResolverRecord(scans, pinned)
+      return oxideEnvOf(config, pinned, publicClient, record)
+    },
+    stale: RESOLVER_OPERATOR_REUSE_MS,
+  })()
   return {
     ...facts,
     l1Client: client,
@@ -205,16 +222,15 @@ export function openPageChain(
         getBroadcasterArtifact,
         resolve,
       ),
-    /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
-    oxideEnv: query<[], OxideEnv>("oxideEnv", {
-      load: async (signal) => {
-        const pinned = await facts.oxideTuple.read(signal)
-        const publicClient = client()
-        const record = await fetchSignupResolverRecord(scans, pinned)
-        return oxideEnvOf(config, pinned, publicClient, record)
+    oxideEnv,
+    registrationFactoryAccepted: query<[string], boolean>("registrationFactoryAccepted", {
+      load: async (factory, signal) => {
+        const tuple = await facts.oxideTuple.read(signal)
+        const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
+        return readRegistrationFactoryAccepted(client(), registry, factory as Address)
       },
-      stale: RESOLVER_OPERATOR_REUSE_MS,
-    })(),
+      stale: REGISTRATION_FACTORY_CHECK_MS,
+    }),
     resolveTag: async (tag, { fresh, signIn }) =>
       resolveTagViaRegistry(tag, {
         publicClient: client(),

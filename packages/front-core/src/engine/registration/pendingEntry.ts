@@ -40,6 +40,8 @@ export interface PendingEntryFacts {
   refunded: boolean
   /** What the address holds now. */
   depositSeen: bigint
+  /** The address's balance has been read: an unread one is no proof it is empty. */
+  depositRead: boolean
   /** The most the address showed, sweeps included. */
   shown: bigint
   sweepFee: bigint | undefined
@@ -91,9 +93,10 @@ export function selectPendingEntry(f: PendingEntryFacts) {
   const quoteMismatch = earnedQuoteDiffers && !quoteExpired
   const needsRefund = retired ? f.depositSeen > 0n : earnedRefund
   // An old-price address nothing ever reached has no deposit to watch or refund: the earned quote
-  // replaces the address outright. So does an empty retired one.
+  // replaces the address outright. So does a retired one read as empty, once no link's burn is on
+  // its way to it.
   const replaceUnfunded = retired
-    ? !needsRefund
+    ? f.depositRead && !needsRefund && !state.linkBurnOut
     : earnedQuoteDiffers &&
       !needsRefund &&
       !f.depositAdmitted &&
@@ -101,6 +104,27 @@ export function selectPendingEntry(f: PendingEntryFacts) {
       !state.custodyHeld &&
       state.awaitingDeposit &&
       record?.fundedAt === undefined
+  // What the retired step says of the address: what it holds, unless that is not read yet.
+  const retiredHolds:
+    | "deposit"
+    | "incoming"
+    | "unread"
+    | "recovered"
+    | "nothing now"
+    | "nothing sent"
+    | null = !retired
+    ? null
+    : needsRefund
+    ? "deposit"
+    : state.linkBurnOut
+    ? "incoming"
+    : !f.depositRead
+    ? "unread"
+    : f.refunded
+    ? "recovered"
+    : record?.fundedAt !== undefined
+    ? "nothing now"
+    : "nothing sent"
   const paylinkPending = f.paylinkStashed && state.awaitingDeposit && !quoteExpired
   // The address the tag settles on: one no link funds, at a live quote nothing must refund or
   // replace, while registrations take deposits.
@@ -119,6 +143,7 @@ export function selectPendingEntry(f: PendingEntryFacts) {
     ticketBlocked,
     depositSeenAny,
     retired,
+    retiredHolds,
     needsRefund,
     quoteExpired,
     quoteMismatch,
@@ -163,7 +188,7 @@ export function selectPendingExit(f: PendingExitFacts): PendingExit {
   if (record.phase === "failed_terminal") return "failed"
   if (record.notice?.recovery) return "held"
   // Only this step recovers a retired address and replaces it.
-  if (record.retiredAt !== undefined) return "stay"
+  if (record.retiredAt !== undefined && record.phase !== "confirmed") return "stay"
   if (record.phase !== "confirmed" && record.phase !== "funded" && !f.admitted) return "stay"
   const recovering = f.admitted || (record.phase === "funded" && f.refunded)
   if (f.recoveryVisit && record.phase !== "confirmed" && recovering) return "stay"

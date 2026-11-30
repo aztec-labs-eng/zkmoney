@@ -28,15 +28,23 @@ export default {
     received: "Deposit received for @{tag}",
     refresh: "Refresh the deposit for @{tag}",
     claiming: "Claiming @{tag}…",
+    // Proposed copy, pending review.
     retired: "New address needed for @{tag}",
   },
   pendingBody: {
+    // Proposed copy, pending review: the pending step on a registration address a redeploy retired.
     retired:
-      "zk.money moved to new contracts, so this address can no longer register @{tag}. Recover the deposit, then get a new address.",
+      "zk.money was upgraded, so this address can no longer register @{tag}. Recover the deposit, then get a new address.",
+    retiredIncoming:
+      "zk.money was upgraded, so this address can no longer register @{tag}. Recover the deposit once it arrives, then get a new address.",
+    retiredUnread:
+      "zk.money was upgraded, so this address can no longer register @{tag}. Checking what it holds…",
     retiredEmpty:
-      "zk.money moved to new contracts, so this address can no longer register @{tag}. Nothing was sent to it. Get a new address to continue.",
+      "zk.money was upgraded, so this address can no longer register @{tag}. Nothing was sent to it.",
+    retiredNow:
+      "zk.money was upgraded, so this address can no longer register @{tag}. Nothing is held at this address now.",
     retiredRecovered:
-      "zk.money moved to new contracts, so this address can no longer register @{tag}. Your deposit was recovered. Get a new address to continue.",
+      "zk.money was upgraded, so this address can no longer register @{tag}. Your deposit was recovered.",
     refunded:
       "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address.",
     refundAdmitted:
