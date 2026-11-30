@@ -1,9 +1,9 @@
 import { ProtectionCard } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import levels from "../protectionLevels.copy"
-import type { Protection } from "../protection"
+import levels from "@obsidion/wallet-features/backupPasskey/protectionLevels.copy"
+import type { Protection } from "@obsidion/wallet-features/backupPasskey/protection"
 import { useProtection } from "../useProtection"
-import copy from "./AccountProtection.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/AccountProtection/AccountProtection.copy"
 
 function sentence({ level, passkeys, manager, securityKey }: Protection): string {
   if (level === "excellent") return fmt(copy.excellent, { count: passkeys })

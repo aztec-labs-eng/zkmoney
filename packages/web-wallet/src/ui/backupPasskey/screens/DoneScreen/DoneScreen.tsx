@@ -3,25 +3,13 @@ import { usdFromCents } from "../../../parts/format"
 import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { failureLine } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import type {
-  BackupKey,
-  BackupSaved,
-  BackupScreenProps,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import { doneKeys } from "@obsidion/wallet-features/flows/backupPasskey/addSheets"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/DoneScreen/DoneScreen.copy"
-
-const ROLE = { "sign-up": copy.signUp, "backup": copy.backup, "unknown": copy.other } as const
-
-/** Where the key lives, as the browser's prompt names it; its own name where no manager is known. */
-const keyDetail = ({ name, provider }: Pick<BackupKey, "name" | "provider">) =>
-  provider || name || copy.unnamed
-
-const savedDetail = (saved?: BackupSaved) =>
-  !saved ? copy.added : "securityKey" in saved ? copy.securityKey : saved.manager
 
 /** A7: the backup is added. Done reads the keys again and ends the attempt. */
 export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
-  const { keys, unlisted, paid, failure, relanding } = screen
+  const { paid, failure, relanding } = screen
   return (
     <SheetShell
       hero="protected"
@@ -30,26 +18,15 @@ export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
       primary={{ label: copy.done, onClick: actions.finish, testId: "backup-done" }}
     >
       <SheetCard label={copy.keys}>
-        {keys.length === 0 && (
-          <KeyStatusRow name={copy.signUp} detail={copy.first} status="added" />
-        )}
-        {keys.map((key) => (
+        {doneKeys(screen).map(({ key, name, detail, securityKey }) => (
           <KeyStatusRow
-            key={key.pubkeyHex}
-            name={ROLE[key.role]}
-            detail={keyDetail(key)}
+            key={key}
+            name={name}
+            detail={detail}
             status="added"
+            {...(securityKey && { icon: "security-key" as const })}
           />
         ))}
-        {unlisted && (
-          <KeyStatusRow
-            name={copy.backup}
-            detail={savedDetail(unlisted.savedIn)}
-            status="added"
-            {...(unlisted.savedIn &&
-              "securityKey" in unlisted.savedIn && { icon: "security-key" as const })}
-          />
-        )}
       </SheetCard>
       {paid !== undefined && (
         <FactBox facts={[{ label: copy.cost, value: usdFromCents(addCost(paid).fee) }]} />

@@ -1,12 +1,25 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import {
-  entryBlocks,
-  type EntryConditions,
-} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import { ENTRY_READY } from "../../support/backupAdd"
+import { entryBlocks, type EntryConditions } from "../../src/backupPasskey/backupPasskeyEntry"
 
 const DAI = 10n ** 18n
+/** Every condition met: nothing holds the add. */
+const ENTRY_READY: EntryConditions = {
+  sessionIsRoot: true,
+  verified: true,
+  registering: false,
+  routeLive: true,
+  savingsMoving: false,
+  withdrawalInFlight: false,
+  historicBalance: false,
+  upgradeUnfinished: false,
+  balance: 10n * DAI,
+  fundingAmount: 2n * DAI,
+  credited: (14n * DAI) / 10n,
+  chunk: { kind: "fits" },
+  plan: true,
+  usesLeft: true,
+}
 
 const blocks = (over: Partial<EntryConditions>) => entryBlocks({ ...ENTRY_READY, ...over })
 const open = (over: Partial<EntryConditions>) => blocks(over).filter((block) => !block.done)

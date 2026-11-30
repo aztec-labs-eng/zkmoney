@@ -296,6 +296,29 @@ describe("moveSendTransition", () => {
     ])
   })
 
+  it.each((Object.keys(STATES) as State[]).filter((s) => s !== "planned" && s !== "skipped"))(
+    "trims no chunk that is %s",
+    (state) => {
+      const lifecycle: Lifecycle | undefined = STATES[state]
+      const record = KINDS.chunk.record(
+        lifecycle && ({ ...KINDS.chunk.identity, ...lifecycle } as Send),
+      )
+      expect(moveSendTransition(record, { type: "trimmed", send: at })).toBeUndefined()
+    },
+  )
+
+  it("trims a planned chunk with no cover out of the run, keeping the others in order", () => {
+    const mined = { token: "tok", amount: "4", state: "mined", txHash: H } as const
+    const trim = { token: "tok", amount: "5", state: "planned" } as const
+    const covered = { token: "tok", amount: "6", state: "planned", preauth: 0 } as const
+    const record = KINDS.chunk.record(mined)
+    const run = record.move!.runs[0]!
+    const three = { ...record, move: { runs: [{ ...run, chunks: [mined, trim, covered] }] } }
+    const next = moveSendTransition(three, { type: "trimmed", send: { chunk: 1 } })
+    expect(next?.move?.runs.at(-1)?.chunks).toEqual([mined, covered])
+    expect(next?.move?.runs.at(-1)?.m).toBe(run.m)
+  })
+
   it("refuses no cover for a send that rides none", () => {
     const record = KINDS.chunk.record({ token: "tok", amount: "5", state: "claimed", claim: CLAIM })
     const next = moveSendTransition(record, {

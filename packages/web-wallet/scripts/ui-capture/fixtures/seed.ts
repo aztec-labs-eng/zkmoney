@@ -8,7 +8,7 @@ import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
 import { parseUnits } from "viem"
-import { WalletError } from "@obsidion/front-core"
+import { STAGE_NOTHING, WalletError } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   DEMO_COMPLETE_ADDRESS,
@@ -74,7 +74,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
   if (identity) {
     if (identity !== "pending") throw new Error(`Unknown identity fixture: ${identity}`)
     const current = session.identity.get().value
-    if (current) await saveIdentity(seeded, { ...current, pending: true })
+    if (current) await saveIdentity(seeded, { ...current, pending: true }, STAGE_NOTHING)
   }
   const processing = query.get("processingFixture")
   if (processing) await seedProcessing(session, processing)

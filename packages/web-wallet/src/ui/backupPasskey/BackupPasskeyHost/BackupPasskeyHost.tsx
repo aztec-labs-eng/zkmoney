@@ -55,7 +55,7 @@ import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backup
 import { useBackupEntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
-import { useUpgradeStatus } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
@@ -78,7 +78,7 @@ import {
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
-import { useProtection } from "../useProtection"
+import { sessionAaguid } from "../useProtection"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
@@ -134,14 +134,13 @@ function EntryReads({
   const device = useStore(page.userAgent)
   const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
   const reach = reachRead.status === "ready" ? reachRead.value : undefined
-  const signUpManager = useProtection()?.manager
-  // The page's own reads are taken once, when the probe settles.
+  const signUpAaguid = useStore(session.device, sessionAaguid)
   const place = useMemo(
     () =>
       laptop && reach
-        ? backupAddSheetOptions({ reach, ...(signUpManager && { signUpManager }) })
+        ? backupAddSheetOptions({ reach, ...(signUpAaguid && { signUpAaguid }) })
         : undefined,
-    [laptop, reach, signUpManager],
+    [laptop, reach, signUpAaguid],
   )
   const entry: EntryInput = {
     allowance: allowance.snapshot,
@@ -236,7 +235,6 @@ export function BackupPasskeyScreens({
   const savingsTokens = useStore(moving ? chain.holdings : UNREAD, readHoldings)?.holdings.map(
     (holding) => holding.held.l2Token,
   )
-  const upgrade = useUpgradeStatus().state
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
@@ -338,7 +336,7 @@ export function BackupPasskeyScreens({
           session,
           owner,
           attempt,
-          upgrade,
+          upgrade: upgradeStatusStore,
           ...(choice && { choice }),
         })
         await startBackupAdd(deps, open.current?.signal)

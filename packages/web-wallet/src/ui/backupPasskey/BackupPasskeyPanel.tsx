@@ -31,7 +31,8 @@ import type {
   RotationScreen,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
-import { KeysLoading, KeysScreen } from "./screens/KeysScreen/KeysScreen"
+import { KeysLoading } from "./screens/KeysLoading/KeysLoading"
+import { KeysScreen } from "./screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"
 import "./backupPasskey.css"
 

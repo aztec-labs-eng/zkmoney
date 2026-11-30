@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { SavingsLine, SavingsLineFigures } from "@obsidion/front-core"
-import { selectMoving } from "../../../src/ui/backupPasskey/moving"
+import {
+  savingsTotal,
+  type SavingsLine,
+  type SavingsLineFigures,
+} from "@obsidion/front-core/headless"
+import { selectMoving } from "../../src/backupPasskey/moving"
 
 const DAI = 10n ** 18n
 /** Savings over lines of `[shares, value]`, a null value an unpriced line. */
@@ -67,6 +71,7 @@ describe("what B8's move takes", () => {
       want: { total: undefined, parts: [{ kind: "main", atomic: 3n * DAI }] },
     },
   ])("$name", ({ balance, line, funding, refunds, want }) => {
-    expect(selectMoving(balance, line, funding, refunds)).toEqual(want)
+    const savings = { lines: line.lines.length, total: savingsTotal(line) }
+    expect(selectMoving(balance, savings, funding, refunds)).toEqual(want)
   })
 })

@@ -11,6 +11,8 @@ import {
   cancellable,
   fundingLanding,
   rotationAsks,
+  rotationLanding,
+  rotationPaying,
   rotationStep,
   moveDeclined,
   moveProgress,
@@ -203,8 +205,11 @@ export interface BackupProgress {
   rows?: readonly BackupMoveRow[]
   /** The pay's approval also authorized every move it planned, which goes on with no prompt. */
   automatic?: true
-  /** Where the pay's approval covers any of the move: the sends still to approve, which it does not cover. */
-  asks?: number
+  /**
+   * Where the pay's approval covers any of the move: the sends still to approve, which it does not
+   * cover. `several` while a plan the approval covers only in part has no run yet.
+   */
+  asks?: number | "several"
 }
 
 /** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
@@ -292,6 +297,8 @@ export type BackupScreen =
   | {
       id: "keys"
       keys: readonly BackupKey[]
+      /** How many keys the chain lists, rows that did not decode included. */
+      count: number
       add: BackupAddState
       cost?: IntroCost
       /** In seconds, once the release is read. */
@@ -487,10 +494,6 @@ const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase 
 
 /** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
 const sent = (f: BackupFunding) => f.txHash !== undefined
-const landing = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => sent(f) && fundingLanding(f))
-const paying = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => !sent(f) && fundingLanding(f))
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
@@ -583,6 +586,7 @@ function startScreen(
     return {
       id: "keys",
       keys: rowsOf(keys),
+      count: typeof keys === "object" ? keys.count : 0,
       add,
       ...(cost && { cost }),
       ...(eta !== undefined && { eta }),
@@ -898,13 +902,13 @@ function recordScreen(
         ...(record.rotation && { sipa: record.rotation.sipa }),
       }
     case "published":
-      if (landing(record)) return waiting("published")
+      if (rotationLanding(record)) return waiting("published")
       return {
         id: "approve",
         ...at("published"),
-        ...((answer.wait === "funding" || paying(record)) &&
+        ...((answer.wait === "funding" || rotationPaying(record)) &&
           record.plan && { pay: payFacts(record.plan, input) }),
-        ...(paying(record) && { sending: true as const }),
+        ...(rotationPaying(record) && { sending: true as const }),
       }
     case "funded":
     case "swept":
@@ -1139,7 +1143,12 @@ function progressAt(
         ...relanding,
         ...(out > 0 && { out }),
         ...(rows.length > 0 && { rows }),
-        ...(record.preauth?.sends.length && { asks: rotationAsks(record) }),
+        ...(record.preauth?.sends.length && {
+          asks:
+            !record.preauth.complete && !record.move?.runs.length
+              ? "several"
+              : rotationAsks(record),
+        }),
         ...automatic,
       }
     }

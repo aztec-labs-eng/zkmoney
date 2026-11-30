@@ -13,7 +13,7 @@ import { useAfter, useStore } from "@obsidion/front-core/react"
 import { gatedLinks } from "../../backupPasskey/backupEntryGate"
 import { upgradeMovedFunds, type oldVersionHoldings } from "../migration/oldVersionBalance"
 import type { CheckedLock, UpgradeLockPage } from "../migration/upgradeLock"
-import { upgradeRunUnfinished } from "../migration/upgradeStatus"
+import { upgradeRunUnfinished } from "../../migration/upgradeState"
 import { useUpgradeStatus } from "../migration/useMigrationDialog"
 import {
   chainFacts,
