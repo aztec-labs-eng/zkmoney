@@ -27,11 +27,13 @@ export interface UnsweepableFacts {
   /** Whether the deposit address received ETH. */
   nativeEth: boolean
   txAmountCap?: bigint
+  /** A redeploy retired the registration address: no sweep or top-up ever moves it. */
+  retired?: boolean
 }
 
 export function unsweepableCopy(
   record: UnsweepableRecord,
-  { amounts, nativeEth, txAmountCap }: UnsweepableFacts,
+  { amounts, nativeEth, txAmountCap, retired = false }: UnsweepableFacts,
 ): string {
   const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = amounts
   const symbol = record.tokenSymbol || WALLET_TOKEN_SYMBOL
@@ -46,6 +48,12 @@ export function unsweepableCopy(
     : undefined
   const undiscovered =
     "Recovering the funds needs details this wallet hasn't discovered yet. Check back later."
+  // Proposed copy, pending review: the top-up the fee case offers would strand more money here.
+  if (retired) {
+    const cause =
+      "zk.money was upgraded, so this deposit address can no longer move money into your private balance. Do not send more to it."
+    return `${cause} ${recovery ? `You can ${recovery}` : undiscovered}`
+  }
   if (nativeEth) {
     const cause =
       "This deposit address received ETH, which can't be moved into your private balance."

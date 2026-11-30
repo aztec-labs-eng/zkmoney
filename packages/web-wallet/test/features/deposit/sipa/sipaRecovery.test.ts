@@ -422,6 +422,22 @@ describe("unsweepableCopy", () => {
     }
   })
 
+  it("tells a retired address never to take more, whatever it holds", () => {
+    for (const amount of ["0.4", "8400"]) {
+      const r = record({ amount, fee: ONE_DAI })
+      const text = unsweepableCopy(r, {
+        amounts: depositAmounts(r),
+        nativeEth: false,
+        txAmountCap: TX_AMOUNT_CAP,
+        retired: true,
+      })
+      expect(text).toContain("Do not send more to it.")
+      expect(text).not.toContain("same deposit address")
+      expect(text).not.toContain("larger than the network")
+      expect(text).toContain("You can recover the funds")
+    }
+  })
+
   it("names the ceiling case only where the amount the pool would forward exceeds it", () => {
     const over = copy({ amount: "8400", fee: ONE_DAI })
     expect(over).toContain("larger than the network can process in one deposit")

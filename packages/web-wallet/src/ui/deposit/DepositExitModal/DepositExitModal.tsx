@@ -279,6 +279,7 @@ export function DepositExitModal({
                   ),
                   nativeEth: isNativeEth(record.tokenAddress),
                   txAmountCap,
+                  retired: registration?.retiredAt !== undefined,
                 })
               : stranded
               ? copy.stranded

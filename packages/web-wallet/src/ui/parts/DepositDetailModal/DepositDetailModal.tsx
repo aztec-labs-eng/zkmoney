@@ -9,6 +9,7 @@ import {
   fundingUnread,
   isNativeEth,
   neverCreditsL2,
+  registrationRecordForSipa,
   shownSipaPhase,
   type SIPADepositPhase,
   type BridgeInRecord,
@@ -83,7 +84,9 @@ export function DepositDetailModal({
   notice?: string
   session: Parameters<typeof useSipaProcessing>[0] &
     Parameters<typeof useDepositTokens>[0] &
-    Parameters<typeof useRowTxAmountCap>[0]
+    Parameters<typeof useRowTxAmountCap>[0] & {
+      registrations: Parameters<typeof registrationRecordForSipa>[0]
+    }
   record: SipaDeposit
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
@@ -326,6 +329,9 @@ export function DepositDetailModal({
             amounts,
             nativeEth: isNativeEth(record.tokenAddress),
             txAmountCap,
+            retired:
+              registrationRecordForSipa(session.registrations, record.sipaAddress)?.retiredAt !==
+              undefined,
           })}
         </p>
       )}

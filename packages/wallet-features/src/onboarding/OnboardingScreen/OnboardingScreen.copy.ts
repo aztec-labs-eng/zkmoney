@@ -118,7 +118,10 @@ export default {
       "The new address has received your deposit. Choose Sweep manually to finish registration.",
     refundedPrefix: "The original deposit was refunded. ",
     fund: "{refunded}Fund this new address with the earned {ask} total, then choose Sweep manually to finish registration.",
-    gas: "The connected Ethereum wallet pays gas.",
+    // Proposed copy, pending review: the new address after a redeploy retired the old one, and the
+    // network fee line in Content System words.
+    fundRetired: "Fund this new address, then choose Sweep manually to finish registration.",
+    gas: "Your Ethereum wallet pays the network fee in ETH.",
   },
   logOut: "Log out",
   refreshAmount: "Refresh deposit amount",

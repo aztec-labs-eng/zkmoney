@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Address } from "viem"
 import {
   canManualRegistrationSweep,
+  registrationRecordForSipa,
   claimTerms,
   isRegistrationEscalated,
   isTicketSignupCreating,
@@ -327,6 +328,11 @@ export function OnboardingScreen({
   // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
   const broadcastSpent = record?.replaced?.broadcastSpent === true
+  // A replacement for an address a redeploy retired, rather than for an earned-price restart.
+  const replacedRetired =
+    record?.replaced !== undefined &&
+    registrationRecordForSipa(rendered.registrations, record.replaced.sipaAddress)?.retiredAt !==
+      undefined
   // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(tabStash, terms)
@@ -334,6 +340,8 @@ export function OnboardingScreen({
   const pendingUrgent =
     openPending &&
     record !== null &&
+    // Nothing is late where only a manual sweep ever registers the address.
+    !broadcastSpent &&
     (custodyHeld || (!record.broadcast && !paylinkStashed)) &&
     nowMs - record.startTime > PENDING_URGENCY_MS
   const readChain = (step === "terms" || step === "pending") && !mock
@@ -1086,6 +1094,8 @@ export function OnboardingScreen({
                         : copy.earned.tooLarge
                       : custodyHeld || depositReceived || depositAdmitted
                       ? copy.earned.sweep
+                      : replacedRetired
+                      ? copy.earned.fundRetired
                       : fmt(copy.earned.fund, {
                           refunded: refundedFrom ? copy.earned.refundedPrefix : "",
                           ask: earnedAskLabel,
