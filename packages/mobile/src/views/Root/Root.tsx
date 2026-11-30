@@ -497,7 +497,10 @@ export function Root({
         onAnotherPasskey={() => void onSignIn()}
         onForget={() => engine.forgetRemembered()}
         onCreate={() => setSignUp(OFFERED)}
-        onGuest={() => setGuest(true)}
+        onGuest={() => {
+          setSignIn(IDLE)
+          setGuest(true)
+        }}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
         onCancelTag={() => {
           // The sheet stays up and turns into the way in's once the page drops the sign-in.
