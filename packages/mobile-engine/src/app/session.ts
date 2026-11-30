@@ -602,6 +602,8 @@ export interface AccountSessionDeps {
   passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[] }
   /** The signed-in passkey's signer for the account of `passkeys`. */
   signerOver(passkeys: readonly string[]): AlphaAuthProvider
+  /** While true, the Session's background tasks start no run: a payment prepares. */
+  held: ReadonlyStore<boolean>
 }
 
 /** Where the Session keeps, under the account's prefix, which account pays on each ClaimFPC. */
@@ -677,7 +679,17 @@ export function mobileAuth({
 /** Opens the Session of the account at `address`, over the records the page keeps for it. */
 export async function openAccountSession(
   page: MobilePage,
-  { account, token, keys, teeSignerSource, tag, sync, passkey, signerOver }: AccountSessionDeps,
+  {
+    account,
+    token,
+    keys,
+    teeSignerSource,
+    tag,
+    sync,
+    passkey,
+    signerOver,
+    held,
+  }: AccountSessionDeps,
 ): Promise<Session> {
   const address = account.getAddress().toString()
   const prefix = accountPrefix(address)
@@ -699,6 +711,7 @@ export async function openAccountSession(
     wallet: page.wallet,
     contractService: page.contractService,
     visible: page.visible,
+    held,
     // The transfer scan holds this one while it catches up, and Activity reads it.
     catchUp: syncCatchUp,
     teeSignerSource,

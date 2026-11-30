@@ -102,4 +102,31 @@ describe("payment stage", () => {
     stage.hear({ kind: "asked" })
     expect(stage.run.get()).toMatchObject({ step: "passkey", since: AT + 3, startedAt: AT })
   })
+
+  it("prepares while a payment runs up to its passkey, and not while it waits for the last send", () => {
+    const stage = createPaymentStage(() => AT)
+    const begin = () => {
+      stage.paying.set(true)
+      stage.hear(BEGIN)
+    }
+    begin()
+    expect(stage.preparing.get()).toBe(true)
+    stage.hear({ kind: "lastSend", waiting: true })
+    expect(stage.preparing.get()).toBe(false)
+    stage.hear({ kind: "lastSend", waiting: false })
+    expect(stage.preparing.get()).toBe(true)
+    stage.hear({ kind: "asked" })
+    expect(stage.preparing.get()).toBe(false)
+    stage.paying.set(false)
+
+    // A paylink's claim asks no passkey, so only its end lets the tasks go.
+    begin()
+    expect(stage.preparing.get()).toBe(true)
+    stage.paying.set(false)
+    expect(stage.preparing.get()).toBe(false)
+
+    begin()
+    stage.hear({ kind: "failed", failure: FAILURE })
+    expect(stage.preparing.get()).toBe(false)
+  })
 })

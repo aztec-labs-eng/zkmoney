@@ -517,6 +517,33 @@ describe("task runtime", () => {
     expect(run.mock.calls[1]![0].signal.aborted).toBe(false)
   })
 
+  it("starts no run while held: the run in flight goes on, and one due meanwhile runs once it ends", async () => {
+    const held = memoryStore(false)
+    const runs: ReturnType<typeof gate>[] = []
+    const run = vi.fn<(ctx: { signal: AbortSignal; woken: boolean }) => Promise<void>>(
+      () => (runs.push(gate()), runs[runs.length - 1]!.opened),
+    )
+    const periodic = t({ every: 5_000, run })
+    const rt = start([periodic], { held: held.readonly })
+    await flush()
+    expect(run).toHaveBeenCalledTimes(1)
+    held.set(true)
+    runs[0]!.open()
+    await flush()
+    expect(run.mock.calls[0]![0].signal.aborted).toBe(false)
+    let settled = false
+    void rt.wake(periodic).then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([run.mock.calls.length, settled]).toEqual([1, false])
+    held.set(false)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[1]![0].woken).toBe(true)
+    runs[1]!.open()
+    await flush()
+    expect(settled).toBe(true)
+  })
+
   it("runs a once task again on each change of a store it runs on", async () => {
     const store = memoryStore(1)
     const run = vi.fn(async () => {})

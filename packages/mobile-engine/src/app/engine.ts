@@ -397,8 +397,6 @@ export function createEngine(deps: EngineDeps): Engine {
     created.hold(await deps.createPasskey(ceremony, name))
     return null
   }
-  /** A payment runs, from its request until its flow ends. */
-  let paying = false
   /**
    * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
    * is in a block, and the app allows a signature for two minutes from its request
@@ -411,7 +409,8 @@ export function createEngine(deps: EngineDeps): Engine {
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
-      if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
+      if (deps.payment.paying.get() || held.running.get().length > 0)
+        throw new WalletError("operation.running")
       type Paid = { amount: string; tag?: unknown; address?: unknown }
       const { amount, tag: typed, address }: Paid = about?.() ?? (params as Paid)
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
@@ -426,7 +425,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
       const handed = new AbortController()
       // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
-      paying = true
+      deps.payment.paying.set(true)
       try {
         const made = held.bridged
           .prepare()
@@ -447,7 +446,7 @@ export function createEngine(deps: EngineDeps): Engine {
         throw e
       } finally {
         handed.abort()
-        paying = false
+        deps.payment.paying.set(false)
       }
     }
   const bridge = storeBridge(

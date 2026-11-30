@@ -1,6 +1,6 @@
 // The payment the page runs, as far as only the page knows it: the app joins it with the account's
 // Operations (docs/mobile/README.md, "Paying and requesting").
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
+import { derived, memoryStore, type ReadonlyStore, type Store } from "@obsidion/front-core/headless"
 import type { BusyWork, EngineFailure, PaymentRun } from "../protocol"
 
 /** What the page learns about a payment, in the order it runs. */
@@ -91,13 +91,28 @@ export interface PaymentStage {
   run: ReadonlyStore<PaymentRun | undefined>
   /** Moves the payment on, through `paymentTransition` alone. */
   hear(event: PaymentEvent): void
+  /** A payment of this page runs, from its request until its flow ends. */
+  paying: Store<boolean>
+  /**
+   * A payment runs and has yet to ask for its passkey, and waits for no earlier send. The Session's
+   * background tasks start no run meanwhile, so the payment's calls into the PXE queue behind none
+   * of theirs. A payment that asks no passkey, such as a paylink's claim, holds them until it ends.
+   */
+  preparing: ReadonlyStore<boolean>
 }
 
 /** The page's payment, timed by `now`. */
 export function createPaymentStage(now: () => number): PaymentStage {
   const run = memoryStore<PaymentRun | undefined>(undefined)
+  const paying = memoryStore(false)
   return {
     run: run.readonly,
+    paying,
+    preparing: derived(
+      [paying.readonly, run.readonly],
+      (on, current) =>
+        on && current?.step === "preparing" && !current.failure && !current.waitsForLast,
+    ),
     hear(event) {
       const current = run.get()
       const next = paymentTransition(current, event, now())

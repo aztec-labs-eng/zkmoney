@@ -132,6 +132,11 @@ export interface RuntimeDeps {
   now: () => number
   /** Ms since the page loaded: the times its log prints. */
   sinceLoad: () => number
+  /**
+   * While true, no task starts a run: a run in flight goes on, and a task due meanwhile runs once
+   * it turns false. A payment holds them, so its calls into the PXE queue behind none of theirs.
+   */
+  held?: ReadonlyStore<boolean>
 }
 
 export interface Runtime {
@@ -165,6 +170,8 @@ interface Slot {
   /** The wait in place is `every`'s store value: when the last run ended, and its pace mark. */
   follows?: { endedAt: number; since: number }
   waiters: (() => void)[]
+  /** A run came due while the runtime was held: whether it was woken. */
+  due?: boolean
 }
 
 const backoffKey = (name: string) => `runtime/backoff/${name}`
@@ -376,6 +383,10 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
       slot.rerun = true
       return
     }
+    if (deps.held?.get()) {
+      slot.due = slot.due === true || woken
+      return
+    }
     slot.woken = woken
     if (holds(slot)) void execute(slot)
   }
@@ -485,7 +496,19 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     }
   }
 
+  /** The hold ended: each task that came due during it runs. */
+  const onHeld = () => {
+    if (deps.held?.get()) return
+    for (const slot of slots.values()) {
+      const woken = slot.due
+      if (woken === undefined) continue
+      slot.due = undefined
+      go(slot, woken)
+    }
+  }
+
   const offs = [deps.visible.subscribe(onVisibility)]
+  if (deps.held) offs.push(deps.held.subscribe(onHeld))
   for (const slot of slots.values()) {
     for (const input of gates(slot)) offs.push(input.subscribe(() => onNeeds(slot)))
     for (const store of Object.values(slot.spec.on ?? {}))
