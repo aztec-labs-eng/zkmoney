@@ -7,6 +7,7 @@
  */
 import type { RefObject } from "react"
 import { useDomEffect } from "./useDomEffect"
+import { viewportSettled } from "./viewportSettled"
 
 export const KEYBOARD_INSET_PROPERTY = "--ww-keyboard-inset"
 export const VISIBLE_HEIGHT_PROPERTY = "--ww-visible-height"
@@ -87,30 +88,6 @@ export function useKeyboardInset(
 
 /** The page's height, for `useKeyboardInset` on content in the page's flow. */
 export const pageBottom = () => window.innerHeight
-
-/** Resolves once the visual viewport has stopped resizing: `quietMs` without a resize, `maxMs` at most. */
-export function viewportSettled(quietMs = 120, maxMs = 600): Promise<void> {
-  const viewport = window.visualViewport
-  if (!viewport) return Promise.resolve()
-  return new Promise((resolve) => {
-    let quiet: ReturnType<typeof setTimeout> | undefined
-    const done = () => {
-      clearTimeout(quiet)
-      clearTimeout(limit)
-      viewport.removeEventListener("resize", bump)
-      resolve()
-    }
-    const bump = () => {
-      clearTimeout(quiet)
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-      quiet = setTimeout(done, quietMs)
-    }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    const limit = setTimeout(done, maxMs)
-    viewport.addEventListener("resize", bump)
-    bump()
-  })
-}
 
 /** Scrolls the page so `element` ends above the keyboard, once the keyboard has settled. */
 export async function revealAboveKeyboard(element: HTMLElement): Promise<void> {

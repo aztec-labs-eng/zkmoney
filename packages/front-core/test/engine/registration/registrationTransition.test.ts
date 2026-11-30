@@ -52,6 +52,13 @@ const states: Record<string, Partial<PendingRegistrationRecord> | null> = {
   failed: { phase: "failed_terminal", endTime: 300 },
   recovery: { phase: "confirmed", endTime: 300, notice: { recovery: true } },
   replaced: { phase: "replaced", endTime: 300 },
+  retired: {
+    phase: "funded",
+    fundedAt: 100,
+    firstFundedAt: 100,
+    fundingTxHash: TX,
+    retiredAt: 150,
+  },
 }
 
 const entry = { sipaAddress: SIPA, recoveryTxHash: TX, amount: "10" }
@@ -78,6 +85,8 @@ const events: Record<string, RegistrationEvent> = {
   "abandoned": { type: "abandoned" },
   "tagConfirmed": { type: "tagConfirmed" },
   "retried": { type: "retried" },
+  "derivedElsewhere": { type: "derived", lands: false },
+  "derivedHere": { type: "derived", lands: true },
 }
 
 const NONE = Object.fromEntries(Object.keys(events).map((e) => [e, "-"]))
@@ -105,6 +114,8 @@ const OPEN: Record<string, string> = {
   "abandoned": "failed_terminal endTime,notice",
   "tagConfirmed": "awaiting_deposit tagConfirmed",
   "retried": "awaiting_deposit retries",
+  "derivedElsewhere": "awaiting_deposit retiredAt",
+  "derivedHere": "-",
 }
 
 /** A funded record keeps its custody: abandon, fund and lapse no longer apply. */
@@ -123,6 +134,7 @@ const FUNDED: Record<string, string> = {
   abandoned: "-",
   tagConfirmed: "funded tagConfirmed",
   retried: "funded retries",
+  derivedElsewhere: "funded retiredAt",
 }
 
 /** A closed record takes a reopening start, its broadcast, a refund and the user's acknowledgement. */
@@ -144,6 +156,8 @@ const table: Record<string, Record<string, string>> = {
     ...FUNDED,
     swept: "-",
     refunded: "funded refunds",
+    // A swept address registered the name: nothing is left to recover.
+    derivedElsewhere: "-",
   },
   // A failed receipt clears only its own hash; a refund that reopens the ask clears the transfer's.
   submitted: {
@@ -158,6 +172,8 @@ const table: Record<string, Record<string, string>> = {
   failed: closed("failed_terminal", "failed_terminal notice"),
   recovery: closed("confirmed", "confirmed notice", "notice,"),
   replaced: closed("replaced", "-"),
+  // The derivation that lands here again clears the stamp; another miss keeps the first one.
+  retired: { ...FUNDED, derivedElsewhere: "-", derivedHere: "funded retiredAt" },
 }
 
 const recordOf = (state: string) =>

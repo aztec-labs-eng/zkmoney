@@ -22,7 +22,8 @@ const link = (over: Partial<PaymentLink> = {}): PaymentLink => ({
 const read = (over: Partial<LinkRead> = {}): LinkRead => ({
   held: HELD,
   link: null,
-  settled: false,
+  seedOnly: false,
+  readSettled: false,
   noteMissed: false,
   ...over,
 })
@@ -32,14 +33,14 @@ describe("linkClaimView", () => {
     ["a link still read", read(), false, { reading: true, status: "unclaimed", signedIn: false }],
     [
       "a link that doesn't decode",
-      read({ refused: "unreadable", settled: true }),
+      read({ refused: "unreadable", readSettled: true }),
       false,
       { refused: "unreadable", reading: false },
     ],
     [
       "an open link's amount, sender and window",
       read({
-        settled: true,
+        readSettled: true,
         link: link({
           amount: "25",
           senderTag: "leo",
@@ -65,15 +66,22 @@ describe("linkClaimView", () => {
     ],
     [
       "a link past its window",
-      read({ settled: true, link: link({ claimableUntil: TIME.seconds - 1 }) }),
+      read({ readSettled: true, link: link({ claimableUntil: TIME.seconds - 1 }) }),
       true,
       { status: "expired" },
     ],
     [
+      "an amount the reads found while they go on",
+      read({ link: link({ amount: "25" }) }),
+      true,
+      { reading: false, amount: { atomic: (25n * 10n ** BigInt(DECIMALS)).toString() } },
+    ],
+    [
       "a missed note and a failed claim",
       read({
-        settled: true,
+        readSettled: true,
         noteMissed: true,
+        link: link({ amount: "25" }),
         claim: { state: "failed", failure: { code: "unknown" } },
       }),
       true,
@@ -88,7 +96,7 @@ describe("linkClaimView", () => {
 
   it("never carries the fragment", () => {
     const view = linkClaimView(
-      read({ settled: true, link: link({ amount: "1" }) }),
+      read({ readSettled: true, link: link({ amount: "1" }) }),
       TIME,
       undefined,
       NETWORK,
@@ -97,9 +105,26 @@ describe("linkClaimView", () => {
     expect(JSON.stringify(view)).not.toContain(HELD.fragment)
   })
 
+  it.each([
+    ["only this page's earlier read", { seedOnly: true }],
+    ["a missed note", { noteMissed: true }],
+  ])("offers no window off %s", (_, over) => {
+    const open = link({ claimableFrom: TIME.seconds - 3_600 })
+    const view = linkClaimView(
+      read({ readSettled: true, link: open, ...over }),
+      TIME,
+      GRID,
+      NETWORK,
+      true,
+    )
+    expect(view).not.toHaveProperty("open")
+    expect(view).not.toHaveProperty("opensAt")
+    expect(view.reading).toBe(false)
+  })
+
   it("leaves the window out while the chain's time is unknown", () => {
     const view = linkClaimView(
-      read({ settled: true, link: link({ claimableFrom: 1, claimableUntil: 2 }) }),
+      read({ readSettled: true, link: link({ claimableFrom: 1, claimableUntil: 2 }) }),
       undefined,
       GRID,
       NETWORK,
@@ -119,7 +144,7 @@ describe("the claim window", () => {
   const landed: HeardTime = { seconds: 999_972, lead: LEAD, at: 999_968_700 }
   // The window opens at 1_000_000 s plus the 30 s margin, so with the block that carries
   // 1_000_044 s and lands at 1_000_040 s.
-  const shut = read({ settled: true, link: link({ claimableFrom: 1_000_000 }) })
+  const shut = read({ readSettled: true, link: link({ claimableFrom: 1_000_000 }) })
   const OPENS_AT = 1_000_040_000
   const view = (time: HeardTime) => linkClaimView(shut, time, GRID, NETWORK, true)
 

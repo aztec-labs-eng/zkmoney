@@ -4,12 +4,14 @@ import {
   readKeysOnDone,
   type AccountKeyReads,
 } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PrimedReads } from "@obsidion/front-core"
 import { fakeCapacityOn, type CapacityFake } from "./fakeCapacity"
+import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
@@ -152,9 +154,19 @@ export function openTestSession(values: SessionValues = {}): Session {
       configurable: true,
       value: { ...session.page, ...pageOver },
     })
-  // The session's own read sees its own services, not the values given here.
+  // The session's own reads see its own services, not the values given here.
   const keys = accountKeys(session.page.query, session, values.keyReads)
   Object.defineProperty(session, "accountKeys", { configurable: true, value: keys })
+  Object.defineProperty(session, "backupChainReads", {
+    configurable: true,
+    value: backupChainReads(session.page.query, session),
+  })
   readKeysOnDone(keys, rotationView(session), session.identity)
+  // The sheet's price reads the quotes given here, as the session's own reads its own.
+  if (values.moveQuote || values.vaultSwapQuote)
+    Object.defineProperty(session, "movePrice", {
+      configurable: true,
+      value: movePrices(session.page.query, session),
+    })
   return session
 }

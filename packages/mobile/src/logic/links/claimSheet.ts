@@ -13,11 +13,15 @@ export type ClaimStep =
   | { kind: "gone"; reason: "expired" | "retired" }
   /** It can be claimed once the chain opens its window, in the block due at `opensAt`. */
   | { kind: "waiting"; opensAt: number }
+  /** The page checks when its window opens, and Claim waits for it. */
+  | { kind: "checking" }
+  /** The reads missed when its window opens: Try again reads it again. */
+  | { kind: "unread" }
   /**
-   * Claim, to the account signed in. `windowUnread`: the reads missed when it opens.
-   * `waitsForLast`: Claim waits for the last payment to land, since the page runs one at a time.
+   * Claim, to the account signed in. `waitsForLast`: Claim waits for the last payment to land,
+   * since the page runs one at a time.
    */
-  | { kind: "ready"; windowUnread: boolean; waitsForLast: boolean }
+  | { kind: "ready"; waitsForLast: boolean }
   /** Log in as the account the phone remembers, then Claim. */
   | { kind: "logIn" }
   /** No account on the phone: the browser claims it, when the link came from one. */
@@ -70,8 +74,8 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (view.status === "claimed") return { kind: "taken" }
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
   if (!view.signedIn) return { kind: context.remembered ? "logIn" : "noAccount" }
-  const waitsForLast = holdsNext(context.payment)
-  if (view.open) return { kind: "ready", windowUnread: false, waitsForLast }
+  if (view.noteMissed) return { kind: "unread" }
+  if (view.open) return { kind: "ready", waitsForLast: holdsNext(context.payment) }
   if (view.opensAt !== undefined) return { kind: "waiting", opensAt: view.opensAt }
-  return { kind: "ready", windowUnread: true, waitsForLast }
+  return { kind: "checking" }
 }

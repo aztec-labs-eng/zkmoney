@@ -11,9 +11,10 @@ resource "aws_iam_policy" "deploy_boundary" {
 module "deploy" {
   source = "../../modules/lib/github-oidc-role"
 
-  env       = "prod"
-  role_name = "github-actions-admin-prod"
-  repo      = var.github_repo
+  env              = "prod"
+  role_name        = "github-actions-admin-prod"
+  repo             = var.github_repo
+  sub_claim_prefix = var.github_sub_claim_prefix
 
   # The environment subject excludes tag-push jobs that omit environment.
   allowed_refs = ["environment:production"]

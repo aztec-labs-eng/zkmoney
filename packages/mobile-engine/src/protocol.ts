@@ -52,10 +52,11 @@ export type * from "./protocol/withdraw"
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
  * Version 9 adds the sign-up, which an app built before it never asks for, and the account's
- * `registering` and `unregistered`. Version 10 adds the withdrawal: `withdraw` and
- * `quoteWithdrawal`.
+ * `registering` and `unregistered`. Version 10's `linkClaim` offers a claim only once the page read
+ * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
+ * adds the withdrawal: `withdraw` and `quoteWithdrawal`.
  */
-export type ProtocolVersion = 10
+export type ProtocolVersion = 11
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

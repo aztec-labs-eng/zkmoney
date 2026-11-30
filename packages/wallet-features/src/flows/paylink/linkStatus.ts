@@ -89,11 +89,15 @@ function writeRead(stash: TabStash, fragment: string, read: NoteRead | null): vo
   const key = cacheKey(fragment)
   if (!key) return
   // A tab without storage reads the link again on the next page.
-  bestEffortSync(() => {
-    const kept = read && noteRead(read)
-    if (kept) stash.set(key, JSON.stringify(kept))
-    else stash.remove(key)
-  }, undefined)
+  bestEffortSync(
+    "storage.unavailable",
+    () => {
+      const kept = read && noteRead(read)
+      if (kept) stash.set(key, JSON.stringify(kept))
+      else stash.remove(key)
+    },
+    undefined,
+  )
 }
 
 /** What the visitor page read before a ticket signup, off its marker. */
@@ -148,7 +152,7 @@ export async function readLinkStatus(
   signal: AbortSignal,
   view = viewLink,
 ): Promise<LinkStatus> {
-  const fresh = await view({ session, ...(await chainOf(session, signal)) }, fragment)
+  const fresh = await view({ session, ...(await chainOf(session, signal)) }, fragment, signal)
   const missed = fresh.status === "unclaimed" && fresh.claimableFrom == null
   if (!missed) return { link: fresh, missed }
   const earlier = held && noteRead(held.link)
