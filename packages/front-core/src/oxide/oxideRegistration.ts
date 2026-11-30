@@ -31,6 +31,8 @@ import type { R1InstallArg } from "@obsidion/l1-contracts/intent.js"
 import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   EMPTY_SIGNED_TERMS,
+  backupKeyEntry,
+  type BackupPasskeyAdd,
   type DomainAuthArg,
   type SignedTermsArg,
   type SipaDeployArgs,
@@ -306,10 +308,12 @@ function requireEntryPoint(env: OxideRegistrationEnv): Address {
 }
 
 /**
- * The passkey install the sweep bundles: an ERC-4337 UserOp calling `addAuthKey(r1Key, credentialId)`
- * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. The controller
- * rebuilds this exact op at sweep time, so any deviation fails the sweep. Deterministic in the inputs —
- * a resumed rebuild re-signs identical bytes — since the op fixes nonce 0 and zero gas fees.
+ * The passkey install the sweep bundles: an ERC-4337 UserOp batching `addAuthKey(r1Key, credentialId)`
+ * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. The registration
+ * SIPA rebuilds this exact op at sweep time with its own gas limits, so any deviation fails the sweep.
+ * Deterministic in the inputs — a resumed rebuild re-signs identical bytes — since the op fixes nonce 0
+ * and zero gas fees. The wallet installs the device passkey and, when the person made one at sign-up,
+ * a backup passkey after it, with the metadata a backup add installs.
  */
 export async function buildRegistrationR1Install(
   masterSecret: FieldLike,
@@ -320,9 +324,13 @@ export async function buildRegistrationR1Install(
   credentialId: string,
   /** The implementation the registration SIPA clones. */
   registrationSIPA: Address,
+  backup?: BackupPasskeyAdd,
 ): Promise<R1InstallArg> {
   const entryPoint = requireEntryPoint(env)
-  const keys = [{ key: r1Key, metadata: credentialIdToMetadata(credentialId) }]
+  const keys = [
+    { key: r1Key, metadata: credentialIdToMetadata(credentialId) },
+    ...(backup ? [backupKeyEntry(backup)] : []),
+  ]
   const gas = await l1.readR1InstallGas(registrationSIPA)
   const op = buildR1InstallUserOp(owner, 0n, keys, gas)
   const userOpHash = computeUserOpHash(env.l1ChainId, entryPoint, op)
@@ -438,6 +446,8 @@ export interface OxideRegistrationDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
+  /** A backup passkey the sweep installs after the device passkey. */
+  backup?: BackupPasskeyAdd
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
@@ -650,6 +660,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       l2Address: deps.l2Address,
       r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
       credentialId: deps.credentialId,
+      ...(deps.backup ? { backup: deps.backup } : {}),
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
       fee: fee.toString(),
@@ -680,6 +691,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     deps.r1Key,
     deps.credentialId,
     derivation.sipaArgs.implementation,
+    deps.backup,
   )
   const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
 
@@ -1038,6 +1050,7 @@ async function rebuildBody(
     signDeps.r1Key,
     signDeps.credentialId,
     derivation.sipaArgs.implementation,
+    record.backup,
   )
   // The scalar re-derives from the master secret.
   if (signDeps.persistStealthScalar)
