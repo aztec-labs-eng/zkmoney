@@ -127,8 +127,10 @@ export default {
     "The network has no route for this token, so it can't be swept. Recover it to an Ethereum address instead.",
   "sweep.addressBlocked": "This address can't be used here. Use a different one.",
   "sweep.addressRefused": "{reason}",
-  "registration.sweepAddressMismatch":
-    "This claim's details point to a different deposit address, so the sweep was stopped before signing.",
+  "registration.addressRetired":
+    "This address belongs to contracts zk.money has since replaced, so it can't register your name. Recover the deposit, then register again.",
+  "registration.deploymentMoving":
+    "zk.money is moving to new contracts. Try again in a few minutes.",
   "registration.priceCommitted":
     "This address is registered at a different price. Recover the deposit, then register again at the current price.",
   "registration.quoteUnusable":

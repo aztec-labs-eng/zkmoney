@@ -23,7 +23,7 @@ contract TokenJarThresholdSetterTest is Test {
   uint256 internal constant THRESHOLD = 3000e18;
   uint256 internal constant LATEST_CHECKPOINT = 500;
   uint256 internal constant ROLLUP_VERSION = 7;
-  uint256 internal constant MAX_CHECKPOINT_AGE = 15 minutes;
+  uint256 internal constant MAX_CHECKPOINT_AGE = 30 minutes;
   uint256 internal constant MAX_FEED_AGE = 1 hours + ChainlinkLib.HEARTBEAT_GRACE;
   uint256 internal constant CLOSED = type(uint256).max;
 
