@@ -350,15 +350,17 @@ describe("the deposit modal's sheet", () => {
     ])
   })
 
-  it("waits for funds on the first second after the copied note has shown, unless the user went back to the address", () => {
+  it("waits for funds on the first second after the copied note has shown, unless the user went back to the address", async () => {
     const { flow, seconds } = world()
     flow.coin("DAI")
     flow.copied()
     expect(flow.state.get().copied).toBe(true)
     // Copied half a second into a tick: the note outlasts the tick that ends short of it.
     seconds.set(COPIED_MS)
+    await settled()
     expect(flow.state.get()).toMatchObject({ copied: true, awaiting: false })
     seconds.set(COPIED_MS + 1_000)
+    await settled()
     expect(flow.state.get()).toMatchObject({ copied: false, awaiting: true })
 
     flow.showAddress()
@@ -366,25 +368,28 @@ describe("the deposit modal's sheet", () => {
     flow.shut("address")
     expect(flow.state.get().copied).toBe(false)
     seconds.set(10_000)
+    await settled()
     expect(flow.state.get().awaiting).toBe(false)
   })
 
-  it("starts no copied note for a copy that settles after the screen has gone", () => {
+  it("starts no copied note for a copy that settles after the screen has gone", async () => {
     const { flow, seconds, screen } = world()
     flow.coin("DAI")
     screen.abort()
     const gone = flow.state.get()
     flow.copied()
     seconds.set(COPIED_MS + 1_000)
+    await settled()
     expect(flow.state.get()).toBe(gone)
   })
 
-  it("shows the copied note when the address is copied again while the sheet waits", () => {
+  it("shows the copied note when the address is copied again while the sheet waits", async () => {
     const { flow, seconds } = world({ sheetCoin: "DAI", awaiting: true })
     flow.coin("DAI")
     flow.copied()
     expect(flow.state.get()).toMatchObject({ copied: true, awaiting: true })
     seconds.set(COPIED_MS + 1_000)
+    await settled()
     expect(flow.state.get()).toMatchObject({ copied: false, awaiting: true })
   })
 

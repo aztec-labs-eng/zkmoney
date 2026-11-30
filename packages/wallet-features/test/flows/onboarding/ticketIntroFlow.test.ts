@@ -10,9 +10,10 @@ import {
 function intro({ shows = true, reducedMotion = false } = {}) {
   let now = 10_400
   const seconds = memoryStore(Math.floor(now / 1000) * 1000)
-  const pass = (ms: number) => {
+  const pass = async (ms: number) => {
     now += ms
     seconds.set(Math.floor(now / 1000) * 1000)
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
   let handedBack = 0
   const flow = openTicketIntroFlow(
@@ -27,30 +28,30 @@ function intro({ shows = true, reducedMotion = false } = {}) {
 }
 
 describe("the golden ticket's intro", () => {
-  it("opens at the first second past 2.8 s from its start, and not before", () => {
+  it("opens at the first second past 2.8 s from its start, and not before", async () => {
     const { flow, pass } = intro()
-    pass(2_500)
+    await pass(2_500)
     expect(flow.state.get()).toBe("shown")
-    pass(100)
+    await pass(100)
     expect(flow.state.get()).toBe("shown")
-    pass(1_000)
+    await pass(1_000)
     expect(flow.state.get()).toBe("leaving")
   })
 
-  it("hands the form back on that second under reduced motion, without leaving", () => {
+  it("hands the form back on that second under reduced motion, without leaving", async () => {
     const { pass, states, handedBack } = intro({ reducedMotion: true })
-    pass(3_600)
+    await pass(3_600)
     expect(states).toEqual(["shown", "gone"])
     expect(handedBack()).toBe(1)
   })
 
-  it("opens early on a tap, and its second then changes nothing", () => {
+  it("opens early on a tap, and its second then changes nothing", async () => {
     const { flow, pass, states } = intro()
-    pass(1_000)
+    await pass(1_000)
     flow.open()
     expect(flow.state.get()).toBe("leaving")
     flow.ended()
-    pass(3_000)
+    await pass(3_000)
     expect(states).toEqual(["shown", "leaving", "gone"])
   })
 
@@ -73,16 +74,16 @@ describe("the golden ticket's intro", () => {
     expect(handedBack()).toBe(1)
   })
 
-  it("lets go of the clock when the screen goes", () => {
+  it("lets go of the clock when the screen goes", async () => {
     const { flow, pass, screen } = intro()
     screen.abort()
-    pass(5_000)
+    await pass(5_000)
     expect(flow.state.get()).toBe("shown")
   })
 
-  it("waits for nothing when it doesn't show", () => {
+  it("waits for nothing when it doesn't show", async () => {
     const { flow, pass, handedBack } = intro({ shows: false })
-    pass(5_000)
+    await pass(5_000)
     flow.open()
     expect(flow.state.get()).toBe("gone")
     expect(handedBack()).toBe(0)
