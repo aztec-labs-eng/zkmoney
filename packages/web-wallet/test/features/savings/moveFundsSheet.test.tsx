@@ -789,6 +789,28 @@ describe("MoveFundsSheet, notes", () => {
     expect(button("Review").disabled).toBe(false)
   })
 
+  it("keeps a move in's quote when Savings publishes with the move unchanged", async () => {
+    // Each balance or price read rebuilds the lines; here the shares' price moved as well.
+    const publish = (readAt: number) =>
+      act(() =>
+        setPosition({
+          shares: 100n * ONE,
+          value: (105n + BigInt(readAt)) * ONE,
+          sharePrice: (105n + BigInt(readAt)) * 10n ** 16n,
+          readAt,
+        }),
+      )
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    publish(2)
+    expect(button("Review").disabled).toBe(false)
+    act(() => button("Review").click())
+    accept()
+    publish(3)
+    expect(button("Confirm move").disabled).toBe(false)
+  })
+
   it("names the protocol fee within the L1 fee, and who it pays, on both steps", async () => {
     const beneficiary = `0x${"be".repeat(20)}` as Address
     const quoted = state.quote.getMockImplementation()!

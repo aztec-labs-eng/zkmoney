@@ -223,7 +223,8 @@ export function MoveFundsSheet({
   const [priced, setPriced] = useState<{
     key: string
     quote?: SheetQuote
-    error?: string
+    /** The quote failed; `tips` when it refused them for exceeding the burn. */
+    failed?: { tips: bigint | undefined }
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
   /** Why the review shows figures other than the ones confirmed. */
@@ -296,11 +297,20 @@ export function MoveFundsSheet({
       : direction === "in"
       ? withdrawalLimitProblem(burnAtomic, txAmountCap)
       : sharesBurnLimitProblem(burnAtomic, savingsCap)
+  // The quote reads the lines by value: Savings rebuilds them each time it publishes, and pricing
+  // the same move again would take Review and Confirm away under a click.
+  const lineId = line?.id
+  const intoId = intoFigures?.line.id
+  // A swap pays no fee on top, so what it burns is `burnAtomic`.
+  const swapValue =
+    intoFigures && picked?.price && burnAtomic !== undefined
+      ? holdingUsd(burnAtomic, picked.price)
+      : undefined
   // The lines are in the key: a quote of one route never prices another.
   const key =
     burnAtomic === undefined
       ? ""
-      : `${line?.id}:${intoFigures?.line.id ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
+      : `${lineId}:${intoId ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
@@ -319,16 +329,15 @@ export function MoveFundsSheet({
     const stale = new AbortController()
     setQuoting(true)
     const quoteOf = async (amount: bigint) => {
-      if (!line || !session.moveQuote) throw new WalletError("invariant", "a move without Savings")
-      if (intoFigures) {
-        if (!session.vaultSwapQuote || !picked?.price)
+      if (lineId === undefined || !session.moveQuote)
+        throw new WalletError("invariant", "a move without Savings")
+      if (intoId !== undefined) {
+        if (!session.vaultSwapQuote || swapValue === undefined)
           throw new WalletError("invariant", "a swap without its quote or its source's price")
-        const quote = await session
-          .vaultSwapQuote(line.id, intoFigures.line.id, amount)
-          .read(stale.signal)
-        return vaultSwapSheetQuote(amount, holdingUsd(amount, picked.price), quote, assetDecimals)
+        const quote = await session.vaultSwapQuote(lineId, intoId, amount).read(stale.signal)
+        return vaultSwapSheetQuote(amount, swapValue, quote, assetDecimals)
       }
-      const quote = await session.moveQuote(line.id, direction, amount).read(stale.signal)
+      const quote = await session.moveQuote(lineId, direction, amount).read(stale.signal)
       return sheetQuote(direction, amount, quote, assetDecimals)
     }
     const priceMove = async () => {
@@ -356,20 +365,7 @@ export function MoveFundsSheet({
             if (!stale.signal.aborted) setPriced({ key, quote: result })
           },
           (err: unknown) =>
-            !stale.signal.aborted &&
-            setPriced({
-              key,
-              error: (() => {
-                const tips = tipsOf(err)
-                const fee =
-                  tips === undefined || direction === "in" || !position || worth === undefined
-                    ? tips
-                    : (tips * worth) / (position.shares || 1n)
-                return fee === undefined
-                  ? FEE_UNAVAILABLE_COPY
-                  : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
-              })(),
-            }),
+            !stale.signal.aborted && setPriced({ key, failed: { tips: tipsOf(err) } }),
         )
         .finally(() => !stale.signal.aborted && setQuoting(false))
     }, QUOTE_DEBOUNCE_MS)
@@ -385,16 +381,26 @@ export function MoveFundsSheet({
     unworded,
     feeOnTop,
     session,
-    line,
-    picked,
-    intoFigures,
-    position,
-    worth,
+    lineId,
+    intoId,
+    swapValue,
     assetDecimals,
   ])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
+  // What a failed quote says: the fee the amount does not cover, when the quote named its tips.
+  const quoteError = (() => {
+    if (!current?.failed) return undefined
+    const { tips } = current.failed
+    const fee =
+      tips === undefined || direction === "in" || !position || worth === undefined
+        ? tips
+        : (tips * worth) / (position.shares || 1n)
+    return fee === undefined
+      ? FEE_UNAVAILABLE_COPY
+      : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
+  })()
   // Once priced, what Main burns is the quote's amount: the typed figure plus the fee on a move in.
   const feeOverspent =
     feeOnTop && availableKnown && quoted !== undefined && quoted.amount > available
@@ -411,7 +417,7 @@ export function MoveFundsSheet({
     ? fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })
     : limitNotice
     ? undefined
-    : amountError(amount) || current?.error
+    : amountError(amount) || quoteError
   const problem: { text: string; testId?: string } | undefined = unworded
     ? { text: copy.noTerms, testId: "move-no-terms" }
     : overspent && heldElsewhere
@@ -651,7 +657,7 @@ export function MoveFundsSheet({
             approx: true,
             value: quoted ? floorToCents(quoted.net, DEFAULT_DECIMALS) : "",
             fee:
-              burnAtomic === undefined || current?.error !== undefined
+              burnAtomic === undefined || quoteError !== undefined
                 ? "none"
                 : quoted
                 ? { figure: usdAtomic(quoted.fee) }
@@ -802,7 +808,7 @@ export function MoveFundsSheet({
               </DepositFact>
             </div>
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
-            {current?.error && <span className="ww-pay__error">{current.error}</span>}
+            {quoteError && <span className="ww-pay__error">{quoteError}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
             {intoRow && <p className="ww-sheet__note">{copy.earnedRestarts}</p>}

@@ -46,12 +46,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*joe]
-  # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
-  # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
-  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
-    retry: true
-    channel: *ci_channel
-    owners: [*joe]
   # ZKM-2229: a deposit's claim failed three times in one run and was not retried before the spec's 300 s wait ran out,
   # so Home kept showing "Crediting". It failed on #4658 in the deposit spec (CI3 cf7a6b49e359169d) and in the withdraw
   # spec, which deposits first (CI3 bc4fba298bf07e45); #4658 does not touch the SIPA claim.
