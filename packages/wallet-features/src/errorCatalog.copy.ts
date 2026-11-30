@@ -46,7 +46,7 @@ export default {
   // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
-  "contact.unavailable": "Contact or wallet identity unavailable",
+  "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
