@@ -203,13 +203,13 @@ public final class WalletEngineModule: Module {
   }
 
   /// Whether the page's reply, an `EngineReply`, says the request went through.
-  private static func accepted(_ reply: String) -> Bool {
+  static func accepted(_ reply: String) -> Bool {
     let fields = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
     return fields?["ok"] as? Bool == true
   }
 
   @MainActor
-  private static func started() throws -> EngineHost {
+  static func started() throws -> EngineHost {
     guard let host else {
       throw Exception(
         name: "WalletEngineNotStarted", description: "The wallet page has not started.")
