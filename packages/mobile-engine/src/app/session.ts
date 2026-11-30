@@ -18,6 +18,7 @@ import {
   linkStatuses,
   memoryStore,
   mergedRows,
+  oneKeyBalances,
   openSession,
   openSipaDiscovery,
   openSipaKeys,
@@ -65,6 +66,7 @@ import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broad
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { readOneKeyAccount } from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import {
   registrationWork,
@@ -498,6 +500,13 @@ const mobileFront =
           requests,
           core.withdrawals,
           core.sipaDeposits,
+        ),
+        oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
+          readOneKeyAccount(
+            { wallet: core.wallet, contractService: core.contractService, chain: page.chain },
+            account,
+            signal,
+          ),
         ),
         sipaKeys,
         sipaDiscovery,

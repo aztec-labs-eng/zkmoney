@@ -144,6 +144,22 @@ export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits)
   }
 }
 
+/**
+ * The shape once one transfer of `amount` leaves it, as the token spends: its largest notes first,
+ * then the deposits behind them, the change back as a note.
+ */
+export function spentShape(shape: SpendShape, amount: bigint): SpendShape {
+  const notes = [...shape.notes].sort(descending)
+  const taken = notes.reduce((t, note, i) => (i < MOVE_NOTES_PER_CHUNK ? t + note : t), 0n)
+  const fromDeposits = amount > taken ? min(amount - taken, shape.depositTotal) : 0n
+  spend(notes, undefined, amount - fromDeposits)
+  return {
+    notes,
+    depositTotal: shape.depositTotal - fromDeposits,
+    balance: shape.balance - amount,
+  }
+}
+
 /** Takes `amount` out of the pools as the token would and returns a note for the change. Answers whether deposits were spent. */
 function spend(notes: bigint[], deposits: bigint[] | undefined, amount: bigint): boolean {
   let need = amount

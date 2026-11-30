@@ -22,13 +22,17 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
  */
 export function deadline(ms: number, expired: () => Error) {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const passed = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(expired()), ms)
+  const passed = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms)
   })
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  passed.catch(() => {})
   return {
-    within: <T>(step: Promise<T>): Promise<T> => Promise.race([step, passed]),
+    within: <T>(step: Promise<T>): Promise<T> =>
+      Promise.race([
+        step,
+        passed.then(() => {
+          throw expired()
+        }),
+      ]),
     clear: () => clearTimeout(timer),
   }
 }
