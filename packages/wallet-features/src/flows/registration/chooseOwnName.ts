@@ -8,6 +8,7 @@ import {
   type RegistrationRoute,
   type Session,
   type OnboardingKeys,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
@@ -64,7 +65,11 @@ export async function chooseOwnName(
   const keys = await collectOnboardingKeys(session, account)
   await claim(tag, keys, open.record)
   const { platform } = session.page
-  await platform.session.saveIdentity(session.page, { ...identity, handle: tag, pending: true })
+  await platform.session.saveIdentity(
+    session.page,
+    { ...identity, handle: tag, pending: true },
+    STAGE_NOTHING,
+  )
   console.info("[passkey] renaming the passkey to", tag)
   const { credentialId, passkeyMap } = session.device.get()
   if (!credentialId) {

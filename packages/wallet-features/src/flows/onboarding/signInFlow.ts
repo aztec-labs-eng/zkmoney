@@ -24,6 +24,7 @@ import {
   type WalletKey,
   type WalletPlatform,
   WalletError,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
 import { bestEffort } from "@obsidion/core/errors"
@@ -352,6 +353,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     await platform.session.saveIdentity(
       platform.session.handOff(session, account).page,
       { ...entered, claimedAt: session.page.now() },
+      STAGE_NOTHING,
       ours,
     )
     if (!ours()) return
@@ -399,6 +401,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     await platform.session.saveIdentity(
       platform.session.handOff(result.session, result.account).page,
       identity,
+      STAGE_NOTHING,
       ours,
     )
     if (!ours()) return

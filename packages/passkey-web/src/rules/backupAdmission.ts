@@ -128,8 +128,9 @@ export function backupPrfFrom(response: {
 const UNNAMED: ReadonlySet<PasskeyProvider> = new Set(["unknown", "not_reported"])
 
 /**
- * Whether a backup was saved by the first passkey's manager, for copy that says so. Undefined when
- * either id says nothing. Never true for a security key: two keys of one model share an id.
+ * Decides the `same-manager` refusal: true when the first passkey's manager saved the backup.
+ * Undefined, which admits the backup, when either id says nothing. Never true for a security key:
+ * two keys of one model share an id.
  */
 export function sameBackupManager(
   rootAaguid: string | undefined,
