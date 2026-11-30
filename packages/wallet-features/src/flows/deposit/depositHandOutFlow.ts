@@ -7,11 +7,12 @@ import {
   type ReadonlyStore,
   type SipaDeposit,
   RegistrationPendingError,
+  WalletError,
   type WalletPlatform,
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
-import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
+import { addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
 import type { SipaAddresses } from "./sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"
@@ -98,7 +99,7 @@ export function openDepositHandOutFlow(
       return true
     } catch (e) {
       if (signal?.aborted) return false
-      if (e instanceof AddressesPublishingError) {
+      if (e instanceof WalletError && e.code === "deposit.addressesPublishing") {
         set({ capped: !quiet })
         // The limit may have freed since the refusal: check once this run has settled.
         queueMicrotask(release)

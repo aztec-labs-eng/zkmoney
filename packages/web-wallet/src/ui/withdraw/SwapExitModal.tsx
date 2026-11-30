@@ -65,6 +65,7 @@ import {
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
@@ -226,8 +227,7 @@ export function SwapExitModal({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setRefused(e.message)
+        setRefused(promptCopy.walletPromptOpen)
         return
       }
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return

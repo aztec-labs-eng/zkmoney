@@ -52,7 +52,7 @@ import {
   requireTupleField,
   type Page,
 } from "@obsidion/front-core/headless"
-import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
+import { addressesPublishing } from "../../deposit/addressesPublishing"
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 
@@ -284,7 +284,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     const run = deriving.then(async () => {
       const records = await loadRecords(store.view)
       const unpublished = unpublishedSlots(records, keys.recipient.toString(), deps.page.now())
-      if (!shown && unpublished >= SELF_SLOTS.lookahead) throw new AddressesPublishingError()
+      if (!shown && unpublished >= SELF_SLOTS.lookahead)
+        throw new WalletError("deposit.addressesPublishing")
       const day = shown?.day ?? (await chainEpochDay(wallet))
       const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
       const { address, fields } = await deriveSipa(deps.page, wallet, tuple, keys, day, nonce)
@@ -392,7 +393,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     /**
      * A single-use deposit address for this wallet, never one shown before. A fresh derivation
      * waits for the unlocked account's keys, until `signal` aborts, and owes the broadcasts task a
-     * proof. `publishingLimit` refuses a fresh derivation with `AddressesPublishingError`.
+     * proof. `publishingLimit` refuses a fresh derivation with `deposit.addressesPublishing`.
      */
     async depositAddress(
       tag: string,
@@ -417,7 +418,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         opts?.publishingLimit !== undefined &&
         addressesPublishing(broadcastJobs(store.view.get().records)) >= opts.publishingLimit
       )
-        throw new AddressesPublishingError()
+        throw new WalletError("deposit.addressesPublishing")
       const [wallet, keys] = await Promise.all([
         deps.wallet.ready(opts?.signal),
         deps.keys.ready(opts?.signal),

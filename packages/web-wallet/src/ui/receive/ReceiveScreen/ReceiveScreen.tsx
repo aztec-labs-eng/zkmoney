@@ -178,10 +178,7 @@ export function ReceiveScreen() {
       if (e instanceof RecipientNotUpgradedError) {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
-        setSendError(
-          // eslint-disable-next-line local/message-in-state -- ZKM-1895
-          errorCopy(e) ?? (e instanceof Error ? e.message : copy.sendFailed),
-        )
+        setSendError(errorCopy(e) ?? copy.sendFailed)
       }
       setSending(undefined)
     }
