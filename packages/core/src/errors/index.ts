@@ -17,6 +17,8 @@ export type ErrorCode =
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
   | "sponsorship.unconfirmed"
+  /** A sponsored batch's subscribe waits for the account's registration to reach the network; nothing was sent. */
+  | "sponsorship.registrationPending"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
