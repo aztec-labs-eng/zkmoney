@@ -12,6 +12,8 @@ locals {
   relayer_allow_unprofitable = lookup(local.target.oxidePeriphery, "allowUnprofitableRelayer", false)
   # The target's oxidePeriphery.l1ObserverTokenSymbols; without them every token gets the alarms.
   l1_observer_token_symbols = lookup(local.target.oxidePeriphery, "l1ObserverTokenSymbols", [])
+  # The target's oxidePeriphery.globalOtelEndpoint; without it the collector stays CloudWatch-only.
+  global_otel_endpoint = lookup(local.target.oxidePeriphery, "globalOtelEndpoint", null)
 
   zone_name = {
     dev     = "dev.zk.money"
@@ -67,6 +69,7 @@ module "oxide_periphery" {
   # Off until the target's switch-over has copied the cursor and the state files of oxide's observer.
   l1_observer_schedule_enabled = false
   l1_observer_token_symbols    = local.l1_observer_token_symbols
+  global_otel_endpoint         = local.global_otel_endpoint
 
   resolver           = local.releases.resolver
   resolver_bootstrap = var.resolver_bootstrap
