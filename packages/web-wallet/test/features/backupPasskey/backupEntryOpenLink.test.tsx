@@ -88,12 +88,16 @@ const rebuilt: PaylinkTransaction = {
 
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
+/** Whether a tap of Add has the entry read, and the facts each render showed. */
+let active = true
+const renders: (typeof facts)[] = []
 function Probe() {
-  entry = useBackupEntryFacts(useSession(), true, {
+  entry = useBackupEntryFacts(useSession(), active, {
     holdings: { pending: false, total: 0n, recordedMain: 0n, recordedSavings: 0n },
     upgrade: "released",
   })
   facts = entry.facts
+  renders.push(facts)
   return null
 }
 
@@ -163,6 +167,8 @@ beforeEach(async () => {
     value: backupChainReads(open.page.query, open),
   })
   facts = undefined
+  active = true
+  renders.length = 0
   container = document.createElement("div")
   document.body.appendChild(container)
   root = pageRoot(container)
@@ -275,6 +281,25 @@ describe("the backup entry's chain read", () => {
     held = 100n * DAI
     await act(async () => root.render(null))
     await act(async () => root.render(<Probe />))
+    await settle()
+    expect(balanceRead()).toBe(100n * DAI)
+  })
+
+  it("shows checking from a second tap's first render, never the first tap's figures", async () => {
+    await sync()
+    await act(async () => markPaylinksRescanned(true))
+    await settle()
+    expect(balanceRead()).toBe(3n * DAI)
+
+    active = false
+    await act(async () => root.render(<Probe />))
+    expect(facts).toBe("checking")
+
+    held = 100n * DAI
+    renders.length = 0
+    active = true
+    await act(async () => root.render(<Probe />))
+    expect(renders[0]).toBe("checking")
     await settle()
     expect(balanceRead()).toBe(100n * DAI)
   })
