@@ -85,7 +85,12 @@ export function ReceiveScreen() {
     copied,
     copy: copyLink,
     share,
-  } = useLinkSharing(shortLink.url, copy.shareTitle, requestShareText(code?.amount ?? 0))
+  } = useLinkSharing(
+    session.page,
+    shortLink.url,
+    copy.shareTitle,
+    requestShareText(code?.amount ?? 0),
+  )
   const [full, setFull] = useState(false)
   useWakeLock(!!code && !payment)
 
@@ -173,10 +178,7 @@ export function ReceiveScreen() {
       if (e instanceof RecipientNotUpgradedError) {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
-        setSendError(
-          // eslint-disable-next-line local/message-in-state -- ZKM-1895
-          errorCopy(e) ?? (e instanceof Error ? e.message : copy.sendFailed),
-        )
+        setSendError(errorCopy(e) ?? copy.sendFailed)
       }
       setSending(undefined)
     }

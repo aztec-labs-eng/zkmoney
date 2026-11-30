@@ -9,6 +9,7 @@ import { Modal } from "../parts/Modal"
  * the one mapped to friendly copy, everything else stays reportable.
  */
 import { useRef, useState } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
@@ -106,10 +107,7 @@ export function LinkRecoverModal({
 
   const submit = async () => {
     if (!deps) {
-      showReportableError(
-        new Error("The wallet is still loading. Try again in a moment."),
-        ACTION_TAG[action],
-      )
+      showReportableError(new WalletError("paylink.recoverLoading"), ACTION_TAG[action])
       return
     }
     setPhase("working")

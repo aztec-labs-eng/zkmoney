@@ -291,7 +291,7 @@ describe("BootGate", () => {
       .mockRejectedValueOnce(new Error("profile unreachable"))
       .mockResolvedValueOnce(ready)
     await render(resolveBoot)
-    expect(container.textContent).toContain("profile unreachable")
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
     expect(h.app).not.toHaveBeenCalled()
     await act(async () => container.querySelector<HTMLButtonElement>("button")!.click())
     expect(resolveBoot).toHaveBeenCalledTimes(2)
