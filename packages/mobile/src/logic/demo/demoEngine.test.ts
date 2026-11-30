@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { paymentNotice, paymentRow } from "../payment/payment.ts"
+import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { createDemoEngineClient, REFUSED, STEPS, type DemoClock } from "./demoEngine.ts"
 import { ACCOUNT, FAILING_TAG, figureOf, PEOPLE, titleOf } from "./demoState.ts"
@@ -282,6 +283,29 @@ test("the contact book adds, renames and removes in memory, and transfers stay",
   assert.equal(bo(), undefined)
   assert.ok(!account().contacts!.recent.includes("bo-marsh"))
   assert.equal(account().activity!.items, items)
+})
+
+test("a withdrawal lists under its wallet's saved name, and renaming the wallet renames its rows", async () => {
+  const { client, tick, account } = demo()
+  const address = "0x7a3F9c21e84B0d5f6A12c3E9b74D08fA6e21C000"
+  const withdraw = async () => {
+    const reply = client.requestSigned("withdraw", { amount: "5", address })
+    await tick(STEPS.length)
+    assert.ok((await reply).ok)
+    await tick()
+  }
+  const titles = () =>
+    account()
+      .activity!.items.filter((item) => item.kind === "withdrawal")
+      .map((item) => item.title)
+  await withdraw()
+  assert.deepEqual(titles(), [shortAddress(address)])
+  await client.request("renameWallet", { address: address.toLowerCase(), name: " Ledger " })
+  assert.deepEqual(titles(), ["Ledger"])
+  await withdraw()
+  assert.deepEqual(titles(), ["Ledger", "Ledger"])
+  await client.request("renameWallet", { address, name: " " })
+  assert.deepEqual(titles(), [shortAddress(address), shortAddress(address)])
 })
 
 test("adding a contact the wallet filed saves them", async () => {
