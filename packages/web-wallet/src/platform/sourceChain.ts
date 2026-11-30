@@ -4,7 +4,7 @@
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { OpenSourceChain, SourceChain } from "@obsidion/front-core"
-import type { RootSignerAuth } from "./rootSigner"
+import type { SourceChainKeys } from "@obsidion/front-core"
 import { openSourceGenerationSession, type SourcePage } from "./sourceGeneration"
 import { openSourceRollupWallet, type SourceRollupWallet } from "./sourceRollupWallet"
 
@@ -14,7 +14,7 @@ export async function sourceChain(
   active: SourceRollupWallet,
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
-  auth: RootSignerAuth,
+  auth: SourceChainKeys,
 ): Promise<SourceChain> {
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
   const { config } = page
@@ -32,6 +32,6 @@ export async function sourceChain(
 
 /** {@link sourceChain} on `page` with `auth`, as the migration's readers take it from their caller. */
 export const sourceChainOpener =
-  (page: SourcePage, auth: RootSignerAuth): OpenSourceChain =>
+  (page: SourcePage, auth: SourceChainKeys): OpenSourceChain =>
   (active, current, historic) =>
     sourceChain(page, active, current, historic, auth)

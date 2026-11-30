@@ -466,7 +466,7 @@ Every backup passkey event is a consent-gated wallet usage event, on the `web` c
 | `provider` | the `passkey_ceremony` provider slugs | both |
 | `device_bound` | boolean: no other device can read the passkey; absent when its backup flag was not read | both |
 | `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
-| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
+| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential`, `same-manager` (saved in the password manager that holds the sign-up passkey) | refused adds |
 | `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
 | `windows_release` | `10` or `11`, from Client Hints; absent where the browser sends none, such as Firefox or any other OS | adds |
 | `choice` | where the passkey is saved: `phone`, `phone-or-key`, `key`, `1password`, `proton`, `computer`, or `none` without a picker | adds |
@@ -476,6 +476,7 @@ Every backup passkey event is a consent-gated wallet usage event, on the `web` c
 Caveats:
 
 - **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
+- **On an add, `choice = computer` is the picker's password manager option**: whichever manager answers on this computer, unless 1Password's extension answers the page, which reads `1password`.
 - **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
 - **A sign-in on /enter reports from the moment the backup's envelope opens.** A prompt closed before that sends nothing, since nothing yet says a backup answered; unlock knows its key up front and reports the prompt too. A key that opens an account other than the tag's is `refused`.
 - **`windows_release` is the release only.** Client Hints' Windows `platformVersion` is 13 or more on Windows 11; the build number and the raw version never leave the browser.
@@ -497,7 +498,7 @@ The funnel's fifteen events follow an account from the add to the account protec
 | `backup_rotation_phase` | `phase` (`signed`, `published`, `funded`, `swept`, `installed`, `rerooted`, `moved`, `done`, `conflict`, `recovered`, `attention`), `attention` (`stranded`, `route`, `corrupt`, `move`, with `phase = attention`), `since_start_ms` (since the attempt's creation) and `prev_phase_ms` (since the phase before it on the path, through any attention between them), both only on the phase the record stands at, and `prev_phase_ms` only when a page saw the phase before it | Each phase reached, once per attempt |
 | `backup_step_failed` | `step` (`add`, `approve`, `fund`, `move`, `cancel`, `recover`, `finish`), `kind` (`declined`, `refused`, `credential-too-long`, `changed`, `first-passkey`, `route-not-live`, `route`, `corrupt`, `funding-open`, `not-cancellable`, `deposit-read`, `unknown`), `charged` (`nothing`, `funding`: whether the attempt had taken the funding), `leftover` (boolean: a passkey saved on the device that the account never lists), `phase` | A step failed |
 | `backup_cancelled` | `phase`, `from` (`cancel`, `failure_sheet`, `check_passkeys`), `charged` | An attempt cancelled |
-| `backup_failure_answered` | `sheet` (`closed`, `refused`, `changed`, `failed`, `fees`, `damaged`, `mismatch`), `control` (`retry`, `phone`, `back`, `cancel`, `keys`, `check`, `report`) | A failure sheet's control tapped |
+| `backup_failure_answered` | `sheet` (`closed`, `refused`, `changed`, `failed`, `fees`, `damaged`, `mismatch`), `control` (`retry`, `phone`, `back`, `cancel`, `keys`, `check`, `report`, `close`) | A failure sheet's control tapped |
 | `backup_leave_prompted` | `kind` (`leave`, `cancel`), `answer` (`stay`, `confirm`), `phase` | A leave or cancel prompt answered |
 | `backup_block_action` | `block` (as on `backup_add_tapped`), `action` (`deposit`, `activity`, `savings`, `migration`, `sign_out`) | A blocked screen's way out tapped |
 | `backup_delayed` | `delay` (`route`, `uses`, `late`), `phase` | A paid add held by the route, by the sponsor's uses, or past its time |

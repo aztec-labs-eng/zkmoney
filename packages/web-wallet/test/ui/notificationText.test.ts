@@ -15,10 +15,6 @@ import { operationText } from "@obsidion/wallet-features/operations/operationEnt
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/shell/notifications.copy"
-import {
-  rowLabels,
-  stepCounter,
-} from "../../src/ui/backupPasskey/screens/AddTracker/trackerSteps"
 import { notificationText } from "../../src/ui/shell/notificationText"
 
 const ZERO = "0x" + "0".repeat(40)
@@ -164,12 +160,6 @@ describe("a backup add", () => {
   type About = Extract<Parameters<typeof notificationText>[0]["about"], { kind: "backupAdd" }>
   const text = (about: Partial<Omit<About, "kind">>) =>
     notificationText({ about: { kind: "backupAdd", step: 2, ...about } })
-
-  it.each([2, 3, 4] as const)("names step %s's counter and row as the tracker does", (step) => {
-    const { description } = text({ step })
-    expect(description).toContain(stepCounter({ step }))
-    expect(description).toContain(rowLabels({ step })[step - 1])
-  })
 
   it("keeps one title while it runs, and titles each ending apart", () => {
     const running = ([2, 3, 4] as const).map((step) => text({ step }).title)

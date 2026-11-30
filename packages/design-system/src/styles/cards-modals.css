@@ -507,15 +507,6 @@
   gap: 12px;
   text-align: center;
 }
-.zkm-sheet-shell__eyebrow {
-  margin: 0 0 -2px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 15px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
 .zkm-sheet-shell__key {
   display: flex;
   align-items: center;
