@@ -225,9 +225,8 @@ describe("DepositScreen limits in the address sheet", () => {
     })
   })
 
-  it("over Home's steps, About limits takes the card's place and gives it back", async () => {
-    loadDepositFacts()
-    await act(async () => {
+  const renderInSteps = () =>
+    act(async () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
@@ -238,9 +237,13 @@ describe("DepositScreen limits in the address sheet", () => {
         </MemoryRouter>,
       )
     })
-    const cards = () => [...document.querySelectorAll("dialog .ww-modal")]
-    const shown = () =>
-      cards().map((card) => !!card.querySelector("[data-testid='about-limits-sheet']"))
+  const cards = () => [...document.querySelectorAll("dialog .ww-modal")]
+  const shown = () =>
+    cards().map((card) => !!card.querySelector("[data-testid='about-limits-sheet']"))
+
+  it("over Home's steps, About limits takes the card's place and gives it back", async () => {
+    loadDepositFacts()
+    await renderInSteps()
     expect(shown()).toEqual([false])
     expect(byTestId("deposit-fee")).not.toBeNull()
 
@@ -253,6 +256,27 @@ describe("DepositScreen limits in the address sheet", () => {
     )
     expect(shown()).toEqual([false])
     expect(byTestId("deposit-fee")).not.toBeNull()
+  })
+
+  it("over Home's steps, About limits takes the address sheet's place and gives it back", async () => {
+    loadDepositFacts()
+    await renderInSteps()
+    await openSheet()
+    // Home's steps stop at the coin; its Continue opens the address sheet.
+    await act(async () => byTestId("deposit-coin-continue")!.click())
+    expect(shown()).toEqual([false])
+    expect(depositAddressSheet()).not.toBeNull()
+
+    await openDrawer()
+    await openLimit()
+    expect(shown()).toEqual([true])
+    expect(depositAddressSheet()).toBeNull()
+
+    await act(async () =>
+      cards()[0]!.querySelector<HTMLButtonElement>("button[aria-label='Close']")!.click(),
+    )
+    expect(shown()).toEqual([false])
+    expect(depositAddressSheet()).not.toBeNull()
   })
 
   it("offers nothing to deposit when Main is offered no row", async () => {

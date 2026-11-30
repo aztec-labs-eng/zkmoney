@@ -133,14 +133,28 @@ describe("Home's deposit step", () => {
     expect(request.get()).toBe(false)
   })
 
+  const chosen = { ...record, route: "paid", broadcast: false } as PendingRegistrationRecord
+  const finalIn = (session: unknown) =>
+    registrationTagConfirmed(session as never, openRegistration(session as never)!.record!)
+
   it("makes the tag final when a signup hands Home the sheet open", async () => {
-    const chosen = { ...record, route: "paid", broadcast: false } as PendingRegistrationRecord
     const { flow, session } = open(true, "/", [chosen])
-    const final = () =>
-      registrationTagConfirmed(session as never, openRegistration(session as never)!.record!)
-    expect(final()).toBe(false)
+    expect(finalIn(session)).toBe(false)
     flow.start(new AbortController().signal)
-    await vi.waitFor(() => expect(final()).toBe(true))
+    await vi.waitFor(() => expect(finalIn(session)).toBe(true))
+  })
+
+  it("leaves the tag open on a Home mount no signup handed the sheet", async () => {
+    const { flow, session } = open(false, "/", [chosen])
+    flow.start(new AbortController().signal)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(finalIn(session)).toBe(false)
+  })
+
+  it("makes the tag final when Activate asks for the sheet", async () => {
+    const { flow, session } = open(false, "/", [chosen])
+    await flow.activate(chosen, { deadline: 3_000 } as RegistrationTerms)
+    await vi.waitFor(() => expect(finalIn(session)).toBe(true))
   })
 
   it("asks for the sheet at once for a live quote", async () => {
