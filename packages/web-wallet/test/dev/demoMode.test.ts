@@ -1111,7 +1111,7 @@ describe("mock switch", () => {
     await seed("fresh")
     const first = seeded
     // The boot marks the page it leaves and stops its session.
-    first.leaving.set(true)
+    first.leaving.set("leaving")
     stopSession(first.current)
     window.history.replaceState({}, "", "/dev/mock/withdraw/landing")
     await seed("fresh")

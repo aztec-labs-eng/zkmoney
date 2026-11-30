@@ -3,7 +3,7 @@ import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/ba
 import { fmt } from "../../../lib/fmt"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import { useSession } from "../../../session/session"
-import levels from "@obsidion/wallet-features/backupPasskey/protectionLevels.copy"
+import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { useProtection } from "../useProtection"
 import copy from "@obsidion/wallet-features/backupPasskey/PasskeysRow/PasskeysRow.copy"
 

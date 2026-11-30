@@ -27,7 +27,7 @@ import { PHONE_CREATION, signUpSheetOptions } from "../../platform/auth/signUpSh
 import { useAnalytics } from "../../lib/analytics"
 import { phoneHandoffShown } from "../../telemetry/phoneHandoffTelemetry"
 
-const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
+export const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
   "computer": "fingerprint",
   "1password": "lock",
   "proton": "lock",
@@ -217,6 +217,7 @@ export function PhoneSteps({
   busy,
   warning,
   tag,
+  title = SIGN_UP_SHEET_COPY.title,
 }: {
   /** The option picked, the managers behind it, and the warning the running sheet then shows. */
   onChoose: (choice: SignUpChoice, supported: readonly string[], warning?: string) => void
@@ -245,6 +246,8 @@ export function PhoneSteps({
   warning?: string
   /** Bare tag the passkey is for, shown under the heading. */
   tag?: string
+  /** The heading, where the work under it is no longer the passkey. */
+  title?: string
 }) {
   const pickerLabel = useId()
   const analytics = useAnalytics()
@@ -276,7 +279,7 @@ export function PhoneSteps({
         <Icon name="key" size={28} color="#fff" />
       </span>
       <div className="ww-phone-steps__heading">
-        <p className="ww-phone-steps__hero-title">{SIGN_UP_SHEET_COPY.title}</p>
+        <p className="ww-phone-steps__hero-title">{title}</p>
         {pill}
       </div>
       {details}

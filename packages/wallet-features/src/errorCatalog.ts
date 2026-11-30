@@ -198,6 +198,7 @@ export const errorCatalog = {
   "registration.claimConflict": { ...failure, words: copy["registration.claimConflict"] },
   "registration.claimInflight": { ...failure, words: copy["registration.claimInflight"] },
   "registration.claimUnrefreshed": { ...failure, words: copy["registration.claimUnrefreshed"] },
+  "registration.quoteUnrenewed": { ...failure, words: copy["registration.quoteUnrenewed"] },
   "registration.earnedUnconfirmed": { ...failure, words: copy["registration.earnedUnconfirmed"] },
   "registration.nameLocked": { ...failure, words: copy["registration.nameLocked"] },
   "registration.nameConfirmed": { ...failure, words: copy["registration.nameConfirmed"] },
