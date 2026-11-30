@@ -13,6 +13,15 @@ export async function readRegistrationFee(publicClient: PublicClient, controller
   })) as bigint;
 }
 
+/** The SIPA factory a controller accepts registration sweeps from: a SIPA from any other factory reverts. */
+export async function readRegistrationSipaFactory(publicClient: PublicClient, controller: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'SIPA_FACTORY',
+  })) as Address;
+}
+
 export async function readRegistrationMin(publicClient: PublicClient, controller: Address): Promise<bigint> {
   return (await publicClient.readContract({
     address: controller,

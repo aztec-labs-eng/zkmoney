@@ -446,8 +446,7 @@ export async function runBurn<R extends BurnResult>(
   } finally {
     submission.stop()
   }
-  // eslint-disable-next-line local/no-swallow -- ZKM-1671
-  const figures = await input.minedFigures?.(result).catch(() => undefined)
+  const figures = input.minedFigures && (await bestEffort("unknown", input.minedFigures(result)))
   let mined: WithdrawalRecord
   try {
     const marked = await store.apply(localId, {

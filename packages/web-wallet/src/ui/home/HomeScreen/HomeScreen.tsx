@@ -274,9 +274,13 @@ function Home() {
   const { code: inviteCode } = useInvite(useSession())
   const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
-  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  const { copied: inviteCopied, copy: copyInvite } = useCopy(useSession().page)
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
-  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, copy.invite.title)
+  const { copied: inviteShared, share: shareInvite } = useLinkSharing(
+    useSession().page,
+    inviteUrl,
+    copy.invite.title,
+  )
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.

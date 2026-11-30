@@ -156,6 +156,10 @@ run "dev_names_match_the_backend" {
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
+    condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
+    error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -197,6 +201,10 @@ run "devnext_names_match_the_backend" {
   assert {
     condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
+  }
+  assert {
+    condition     = local.global_otel_endpoint == null
+    error_message = "The target's global metrics forwarding changed."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
@@ -242,6 +250,10 @@ run "staging_names_match_the_backend" {
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
+    condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
+    error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -283,6 +295,10 @@ run "prod_names_match_the_backend" {
   assert {
     condition     = local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
+  }
+  assert {
+    condition     = local.global_otel_endpoint == null
+    error_message = "The target's global metrics forwarding changed."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
