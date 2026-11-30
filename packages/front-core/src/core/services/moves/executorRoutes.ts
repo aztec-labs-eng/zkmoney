@@ -10,17 +10,24 @@ import {
   quoteMove,
   quoteVaultSwap,
   readHoldingRoute,
-  readMultiStepRecovery,
-  readPortalDeposits,
+  readMultiStepRecoveries,
 } from "@obsidion/sdk"
 import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
-import { erc4626Abi, isAddressEqual, zeroHash, type Address, type Hex } from "viem"
+import {
+  erc20Abi,
+  erc4626Abi,
+  isAddressEqual,
+  zeroHash,
+  type Address,
+  type Hash,
+  type Hex,
+} from "viem"
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
 import type { MoveQuote } from "../../../engine/moves/moveTransition"
-import { l1MoveReads, movePortals } from "./moveReads"
-import type { BlockRange, MoveBurn, MoveOutcome, MoveRoute, MoveRoutes } from "./types"
+import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
+import type { MoveBurn, MoveOutcome, MoveRoute, MoveRoutes, ReleasedMove } from "./types"
 
 export interface ExecutorRoute extends MoveRoute {
   /** The holding's deployment, with its terms and conversion bound to the executor's adapters. */
@@ -51,59 +58,92 @@ export interface ExecutorRoutesDeps {
 const SIZING_MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: zeroHash } })
 
 /**
- * What became of a burn's released funds through the executor. The route runs in the release and
- * ends in the deposit into `deposit.portal`, so the deposit shows the run, and what the vault took
- * in or paid out is `vault.token`'s last `vault.event` before the deposit, in the same tx. A recovery
- * spends the same withdrawal and returns `recovered`, so a burn shows one or the other.
+ * What became of a burn's released funds through the executor. The source portal pays the release
+ * to the executor and calls it just before it logs the release, so the executor's work for the
+ * withdrawal is what the release's tx logs between that payment and the release. Anyone can submit
+ * the release in a tx of their own, deposit to the move's commitment, or call the executor's
+ * `recover` with a portal of their own to log `Recovered` for any withdrawal, so nothing outside
+ * that call is the move's. A route ends in its deposit into `deposit.portal`: the move's deposit is
+ * the last to its commitment inside the call, and what the vault took in or paid out is
+ * `vault.token`'s last `vault.event` there before it. A call without that deposit is a recovery of
+ * `source.token` only when the executor paid all of it on to one address and did nothing else: that
+ * payout is the call's only log, and `recover` logs `Recovered` to the same address right after
+ * the release. A route's call logs more than that, and a forged `Recovered` names no payout.
  */
 async function releasedFunds(
   l1: ExecutorL1,
   {
     executor,
     withdrawalId,
+    release,
+    source,
     deposit,
     vault,
-    recovered,
-  }: {
+  }: ReleasedMove & {
     executor: Address
-    withdrawalId: Hex
+    source: { portal: Address; token: Address }
     deposit: { portal: Address; recipientCommitment: Hex }
     vault: { token: Address; event: "Deposit" | "Withdraw" }
-    recovered: Address
   },
-  range: BlockRange,
   signal?: AbortSignal,
 ): Promise<MoveOutcome | undefined> {
+  const { txHash, blockNumber } = release
+  const beforeRelease = (log: { transactionHash: Hash; logIndex: number }) =>
+    log.transactionHash === txHash && log.logIndex < release.logIndex
+  const inBlock = { fromBlock: blockNumber, toBlock: blockNumber }
   signal?.throwIfAborted()
-  const [found] = await readPortalDeposits(
+  const transfers = await l1.getContractEvents({
+    address: source.token,
+    abi: erc20Abi,
+    eventName: "Transfer",
+    args: { from: [source.portal, executor] },
+    ...inBlock,
+  })
+  const inTx = transfers.filter(beforeRelease)
+  const call = inTx.filter(({ args }) => isAddressEqual(args.from!, source.portal)).at(-1)
+  if (!call) return undefined
+  const { recipientCommitment } = deposit
+  const made = await depositBefore(
     l1,
-    [deposit.portal],
-    [deposit.recipientCommitment],
-    range.from,
-    range.to,
+    deposit.portal,
+    recipientCommitment,
+    release,
+    signal,
+    call.logIndex,
   )
-  signal?.throwIfAborted()
-  if (!found) {
-    const recovery = await readMultiStepRecovery(l1, { executor, withdrawalId, ...range })
-    if (!recovery) return undefined
-    const { txHash, recipient: to, blockNumber } = recovery
-    return { kind: "recovered", txHash, to, token: recovered, blockNumber }
+  if (!made) {
+    const payout = inTx.find(({ logIndex }) => logIndex === call.logIndex + 1)
+    if (!payout || payout.args.value !== call.args.value) return undefined
+    if (release.logIndex !== payout.logIndex + 1) return undefined
+    const recoveries = await readMultiStepRecoveries(l1, {
+      executor,
+      withdrawalId,
+      from: blockNumber,
+      to: blockNumber,
+    })
+    signal?.throwIfAborted()
+    const recovery = recoveries.find(
+      (r) => r.txHash === txHash && r.logIndex === release.logIndex + 1,
+    )
+    if (!recovery || !isAddressEqual(recovery.recipient, payout.args.to!)) return undefined
+    return { kind: "recovered", txHash, to: recovery.recipient, token: source.token, blockNumber }
   }
   const logs = await l1.getContractEvents({
     address: vault.token,
     abi: erc4626Abi,
     eventName: vault.event,
-    fromBlock: found.blockNumber,
-    toBlock: found.blockNumber,
+    ...inBlock,
   })
   signal?.throwIfAborted()
   const ran = logs
-    .filter((log) => log.transactionHash === found.txHash && log.logIndex < found.logIndex)
+    .filter(
+      (log) => beforeRelease(log) && log.logIndex > call.logIndex && log.logIndex < made.logIndex,
+    )
     .at(-1)
   if (ran?.args.assets === undefined) {
-    throw new WalletError("move.routeUnread", `no vault event in ${found.txHash}`)
+    throw new WalletError("move.routeUnread", `no vault event in ${txHash}`)
   }
-  return { kind: "ran", assets: ran.args.assets }
+  return { kind: "ran", assets: ran.args.assets, deposit: made.found }
 }
 
 /** The executor rail's port over `deps.l1`. */
@@ -190,19 +230,18 @@ export function executorRoutes(
       })
     },
 
-    outcome: (route, move, range, signal) => {
+    // The route runs in the release, so the outcome sits in the release's tx, whatever the range.
+    outcome: (route, move, _range, signal) => {
       const into = move.direction === "in"
       const funds = {
         executor: route.executor.address as Address,
         withdrawalId: move.withdrawalId,
-        deposit: {
-          portal: movePortals(route, move.direction).destination,
-          recipientCommitment: move.recipientCommitment,
-        },
+        release: move.release,
+        source: into ? route.base : route.held,
+        deposit: { portal: move.destination, recipientCommitment: move.recipientCommitment },
         vault: { token: route.held.token, event: into ? "Deposit" : "Withdraw" },
-        recovered: into ? route.base.token : route.held.token,
       } as const
-      return releasedFunds(l1, funds, range, signal)
+      return releasedFunds(l1, funds, signal)
     },
 
     owns: (route, burn): burn is MoveBurn<"executor"> =>
@@ -254,15 +293,16 @@ export function executorRoutes(
         }
       },
 
-      outcome: (from, to, move, range, signal) => {
+      outcome: (from, to, move, _range, signal) => {
         const funds = {
           executor: from.executor.address as Address,
           withdrawalId: move.withdrawalId,
+          release: move.release,
+          source: from.held,
           deposit: { portal: to.held.portal, recipientCommitment: move.recipientCommitment },
           vault: { token: to.held.token, event: "Deposit" },
-          recovered: from.held.token,
         } as const
-        return releasedFunds(l1, funds, range, signal)
+        return releasedFunds(l1, funds, signal)
       },
 
       owns: (from, to, burn): burn is MoveBurn<"executor"> =>
