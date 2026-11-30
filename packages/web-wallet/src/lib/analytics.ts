@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { createUsage, deviceBaseId, type Usage } from "@obsidion/front-core"
 import { createContext, useContext } from "react"
 import type { DemoMode } from "../dev/demoFlag"
@@ -279,13 +279,12 @@ export function createAnalytics(landing: Landing, demo: Pick<DemoMode, "active">
   }
   const firstInTab = (name: string): boolean => {
     const key = `zkm.once.${name}` as const
-    try {
+    const stashed = () => {
       if (tabStash.get(key)) return false
       tabStash.set(key, "1")
       return true
-    } catch {
-      return firstInPage(key)
     }
+    return bestEffortSync("storage.unavailable", stashed, undefined) ?? firstInPage(key)
   }
   const fireOnboardingEvent = (event: OnboardingEvent, props?: AnalyticsProps): void =>
     usage.signupEvent(

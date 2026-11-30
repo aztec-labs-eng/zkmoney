@@ -243,7 +243,7 @@ function wrapTeeSigner(signer: any, profiler: Profiler): any {
  * it as an `rpc` child of the `tee` span — the gap between the two is the local crypto.
  */
 export async function installTeeInterceptor(profiler: Profiler): Promise<() => void> {
-  try {
+  const install = async (): Promise<() => void> => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     const sdk: any = await import("@obsidion/sdk")
     const proto = sdk.ServiceBase?.prototype
@@ -260,10 +260,9 @@ export async function installTeeInterceptor(profiler: Profiler): Promise<() => v
     return () => {
       proto.setTeeSigner = original
     }
-  } catch {
-    // @obsidion/sdk not resolvable — no TEE profiling
-    return () => {}
   }
+  // An sdk that doesn't resolve or patch installs no TEE profiling.
+  return (await bestEffort("unknown", install())) ?? (() => {})
 }
 
 // ─── Simulator + oracle callback interceptor ───────────────────────────────

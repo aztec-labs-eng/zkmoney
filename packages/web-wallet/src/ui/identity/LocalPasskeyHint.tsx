@@ -8,7 +8,7 @@ import {
   providerSlugFor,
 } from "@obsidion/passkey-web"
 import { type AnswerRecord, answerRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { countHintShowing, savePrefs, type DeviceState } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 
@@ -62,13 +62,13 @@ export const localPasskeyHintCopy = (osFamily: OsFamily) =>
  */
 export function LocalPasskeyHint() {
   const { database, device, page } = useSession()
-  const [show, setShow] = useState(() => {
-    try {
-      return localPasskeyHintApplies(liveHintReaders(device.get()))
-    } catch {
-      return false
-    }
-  })
+  const [show, setShow] = useState(() =>
+    bestEffortSync(
+      "invariant",
+      () => localPasskeyHintApplies(liveHintReaders(device.get())),
+      false,
+    ),
+  )
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!show) return

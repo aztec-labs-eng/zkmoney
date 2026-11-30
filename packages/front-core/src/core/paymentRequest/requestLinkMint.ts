@@ -3,6 +3,7 @@
  * request-id generation, wallet/network lookups, persistence, sharing UI, and
  * amount/expiry display formatting from the returned row.
  */
+import { bestEffortSync } from "@obsidion/core/errors"
 import { encodePacked, keccak256, type Address } from "viem"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { StoredRequest } from "../../engine/messaging/requests"
@@ -95,31 +96,35 @@ export function buildRequestShareUrl(
   currentRequesterTag: string,
   baseUrl: string,
 ): string | null {
-  if (!request.networkId || !request.tokenAddress) return null
+  const { networkId, tokenAddress } = request
+  if (!networkId || !tokenAddress) return null
   const requesterTag = request.requesterTag || currentRequesterTag
-  try {
-    const fragment = encodeRequestInline({
-      requestId: request.id,
-      requesterTag,
-      ...(request.requesterAddress !== undefined && {
-        requesterAddress: request.requesterAddress,
-      }),
-      amountAtomic: BigInt(request.amountAtomic ?? "0"),
-      tokenAddress: request.tokenAddress,
-      tokenSymbol: request.asset,
-      // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains authoritative.
-      ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
-      ...(request.note !== undefined && { note: request.note }),
-      ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
-      networkId: request.networkId,
-      ...(request.sipaAddress !== undefined && { sipaAddress: request.sipaAddress }),
-      ...(request.sipaAddress !== undefined &&
-        request.sipaPreimage !== undefined && { sipaPreimage: request.sipaPreimage }),
-    })
-    return requestLinkUrl(baseUrl, requesterTag, fragment)
-  } catch {
-    return null
-  }
+  return bestEffortSync(
+    "invariant",
+    () => {
+      const fragment = encodeRequestInline({
+        requestId: request.id,
+        requesterTag,
+        ...(request.requesterAddress !== undefined && {
+          requesterAddress: request.requesterAddress,
+        }),
+        amountAtomic: BigInt(request.amountAtomic ?? "0"),
+        tokenAddress,
+        tokenSymbol: request.asset,
+        // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains
+        // authoritative.
+        ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
+        ...(request.note !== undefined && { note: request.note }),
+        ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
+        networkId,
+        ...(request.sipaAddress !== undefined && { sipaAddress: request.sipaAddress }),
+        ...(request.sipaAddress !== undefined &&
+          request.sipaPreimage !== undefined && { sipaPreimage: request.sipaPreimage }),
+      })
+      return requestLinkUrl(baseUrl, requesterTag, fragment)
+    },
+    null,
+  )
 }
 
 /** Throws RequestLinkMintError for an unparseable non-empty amount. */

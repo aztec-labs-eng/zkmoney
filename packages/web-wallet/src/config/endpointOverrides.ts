@@ -5,7 +5,7 @@
  * alike.
  */
 import { sha256 } from "@noble/hashes/sha2"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
@@ -75,9 +75,9 @@ export function storableApiKey(input: string): string | undefined {
  * storage failure all read as none.
  */
 export function readEndpointOverrides(): EndpointOverrides {
+  const raw = bestEffortSync("storage.unavailable", () => deviceStorage.getItem(STORAGE_KEY), null)
+  if (raw === null) return {}
   try {
-    const raw = deviceStorage.getItem(STORAGE_KEY)
-    if (raw === null) return {}
     const record: unknown = JSON.parse(raw)
     if (typeof record !== "object" || record === null) return {}
     const overrides: EndpointOverrides = {}
