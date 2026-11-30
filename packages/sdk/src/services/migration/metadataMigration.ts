@@ -32,8 +32,8 @@ import {
 } from "@obsidion/app-client/record_update.js"
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
+import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
 
 export interface MetadataDestination {
   chainId: bigint
@@ -41,7 +41,8 @@ export interface MetadataDestination {
   nameRegistry: Address
   metadataRegistry: Address
   controller: Address
-  factory: Address
+  /** The SIPA contracts new addresses are derived under. */
+  generation: SipaGeneration
   /** Routes the SIPA's sweeps; its rows must name `portal`. */
   forwardingTable: Address
   portal: Address
@@ -115,13 +116,15 @@ export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
       `Metadata updates settle on the fee token ${tuple.feeToken}; the destination bridge holds ${token}`,
     )
   }
+  const [generation] = sipaGenerations(tuple)
+  if (!generation) throw new Error("Destination publishes no SIPA factory")
   return {
     chainId: BigInt(tuple.chainId),
     rollupVersion: BigInt(tuple.rollupVersion),
     nameRegistry: address(tuple.registry, "nameRegistry"),
     metadataRegistry: address(tuple.accountMetadataRegistry, "accountMetadataRegistry"),
     controller: address(tuple.registrationController, "registrationController"),
-    factory: address(tuple.sipaFactory, "sipaFactory"),
+    generation,
     forwardingTable: address(tuple.forwardingTable, "forwardingTable"),
     portal: address(tuple.portal, "portal"),
     namePortal: address(tuple.namePortal, "namePortal"),

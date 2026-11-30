@@ -311,6 +311,9 @@
           ]
         }
       ]
+    },
+    "v5Snapshot": {
+      "nodeUrl": "https://v5-snapshot.oxide.zk.money"
     }
   }
 }

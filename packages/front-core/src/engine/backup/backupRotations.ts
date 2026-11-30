@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
-import type { PersistedRotation } from "@obsidion/sdk"
+import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
+import { isIntentDeployArgs, type PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
@@ -109,14 +109,13 @@ export interface StoredAuthKey {
   metadata: Hex
 }
 
-export interface StoredDeployArgs {
+/** A per-type factory's deploy args, or the intent factory's with its rollup version and table. */
+export type StoredDeployArgs = {
   implementation: Address
   intentHash: Hex
   recoveryCommitment: Hex
-  rollupVersion: string
   resweepable: boolean
-  forwardingTable: Address
-}
+} & ({ rollupVersion?: undefined } | { rollupVersion: string; forwardingTable: Address })
 
 /**
  * The signed change as the sdk keeps it, in JSON: bigints as decimal strings, the salt as a field
@@ -173,7 +172,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
       metadata,
     })),
     implementation: rotation.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() },
+    deployArgs: isIntentDeployArgs(deployArgs)
+      ? { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() }
+      : deployArgs,
     sipa: rotation.sipa,
     add: {
       pubkey: { qx: rotation.add.pubkey.qx, qy: rotation.add.pubkey.qy },
@@ -191,20 +192,45 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
-  factories: { sipaFactory: Address; accountFactory: Address },
+  deployment: { generations: readonly SipaGeneration[]; accountFactory: Address },
 ): SipaOrigin {
   const { deployArgs } = rotation
-  return {
-    protocol: "account",
-    sipaFactory: factories.sipaFactory,
+  const recovery = {
     implementation: deployArgs.implementation,
     intentHash: deployArgs.intentHash,
     recoveryCommitment: deployArgs.recoveryCommitment,
-    rollupVersion: deployArgs.rollupVersion,
     resweepable: deployArgs.resweepable,
-    forwardingTable: deployArgs.forwardingTable,
     recoveryAccount: rotation.owner,
-    accountFactory: factories.accountFactory,
+    accountFactory: deployment.accountFactory,
+  }
+  if (deployArgs.rollupVersion !== undefined) {
+    const generation = deployment.generations.find(
+      (generation) =>
+        generation.sipaFactory &&
+        sameAddress(generation.forwardingTable, deployArgs.forwardingTable),
+    )
+    if (!generation?.sipaFactory) {
+      throw new WalletError("config.invalid", "no intent factory serves the rotation's table")
+    }
+    return {
+      ...recovery,
+      protocol: "account",
+      sipaFactory: generation.sipaFactory as Address,
+      rollupVersion: deployArgs.rollupVersion,
+      forwardingTable: deployArgs.forwardingTable,
+    }
+  }
+  const generation = deployment.generations.find((generation) =>
+    sameAddress(generation.addPasskeySIPAImplementation, deployArgs.implementation),
+  )
+  if (!generation?.addPasskeySIPAFactory || !generation.forwardingTable) {
+    throw new WalletError("config.invalid", "no add-passkey factory clones the rotation's SIPA")
+  }
+  return {
+    ...recovery,
+    protocol: "factory",
+    sipaFactory: generation.addPasskeySIPAFactory as Address,
+    forwardingTable: generation.forwardingTable as Address,
   }
 }
 
@@ -249,7 +275,10 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     },
     expectedKeys: stored.expectedKeys.map(({ key, metadata }) => ({ key: { ...key }, metadata })),
     implementation: stored.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: BigInt(deployArgs.rollupVersion) },
+    deployArgs:
+      deployArgs.rollupVersion === undefined
+        ? deployArgs
+        : { ...deployArgs, rollupVersion: BigInt(deployArgs.rollupVersion) },
     sipa: stored.sipa,
     add: {
       pubkey: { ...stored.add.pubkey },
@@ -504,6 +533,8 @@ const oneOf = <T extends string>(set: readonly T[], v: unknown): v is T => set.i
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v)
 const arrayOf = <T>(v: unknown, check: (v: unknown) => v is T): v is T[] =>
   Array.isArray(v) && v.every(check)
+const sameAddress = (left: string | undefined, right: string) =>
+  left?.toLowerCase() === right.toLowerCase()
 
 function isPlan(v: unknown): v is BackupRotationPlan {
   return (
@@ -556,9 +587,8 @@ function isDeployArgs(v: unknown): v is StoredDeployArgs {
     isAddress(v.implementation) &&
     isWord(v.intentHash) &&
     isWord(v.recoveryCommitment) &&
-    isDecimal(v.rollupVersion) &&
     isBool(v.resweepable) &&
-    isAddress(v.forwardingTable)
+    (v.rollupVersion === undefined || (isDecimal(v.rollupVersion) && isAddress(v.forwardingTable)))
   )
 }
 

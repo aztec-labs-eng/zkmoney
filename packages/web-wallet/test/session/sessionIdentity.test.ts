@@ -3,7 +3,7 @@ import { LEGACY_IDENTITY_KEY } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { enteredIdentity } from "../../src/session/account"
 import { followSavedSession, namespaceOf, switchSession } from "../../src/session/session"
-import { bootWaitsForStart } from "../../src/ui/shell/PxeBoot"
+import { bootWaitsForStart } from "../../src/app/pxeBoot"
 import { testWalletDbs } from "../support/fakeWalletDb"
 import {
   seedDeviceKeys,

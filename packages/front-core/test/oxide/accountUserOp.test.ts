@@ -22,7 +22,7 @@ import {
   type AddPasskeySipa,
 } from "@obsidion/app-client/add_passkey.js"
 import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
-import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_factory.js"
 import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {
@@ -39,7 +39,6 @@ const OWNER = addr(0xa1)
 const REGISTRY = addr(0xa2)
 const PORTAL = addr(0xa3)
 const FACTORY = addr(0xa4)
-const TABLE = addr(0xa5)
 const IMPL = addr(0xa6)
 const NAME_REGISTRY = addr(0xa9)
 const CHAIN_ID = 11_155_111
@@ -107,18 +106,16 @@ function fakeClient(state: { nonce: bigint; keys: AuthKeyEntry[] }): PublicClien
         return PORTAL
       case "accountMetadataRegistry":
         return REGISTRY
+      case "IMPLEMENTATION":
+        return IMPL
       case "predictSIPA": {
-        const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, table] =
-          params.args as [Address, Hex, Hex, bigint, boolean, Address]
-        return computeSIPAAddress({
-          sipaFactory: EthAddress.fromString(FACTORY),
-          implementation: EthAddress.fromString(implementation),
-          intentHash: Buffer.from(hexToBytes(intentHash)),
-          recoveryCommitment: Fr.fromHexString(recoveryCommitment),
-          rollupVersion,
+        const [intentHash, recoveryCommitment, resweepable] = params.args as [Hex, Hex, boolean]
+        return computeSIPAAddress(FACTORY, {
+          implementation: IMPL,
+          intentHash,
+          recoveryCommitment,
           resweepable,
-          forwardingTable: EthAddress.fromString(table),
-        }).toString()
+        })
       }
       default:
         throw new Error(`unexpected read ${params.functionName}`)
@@ -145,9 +142,7 @@ let rotation: AddPasskeySipa
 /** Oxide's addition of `ADD` with `encryptedWalletKey` behind its metadata prefix. */
 const build = (encryptedWalletKey: Hex) =>
   buildAddPasskeySipa(fakeClient({ nonce: 7n, keys: [] }), {
-    sipaFactory: FACTORY,
-    implementation: IMPL,
-    forwardingTable: TABLE,
+    addPasskeySIPAFactory: FACTORY,
     metadataRegistry: REGISTRY,
     namePortal: PORTAL,
     rollupVersion: 6n,

@@ -24,7 +24,7 @@ import {
 } from "./tipQuote.js"
 
 type QuoteArgs = Parameters<typeof quoteL1Operation>[1]
-type QuoteClient = Parameters<typeof quoteL1Operation>[0]
+type QuoteClient = Parameters<typeof quoteL1Operation>[0] & Pick<PublicClient, "readContract">
 
 /**
  * `quoteL1Operation` through an executor of either shape. Executors deployed before the six-argument `execute` take

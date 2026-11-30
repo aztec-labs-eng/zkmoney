@@ -12,34 +12,25 @@ import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@obsidion/app-client/sipa_events.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { ErrorsAbi } from '@obsidion/l1-contracts/abis/Errors.js';
-import { RegistrationControllerAbi } from '@obsidion/l1-contracts/abis/RegistrationController.js';
+import { ForwardingTableAbi } from '@obsidion/l1-contracts/abis/ForwardingTable.js';
+import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { SIPAFactoryAbi } from '@obsidion/l1-contracts/abis/SIPAFactory.js';
 import { getAuthKeys, getBootstrapOwner } from '@obsidion/l1-contracts/account.js';
 import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { deployDepositSubsidy } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
 import { REGISTRATION_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
 import {
   L1OperationCondition,
   computeL1OperationId,
   encodeL1OperationCalldata,
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import {
-  readAccountMetadataRegistry,
-  readNameOf,
-  readUserAddress,
-  updateRegistrationController,
-} from '@obsidion/l1-contracts/name_registry.js';
-import {
-  R1_INSTALL_CALL_GAS_BASE,
-  R1_INSTALL_CALL_GAS_PER_WORD,
-  R1_INSTALL_VERIFICATION_GAS,
-} from '@obsidion/l1-contracts/r1_install.js';
+import { readAccountMetadataRegistry, readNameOf, readUserAddress, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
+import { R1_INSTALL_GAS, readR1InstallGas } from '@obsidion/l1-contracts/r1_install.js';
+import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
 import { getSipaSweeps } from '@obsidion/l1-contracts/sipa.js';
+import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import { buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation } from '@obsidion/oxide-relayer/index.js';
 import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
@@ -70,8 +61,7 @@ const REGISTRATION_MIN = 95n * 10n ** 17n;
 /// implementation's `REGISTRATION_SWEEP_FEE` (0.5) to the relayer, the remaining 4.5 to the funder.
 const REGISTRATION_FEE = 5n * 10n ** 18n;
 const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
-/// The controller's allowlisted funder (seeded as id 0), and the beneficiary every intent here commits; a plain EOA
-/// stands in for the FPC funder.
+/// The forwarding table's beneficiary, which takes every registration fee; a plain EOA stands in for the FPC funder.
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
@@ -94,12 +84,9 @@ describe('e2e_registration_relayer_submission', () => {
   let relayer: RelayerHarness;
   let accountFactory: Address;
   let registrationController: Address;
-  let namePortal: Address;
   let nameRegistry: Address;
   let accountMetadataRegistry: Address;
-  let sipaFactory: Address;
-  let registrationImplementation: EthAddress;
-  let forwardingTable: EthAddress;
+  let registrationSIPAFactory: Address;
   let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
@@ -129,47 +116,44 @@ describe('e2e_registration_relayer_submission', () => {
       .contract;
 
     nameRegistry = rollupSetup.nameRegistry.toString() as Address;
-    sipaFactory = rollupSetup.sipaFactory.toString() as Address;
+    registrationSIPAFactory = rollupSetup.registrationSIPAFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The registration implementation is blessed on the factory here, and the factory approves a table that lists this
-    // suite's portal. A SIPA of it only sweeps after both.
+    // The factories' table lists this suite's portal for the registration factory. A SIPA of the factory sweeps
+    // through it.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
-      sipaFactory: rollupSetup.sipaFactory,
+      depositSIPAFactory: rollupSetup.depositSIPAFactory,
+      registrationSIPAFactory: rollupSetup.registrationSIPAFactory,
+      forwardingTable: rollupSetup.forwardingTable,
       portal: portal.portal.address,
       token: portal.token.address,
-      rollupVersion,
       resolverUrl: RESOLVER_URL,
     });
-    registrationImplementation = periphery.registrationSIPAImplementation;
-    forwardingTable = periphery.forwardingTable;
     resolverOperator = periphery.resolverOperator;
+    await waitForL1(
+      l1Client,
+      await l1Client.writeContract({
+        address: rollupSetup.forwardingTable.toString() as Address,
+        abi: ForwardingTableAbi,
+        functionName: 'setBeneficiary',
+        args: [FEE_BENEFICIARY],
+      }),
+    );
 
+    // The registration factory registers accounts of the stack's account factory.
+    accountFactory = rollupSetup.accountFactory.toString() as Address;
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
     // same portal a plain deposit does.
-    accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
-    // The controller binds a name portal immutably, so one exists even though no registration here asks to be
-    // relayed to L2.
-    namePortal = await deployNamePortal(
-      l1Client,
-      publicClient,
-      nameRegistry,
-      deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
-      accountFactory,
-    );
     registrationController = await deployRegistrationController(
       l1Client,
       publicClient,
       nameRegistry,
-      sipaFactory,
-      accountFactory,
-      namePortal,
       portal.token.address,
       REGISTRATION_MIN,
       REGISTRATION_FEE,
-      FEE_BENEFICIARY,
     );
+    await setRegistrationFactory(l1Client, publicClient, registrationController, registrationSIPAFactory, true);
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
     operationExecutor = await deployOperationExecutor(l1Client);
@@ -179,7 +163,7 @@ describe('e2e_registration_relayer_submission', () => {
       portal.portal.address,
       operationExecutor,
       rollupSetup.priceFeed,
-      rollupSetup.sipaFactory,
+      defaultSweepGasCeilings(rollupSetup.sipaFactories),
     );
 
     // The relayer's cut of the production registration fee clears its floor at this price.
@@ -218,11 +202,9 @@ describe('e2e_registration_relayer_submission', () => {
   const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
-      contracts: { nameRegistry, accountMetadataRegistry, sipaFactory, accountFactory },
+      contracts: { nameRegistry, accountMetadataRegistry, registrationSIPAFactory, accountFactory },
       domainOwner,
       nonce: domainNonces.take(),
-      implementation: registrationImplementation.toString() as Address,
-      forwardingTable: forwardingTable.toString() as Address,
       resolverOperator: resolverOperator.toString() as Address,
       depositSubsidy: depositSubsidy.toString() as Address,
       operationExecutor: operationExecutor.toString() as Address,
@@ -232,7 +214,6 @@ describe('e2e_registration_relayer_submission', () => {
       recipient: rollupSetup.context.accounts[1],
       name: args.name,
       fee: REGISTRATION_FEE,
-      beneficiary: FEE_BENEFICIARY,
     });
 
   const broadcast = async (fixture: RegistrationFixture): Promise<PendingL1Operation> => {
@@ -259,16 +240,9 @@ describe('e2e_registration_relayer_submission', () => {
     return await broadcast(fixture);
   };
 
-  it('mirrors the controller r1 install gas constants', async () => {
-    const read = (functionName: string) =>
-      publicClient.readContract({
-        address: registrationController,
-        abi: RegistrationControllerAbi,
-        functionName,
-      } as any);
-    expect(await read('R1_INSTALL_VERIFICATION_GAS')).toBe(R1_INSTALL_VERIFICATION_GAS);
-    expect(await read('R1_INSTALL_CALL_GAS_BASE')).toBe(R1_INSTALL_CALL_GAS_BASE);
-    expect(await read('R1_INSTALL_CALL_GAS_PER_WORD')).toBe(R1_INSTALL_CALL_GAS_PER_WORD);
+  it('mirrors the registration SIPA r1 install gas constants', async () => {
+    const implementation = await readSIPAImplementation(publicClient, registrationSIPAFactory);
+    expect(await readR1InstallGas(publicClient, implementation)).toEqual(R1_INSTALL_GAS);
   });
 
   it(
@@ -339,7 +313,7 @@ describe('e2e_registration_relayer_submission', () => {
       expect(authKeys[0].key).toEqual(fixture.r1Key);
 
       // (d) the funds moved as the committed routing said. One fee: the relayer's cut came out of it, the
-      // allowlisted beneficiary took the rest, and the whole remainder bridged.
+      // table's beneficiary took the rest, and the whole remainder bridged.
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FUNDER_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
       expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
@@ -358,14 +332,11 @@ describe('e2e_registration_relayer_submission', () => {
           l1Client,
           publicClient,
           nameRegistry,
-          sipaFactory,
-          accountFactory,
-          namePortal,
           portal.token.address,
           REGISTRATION_MIN,
           registrationFee,
-          FEE_BENEFICIARY,
         );
+        await setRegistrationFactory(l1Client, publicClient, controller, registrationSIPAFactory, true);
         await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
         return getAddress(controller);
       };
@@ -378,17 +349,10 @@ describe('e2e_registration_relayer_submission', () => {
       await waitForL1(
         l1Client,
         await l1Client.writeContract({
-          address: sipaFactory,
-          abi: SIPAFactoryAbi,
+          address: registrationSIPAFactory,
+          abi: ISIPAFactoryAbi,
           functionName: 'deploySIPA',
-          args: [
-            registrationImplementation.toString() as Address,
-            fixture.intentHash,
-            recoveryCommitment.toString() as Hex,
-            rollupVersion,
-            false,
-            forwardingTable.toString() as Address,
-          ],
+          args: [fixture.intentHash, recoveryCommitment.toString() as Hex, false],
         }),
       );
       await expect(

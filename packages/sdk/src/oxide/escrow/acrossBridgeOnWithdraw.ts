@@ -220,7 +220,7 @@ export interface BridgeOutQuote {
 export async function quoteAcrossBridgeOnWithdraw(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
   >,
   deployment: BridgeOutDeployment,
   args: {

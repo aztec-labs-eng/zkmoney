@@ -103,7 +103,6 @@ variable "gateway" {
     image_digest            = string
     name_registry_address   = string
     resolver_address        = string
-    sipa_factory_address    = string
     deposit_token_addresses = list(string)
   })
   default = null

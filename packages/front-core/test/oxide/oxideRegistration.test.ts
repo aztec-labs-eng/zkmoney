@@ -24,7 +24,6 @@ import { AccountServiceError } from "../../src/oxide/accountServiceClient"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
 import {
   AMR,
-  BENEFICIARY,
   CLAIM,
   CREDENTIAL_ID,
   DERIVATION,
@@ -37,6 +36,7 @@ import {
   R1KEY,
   RECORD,
   RECORD_DATA,
+  REGISTRATION_SIPA,
   REGISTRY,
   RESOLVER,
   SIPA,
@@ -51,9 +51,9 @@ describe("registrationData encoding", () => {
     const data = encodeRegistrationData(RECORD)
     // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
     expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
-    // The intent is (bytes recordData, uint256 fee, address beneficiary, bytes32 recipient,
-    // bytes32 namePortalRecipient): 5 head words + a length word + payload.
-    expect(data).toHaveLength(2 + 2 * (32 * 6 + 32 * 7))
+    // The intent is (bytes recordData, uint256 fee, bytes32 recipient, bytes32 namePortalRecipient):
+    // 4 head words + a length word + payload.
+    expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 7))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
@@ -68,11 +68,8 @@ describe("registrationData encoding", () => {
     })
   })
 
-  it("changing the fee or the beneficiary changes the commitment (a different SIPA address)", () => {
+  it("changing the fee changes the commitment (a different SIPA address)", () => {
     expect(registrationCommitment({ ...RECORD, fee: 2n })).not.toBe(registrationCommitment(RECORD))
-    expect(registrationCommitment({ ...RECORD, beneficiary: OWNER })).not.toBe(
-      registrationCommitment(RECORD),
-    )
   })
 
   it("consentDigest binds the chain, the AccountMetadataRegistry and the settling SIPA", () => {
@@ -80,30 +77,31 @@ describe("registrationData encoding", () => {
     expect(consentDigest(RECORD_DATA, 31338, AMR, SIPA)).not.toBe(base)
     expect(consentDigest(RECORD_DATA, 31337, REGISTRY, SIPA)).not.toBe(base)
     // A second blessed clone carrying the same intent hash cannot spend this consent: the
-    // controller recovers a different signer and rejects it.
+    // SIPA checks the signature over a different digest and rejects it.
     expect(consentDigest(RECORD_DATA, 31337, AMR, OTHER_SIPA)).not.toBe(base)
   })
 
-  // A digest the controller does not recover over is unrecoverable at the worst moment: the sweep
+  // A digest the SIPA does not check is unrecoverable at the worst moment: the sweep
   // reverts with the deposit already paid, and nothing before it can tell. Neither side is typed
   // against the other, so pin the preimage against the vendored Solidity itself.
-  it("matches the preimage RegistrationController._consentDigest hashes at the oxide pin", () => {
+  it("matches the preimage RegistrationSIPA._verifyConsent hashes at the oxide pin", () => {
     const solidity = readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../../../l1-contracts/solidity/src/periphery/RegistrationController.sol",
+        "../../../l1-contracts/solidity/src/periphery/RegistrationSIPA.sol",
       ),
       "utf8",
     )
-    const body =
-      /function _consentDigest\(([^)]*)\)[\s\S]*?abi\.encode\(([^)]*\)?[^)]*)\)\s*\)/.exec(solidity)
-    expect(body, "_consentDigest not found in the vendored RegistrationController").not.toBeNull()
-    const args = body![2].split(",").map((a) => a.trim())
+    const body = /function _verifyConsent\([\s\S]*?abi\.encode\(([\s\S]*?)\)\s*\)\s*;/.exec(
+      solidity,
+    )
+    expect(body, "_verifyConsent not found in the vendored RegistrationSIPA").not.toBeNull()
+    const args = body![1].split(",").map((a) => a.trim())
     expect(args).toEqual([
       "recordData",
       "block.chainid",
       "NAME_REGISTRY.accountMetadataRegistry()",
-      "sipa",
+      "address(this)",
     ])
   })
 })
@@ -232,13 +230,13 @@ describe("startOxideRegistrationSession", () => {
     expect(await at(SIPA)).toMatchObject({ broadcast: false, replaced })
   })
 
-  it("signs the R1 install over the wallet's hash of the op built with the controller's limits", async () => {
+  it("signs the R1 install over the wallet's hash of the op built with the SIPA's limits", async () => {
     const { deps, l1 } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
-    expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRY)
+    expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRATION_SIPA)
     const metadata = `0x${Buffer.from(CREDENTIAL_ID, "base64url").toString("hex")}` as Hex
-    const op = buildR1InstallUserOp(OWNER, 0n, R1KEY, metadata, EARLIER_R1_GAS)
+    const op = buildR1InstallUserOp(OWNER, 0n, [{ key: R1KEY, metadata }], EARLIER_R1_GAS)
     expect(
       await recoverAddress({
         hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
@@ -253,12 +251,11 @@ describe("startOxideRegistrationSession", () => {
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(out).toMatchObject({ sipaAddress: SIPA, depositToken: FEE_TOKEN, broadcastOwed: true })
     expect(out.payload.registrationData).toBe(DERIVATION.registrationData)
-    expect(out.payload.r1Install).toMatchObject({ qx: R1KEY.qx, qy: R1KEY.qy })
+    expect(out.payload.r1Install.keys).toMatchObject([{ key: R1KEY }])
     expect(signDomain).toHaveBeenCalledWith({ nameHash: expect.any(String), userAddress: OWNER })
     expect(await at(SIPA)).toMatchObject({
       phase: "awaiting_deposit",
       fee: "1",
-      beneficiary: BENEFICIARY,
       broadcast: false,
     })
   })
@@ -284,19 +281,4 @@ describe("startOxideRegistrationSession", () => {
       reason: "blocked",
     })
   })
-})
-
-it("signs the original consent digest for an adopted legacy registration SIPA", async () => {
-  const { recoveryCommitment: _commitment, ...common } =
-    DERIVATION.sipaArgs as import("@obsidion/l1-contracts/sipa_factory.js").SipaDeployArgs
-  const legacy = { ...DERIVATION, sipaArgs: { ...common, recoveryAddress: OWNER } }
-  const { deps } = sessionDeps({ deriveRegistrationSipa: async () => legacy })
-  const result = await startOxideRegistrationSession(deps)
-  if (result.status !== "awaiting_deposit") throw new Error("unreachable")
-  expect(
-    await recoverAddress({
-      hash: consentDigest(RECORD_DATA, ENV.l1ChainId, AMR, SIPA),
-      signature: result.payload.consentSig,
-    }),
-  ).toBe(deriveBootstrapKey(MSK).address)
 })
