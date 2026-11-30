@@ -119,7 +119,7 @@ import {
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
 import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
-import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
+import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
 import {
@@ -216,14 +216,11 @@ const movesReplayed = (milestones: Milestones): ReadonlyStore<boolean> =>
     },
   })
 
-/** The sign-in a front's session holds, with its rotated wallet's previous account when it has one. */
-type FrontSignIn = SignInDeps & { previousAccount?: PreviousAccountDeps }
-
 /** Settings → Account history: a visitor has no event. */
 function accountHistory(
-  session: SessionCore & { deps: { signIn?: FrontSignIn } },
+  session: SessionCore,
+  watcher: PreviousAccountWatcher | null,
 ): ReadonlyStore<AccountHistory> {
-  const watcher = session.deps.signIn?.previousAccount
   if (!session.backupRotations || !watcher) return NO_HISTORY
   return derived(
     [watcher.state, session.savedPreviousAccount.address, session.backupRotations.view] as const,
@@ -235,6 +232,7 @@ function accountHistory(
 function views(
   session: SessionCore & { page: Page } & SponsorParts,
   pricing: ReadonlyStore<UpgradePricing>,
+  previousAccount: PreviousAccountWatcher | null,
 ) {
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
   const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
@@ -275,7 +273,7 @@ function views(
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
   // Settings and the bell read it.
-  const history = accountHistory(session)
+  const history = accountHistory(session, previousAccount)
   const sources = notificationSources(
     base,
     rows,
@@ -463,8 +461,7 @@ export function sessionFront(
   { fees, operations: operationTasks }: SharedWork,
 ): SharedFrontWork {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
-  const { namespace, wallet, contractService } = deps
-  const signIn: FrontSignIn | undefined = deps.signIn
+  const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore } = core
   const runs = (group: TaskGroup) => !front.run || front.run.has(group)
   const { catchUp, markWalletOpened } = front
@@ -486,6 +483,22 @@ export function sessionFront(
     oweFpcRefuel: fees.oweFpcRefuel,
   }
   const stops: Array<() => void> = []
+  /** A rotated wallet's previous account, which Settings → Account history checks and moves from. */
+  const previousAccount = signIn
+    ? new PreviousAccountWatcher({
+        session,
+        saved: session.savedPreviousAccount,
+        /** Built below, over the account's work. */
+        get pipeline() {
+          return pipeline
+        },
+        savingsValue: async (token, shares) => {
+          const { holdings } = await page.chain.holdings.read()
+          const holding = holdings.find((h) => h.held.l2Token.toLowerCase() === token.toLowerCase())
+          return holding && holdingUsd(shares, await page.chain.holdingPrice(holding).read())
+        },
+      })
+    : null
   const registrationPayloads: RegistrationPayloads = new Map()
   /** This page sends the address's broadcast itself: the task leaves it until released. */
   const holdBroadcast = (address: string): (() => void) => {
@@ -498,7 +511,7 @@ export function sessionFront(
   const opened = memoryStore<ReturnType<typeof views> | undefined>(undefined)
   const runPricing = upgradePricing(page)
   const open = () => {
-    const built = opened.get() ?? views(session, runPricing)
+    const built = opened.get() ?? views(session, runPricing, previousAccount)
     opened.set(built)
     return built
   }
@@ -571,7 +584,7 @@ export function sessionFront(
   ]
   /** An account's chain sync, its Savings and the background work over them. */
   const accountWork = (
-    signIn: FrontSignIn,
+    signIn: SignInDeps,
     account: AccountService,
     token: Service<TokenService>,
     contacts: Contacts,
@@ -745,19 +758,22 @@ export function sessionFront(
           : [],
       ),
     ]
-    const previous = signIn.previousAccount
-    if (previous) {
+    if (previousAccount) {
       tasks.push(
         ...tagged("previousAccount", [
-          previousAccountFind({ wallet, account, find: (ready) => previous.locate(ready) }),
-          previousAccountHistory({ wallet, account, read: (ready) => previous.readHistory(ready) }),
+          previousAccountFind({ wallet, account, find: (ready) => previousAccount.locate(ready) }),
+          previousAccountHistory({
+            wallet,
+            account,
+            read: (ready) => previousAccount.readHistory(ready),
+          }),
           previousAccountScan({
             now: page.now,
             wallet,
             account,
             token,
             contractService,
-            previousAccount: (ready) => previous.registeredAddress(ready),
+            previousAccount: (ready) => previousAccount.registeredAddress(ready),
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
@@ -855,21 +871,7 @@ export function sessionFront(
           page: page,
         })
       : null
-  const previous = signIn?.previousAccount
-  if (previous) {
-    stops.push(
-      previous.serve({
-        session,
-        saved: session.savedPreviousAccount,
-        pipeline,
-        savingsValue: async (token, shares) => {
-          const { holdings } = await page.chain.holdings.read()
-          const holding = holdings.find((h) => h.held.l2Token.toLowerCase() === token.toLowerCase())
-          return holding && holdingUsd(shares, await page.chain.holdingPrice(holding).read())
-        },
-      }),
-    )
-  }
+  if (previousAccount) stops.push(() => previousAccount.stop())
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
     : UNREAD_RAIL
@@ -1110,6 +1112,8 @@ export function sessionFront(
       backupAddRelease,
       /** The session's driver of its saved rotations, which `BackupRotationMount` starts. */
       rotationDriver: new RotationDriver(),
+      /** A rotated wallet's previous account; null for a visitor. */
+      previousAccount,
       /** The moves' commands; null for a visitor. */
       moveCommands: work?.moves ?? null,
       /** What a move costs and lands; null for a visitor. */
@@ -1208,6 +1212,7 @@ declare module "@obsidion/front-core/headless" {
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     owedRegistration: ReadonlyStore<OwedRegistration | null>
+    previousAccount: PreviousAccountWatcher | null
   }
   interface SessionTasks {
     sipaBroadcasts: Task
