@@ -8,6 +8,7 @@ import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-
 import {
   selectAccountHistory,
   selectHeldTotal,
+  previousMoveOf,
   selectHistoryRow,
 } from "../../../src/flows/backupPasskey/accountHistory"
 import type {
@@ -304,5 +305,35 @@ describe("selectHeldTotal", () => {
   it("adds Main's amount to Savings' value, and has none while the shares have no price", () => {
     expect(selectHeldTotal([main(2n * CENT), savings(5n, 3n * CENT)])).toBe(5n * CENT)
     expect(selectHeldTotal([main(2n * CENT), savings(5n)])).toBeUndefined()
+  })
+})
+
+describe("the bell's view of the earlier address", () => {
+  const view = (state: PreviousAccountState, rotations: BackupRotationRecord[] = []) =>
+    previousMoveOf(selectAccountHistory(state, undefined, rotations))
+
+  it("is moving while a move runs", () => {
+    expect(view({ ...FOUND, moving: true })).toEqual({ address: PREVIOUS, state: "moving" })
+  })
+
+  it("is left while funds worth moving wait and this session can move them", () => {
+    expect(view(FOUND)).toEqual({ address: PREVIOUS, state: "left" })
+  })
+
+  it("is moved once a move leaves nothing behind", () => {
+    expect(view({ ...FOUND, holdings: [], moved: true })).toEqual({
+      address: PREVIOUS,
+      state: "moved",
+    })
+  })
+
+  it("is unread while a check runs or the rotations are unread, never none", () => {
+    expect(view({ ...FOUND, checking: true })).toBe("unread")
+    expect(previousMoveOf(selectAccountHistory(FOUND, undefined, "loading"))).toBe("unread")
+  })
+
+  it("is none where this session cannot move the funds, and with no event", () => {
+    expect(view({ ...FOUND, signs: false })).toBeUndefined()
+    expect(previousMoveOf({ kind: "none" })).toBeUndefined()
   })
 })

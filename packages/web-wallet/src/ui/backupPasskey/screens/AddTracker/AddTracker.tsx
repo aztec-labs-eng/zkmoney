@@ -9,29 +9,17 @@ import {
 import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
-  BackupProgress,
   BackupSaved,
   Tracked,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import { rowLabels, stepCounter } from "./trackerSteps"
 import styles from "./AddTracker.module.css"
 
 const MINUTE = 60_000
 
 /** Whole minutes, rounded up the way the time left is, so it never reads past its bound. */
 export const minutes = (ms: number) => Math.ceil(ms / MINUTE)
-
-/** "Step N of 4", N the tracker's current row (`BackupProgress.step`). */
-export const stepCounter = ({ step }: Pick<BackupProgress, "step">) => fmt(copy.progress, { step })
-
-/** The add's four rows by name, the same on every sheet; each says when it is under way or done. */
-export const rowLabels = ({ step }: Pick<BackupProgress, "step">) =>
-  [
-    copy.saved,
-    step > 2 ? copy.approvedAndPaid : copy.pay,
-    step > 3 ? copy.confirmed : step === 3 ? copy.waiting : copy.wait,
-    step === 4 ? copy.moving : copy.move,
-  ] as const
 
 /** The passkey that approves, by the key list's name for it. */
 export const approverOf = ({ approver }: Pick<Tracked, "approver">) => approver ?? copy.yourPasskey

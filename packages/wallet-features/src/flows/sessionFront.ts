@@ -14,6 +14,7 @@ import {
   createCatchUp,
   createRequests,
   createTagForwardResolver,
+  backupAddEndingReports,
   claimReversalReports,
   derived,
   ensContactNames,
@@ -118,7 +119,11 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
-import { selectAccountHistory, type AccountHistory } from "./backupPasskey/accountHistory"
+import {
+  previousMoveOf,
+  selectAccountHistory,
+  type AccountHistory,
+} from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
 import type { PreviousAccountDeps } from "./backupPasskey/previousAccount"
@@ -290,6 +295,8 @@ function views(
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
+  // Settings and the bell read it.
+  const history = accountHistory(session)
   const sources = notificationSources(
     base,
     rows,
@@ -298,10 +305,10 @@ function views(
     session.registrations.view,
     session.operations,
     session.savedPreviousAccount.address,
+    derived([history], previousMoveOf),
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
-  let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
     shortLinks: sessionShortLinks(session, requests),
@@ -312,10 +319,7 @@ function views(
     contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, pricing, notifications, session.page.wallClock),
     sources,
-    /** Only Settings reads it, so it is built on first read. */
-    get accountHistory() {
-      return (history ??= accountHistory(session))
-    },
+    accountHistory: history,
   }
 }
 
@@ -573,6 +577,7 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
+      backupAddEndingReports(sources, notifications),
     ]),
     ...tagged(
       "contacts",

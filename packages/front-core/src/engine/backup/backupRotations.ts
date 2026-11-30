@@ -399,6 +399,8 @@ export interface BackupRotationRecord {
   attemptId: string
   phase: BackupRotationPhase
   attention?: BackupRotationAttention
+  /** When the record entered its attention state, kept while the same one goes on. */
+  heldAt?: number
   /** The phase the attention state interrupted; the record returns to it. */
   suspended?: BackupRotationPhase
   backup: BackupRotationPasskey
@@ -698,6 +700,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     )
   )
     return false
+  if (!optional(v.heldAt, isNum)) return false
   if (!optional(v.unswept, (u) => u === true)) return false
   if (!optional(v.dismissed, (d) => d === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false
@@ -727,6 +730,46 @@ export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome 
 /** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
+
+/**
+ * The add's row on its four-step tracker at `phase`: 2 approves and pays, 3 waits on the network
+ * once a sent funding may land, 4 moves the funds. An attention state stays on the step it stopped.
+ */
+export function rotationStep(
+  record: Pick<BackupRotationRecord, "fundings" | "suspended">,
+  phase: BackupRotationPhase,
+): 2 | 3 | 4 {
+  switch (phase) {
+    case "created":
+    case "signed":
+      return 2
+    case "published":
+      return record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f)) ? 3 : 2
+    case "funded":
+    case "swept":
+    case "installed":
+      return 3
+    case "attention":
+      return record.suspended && record.suspended !== "attention"
+        ? rotationStep(record, record.suspended)
+        : 2
+    default:
+      return 4
+  }
+}
+
+/**
+ * The add's sends that still ask for an approval: an open paylink's refund or a move chunk the pay's
+ * approval does not cover, planned or with its prompt out. A run not planned yet asks for nothing.
+ */
+export function rotationAsks({
+  refunds,
+  move,
+}: Pick<BackupRotationRecord, "refunds" | "move">): number {
+  const asking = (send: { state: string; preauth?: number }) =>
+    send.preauth === undefined && (send.state === "planned" || send.state === "claimed")
+  return [...(refunds?.links ?? []), ...(move?.runs.at(-1)?.chunks ?? [])].filter(asking).length
+}
 
 /** Whether a funding entry was ever appended; the next send mints its own id. */
 export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): boolean =>

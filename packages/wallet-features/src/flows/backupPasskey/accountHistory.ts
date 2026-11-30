@@ -1,6 +1,7 @@
 import {
   isDust,
   type BackupRotationRecord,
+  type PreviousMove,
   type SavedRotations,
 } from "@obsidion/front-core/headless"
 import type {
@@ -163,6 +164,20 @@ function checkStatus(
   if (last?.kind === "refused" && last.reason === "spend") return found("refused", "retry")
   if (last?.kind === "refused" || last?.kind === "failed") return found("failed", "retry")
   return found(undefined, state.run && movedSome(state.run) ? "continue" : "move")
+}
+
+/**
+ * The bell's view of the earlier address's move; none while nothing is left to move or moving, and
+ * `unread` while the rotations are unread or a check runs, which clears what the last one found.
+ */
+export function previousMoveOf(history: AccountHistory): PreviousMove | undefined | "unread" {
+  if (history.kind !== "rotation") return undefined
+  const { status, earlier: address } = history
+  if (status.kind === "setupUnread" || status.kind === "checking") return "unread"
+  if (status.kind === "moving") return { address, state: "moving" }
+  if (status.kind === "found" && status.action) return { address, state: "left" }
+  if (status.kind === "moved") return { address, state: "moved" }
+  return undefined
 }
 
 /** What the Settings row shows: no event, one, or one whose check found funds. */

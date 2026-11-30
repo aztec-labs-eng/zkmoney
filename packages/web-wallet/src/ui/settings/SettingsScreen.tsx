@@ -1,6 +1,6 @@
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
   GradientInitialAvatar,
@@ -105,6 +105,13 @@ export function SettingsScreen() {
   >()
   const session = useSession()
   const nonContact = useNonContactInbox()
+  // The bell's move entry opens Account history through the router; closing it consumes the link.
+  const routed = !!(useLocation().state as { openAccountHistory?: string } | null)
+    ?.openAccountHistory
+  const closeHistory = () => {
+    setModal(undefined)
+    if (routed) navigate(".", { replace: true, state: null })
+  }
   const tagChangeable = useRegistrationTagChangeable(session)
   const allowance = useSponsoredAllowance(session)
   const historyRow = useStore(session.accountHistory, selectHistoryRow)
@@ -357,7 +364,7 @@ export function SettingsScreen() {
       {modal === "passkeys" && (
         <PasskeysSheet from="settings_row" onClose={() => setModal(undefined)} />
       )}
-      {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
+      {(modal === "history" || routed) && <AccountHistorySheet onClose={closeHistory} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"

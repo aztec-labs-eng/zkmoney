@@ -10,6 +10,8 @@ import {
   backupFundingQuote,
   cancellable,
   fundingLanding,
+  rotationAsks,
+  rotationStep,
   moveDeclined,
   moveProgress,
   recoveryState,
@@ -1095,16 +1097,6 @@ function moveRows(
   ]
 }
 
-/**
- * The sends of the move still to approve: each one no covered send stands for that is planned or
- * has its prompt out. A run not planned yet is counted as covered.
- */
-function asksLeft({ refunds, move }: Pick<BackupRotationRecord, "refunds" | "move">): number {
-  const asking = (send: Send & { preauth?: number }) =>
-    send.preauth === undefined && (send.state === "planned" || send.state === "claimed")
-  return [...(refunds?.links ?? []), ...(move?.runs.at(-1)?.chunks ?? [])].filter(asking).length
-}
-
 /** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
 function progressAt(
   record: BackupRotationRecord,
@@ -1114,20 +1106,19 @@ function progressAt(
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
   // A closed further prompt leaves part of the move to approve later, so only a whole plan says so.
   const automatic = record.preauth?.complete ? { automatic: true as const } : {}
+  const step = rotationStep(record, phase)
   switch (phase) {
     case "created":
-      return { step: 2, stage: "sign" }
+      return { step, stage: "sign" }
     case "signed":
-      return { step: 2, stage: "publish" }
+      return { step, stage: "publish" }
     case "published":
-      return landing(record)
-        ? { step: 3, stage: "landing", ...automatic }
-        : { step: 2, stage: "pay" }
+      return step === 3 ? { step, stage: "landing", ...automatic } : { step, stage: "pay" }
     case "funded":
-      return { step: 3, stage: "funded", ...automatic }
+      return { step, stage: "funded", ...automatic }
     case "swept":
     case "installed":
-      return { step: 3, stage: "final", ...relanding, ...automatic }
+      return { step, stage: "final", ...relanding, ...automatic }
     case "rerooted":
     case "moved": {
       const refunds = refundProgress(record)
@@ -1137,14 +1128,14 @@ function progressAt(
         (chunk) => chunk.state === "submitted",
       ).length
       return {
-        step: 4,
+        step,
         stage: phase === "rerooted" && !record.refunds && !run ? "installing" : "moving",
         ...(refunds && { refunds }),
         ...(run && { moved: { included: run.included, total: run.total } }),
         ...relanding,
         ...(out > 0 && { out }),
         ...(rows.length > 0 && { rows }),
-        ...(record.preauth?.sends.length && { asks: asksLeft(record) }),
+        ...(record.preauth?.sends.length && { asks: rotationAsks(record) }),
         ...automatic,
       }
     }
