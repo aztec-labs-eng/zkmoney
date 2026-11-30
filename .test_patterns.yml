@@ -86,11 +86,3 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2327: signInKeySettle's timeout case found one timer still set after its 5 s wait on one CI run of #4723 (CI3
-  # 0caebedcda88519e), which doesn't touch onboarding. It passes on grego-box. Remove this entry once the deflake finds
-  # whose timer it was.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/features/onboarding/signInKeySettle\.test\.ts'
-    error_regex: 'FAIL .*timeout: no timer, no listener, stop signal aborted'
-    retry: true
-    channel: *ci_channel
-    owners: [*Thunkar]
