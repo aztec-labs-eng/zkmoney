@@ -62,8 +62,6 @@ export interface SkyEscrowDeployment {
   operationExecutor: Address
   /** What the escrow holds and pays its tip in: DAI on both routes. */
   dai: Address
-  /** A withdrawal subsidy on the same chain; its `PRICE_FEED` prices the relayer's gas. */
-  withdrawalSubsidy: Address
 }
 
 /** The escrow would hold too little to pay the tip that runs it. */

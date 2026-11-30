@@ -61,16 +61,14 @@ export interface RelayerTipEstimate {
   priorityFee: bigint
 }
 
-/**
- * Simulates the operation as the relayer will send it and prices its gas in the payout token with the relayer's price
- * sources.
- */
+/** Simulates the operation as the relayer will send it and prices its gas in the payout token. */
 export async function quoteL1OperationTip(
   client: QuoteClient,
-  args: Omit<QuoteArgs, "executorVersion" | "prices">,
+  args: Omit<QuoteArgs, "executorVersion" | "priceOracle">,
 ): Promise<RelayerTipEstimate> {
-  const prices = new RoutedPriceOracle(client, BigInt(await client.getChainId()))
-  const quote = await quoteEitherExecutor(client, { ...args, prices })
+  const chainId = await client.getChainId()
+  const priceOracle = new RoutedPriceOracle(client, BigInt(chainId))
+  const quote = await quoteEitherExecutor(client, { ...args, priceOracle })
   return {
     relayerTip: withTipMargin(quote.minPayout),
     minPayout: quote.minPayout,

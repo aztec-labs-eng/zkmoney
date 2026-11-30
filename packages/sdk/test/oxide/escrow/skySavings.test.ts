@@ -71,7 +71,6 @@ const deployment = {
   skyEscrowFactory: FACTORY,
   operationExecutor: EXECUTOR,
   dai: DAI,
-  withdrawalSubsidy: SUBSIDY,
 }
 
 /** The relayer's floor for `gas` at the fakes' fees, with the wallet's margin. */

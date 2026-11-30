@@ -6,6 +6,7 @@ import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   EscrowBaseAbi,
   MultiStepExecutorAbi,
@@ -67,6 +68,8 @@ export const FEED = "0x000000000000000000000000000000000000feed" as Address
 const OPERATION_EXECUTOR = "0x00000000000000000000000000000000000000e3" as Address
 export const L2_BROADCASTER = `0x${"0b".repeat(32)}`
 const CHAIN_ID = 31337
+/** The chain's canonical ETH/USD feed, which the escrow tips price with. */
+const CHAIN_FEED = priceFeedForChainId(BigInt(CHAIN_ID)).toString()
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 /** What every escrow's recovery commits to. */
 export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
@@ -661,6 +664,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     [STRAY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
   ])
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const isFeed = (address: string) => same(address, FEED) || same(address, CHAIN_FEED)
   const block = ({ number, timeMs }: { number: bigint; timeMs: number }) => ({
     number,
     hash: stub(0xb1, Number(number), 32),
@@ -696,8 +700,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         if (l1.subsidies.has(address.toLowerCase())) return FEED
         break
       case "latestRoundData":
-        if (same(address, FEED))
-          return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
+        if (isFeed(address)) return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
         break
       case "getCurrentBlockTimestamp":
         return block(chain.head()).timestamp
@@ -720,7 +723,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return l1.spentOn(address, args[0] as Hex)
       case "symbol":
       case "decimals":
-        if (functionName === "decimals" && same(address, FEED)) return 8
+        if (functionName === "decimals" && isFeed(address)) return 8
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
         const funded = stateOverride?.find((o) => same(o.address, address))?.stateDiff?.[0]

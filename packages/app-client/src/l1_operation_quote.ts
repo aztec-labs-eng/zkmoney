@@ -266,8 +266,7 @@ export function relayerGasCost(
 
 /**
  * The least payout for which the relayer executes `operation` now: its gas at the quote price, the base fee of the
- * latest block plus the tip. For a `legacy` executor, its gas at `maxFeePerGas`. `prices` must price the payout token
- * as the relayer does: a `RoutedPriceOracle` for the chain.
+ * latest block plus the tip. For a `legacy` executor, its gas at `maxFeePerGas`.
  *
  * Requires `payout` in the simulation so an inner failure cannot reduce the gas cost. Throws on simulation failure.
  * Returns `minPayout` in payout-token units, gas used after refunds, the fees, and the `tokenWeiPerEth` it priced with.
@@ -276,14 +275,14 @@ export async function quoteL1Operation(
   client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks'>,
   args: Omit<SimulateL1OperationArgs, 'feeValues' | 'minPayout' | 'quoteBlock'> & {
     payout: bigint;
-    prices: PriceOracle;
+    priceOracle: PriceOracle;
   },
 ) {
-  const { payout, prices, ...simulation } = args;
+  const { payout, priceOracle, ...simulation } = args;
   const quoteBlock = await client.getBlock({ blockTag: 'latest' });
   const [feeValues, tokenWeiPerEth] = await Promise.all([
     estimateL1OperationFeeValues(client, quoteBlock),
-    readTokenUnitsPerEth(prices, EthAddress.fromString(args.operation.payoutToken)),
+    readTokenUnitsPerEth(priceOracle, EthAddress.fromString(args.operation.payoutToken)),
   ]);
   const result = await simulateL1Operation(client, { ...simulation, feeValues, minPayout: payout, quoteBlock });
   if (result.status === 'failure') {

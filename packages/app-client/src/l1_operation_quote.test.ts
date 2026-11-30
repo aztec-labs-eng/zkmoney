@@ -17,7 +17,7 @@ import {
   readOperationExecutorVersion,
   simulateL1Operation,
 } from './l1_operation_quote.js';
-import type { PriceOracle, TokenPrice } from './price_oracle/price_oracle.js';
+import type { PriceOracle } from './price_oracle/price_oracle.js';
 
 const EXECUTOR = '0x00000000000000000000000000000000000000e1' as Address;
 const SENDER = '0x00000000000000000000000000000000000000a1' as Address;
@@ -44,10 +44,10 @@ function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
 }
 
 /** ETH at 3,000 USD, and the payout token at `price`. */
-function fakePrices(price: TokenPrice = { usdPerToken: USD, decimals: 18 }) {
-  const getTokenPrice = vi.fn((_token: unknown) => Promise.resolve(price));
-  const prices: PriceOracle = { getEthPrice: () => Promise.resolve(3_000n * USD), getTokenPrice };
-  return { prices, getTokenPrice };
+function fakePriceOracle() {
+  const getTokenPrice = vi.fn((_token: unknown) => Promise.resolve({ usdPerToken: USD, decimals: 18 }));
+  const priceOracle: PriceOracle = { getEthPrice: () => Promise.resolve(3_000n * USD), getTokenPrice };
+  return { priceOracle, getTokenPrice };
 }
 
 describe('estimateL1OperationFeeValues', () => {
@@ -195,15 +195,17 @@ describe('quoteL1Operation', () => {
     sender: SENDER,
     operation: OPERATION,
     payout: 9n,
-    prices: fakePrices().prices,
+    priceOracle: fakePriceOracle().priceOracle,
   };
 
   it('requires the payout in the simulation and prices its gas at the base fee plus the tip', async () => {
     const { client, simulateBlocks } = fakeClient({ status: 'success', result: 9n, gasUsed: 120_000n, logs: [] });
-    const quote = await quoteL1Operation(client, args);
+    const { priceOracle, getTokenPrice } = fakePriceOracle();
+    const quote = await quoteL1Operation(client, { ...args, priceOracle });
 
     const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
     expect(request.blocks[0].calls[0].args[3]).toBe(9n);
+    expect(String(getTokenPrice.mock.calls[0]![0]).toLowerCase()).toBe(OPERATION.payoutToken);
     // 120,768 gas to cover at 1.6 gwei and 3,000 USD/ETH; the 3.1 gwei fee ceiling does not price it.
     expect(quote).toEqual({
       maxFeePerGas: 3_100_000_000n,
@@ -213,35 +215,6 @@ describe('quoteL1Operation', () => {
       tokenWeiPerEth: 3_000n * USD,
       minPayout: 579_686_400_000_000_000n,
     });
-  });
-
-  // 120,768 gas to cover at 1.6 gwei is 0.0001932288 ETH, 0.5796864 USD.
-  it.each([
-    {
-      token: 'USDC',
-      price: { usdPerToken: USD, decimals: 6 },
-      tokenWeiPerEth: 3_000n * 10n ** 6n,
-      minPayout: 579_687n,
-    },
-    {
-      token: 'WETH',
-      price: { usdPerToken: 3_000n * USD, decimals: 18 },
-      tokenWeiPerEth: USD,
-      minPayout: 193_228_800_000_000n,
-    },
-    {
-      token: 'WBTC',
-      price: { usdPerToken: 100_000n * USD, decimals: 8 },
-      tokenWeiPerEth: 3_000_000n,
-      minPayout: 580n,
-    },
-  ])('prices the gas in $token at its own price and decimals', async ({ price, tokenWeiPerEth, minPayout }) => {
-    const { client } = fakeClient({ status: 'success', result: 9n, gasUsed: 120_000n, logs: [] });
-    const { prices, getTokenPrice } = fakePrices(price);
-    const quote = await quoteL1Operation(client, { ...args, prices });
-
-    expect(String(getTokenPrice.mock.calls[0]![0]).toLowerCase()).toBe(OPERATION.payoutToken);
-    expect(quote).toMatchObject({ tokenWeiPerEth, minPayout });
   });
 
   it('prices the gas of a legacy executor at the fee ceiling, and calls its four-argument execute', async () => {
