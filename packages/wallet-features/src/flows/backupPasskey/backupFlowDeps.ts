@@ -4,7 +4,7 @@ import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
 import {
   backupLinks,
   deriveBootstrapKey,
@@ -39,7 +39,7 @@ import {
   type Write,
   RAIL_REGISTERED,
   generationFactories,
-  withTimeout,
+  within,
   unlockedSessionKeys,
   getOxideToken,
   withdrawalExecutorFee,
@@ -60,6 +60,7 @@ import {
   fundingAmount,
   isWithdrawalSpent,
   nextOperationId,
+  OxideSipaIntent,
   predictAccountAddressLocally,
   prepareBackupRotation,
   quoteBackupSweep,
@@ -70,6 +71,7 @@ import {
   rotationUserOpHash,
   settledBlockNumber,
   signIntents,
+  sipaFactoryOf,
   verifyPersistedRotation,
   type AlphaAuthProvider,
   type BackupPasskeyAdd,
@@ -486,7 +488,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     l1ChainId: config.l1ChainId,
     networkId: wallet.networkId,
     token: tuple.token,
-    sipaFactory: tuple.factory,
+    generations: sipaGenerations(envTuple),
     accountFactory: await ownerFactory(),
   })
   /** The paylinks `account` made that the add takes back, from this device's links. */
@@ -600,7 +602,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         builtOver: rotation.builtOver,
         add: rotation.add,
         implementation: rotation.implementation,
-        sipaFactory: tuple.factory,
+        sipaFactory: sipaFactoryOf(tuple.generation, OxideSipaIntent.AddPasskey),
         metadataRegistry: tuple.metadataRegistry,
       }),
     // The sweep is quoted over what the deposit address holds once the saved funding is released,
@@ -763,8 +765,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       }
     },
     fundable: () =>
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-      withTimeout(
+      within(
         Promise.all([
           reads
             .getOxideToken(wallet, contractService, l2Token)
@@ -774,7 +775,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           const deposits = unreadDeposits(shape)
           return (amount: bigint) => fundingFits(amount, cap, shape, deposits).kind === "fits"
         }),
-        FIT_ANSWER_WITHIN_MS,
+        "fundable",
+        { ms: FIT_ANSWER_WITHIN_MS },
       ),
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)

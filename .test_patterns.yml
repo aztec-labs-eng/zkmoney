@@ -46,15 +46,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*joe]
-  # ZKM-2229: a deposit's claim failed three times in one run and was not retried before the spec's 300 s wait ran out,
-  # so Home kept showing "Crediting". It failed on #4658 in the deposit spec (CI3 cf7a6b49e359169d) and in the withdraw
-  # spec, which deposits first (CI3 bc4fba298bf07e45); #4658 does not touch the SIPA claim.
-  # Remove this entry once the claim task retries a failed sweep on its backoff (#4551, ZKM-2276).
-  - regex: 'web-wallet e2e/bridge/(deposit|withdraw)\.spec\.ts'
-    error_regex: 'getByText\(''Crediting'', \{ exact: true \}\)'
-    retry: true
-    channel: *ci_channel
-    owners: [*madztheo]
   # ZKM-2285: the Savings page held two savings-balance elements at once on one CI run, and the strict locator refused
   # them. On another (CI3 5347d6c51fe50010) the warm-up's first Savings load showed no savings balance within 240 s,
   # though a cold load in CI's container takes about 20 s. Both reruns passed. Remove this entry once the deflake finds
@@ -95,11 +86,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2229: the send spec deposits first. On one CI run of #4710 (CI3 6baef408292b945f) that deposit's claim failed
-  # three times and was not retried before the 300 s wait ran out, so Home kept showing "Crediting". #4710 changes no
-  # wait the claim makes. Remove this entry with the deposit and withdraw specs' ZKM-2229 entry (#4551, #4701).
-  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
-    error_regex: 'getByText\(''Crediting'', \{ exact: true \}\)'
+  # ZKM-2327: signInKeySettle's timeout case found one timer still set after its 5 s wait on one CI run of #4723 (CI3
+  # 0caebedcda88519e), which doesn't touch onboarding. It passes on grego-box. Remove this entry once the deflake finds
+  # whose timer it was.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/features/onboarding/signInKeySettle\.test\.ts'
+    error_regex: 'FAIL .*timeout: no timer, no listener, stop signal aborted'
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]

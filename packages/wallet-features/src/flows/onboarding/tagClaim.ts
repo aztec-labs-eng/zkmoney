@@ -31,6 +31,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { refundedEntry } from "../../registration/admission"
 import { assertEarnedQuote } from "../../registration/earnedQuote"
+import type { LinkDeposit } from "../../paylink/linkDeposit"
 import {
   wireTermsFundLink,
   wireTermsFundTicket,
@@ -214,20 +215,6 @@ export function checkpointRegistrationTerms(
         }
       : {}),
   }
-}
-
-/** A link with no ticket for this signup, which pays the name's own deposit when it covers it. */
-export interface LinkDeposit {
-  fragment: string
-  /** The note, base units. */
-  amount: bigint
-  /** The prover tip the split committed, base units, and the speed with it. */
-  proverTip: bigint
-  speed?: "standard" | "faster"
-  /** The withdrawal fee the split was priced with, base units. */
-  withdrawalFee?: string
-  /** The link creator's verified tag. */
-  senderTag?: string
 }
 
 /**

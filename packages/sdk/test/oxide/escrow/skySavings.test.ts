@@ -49,6 +49,7 @@ import {
 } from "../../../src/oxide/escrow/skySavings.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { memoryLogsClient, type HeldLog } from "../../utils/memoryLogs.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70" as Address
 const EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
@@ -85,7 +86,7 @@ const floorFor = (gas: bigint) => {
 }
 
 function fakeClient({ feedUpdatedAt = NOW } = {}) {
-  return {
+  return withMulticall({
     readContract: vi.fn(
       async ({
         functionName,
@@ -101,6 +102,8 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
             return FEED
           case "latestRoundData":
             return [0n, ETH_USD, 0n, feedUpdatedAt, 0n]
+          case "decimals":
+            return 8
           case "balanceOf": {
             const wanted = mappingSlot(args![0] as Address, DAI_BALANCE_SLOT)
             const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -123,7 +126,7 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
         ],
       },
     ]),
-  }
+  })
 }
 
 const quote = (client: ReturnType<typeof fakeClient>, escrowFunding: bigint) =>

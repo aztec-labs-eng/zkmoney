@@ -52,6 +52,7 @@ import {
   type WalletPlatform,
   accountServiceFor,
   registrationSessionDeps,
+  within,
 } from "@obsidion/front-core/headless"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
@@ -74,13 +75,13 @@ import {
 } from "../identity/passkeyAccount"
 import { attributeInboundInvite } from "../invite/inboundInvite"
 import type { PreparedTicket } from "./goldenTicket"
+import type { LinkDeposit } from "../../paylink/linkDeposit"
 import {
   claimWith,
   redeemLinkedGoldenTicket,
   type ClaimDeps,
   type ClaimTagOutcome,
   type EnteredClaim,
-  type LinkDeposit,
   type SignupStage,
 } from "./tagClaim"
 
@@ -206,7 +207,7 @@ type BudgetOutcome<T> =
 
 /**
  * `read` bounded by `ms` and by every signal in `cancels`. Whatever ends the wait also aborts the
- * signal `read` was given, so it starts no further step, and releases the timer and listeners.
+ * signal `read` was given, so it starts no further step, and releases its listeners.
  */
 async function withinBudget<T>(
   read: (stop: AbortSignal) => Promise<T>,
@@ -215,22 +216,20 @@ async function withinBudget<T>(
 ): Promise<BudgetOutcome<T>> {
   if (cancels.some((signal) => signal.aborted)) return { kind: "cancelled" }
   const stop = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
   const onAbort = () => stop.abort()
+  for (const signal of cancels) signal.addEventListener("abort", onAbort, { once: true })
+  const answered = read(stop.signal).then(
+    (value): BudgetOutcome<T> => ({ kind: "value", value }),
+    (error): BudgetOutcome<T> => ({ kind: "read-failed", error }),
+  )
   try {
-    const ended = new Promise<BudgetOutcome<T>>((resolve) => {
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-      timer = setTimeout(() => resolve({ kind: "timeout" }), ms)
-      stop.signal.addEventListener("abort", () => resolve({ kind: "cancelled" }), { once: true })
-      for (const signal of cancels) signal.addEventListener("abort", onAbort, { once: true })
-    })
-    const answered = read(stop.signal).then(
-      (value): BudgetOutcome<T> => ({ kind: "value", value }),
-      (error): BudgetOutcome<T> => ({ kind: "read-failed", error }),
-    )
-    return await Promise.race([answered, ended])
+    return await within(answered, "installed key", { ms, signal: stop.signal })
+  } catch (error) {
+    // `within` ends the wait itself only on the budget or a cancel.
+    return error instanceof WalletError && error.code === "timeout"
+      ? { kind: "timeout" }
+      : { kind: "cancelled" }
   } finally {
-    clearTimeout(timer)
     for (const signal of cancels) signal.removeEventListener("abort", onAbort)
     stop.abort()
   }

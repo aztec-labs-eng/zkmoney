@@ -35,6 +35,7 @@ export type ExecutorL1 = Pick<
   | "getBlockNumber"
   | "getBlock"
   | "readContract"
+  | "multicall"
   | "getContractEvents"
   | "simulateBlocks"
   | "estimateMaxPriorityFeePerGas"

@@ -38,6 +38,7 @@ import {
   findBalanceOfSlot,
   mappingSlot,
 } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const BASE_FEE = parseGwei("10")
 const PRIORITY_FEE = parseGwei("1")
@@ -151,7 +152,7 @@ describe("SwapOnWithdrawSimulator", () => {
           case "USDT":
             return USDT
           case "decimals":
-            return address === USDC || address === USDT ? 6 : 18
+            return address === FEED ? 8 : address === USDC || address === USDT ? 6 : 18
           case "latestRoundData":
             return [0n, ETH_USD, 0n, opts.feedUpdatedAt ?? NOW, 0n]
           case "balanceOf": {
@@ -164,7 +165,7 @@ describe("SwapOnWithdrawSimulator", () => {
         }
       },
     )
-    const client = {
+    const client = withMulticall({
       readContract,
       getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW })),
       estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
@@ -191,7 +192,7 @@ describe("SwapOnWithdrawSimulator", () => {
           result: [balance(0n), { success: true, returnData: "0x" }, balance(1n)],
         }),
       })),
-    }
+    })
     return client
   }
 

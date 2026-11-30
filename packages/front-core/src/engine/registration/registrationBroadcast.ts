@@ -26,9 +26,9 @@ import {
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
   BroadcasterContract,
   OxideSipaIntent,
+  sipaFactoryOf,
   type ContractService,
   ensureContractRegisteredInPXE,
   type ObsidionAccount,
@@ -129,6 +129,7 @@ export async function registrationBroadcastCalls(
   // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await chain.feeTokenBridgeTuple.read()
   const l1 = chain.l1Client()
+  const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Registration)
   const routes = getSipaSweepRoutes(
     deps.session.page,
     tuple,
@@ -138,10 +139,10 @@ export async function registrationBroadcastCalls(
   )
   const [deployed, broadcaster, token, sweepRoutes] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
-      if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
+      if (!deployed) {
         await assertSubsidySweepsSipa(l1, {
           routes: await routes,
-          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          sipaFactory,
           intent: OxideSipaIntent.Registration,
           deployArgs: payload.sipaArgs,
           intentData: payload.registrationData,
@@ -161,13 +162,11 @@ export async function registrationBroadcastCalls(
     intentHash: payload.sipaArgs.intentHash,
     sipa: payload.sipaAddress,
     deployed,
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    sipaFactory,
     intent: OxideSipaIntent.Registration,
     deployArgs: payload.sipaArgs,
     intentData: payload.registrationData,
-    proofs: ("recoveryAddress" in payload.sipaArgs
-      ? encodeLegacyRegistrationProofs
-      : encodeRegistrationProofs)({
+    proofs: encodeRegistrationProofs({
       consentSig: payload.consentSig,
       bootstrap: payload.bootstrap,
       domainAuth: payload.domainAuth,

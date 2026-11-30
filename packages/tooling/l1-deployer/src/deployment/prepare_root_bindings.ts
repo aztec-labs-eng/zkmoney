@@ -31,20 +31,27 @@ import { readRootState } from './root_result.js';
 export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const featureModules = ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'];
 
-type RootPins = { features: Record<string, FeaturePins> };
+// The pins of the feature modules and of the name-core module, by module key.
+type RootPins = { features: Record<string, FeaturePins>; nameCores: Record<string, FeaturePins> };
 
 const same = (a: unknown, b: unknown) => String(a ?? null).toLowerCase() === String(b ?? null).toLowerCase();
 
-// The pin targets of the root: its feature contracts with a pinned runtime. Oxide pins the Portals.
+// The pin group of a module instance of the root.
+function pinGroup(instance: { path: readonly unknown[] }): keyof RootPins | undefined {
+  const module = String(instance.path[0]);
+  return module === 'nameCore' ? 'nameCores' : featureModules.includes(module) ? 'features' : undefined;
+}
+
+// The pin targets of the root: its feature and name-core contracts with a pinned runtime. Oxide pins the Portals.
 function pinTargets(spec: ParsedSpec, resources: PreparedResource[]) {
   const instances = spec.modules!.instances;
-  const features = instances.filter(item => featureModules.includes(String(item.path[0])));
-  const pinnedIds = features
+  const pinnedModules = instances.filter(item => item.path.length === 2 && pinGroup(item) !== undefined);
+  const pinnedIds = pinnedModules
     .flatMap(item => Object.values(item.resources.contract ?? {}))
     .filter(id =>
       resources.some(item => item.id === id && item.kind === 'contract' && item.creationProofMode === 'pinned-runtime'),
     );
-  return { features, pinnedIds };
+  return { pinnedModules, pinnedIds };
 }
 
 // The pins of a root whose pin targets are all retained. A target is retained when the completed root state has it
@@ -58,7 +65,7 @@ export function retainedRootPins(
   chain: StateFile['chain'],
 ): RootPins | undefined {
   if (!state || state.chain.id !== chain.id || !same(state.chain.genesisHash, chain.genesisHash)) return undefined;
-  const { features, pinnedIds } = pinTargets(spec, resources);
+  const { pinnedModules, pinnedIds } = pinTargets(spec, resources);
   const saved = state.resources as Record<string, StateFile['resources'][keyof StateFile['resources']] | undefined>;
   const retained = (id: string) => {
     const resource = resources.find(item => item.id === id);
@@ -71,9 +78,9 @@ export function retainedRootPins(
       ? { resource, proof: record.creationProof, codeHash: record.codeHash.toLowerCase() }
       : undefined;
   };
-  const pins: RootPins = { features: {} };
-  for (const instance of features) {
-    const feature = (pins.features[(instance.path[1] as { key: string }).key] ??= {});
+  const pins: RootPins = { features: {}, nameCores: {} };
+  for (const instance of pinnedModules) {
+    const modulePins = (pins[pinGroup(instance)!][(instance.path[1] as { key: string }).key] ??= {});
     for (const [name, id] of Object.entries(instance.resources.contract ?? {})) {
       if (!pinnedIds.includes(id)) continue;
       const found = retained(id);
@@ -97,7 +104,7 @@ export function retainedRootPins(
         )
       )
         return undefined;
-      feature[name] = {
+      modulePins[name] = {
         address: resource.address,
         salt,
         initcodeHash,
@@ -114,7 +121,21 @@ export function retainedRootPins(
   return pins;
 }
 
-// Execute only the prerequisites of pinned feature parents, on the throwaway chain. Etherplan supplies
+// The address of each forwarding table of the root, by module key, at which name-core reads the rows that its factories
+// need.
+export function forwardingTableAddresses(spec: ParsedSpec, resources: PreparedResource[]): Record<string, string> {
+  const addresses: Record<string, string> = {};
+  for (const instance of spec.modules!.instances) {
+    if (instance.path[0] !== 'forwardingTable' || instance.path.length !== 2) continue;
+    const id = instance.resources.contract!.forwardingTable!;
+    const table = resources.find(item => item.id === id);
+    requireValue(table?.kind === 'contract', `missing forwarding-table contract ${id}`);
+    addresses[(instance.path[1] as { key: string }).key] = table.address.toLowerCase();
+  }
+  return addresses;
+}
+
+// Execute only the prerequisites of pinned parents, on the throwaway chain. Etherplan supplies
 // resource resolution and execution order. It also verifies existing code before any measured hash becomes a pin.
 export async function measureRootPins(
   spec: ParsedSpec,
@@ -122,7 +143,7 @@ export async function measureRootPins(
   owner: string,
   rpc: string,
 ): Promise<RootPins> {
-  const { features, pinnedIds } = pinTargets(spec, resources);
+  const { pinnedModules, pinnedIds } = pinTargets(spec, resources);
   const targets = pinnedIds;
   const required = new Set<string>();
   const include = (id: string) => {
@@ -140,7 +161,7 @@ export async function measureRootPins(
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   cast(['rpc', 'anvil_impersonateAccount', owner]);
   cast(['rpc', 'anvil_setBalance', owner, '0x56bc75e2d63100000']);
-  const pins: Record<string, FeaturePins> = {};
+  const pins: RootPins = { features: {}, nameCores: {} };
   for (const id of ordered.waves.flat().filter(id => required.has(id))) {
     let resource = resources.find(item => item.id === id)!;
     let transactionHash: `0x${string}` | undefined;
@@ -166,10 +187,10 @@ export async function measureRootPins(
           { address: resource.address, salt: resource.salt, initcodeHash: resource.initcodeHash },
           resource.createdCode ?? [],
         );
-        const instance = features.find(item => Object.values(item.resources.contract ?? {}).includes(resource.id))!;
+        const instance = pinnedModules.find(item => Object.values(item.resources.contract ?? {}).includes(resource.id))!;
         const key = (instance.path[1] as { key: string }).key;
         const name = Object.entries(instance.resources.contract!).find(([, id]) => id === resource.id)![0];
-        (pins[key] ??= {})[name] = pin;
+        (pins[pinGroup(instance)!][key] ??= {})[name] = pin;
         resource = {
           ...resource,
           expectedCodeHash: pin.codeHash as `0x${string}`,
@@ -190,8 +211,8 @@ export async function measureRootPins(
     );
     requireValue(verified.status === 'verified', `${id} failed local pin verification: ${JSON.stringify(verified)}`);
   }
-  for (const instance of features) pins[(instance.path[1] as { key: string }).key] ??= {};
-  return { features: pins };
+  for (const instance of pinnedModules) pins[pinGroup(instance)!][(instance.path[1] as { key: string }).key] ??= {};
+  return pins;
 }
 
 // publish_root_l2 SELECTION_JSON OUTPUT_DIR: the Broadcaster of the channel, the one L2 contract that the root needs
@@ -210,8 +231,8 @@ export async function publishRootL2(args: string[]): Promise<void> {
 }
 
 // prepare_root_bindings SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET. Reads Oxide's bridges file once and saves the copy
-// that every later step of the run reads, then measures the feature pins on an L1 fork, or takes them from the
-// completed root state when every pin target is retained.
+// that every later step of the run reads, then measures the feature and name-core pins on an L1 fork, or takes them
+// from the completed root state when every pin target is retained.
 export async function prepareRootBindings(args: string[]): Promise<void> {
   const [selectionFile, directory, bucket, ...extra] = args;
   requireValue(
@@ -231,6 +252,8 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     const bindings = {
       bridgesFile: { url: file.url, sha256: file.sha256, file: copy },
       features: {} as Record<string, FeaturePins>,
+      nameCores: {} as Record<string, FeaturePins>,
+      forwardingTables: {} as Record<string, string>,
     };
     const prepared = await rootInputs(selection, bindings, bucket);
     const vars = path.join(temporary, 'root.ethpvars');
@@ -246,6 +269,8 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
         measureRootPins(spec, resources, String(prepared.variables.portalOwner), rpc),
       ));
     bindings.features = measured.features;
+    bindings.nameCores = measured.nameCores;
+    bindings.forwardingTables = forwardingTableAddresses(spec, resources);
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
   } finally {
     rmSync(temporary, { recursive: true, force: true });

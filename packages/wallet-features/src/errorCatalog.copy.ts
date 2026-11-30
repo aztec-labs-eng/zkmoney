@@ -135,8 +135,10 @@ export default {
     "The network has no route for this token, so it can't be swept. Recover it to an Ethereum address instead.",
   "sweep.addressBlocked": "This address can't be used here. Use a different one.",
   "sweep.addressRefused": "{reason}",
-  "registration.sweepAddressMismatch":
-    "This claim's details point to a different deposit address, so the sweep was stopped before signing.",
+  "registration.addressRetired":
+    "This address belongs to contracts zk.money has since replaced, so it can't register your name. Recover the deposit, then register again.",
+  "registration.deploymentMoving":
+    "zk.money is moving to new contracts. Try again in a few minutes.",
   "registration.priceCommitted":
     "This address is registered at a different price. Recover the deposit, then register again at the current price.",
   "registration.quoteUnusable":
@@ -159,8 +161,6 @@ export default {
   "registration.nameLocked":
     "Your first deposit has reached your address, so your name cannot change here.",
   "registration.nameConfirmed": "Your name is confirmed and cannot change during registration.",
-  "registration.noBeneficiary":
-    "the registration controller allowlists no fee beneficiary, so a registration cannot be priced",
   "registration.ticketBelowThreshold": "this payment is below the amount that waives the tag price",
   "registration.ticketCannotCover": "this payment cannot cover the account deposit",
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",

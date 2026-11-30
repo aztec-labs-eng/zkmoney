@@ -24,14 +24,13 @@ import type { Turn } from "../store/turns"
 import type { Page } from "../page/page"
 import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
-import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
+import { readRegistrationSchedule } from "./registrationTerms"
 import type { OnboardingKeys } from "./onboardingKeys"
 import {
   requireTupleField,
   type RegistrationConfig,
   type RegistrationPage,
 } from "./registrationFacts"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
 import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
@@ -108,7 +107,6 @@ export async function registrationAddressDeps(
     masterSecret: secretKey,
     l2Address,
     accountService: accountServiceFor(page.config, { secretKey }, grantToken),
-    beneficiary: await resolveBeneficiary(page, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationSchedule(page).then((schedule) => schedule.fee),
@@ -143,6 +141,7 @@ export async function registrationSessionDeps(
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
+  const { tuple, env, publicClient } = await page.chain.oxideEnv.read()
   return {
     ...(await registrationAddressDeps(
       handle,
@@ -154,6 +153,13 @@ export async function registrationSessionDeps(
       undefined,
       own.signup.grantToken(handle),
     )),
+    // Only a session mints an address a deposit will be asked for; recovery's search never does.
+    deriveRegistrationSipa: createRegistrationSipaDeriver({
+      publicClient,
+      env,
+      tuple,
+      mints: true,
+    }),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),
