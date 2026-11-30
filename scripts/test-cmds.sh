@@ -165,10 +165,13 @@ if (kind === "app") {
     )
   // The inter-rollup migration suite runs its pinned older source from the release copy that v5-deps fetched. Its
   // current-code source stages from the checkout and fetches the toolchain's solc and Barretenberg's reference strings
-  // when they are not cached, so it keeps the network.
-  slow.push(
-    `:ISOLATE=1:NET=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=3600s ${runTest("packages/app-e2e", "src/inter_rollup.migration.ts")}`,
-  )
+  // when they are not cached, so it keeps the network. One line per source in migration-lib's source list, so the
+  // sources run side by side: in one line they ran one after the other and the suite took the run's last 13-18 min.
+  const migrationSources = JSON.parse(readFileSync(`${root}/packages/migration-lib/migration/sources.json`, "utf8"))
+  for (const { id } of migrationSources.sources)
+    slow.push(
+      `:ISOLATE=1:NET=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=3600s OXIDE_MIGRATION_SOURCES=${id} ${runTest("packages/app-e2e", "src/inter_rollup.migration.ts")}`,
+    )
   // The relayer's and app-client's suites that start their own anvil, on the toolchain's anvil as the suites above.
   for (const pkg of ["packages/backend/oxide-relayer", "packages/app-client"])
     for (const file of await vitestFiles(`${root}/${pkg}`, ["-c", "vitest.anvil.config.ts"]))
