@@ -4,6 +4,12 @@ import { type PublicClient, type WalletClient, createPublicClient, createWalletC
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
+/**
+ * The receipt polling interval of the chain's clients. Anvil mines each transaction at once, so viem's default of 4 s
+ * only adds a wait to each receipt.
+ */
+export const L1_POLLING_INTERVAL_MS = 250;
+
 /** A local anvil chain with no rollup, for the suites that test L1 contracts only. */
 export interface L1Chain {
   rpcUrl: string;
@@ -20,7 +26,12 @@ export interface L1Chain {
  */
 export async function startL1Chain(opts: { hardfork?: string } = {}): Promise<L1Chain> {
   const { rpcUrl, stop } = await startAnvil({ port: 0, hardfork: opts.hardfork });
-  const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
+  const publicClient = createPublicClient({
+    chain: foundry,
+    transport: http(rpcUrl),
+    ccipRead: false,
+    pollingInterval: L1_POLLING_INTERVAL_MS,
+  });
   let chainId: bigint;
   try {
     chainId = BigInt(await publicClient.getChainId());
@@ -32,7 +43,8 @@ export async function startL1Chain(opts: { hardfork?: string } = {}): Promise<L1
     rpcUrl,
     publicClient,
     chainId,
-    walletFor: account => createWalletClient({ account, chain: foundry, transport: http(rpcUrl) }),
+    walletFor: account =>
+      createWalletClient({ account, chain: foundry, transport: http(rpcUrl), pollingInterval: L1_POLLING_INTERVAL_MS }),
     stop,
   };
 }
