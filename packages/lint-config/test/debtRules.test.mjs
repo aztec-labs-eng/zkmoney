@@ -463,6 +463,26 @@ test("copy fields, a returned message, a write, a check and framework-free code 
     assert.equal(count(await lintAt(file, code), MESSAGE), 0, `${file}: ${code}`)
 })
 
+test("a listed dev tool may show an error's message, and still starts no view timer", async () => {
+  const dev = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      messageReaders: ["src/dev/**"],
+    }),
+  })
+  const code = "export const V = (error: Error) => {\n  setTimeout(() => {}, 1)\n  return <p>{error.message}</p>\n}\n"
+  const at = async (file) => {
+    const [result] = await dev.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return [count(result.messages, MESSAGE), count(result.messages, TIMER)]
+  }
+  assert.deepEqual(await at("src/dev/ConfigModal.tsx"), [0, 1])
+  assert.deepEqual(await at("src/ui/ConfigModal.tsx"), [1, 1])
+})
+
 // A wallet package's path inside the test's own directory, as lint sees a file on disk.
 const WALLET = "src/repo/packages/web-wallet/src"
 test("a wallet source file's legacy channel is debt, reported at its first use", async () => {
