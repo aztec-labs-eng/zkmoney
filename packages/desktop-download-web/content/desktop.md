@@ -72,7 +72,7 @@ Checking the fingerprint proves the file on your disk is byte-for-byte the publi
 not corrupted or tampered with on the way.
 
 Download `SHA256SUMS` from the
-[official GitHub releases page](https://github.com/aztec-labs-eng/zkmoney-public/releases/latest/download/SHA256SUMS),
+[official GitHub releases page](https://github.com/aztec-labs-eng/zkmoney/releases/latest/download/SHA256SUMS),
 separate from the website the installer came from. Put it in the same folder as the installer,
 usually Downloads, then run the command for your platform.
 

@@ -17,11 +17,12 @@ The page's links are **fully static** — installers are GitHub release assets, 
 GitHub's stable permalinks (`src/releases.ts`):
 
 ```
-https://github.com/aztec-labs-eng/zkmoney-public/releases/latest/download/<asset-name>
+https://github.com/aztec-labs-eng/zkmoney/releases/latest/download/<asset-name>
 ```
 
-`releases/latest` always resolves to the newest FULL release — GitHub excludes pre-releases (the
-staging channel) and drafts — so publishing a release updates every link with no redeploy here. This
+`releases/latest` is reserved for full desktop releases; other release publishers explicitly opt out.
+GitHub excludes pre-releases (the staging channel) and drafts. Publishing a desktop release as latest
+updates every link with no redeploy here. This
 works because the artifact names carry no version (`zkmoney-desktop-mac-arm64.dmg`,
 `zkmoney-desktop-mac-x64.dmg`, `zkmoney-desktop-windows-setup.exe`,
 `zkmoney-desktop-linux-x86_64.AppImage` — see the desktop package.json's `build.*.artifactName`, and
