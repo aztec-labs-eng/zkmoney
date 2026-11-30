@@ -44,6 +44,7 @@ import {
 } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
 import { logger } from "../../utils/logger"
+import { WalletError } from "../../engine/errors"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -159,8 +160,10 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         String(metadataCurrent[field as keyof OxideEnvTuple]).toLowerCase(),
     )
   )
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Migration asset and registration must use the same destination deployment")
+    throw new WalletError(
+      "config.invalid",
+      "Migration asset and registration must use the same destination deployment",
+    )
   const depositDestination = separateAsset
     ? {
         ...destination,
@@ -254,8 +257,11 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!claim) throw new Error("No existing name claim is available for migration")
+      if (!claim)
+        throw new WalletError(
+          "migration.nameClaimMissing",
+          "No existing name claim is available for migration",
+        )
       return {
         kind: "nameClaim",
         ...(await bindingWitness(claim.nameHash)),

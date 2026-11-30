@@ -4,9 +4,9 @@
  */
 import {
   L1IdentityUnavailableError,
-  NodeIdentityMismatchError,
   PortalIdentityMismatchError,
   networkHasSwapStack,
+  nodeIdentityMismatch,
   profileRollupSkew,
   verifyNodeIdentity,
   within,
@@ -96,11 +96,7 @@ export async function verifiedIdentity(
   }
   // The chain id needs no L1 read, so a default node on another chain is refused even now.
   if (info.value.l1ChainId !== config.l1ChainId) {
-    throw new NodeIdentityMismatchError({
-      field: "l1ChainId",
-      expected: config.l1ChainId,
-      got: info.value.l1ChainId,
-    })
+    throw nodeIdentityMismatch("l1ChainId", config.l1ChainId, info.value.l1ChainId)
   }
   console.error("L1 identity read failed; the default node boots on its own answers", failure.cause)
   analytics.fireEvent("node_identity_unverified", { call: failure.call })

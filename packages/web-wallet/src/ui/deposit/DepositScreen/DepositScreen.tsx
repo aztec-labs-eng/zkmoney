@@ -1035,7 +1035,8 @@ function DepositScreenBody({
   )
 
   const symbols = listed(coins.map((coin) => coin.symbol))
-  const flowStep = !sheetOpen && !fundOpen && !sentRecord && !arrivedShown ? flow : "closed"
+  const flowStep =
+    !sheetOpen && !fundOpen && !sentRecord && !arrivedShown && !aboutLimits ? flow : "closed"
   const bridgeSheet = (flow?: InFlow & { nav: DepositFlowNav }) =>
     bridging &&
     bridge &&
@@ -1176,7 +1177,7 @@ function DepositScreenBody({
     return (
       <>
         {flowModals}
-        {sheets}
+        {aboutLimits ? otherSheets : sheets}
       </>
     )
 

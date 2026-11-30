@@ -432,13 +432,27 @@ export async function namesSmoke(args: string[]): Promise<void> {
       ],
     );
     const sweepArgs = [a.token, owner.address, registrationData, proofs];
-    await publicClient.simulateContract({
-      account: owner,
-      address: sipa,
-      abi: abis.sipa,
-      functionName: 'sweep',
-      args: sweepArgs,
-    });
+    // Behind a load-balanced RPC, the simulation can land on a node that hasn't seen the funding yet and revert with
+    // RegistrationController__BalanceBelowFloor, so that revert is retried until the deadline.
+    for (const deadline = Date.now() + 180_000; ; await sleep(4_000)) {
+      try {
+        await publicClient.simulateContract({
+          account: owner,
+          address: sipa,
+          abi: abis.sipa,
+          functionName: 'sweep',
+          args: sweepArgs,
+        });
+        break;
+      } catch (error) {
+        let belowFloor = false;
+        for (let cause: unknown = error; cause && !belowFloor; cause = (cause as { cause?: unknown }).cause) {
+          const { signature, data } = cause as { signature?: unknown; data?: unknown };
+          belowFloor = signature === '0x6c40e4a8' || (typeof data === 'string' && data.startsWith('0x6c40e4a8'));
+        }
+        if (!belowFloor || Date.now() > deadline) throw error;
+      }
+    }
     const sweep = await send(owner, sipa, abis.sipa, 'sweep', sweepArgs, 8_000_000n);
     requireValue(
       (await read<Address>(a.nameRegistry, abis.name, 'ownerOf', [nameHash], sweep.blockNumber)).toLowerCase() ===

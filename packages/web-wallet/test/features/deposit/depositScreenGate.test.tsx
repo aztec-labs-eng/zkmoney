@@ -121,6 +121,8 @@ describe("DepositScreen — claiming gate", () => {
       tag: "alice",
       nameHash: `0x${"77".repeat(32)}` as Hex,
       l2Address: L2_ADDRESS,
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       l1ChainId: 11155111,
       sipaAddress: `0x${"5a".repeat(20)}`,
       fee: String(RANDOM.fee),

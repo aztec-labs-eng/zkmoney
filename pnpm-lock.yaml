@@ -189,6 +189,9 @@ importers:
       '@obsidion/resolver-service':
         specifier: workspace:*
         version: link:../backend/resolver-service
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@oxide/deploy-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/deploy-lib

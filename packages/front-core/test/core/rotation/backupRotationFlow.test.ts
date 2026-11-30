@@ -34,7 +34,6 @@ import {
   type BackupPublish,
   type BackupRotationRecord,
 } from "../../../src/engine/backup/backupRotations"
-import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
 import { WalletError } from "../../../src/engine/errors"
 import {
   addr,
@@ -2372,7 +2371,7 @@ describe("taking back paylinks", () => {
     const { deps, store, world } = harness({ links: ["row-a"] })
     ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
       world.refundable["row-a"] = "later"
-      throw new PaylinkWindowClosedError()
+      throw new WalletError("paylink.windowClosed")
     })
     await store.put(signedRecord("rerooted"))
     const waiting = await moveRotation(deps, (await store.get(OWNER))!)
@@ -2386,7 +2385,9 @@ describe("taking back paylinks", () => {
   it("stops a refund the transfer's envelope refused as attention, until the user tries again", async () => {
     const { deps, store } = harness({ links: ["row-a"] })
     const refund = deps.move.refund as ReturnType<typeof vi.fn>
-    refund.mockRejectedValueOnce(new WalletError("backupPasskey.envelopeRefused", "Balance too low"))
+    refund.mockRejectedValueOnce(
+      new WalletError("backupPasskey.envelopeRefused", "Balance too low"),
+    )
     await store.put(signedRecord("rerooted"))
     const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "move", suspended: "rerooted" })

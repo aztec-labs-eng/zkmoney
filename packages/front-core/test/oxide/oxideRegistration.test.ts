@@ -4,11 +4,11 @@
  * the session that commits a record. Collaborators are faked at their boundaries over a real store.
  */
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type Address, type Hex, getAddress, keccak256, recoverAddress } from "viem"
+import { type Address, type Hex, getAddress, hexToBytes, keccak256, recoverAddress } from "viem"
 import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
 import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
 import { decodeRegistrationIntentData } from "@obsidion/l1-contracts/intent.js"
@@ -22,8 +22,11 @@ import {
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
+import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   AMR,
+  BACKUP,
+  BACKUP_CREDENTIAL,
   CLAIM,
   CREDENTIAL_ID,
   DERIVATION,
@@ -41,6 +44,7 @@ import {
   RESOLVER,
   SIPA,
   recordAt,
+  registrationStore,
   sessionDeps,
 } from "./oxideRegistrationFakes"
 
@@ -243,6 +247,111 @@ describe("startOxideRegistrationSession", () => {
         signature: out.payload.r1Install.signature,
       }),
     ).toBe(deriveBootstrapKey(MSK).address)
+  })
+
+  it("installs a backup passkey after the device passkey, in the one signed op", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { keys } = out.payload.r1Install
+    expect(keys.map((k) => k.key)).toEqual([R1KEY, BACKUP.pubkey])
+    const op = buildR1InstallUserOp(OWNER, 0n, keys, EARLIER_R1_GAS)
+    expect(
+      await recoverAddress({
+        hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
+        signature: out.payload.r1Install.signature,
+      }),
+    ).toBe(deriveBootstrapKey(MSK).address)
+    expect((await at(SIPA))?.backup).toEqual(BACKUP)
+  })
+
+  it.each([
+    [
+      "keeps the saved backup when a re-entry comes without one",
+      BACKUP,
+      undefined,
+      [R1KEY, BACKUP.pubkey],
+    ],
+    [
+      "installs no backup the saved record lacks when a re-entry brings one",
+      undefined,
+      BACKUP,
+      [R1KEY],
+    ],
+  ])("%s", async (_, first, again, installed) => {
+    const { deps, at } = sessionDeps(first ? { backup: first } : {})
+    await startOxideRegistrationSession(deps)
+    Object.assign(deps, { backup: again })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
+    expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
+  it("refuses to re-enter a record from before #1643, which pins no passkey", async () => {
+    const legacy = recordAt({ r1Key: undefined, credentialId: undefined })
+    const { registrations, at } = registrationStore([legacy])
+    const { deps } = sessionDeps({ registrations })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({ code: "invariant" })
+    expect(await at(SIPA)).not.toHaveProperty("r1Key")
+  })
+
+  it("installs the saved passkeys when the backup's session re-enters", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const first = await startOxideRegistrationSession(deps)
+    if (first.status !== "awaiting_deposit") throw new Error("unreachable")
+    Object.assign(deps, { r1Key: BACKUP.pubkey, credentialId: BACKUP_CREDENTIAL })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install).toEqual(first.payload.r1Install)
+  })
+
+  it("starts no registration from the backup's session, before the claim", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at, signDomain } = sessionDeps({
+      backup: BACKUP,
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      seedSipaDeposit,
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(signDomain).not.toHaveBeenCalled()
+    expect(
+      (deps as { deriveRegistrationSipa: () => unknown }).deriveRegistrationSipa,
+    ).not.toHaveBeenCalled()
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(SIPA)).toBeNull()
+  })
+
+  it("opens no other address from the backup's session when the fee moved, before the seed", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at } = sessionDeps({ backup: BACKUP, seedSipaDeposit })
+    await startOxideRegistrationSession(deps)
+    seedSipaDeposit.mockClear()
+    Object.assign(deps, {
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      deriveRegistrationSipa: vi.fn(async () => ({ ...DERIVATION, sipaAddress: OTHER_SIPA })),
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(OTHER_SIPA)).toBeNull()
+  })
+
+  it("installs the backup with the envelope a backup opens the wallet with", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const backup = out.payload.r1Install.keys[1]!
+    expect(parseKeyMetadata(backup.metadata)).toMatchObject({
+      kind: "envelope-prefixed",
+      envelope: hexToBytes(BACKUP.envelope),
+      credentialId: Buffer.from(hexToBytes(BACKUP.credentialId)).toString("base64url"),
+    })
   })
 
   it("derives the SIPA, claims, and returns the broadcast it owes without sending it", async () => {

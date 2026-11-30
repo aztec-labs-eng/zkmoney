@@ -6,7 +6,7 @@ import {
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useContactDirectory } from "../../../session/contacts"
+import { contactBook, useContactDirectory } from "../../../session/contacts"
 import {
   ContactRow,
   GradientText,
@@ -24,7 +24,11 @@ import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/up
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
 import { TagSearchBar } from "../TagSearchBar"
-import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
+import {
+  contactListFlowDeps,
+  openContactListFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactListFlow"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
@@ -94,13 +98,10 @@ export function ContactsScreen() {
   // Only the phone layout lists recent contacts.
   const sources = phone ? all : NO_SOURCES
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
-  const notUpgraded = useNotUpgradedTags(
-    session,
-    useMemo(
-      () => contacts.filter((c) => c.addressKind === "aztec-l2").map((c) => c.tag),
-      [contacts],
-    ),
+  const list = useScreenFlow({}, () =>
+    openContactListFlow(contactListFlowDeps(session, contactBook(session))),
   )
+  const notUpgraded = useStore(list.state, (s) => s.notUpgraded)
 
   return (
     <div className="ww-panel ww-contacts">

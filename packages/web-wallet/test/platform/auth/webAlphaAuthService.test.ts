@@ -34,10 +34,8 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
-import {
-  protectionLevel,
-  recordProtection,
-} from "@obsidion/wallet-features/backupPasskey/protection"
+import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
+import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -1918,7 +1916,10 @@ describe("WebAlphaAuthService.unlock", () => {
 describe("WebAlphaAuthService key/session management", () => {
   it("getDerivedKey: unknown domain throws pre-unlock; known domain derives 32 bytes post-commit", async () => {
     const { service } = laptop()
-    await expect(service.getDerivedKey("nope")).rejects.toThrow(/Unknown derived-key domain/)
+    await expect(service.getDerivedKey("nope")).rejects.toMatchObject({
+      code: "invariant",
+      detail: expect.stringMatching(/Unknown derived-key domain/),
+    })
     await expect(service.getDerivedKey("pending-store")).rejects.toThrow(/MSK is not available/)
     const created = await service.createPasskey("@alice")
     await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
@@ -4015,9 +4016,9 @@ describe("WebAlphaAuthService laptop recovery", () => {
     })
     expect(recovered.expectedAddress).toBeUndefined()
     expect(recovered.authenticatorType).toBe("platform")
-    await expect(selectRecoveredMsk(recovered, async () => "0xabc")).rejects.toThrow(
-      /no stored account address/,
-    )
+    await expect(selectRecoveredMsk(recovered, async () => "0xabc")).rejects.toMatchObject({
+      code: "account.recoveryUnsynced",
+    })
   })
 })
 

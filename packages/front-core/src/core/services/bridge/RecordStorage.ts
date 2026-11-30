@@ -19,6 +19,7 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { logger } from "../../../utils/logger"
+import { WalletError } from "../../../engine/errors"
 
 export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter
@@ -120,8 +121,7 @@ export class RecordStorage<TRecord> {
         if (raw !== null) {
           const parsed: unknown = JSON.parse(raw)
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-            // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-            throw new Error("not a record map")
+            throw new WalletError("storage.unavailable", "not a record map")
           // Every saved row is checked before any reaches memory: a rejected load leaves nothing
           // behind for the retry to mistake for a newer write.
           const loaded = new Map<string, TRecord>()

@@ -39,8 +39,10 @@ import {
 } from "../runtime/contractService"
 import { createProver, type Prover } from "../runtime/prover"
 import { queries, type QueryFactory } from "../runtime/query"
+import type { Task } from "../runtime/runtime"
 import type { Service } from "../runtime/service"
 import { createPageWallet, type PageWallet } from "../runtime/wallet"
+import { openPageTasks, stopPageWallet } from "./pageLeave"
 import { createClock } from "../store/clock"
 import { openDatabase, type Database, type DatabaseBackend, type Write } from "../store/database"
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
@@ -536,6 +538,12 @@ export interface IdentityMap<K = unknown> {
   ):
     | Pick<StoredRecoveryMetadata, "backupEligible" | "securityKey" | "backup" | "passkeySet">
     | undefined
+  /** The backup passkey the device's records keep for the account at `l2Address` under `rpId`. */
+  accountBackupFor(
+    map: string | null,
+    rpId: string,
+    l2Address: string,
+  ): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
   /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */
@@ -629,12 +637,16 @@ export type UnsettledRecovery = RecoveredCandidates & {
   pubkeyCandidates: readonly string[]
   /** Which device answered the first assertion; a key-settling second one never overwrites it. */
   observed?: Observation
+  /** The name the passkey's user handle carries, a hint for reading its account on L1. */
+  userHandle?: string
   /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
   settle: (
     pubkey?: string,
     attempt?: AbortSignal,
     passkeys?: readonly string[],
   ) => Promise<RecoverResult>
+  /** Settle against an account's installed keys, as `adoptAccountPasskey` does, with no new prompt. */
+  adopt: (account: AccountPasskeys) => Promise<RecoverResult>
 }
 
 export type BeginRecoveryResult = RecoverResult | UnsettledRecovery
@@ -686,6 +698,8 @@ export interface SignupAuth extends AlphaAuthService {
   useLaptopCreation(creation: PasskeyCreation, choice?: PasskeyChoice): void
   /** The credential this origin opens `l2Address`'s wallet with, if one was recorded. */
   rootCredentialId(l2Address?: string): Promise<string | undefined>
+  /** What this page's creation of the passkey learned of where it lives, before any record. */
+  createdFacts(credentialId: string): { securityKey: boolean; backupEligible?: boolean }
 }
 
 /** What the front's auth service puts on the errors a sign-in ends in. */
@@ -863,6 +877,12 @@ export interface PageConfig extends PageIdentityConfig {
   contractServiceOptions: ContractServiceOptions
 }
 
+/**
+ * A page exit: `leaving` from its sign-out, `stopping` once that commits and the page's PXE stops,
+ * up to the reload, and `stuck` when that shutdown failed.
+ */
+export type Leaving = "no" | "leaving" | "stopping" | "stuck"
+
 /** The engine's page: every session it opens shares it. */
 export interface Page extends PageWallet {
   /** The host the page was built on: the capabilities that differ between fronts. */
@@ -880,7 +900,11 @@ export interface Page extends PageWallet {
   /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
   wallClock: ReadonlyStore<number>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
-  leaving: Store<boolean>
+  leaving: Store<Leaving>
+  /** The page's own tasks, which outlive every session: `leave` ends a page exit. */
+  tasks: { leave: Task }
+  /** Runs the page's task now, or after its run in flight. */
+  wake(task: Task): Promise<void>
   /** When this page became the active one: the interrupted-operations sweep ends what started before. */
   activeSince: Store<number>
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
@@ -936,6 +960,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     config.contractServiceOptions.resolveClassArtifact,
     primed,
   )
+  const leaving = memoryStore<Leaving>("no")
   return {
     platform,
     database,
@@ -945,7 +970,16 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
-    leaving: memoryStore(false),
+    leaving,
+    ...openPageTasks({
+      database,
+      leaving,
+      stopPxe: () => stopPageWallet(wallet),
+      platform,
+      visible,
+      pace,
+      now,
+    }),
     // The host sets it once the page is the active one; until then the page's start stands.
     activeSince: memoryStore(platform.startedAt),
     prover: createProver({ now }),

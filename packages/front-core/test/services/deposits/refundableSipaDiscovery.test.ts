@@ -106,7 +106,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ rollupVersion: "" }) as never,
       }),
-    ).rejects.toThrow(/lacks a SIPA factory/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/lacks a SIPA factory/),
+    })
   })
 
   it("fails closed on a tuple that publishes no deposit implementation", async () => {
@@ -117,7 +120,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ depositSIPAImplementation: undefined }) as never,
       }),
-    ).rejects.toThrow(/no depositSIPAImplementation/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/no depositSIPAImplementation/),
+    })
   })
 
   it("fails closed on a zero deposit implementation", async () => {
@@ -128,7 +134,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ depositSIPAImplementation: "0x" + "00".repeat(20) }) as never,
       }),
-    ).rejects.toThrow(/no depositSIPAImplementation/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/no depositSIPAImplementation/),
+    })
   })
 
   it("commits an account deployment's SIPAs to the owner's recovery account", async () => {
@@ -165,7 +174,10 @@ describe("deriveRefundableSipaSources", () => {
         tuple: tuple({ sipaRecoveryProtocol: "account", forwardingTable: undefined }) as never,
         recoveryAccount: "0x" + "cd".repeat(20),
       }),
-    ).rejects.toThrow(/publishes no forwardingTable/)
+    ).rejects.toMatchObject({
+      code: "config.invalid",
+      detail: expect.stringMatching(/publishes no forwardingTable/),
+    })
   })
 
   it("fails closed on an account deployment without the recovery account", async () => {
@@ -176,7 +188,10 @@ describe("deriveRefundableSipaSources", () => {
         stealthPublicKey: STEALTH_KEY,
         tuple: tuple({ sipaRecoveryProtocol: "account" }) as never,
       }),
-    ).rejects.toThrow(/recovery account/)
+    ).rejects.toMatchObject({
+      code: "invariant",
+      detail: expect.stringMatching(/recovery account/),
+    })
   })
 
   describe("a SIPA announced with another intent", () => {
@@ -238,7 +253,10 @@ describe("deriveRefundableSipaSources", () => {
         derive([{ messageSecret: secret.toString(), resweepable: false, intentHash }], {
           registrationSIPAImplementation: "0x" + "00".repeat(20),
         }),
-      ).rejects.toThrow(/no registration SIPA/)
+      ).rejects.toMatchObject({
+        code: "config.invalid",
+        detail: expect.stringMatching(/no registration SIPA/),
+      })
     })
   })
 })

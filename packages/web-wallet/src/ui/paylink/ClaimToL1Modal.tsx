@@ -38,11 +38,8 @@ import {
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import {
-  FEE_UNAVAILABLE_COPY,
-  useSwapSimulation,
-  WithdrawalEstimate,
-} from "../withdraw/withdrawQuote"
+import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
+import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
@@ -479,7 +476,7 @@ export function ClaimToL1Modal({
         <b>{fee ? usdFigure(fee) : "$--"}</b>
       </div>
       {receiveOption.direct && quote.status === "unavailable" && (
-        <Warning title={FEE_UNAVAILABLE_COPY} />
+        <Warning title={quoteCopy.feeUnavailable} />
       )}
       {phase === "confirm" && repriced && (
         <Warning title={withdrawCopy.review.feeChanged} testId="claim-fee-changed" />

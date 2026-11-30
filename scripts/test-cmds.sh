@@ -163,6 +163,9 @@ if (kind === "app") {
         ? `:CPUS=8:TIMEOUT=1800s ${runTest("packages/app-e2e", file)}`
         : `:ISOLATE=1:CPUS=8:MEM=32g:TMPFS_SIZE=8g:TIMEOUT=1800s ${runTest("packages/app-e2e", file)}`,
     )
+  // The suites on the light node: an in-process Aztec node and L1 sim, with no anvil.
+  for (const file of await vitestFiles(`${root}/packages/app-e2e`, ["-c", "vitest.light.config.ts"]))
+    slow.push(runTest("packages/app-e2e", file))
   // The inter-rollup migration suite runs its pinned older source from the release copy that v5-deps fetched. Its
   // current-code source stages from the checkout and fetches the toolchain's solc and Barretenberg's reference strings
   // when they are not cached, so it keeps the network. One line per source in migration-lib's source list, so the

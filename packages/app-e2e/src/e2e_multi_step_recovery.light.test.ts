@@ -2,6 +2,7 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { getArchiveRootForReceipt } from '@oxide/end-to-end/dest/src/test_utils/rollup/rollup_setup.js';
 import { buildWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 
 import { buildMultiStepWithdrawal } from '@obsidion/app-client/executors/multi_step_withdrawal.js';
@@ -15,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { deploy, waitForL1 } from './test_utils/l1/l1.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
@@ -27,14 +28,14 @@ const RECOVERY_RECIPIENT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`
 const REMAINDER_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 describe('e2e_multi_step_recovery', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let portal: Portal;
   let alice: AztecAddress;
 
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await LightRollupSetup.start();
     [alice] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: AMOUNT });
   }, TIMEOUT);
@@ -67,7 +68,7 @@ describe('e2e_multi_step_recovery', () => {
       // The portal's withdraw arguments, as a finalization would send them. `recover` takes the same.
       const args = await buildWithdrawArgs(portal.l1Context(), {
         withdrawal: initiation.withdrawals[0],
-        archiveRoot: await rollupSetup.getArchiveRootForReceipt(initiation.receipt),
+        archiveRoot: await getArchiveRootForReceipt(rollupSetup, initiation.receipt),
         relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.ZERO }),
       });
 

@@ -4,8 +4,8 @@
  */
 import {
   L1IdentityUnavailableError,
-  NodeIdentityMismatchError,
   PortalIdentityMismatchError,
+  WalletError,
   type IdentityView,
   type NodeIdentityField,
 } from "@obsidion/front-core"
@@ -52,15 +52,15 @@ const isCorrupt = (e: unknown): boolean =>
 
 /** A title names the endpoint at fault, when the boot knows it, so the user knows which to change. */
 export function describeBootError(e: unknown, config: WebWalletConfig): BootError {
-  if (e instanceof NodeIdentityMismatchError) {
+  if (e instanceof WalletError && e.code === "node.identityMismatch") {
+    const { field, expected, got } = e.data ?? {}
     // The chain id is the network's constant, which L1 need not have answered.
-    const expected =
-      e.field === "l1ChainId" ? `this network is chain ${e.expected}` : `L1 says ${e.expected}`
+    const said = field === "l1ChainId" ? `this network is chain ${expected}` : `L1 says ${expected}`
     return {
       kind: "mismatch",
-      field: e.field,
+      field: field as NodeIdentityField,
       title: `The node at ${config.nodeUrl} is not on this rollup`,
-      message: `It reports ${e.field} ${e.got}; ${expected}. The wallet does not use a node that disagrees with L1.`,
+      message: `It reports ${field} ${got}; ${said}. The wallet does not use a node that disagrees with L1.`,
     }
   }
   if (e instanceof ProfileRollupSkewError) {

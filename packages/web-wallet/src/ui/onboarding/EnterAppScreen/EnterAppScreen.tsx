@@ -236,7 +236,6 @@ export function EnterAppScreen() {
       returning={hasOpeningBreadcrumb(device.get().passkeyMap, page.config.rpId)}
       onCreate={() => {}}
       onLogIn={() => {}}
-      onCancel={() => {}}
     />
   )
   if (gateState.kind === "awaiting-action" && !confirming) {
