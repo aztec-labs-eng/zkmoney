@@ -31,21 +31,24 @@ import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/
 import { fmt } from "../../../lib/fmt"
 
 /**
- * The way off an address the earned quote cannot use. A funded one is recovered first, then
- * restarted; an `unfunded` one (nothing ever reached it) is replaced outright. One that
- * `holdsFunds` again is recovered again, whatever was refunded before.
+ * The way off an address the earned quote cannot use, or a `retired` one a redeploy left behind. A
+ * funded one is recovered first, then restarted; an `unfunded` one (nothing ever reached it) is
+ * replaced outright. One that `holdsFunds` again is recovered again, whatever was refunded before.
  */
 export function RegistrationRefundAction({
   record,
   onRestart,
   unfunded = false,
   holdsFunds = false,
+  retired = false,
 }: {
   record: PendingRegistrationRecord
   onRestart: (keys: OnboardingKeys) => Promise<void>
   unfunded?: boolean
   /** The live registration-token balance is not zero. */
   holdsFunds?: boolean
+  /** The live controller no longer sweeps the address: nothing at any price registers there. */
+  retired?: boolean
 }) {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -93,7 +96,7 @@ export function RegistrationRefundAction({
     return (
       <DepositExitModal
         record={deposit}
-        reason="registration-quote"
+        reason={retired ? "unsweepable" : "registration-quote"}
         canSweep={false}
         onClose={() => setDeposit(undefined)}
       />
@@ -102,7 +105,11 @@ export function RegistrationRefundAction({
   return (
     <section aria-label={copy.label}>
       <p>
-        {unfunded
+        {retired
+          ? restart
+            ? copy.retired.restart
+            : copy.retired.recover
+          : unfunded
           ? fmt(copy.unfunded, { price: earnedAsk })
           : restart
           ? fmt(copy.restart, { price: earnedAsk })
@@ -112,7 +119,15 @@ export function RegistrationRefundAction({
         <PasskeyRefusal error={refusal} onRetry={() => void run()} />
       ) : (
         <PrimaryGradientButton
-          title={busy ? copy.preparing : restart ? copy.register : copy.recoverAction}
+          title={
+            busy
+              ? copy.preparing
+              : restart
+              ? retired
+                ? copy.retired.register
+                : copy.register
+              : copy.recoverAction
+          }
           isDisabled={busy}
           onClick={() => void run()}
         />

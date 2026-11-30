@@ -5,11 +5,12 @@ import type { ErrorModalPayload } from "./errorModal"
 
 /** Plain-text diagnostic blob for clipboard copy. */
 function errorReportText(payload: ErrorModalPayload, network: Network): string {
+  const detail = payload.detail ?? payload.error?.stack
   return [
     "zk.money error report",
     `Title: ${payload.title}`,
     `Message: ${payload.message}`,
-    payload.detail ? `Detail: ${payload.detail}` : null,
+    detail ? `Detail: ${detail}` : null,
     payload.context ? `Context: ${payload.context}` : null,
     `Time: ${new Date().toISOString()}`,
     `Network: ${network}`,

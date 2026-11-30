@@ -194,6 +194,28 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
 
   // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
   if (!open || !record || open.stage === undefined || !burns.hydrated) return null
+  // A redeploy retired the address: nothing registers there, whatever it holds. The pending step
+  // recovers the deposit and replaces the address.
+  if (record.retiredAt !== undefined) {
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
+        data-testid="registration-retired-notice"
+        aria-label={fmt(copy.retired.label, { tag: record.tag })}
+        onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">{fmt(copy.retired.title, { tag: record.tag })}</span>
+          <span className="ww-banner__body">{copy.retired.body}</span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron">
+          <Icon name="chevron-right" size={8.5} color="#fff" />
+        </span>
+      </button>
+    )
+  }
   const { stage } = open
   // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds and
   // publishes the SIPA. What it needs is decided before any price: progress while this page claims

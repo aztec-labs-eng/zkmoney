@@ -26,6 +26,11 @@ export default {
       open: "@{tag} is reserved{heldFor}. Open the payment link you were sent again to claim it and fund the tag.",
     },
   },
+  retired: {
+    label: "Get a new address for @{tag}",
+    title: "New address needed for @{tag}",
+    body: "This address can no longer register your name. Open it to recover any deposit and get a new address.",
+  },
   recovery: {
     label: "Check registration for @{tag}",
     title: "Registration needs recovery",

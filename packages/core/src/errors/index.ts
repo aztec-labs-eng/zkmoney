@@ -118,6 +118,7 @@ export type ErrorCode =
   | "sweep.addressMismatch"
   | "sweep.reverted"
   | "sweep.revertedCapacity"
+  | "sweep.refusedBeforeSend"
   | "sweep.tipDestinationMissing"
   | "sweep.capacity"
   | "sweep.ceiling"

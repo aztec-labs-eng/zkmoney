@@ -387,6 +387,17 @@ describe("assertRefunded", () => {
       code: "refund.depositReached",
     })
   })
+
+  it("replaces a retired address that was funded once its deposit is recovered", async () => {
+    const retired = { ...RECORD, fundedAt: 1, retiredAt: 2 }
+    await registration({ fundedAt: 1, retiredAt: 2 })
+    balance.mockResolvedValue(1n)
+    await expect(stores.recovery.assertUnfunded(retired)).rejects.toMatchObject({
+      code: "refund.depositReached",
+    })
+    balance.mockResolvedValue(0n)
+    await expect(stores.recovery.assertUnfunded(retired)).resolves.toBeUndefined()
+  })
 })
 
 describe("a refund submitted in an earlier session", () => {

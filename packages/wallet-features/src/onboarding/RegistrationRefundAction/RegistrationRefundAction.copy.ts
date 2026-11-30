@@ -10,4 +10,10 @@ export default {
   preparing: "Preparing…",
   register: "Register at earned price",
   recoverAction: "Recover deposit",
+  retired: {
+    recover:
+      "This address can no longer register your name. Recover the deposit to your Ethereum wallet, then get a new address. Do not send more to this address. Recovery needs ETH for the network fee.",
+    restart: "Nothing is held at this address. Get a new address, then send your deposit there.",
+    register: "Get new address",
+  },
 } as const

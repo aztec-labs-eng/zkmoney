@@ -8,6 +8,8 @@ import {
   showReportableError,
   subscribeErrorModal,
 } from "../../src/errors/errorModal"
+import { WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { testAnalytics } from "../support/analytics"
 
 const WEDGED_TAB_MESSAGE =
@@ -27,6 +29,15 @@ function shown(error: unknown): ErrorModalPayload {
 
 describe("showReportableError", () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it("shows a catalogued error's words alone, keeping its stack for the report", () => {
+    const retired = new WalletError("registration.addressRetired")
+    const payload = shown(retired)
+    expect(payload.message).toBe(errorCopy(retired))
+    expect(payload.detail).toBeUndefined()
+    expect(payload).toMatchObject({ error: retired, showReport: true })
+    expect(shown(new Error("rpc down")).detail).toContain("rpc down")
+  })
 
   it("links a batch priced above the sponsor's fee cap to the docs on sponsored fees", () => {
     const overCap = new Error("Assertion failed: Gas settings exceed whitelist max_fee")

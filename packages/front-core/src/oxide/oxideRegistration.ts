@@ -834,8 +834,9 @@ async function resumeTickBody(
     await registrations.apply(sipa, { type: "funded", fundingTxHash: funding[0]?.txHash })
   }
   // An address the live controller no longer sweeps from is only recovered: a redeploy replaced the
-  // factory that minted it. Nothing held there leaves nothing to recover, so the record closes as
-  // replaced and the next claim mints at the current factory instead of asking for this address.
+  // factory that minted it. The record stays open for the pending step, which recovers what the
+  // address holds and replaces it with one the current factory mints. A close here would end the
+  // claim with no way back to the tag.
   if (!swept && record.sweptAt === undefined && record.sweepTxHash === undefined) {
     const retired =
       record.retiredAt !== undefined ||
@@ -843,8 +844,6 @@ async function resumeTickBody(
         false
     if (retired && record.retiredAt === undefined)
       await registrations.apply(sipa, { type: "derived", lands: false })
-    if (retired && balance === 0n && funded !== true && record.fundedAt === undefined)
-      return closed("failed", { type: "replaced" })
     if (retired) return backoff(deps.pace.gateMs(RESUME_DETECT_POLL_MS))
   }
   // The quote ran out with nothing at the address: the funnel hears it once.

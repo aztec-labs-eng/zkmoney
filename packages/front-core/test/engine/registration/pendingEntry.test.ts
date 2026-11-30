@@ -172,6 +172,47 @@ describe("a refund", () => {
   })
 })
 
+describe("a retired address", () => {
+  const retired = { ...record, retiredAt: NOW - 1 }
+
+  it.each<[RegistrationStage, bigint, boolean]>([
+    ["reserved", 0n, false],
+    ["reserved", 1n, true],
+    ["received", 0n, false],
+    ["received", 1n, true],
+  ])("at %s holding %s is recovered first: %s", (stage, depositSeen, recover) => {
+    const entry = selectPendingEntry(facts({ record: retired, stage, depositSeen }))
+    expect(entry).toMatchObject({
+      retired: true,
+      needsRefund: recover,
+      replaceUnfunded: !recover,
+      settles: false,
+    })
+  })
+
+  it("is replaced whatever the earned quote says", () => {
+    const earned = facts({ record: retired, expectedEarned: true, refunded: true, sweepFee: 99n })
+    expect(selectPendingEntry(earned)).toMatchObject({ needsRefund: false, replaceUnfunded: true })
+  })
+
+  it("keeps the pending step, the only place it is recovered and replaced", () => {
+    for (const phase of ["awaiting_deposit", "funded"] as const)
+      expect(
+        selectPendingExit({
+          record: { ...retired, phase },
+          identityTag: record.tag,
+          entered: true,
+          admitted: false,
+          refunded: false,
+          keysHeld: true,
+          signedIn: true,
+          recoveryVisit: false,
+          entryFailed: false,
+        }),
+      ).toBe("stay")
+  })
+})
+
 describe("the pending step's exit", () => {
   const exit = (over: Partial<PendingExitFacts> = {}, phase = record.phase) =>
     selectPendingExit({

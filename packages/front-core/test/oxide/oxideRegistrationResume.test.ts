@@ -170,13 +170,16 @@ describe("resumeOxideRegistration", () => {
     expect((await at(SIPA))?.phase).toBe("funded")
   })
 
-  it("closes an empty address the live controller no longer sweeps as replaced", async () => {
+  it("retires an empty address the live controller no longer sweeps, keeping the claim open", async () => {
     const sweepable = vi.fn(async () => false)
     const { deps, at } = resumeDeps({ broadcast: true }, {})
     ;(deps as { deposits: { sweepable: unknown } }).deposits.sweepable = sweepable
-    expect((await resumeOxideRegistration(deps)).outcome).toBe("failed")
+    expect((await resumeOxideRegistration(deps)).outcome).toBe("pending")
     expect(sweepable).toHaveBeenCalledWith(SIPA)
-    expect(await at(SIPA)).toMatchObject({ phase: "replaced", retiredAt: expect.any(Number) })
+    expect(await at(SIPA)).toMatchObject({
+      phase: "awaiting_deposit",
+      retiredAt: expect.any(Number),
+    })
   })
 
   it("retires a funded address the live controller no longer sweeps, holding it for recovery", async () => {
@@ -187,10 +190,10 @@ describe("resumeOxideRegistration", () => {
     expect(await at(SIPA)).toMatchObject({ phase: "funded", retiredAt: expect.any(Number) })
   })
 
-  it("closes a retired address once its deposit is recovered", async () => {
+  it("keeps a recovered retired address open for the pending step to replace", async () => {
     const { deps, at } = resumeDeps({ broadcast: true, retiredAt: 1_000 })
-    expect((await resumeOxideRegistration(deps)).outcome).toBe("failed")
-    expect((await at(SIPA))?.phase).toBe("replaced")
+    expect((await resumeOxideRegistration(deps)).outcome).toBe("pending")
+    expect(await at(SIPA)).toMatchObject({ phase: "awaiting_deposit", retiredAt: 1_000 })
   })
 
   it.each([true, undefined])(

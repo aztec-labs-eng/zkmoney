@@ -103,10 +103,12 @@ export function showReportableError(
     })
     return
   }
+  // A catalogued error's words say what happened: its stack stays in the report, off the screen.
+  const catalogued = errorCopy(raw)
   showErrorModal({
     title: options.title ?? "Unexpected error",
-    message: options.message ?? errorCopy(raw) ?? error.message,
-    detail: error.stack,
+    message: options.message ?? catalogued ?? error.message,
+    ...(catalogued === undefined ? { detail: error.stack } : {}),
     error,
     showReport: true,
     context,

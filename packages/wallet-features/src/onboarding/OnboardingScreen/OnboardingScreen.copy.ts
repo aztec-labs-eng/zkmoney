@@ -28,8 +28,15 @@ export default {
     received: "Deposit received for @{tag}",
     refresh: "Refresh the deposit for @{tag}",
     claiming: "Claiming @{tag}…",
+    retired: "New address needed for @{tag}",
   },
   pendingBody: {
+    retired:
+      "zk.money moved to new contracts, so this address can no longer register @{tag}. Recover the deposit, then get a new address.",
+    retiredEmpty:
+      "zk.money moved to new contracts, so this address can no longer register @{tag}. Nothing was sent to it. Get a new address to continue.",
+    retiredRecovered:
+      "zk.money moved to new contracts, so this address can no longer register @{tag}. Your deposit was recovered. Get a new address to continue.",
     refunded:
       "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address.",
     refundAdmitted:

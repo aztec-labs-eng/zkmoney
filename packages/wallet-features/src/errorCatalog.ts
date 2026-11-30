@@ -104,6 +104,7 @@ export const errorCatalog = {
   "sweep.addressMismatch": { words: copy["sweep.addressMismatch"] },
   "sweep.reverted": { words: copy["sweep.reverted"] },
   "sweep.revertedCapacity": { words: copy["sweep.revertedCapacity"] },
+  "sweep.refusedBeforeSend": { words: copy["sweep.refusedBeforeSend"] },
   "sweep.tipDestinationMissing": { words: copy["sweep.tipDestinationMissing"] },
   "sweep.capacity": { words: copy["sweep.capacity"] },
   "sweep.ceiling": { words: copy["sweep.ceiling"] },

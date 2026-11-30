@@ -418,10 +418,14 @@ export function OnboardingScreen({
     tokenDecimalsForNetwork(config.network),
   )
   // The deposit shows as received the moment it lands. A funded record is watched too, while
-  // unswept: its refund action reads what the address holds now.
+  // unswept, and so is a retired one: its refund action reads what the address holds now.
   const watchedDeposit = useDepositWatch(
     rendered,
-    openPending && !mock && record && canManualRegistrationSweep(record)
+    openPending &&
+      !mock &&
+      record &&
+      (canManualRegistrationSweep(record) ||
+        (record.retiredAt !== undefined && record.sweptAt === undefined))
       ? (record.sipaAddress as Address)
       : null,
   )
@@ -431,6 +435,7 @@ export function OnboardingScreen({
   const {
     ticketBlocked,
     depositSeenAny,
+    retired,
     needsRefund,
     quoteExpired,
     quoteMismatch,
@@ -465,6 +470,7 @@ export function OnboardingScreen({
   // The pending step's own claim, not a status check sharing the busy flag.
   const paylinkClaiming = busy && (s.busyStage === "passkey" || s.busyStage === "claiming")
   const pendingTitle = (() => {
+    if (retired) return fmt(copy.pendingTitle.retired, { tag: pendingTag })
     if (needsRefund) return fmt(copy.pendingTitle.recover, { tag: pendingTag })
     if (depositAdmitted) return fmt(copy.pendingTitle.received, { tag: pendingTag })
     if (custodyHeld || depositReceived) return fmt(copy.pendingTitle.received, { tag: pendingTag })
@@ -478,6 +484,14 @@ export function OnboardingScreen({
   })()
   const pendingBody = (() => {
     const tag = { tag: pendingTag }
+    if (retired) {
+      const body = needsRefund
+        ? copy.pendingBody.retired
+        : refunded
+        ? copy.pendingBody.retiredRecovered
+        : copy.pendingBody.retiredEmpty
+      return fmt(body, tag)
+    }
     if (needsRefund) {
       return refunded
         ? copy.pendingBody.refunded
@@ -1033,13 +1047,15 @@ export function OnboardingScreen({
                 <section aria-label={copy.existing.label}>
                   <p>{copy.existing.address}</p>
                   <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
-                  {depositSeenAny && (
+                  {(depositSeenAny || (retired && depositSeen > 0n)) && (
                     <p>
                       {copy.existing.detected}{" "}
                       {formatDepositSeen(depositSeen, tokenDecimalsForNetwork(config.network))}
                     </p>
                   )}
-                  {custodyHeld && <p>{heldDepositLine(sweepHold) ?? copy.existing.processing}</p>}
+                  {custodyHeld && !retired && (
+                    <p>{heldDepositLine(sweepHold) ?? copy.existing.processing}</p>
+                  )}
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
                     {checkNote}
                   </div>
@@ -1050,7 +1066,10 @@ export function OnboardingScreen({
                   record={record}
                   unfunded={!needsRefund}
                   holdsFunds={depositSeen > 0n}
-                  onRestart={needsRefund ? flow.restartAfterRefund : flow.replaceAtEarnedPrice}
+                  retired={retired}
+                  onRestart={
+                    needsRefund && !retired ? flow.restartAfterRefund : flow.replaceAtEarnedPrice
+                  }
                 />
               )}
               {broadcastSpent && record && canManualRegistrationSweep(record) && (

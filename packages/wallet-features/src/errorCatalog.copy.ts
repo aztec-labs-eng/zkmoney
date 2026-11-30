@@ -108,6 +108,8 @@ export default {
     "Sweep transaction {hash} failed, and the wallet could not determine why. A relayer may have swept this deposit first, in which case it is already on its way into your balance.",
   "sweep.revertedCapacity":
     "Sweep transaction {hash} failed, and the wallet could not determine why. A relayer may have swept this deposit first, in which case it is already on its way into your balance. Network capacity is currently insufficient for this deposit.",
+  "sweep.refusedBeforeSend":
+    "The network refused this sweep before it was sent, so no money moved. Try again later, or recover the deposit.",
   "sweep.tipDestinationMissing": "Enter the Ethereum address that should receive the network tip.",
   "sweep.capacity":
     "Network capacity is currently insufficient for this deposit, so the sweep was stopped before signing. Check again later, or recover the deposit.",

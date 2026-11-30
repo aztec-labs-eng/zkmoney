@@ -455,14 +455,17 @@ async function reopenRefundedDeposit(c: Recovery, record: PendingRegistrationRec
   await c.sipaDeposits.apply(record.sipaAddress, { type: "reentered" })
 }
 
-/** An address the earned quote cannot use may be replaced outright only while nothing reached it. */
+/**
+ * An address the earned quote cannot use may be replaced outright only while nothing reached it. A
+ * retired one may be replaced once it holds nothing: whatever reached it can only be recovered.
+ */
 async function assertRegistrationUnfunded(
   c: Recovery,
   record: PendingRegistrationRecord,
 ): Promise<void> {
   assertCurrent(c, record)
-  if (record.phase !== "awaiting_deposit" || record.fundedAt !== undefined)
-    throw new WalletError("refund.depositReached")
+  const reached = record.phase !== "awaiting_deposit" || record.fundedAt !== undefined
+  if (reached && record.retiredAt === undefined) throw new WalletError("refund.depositReached")
   const balance = await readSipaBalance(
     c.l1(),
     record.sipaAddress as Address,

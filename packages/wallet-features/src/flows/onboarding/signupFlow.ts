@@ -1028,7 +1028,8 @@ export function openSignupFlow<P extends CreateTypes>(
             if (isRegistrationStage(stage))
               io.fireOnboarding("onboarding_oxide_stage", { stage, prev_stage_ms: lap() })
           },
-      replacing ? true : expectedEarned(),
+      // A retired address is replaced at whatever price the tag is quoted, not for the earned one.
+      replacing && replacing.replaced?.retiredAt === undefined ? true : expectedEarned(),
       replacing?.refunded,
       replacing?.replaced,
       replacing ? null : ticketMarker?.paid ? null : ticketMarker,

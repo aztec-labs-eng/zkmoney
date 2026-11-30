@@ -49,7 +49,9 @@ const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, SweepRefusedError 
   "@obsidion/front-core"
 )
 const { sweepChannel } = await import("@obsidion/wallet-features/flows/sipa/selfSweep")
-const { encodeErrorResult, toFunctionSelector } = await import("viem")
+const { BaseError, ExecutionRevertedError, encodeErrorResult, toFunctionSelector } = await import(
+  "viem"
+)
 const { STUCK_SWEEP_MS } = await import("@obsidion/front-core")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
@@ -385,6 +387,16 @@ describe("selfSweepDeposit", () => {
         await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
         await expect(sweep).rejects.toMatchObject({ code })
       }
+    })
+
+    it("names any other revert the estimate reports as a refusal that sent nothing", async () => {
+      const estimate = new BaseError("Execution reverted for an unknown reason.", {
+        cause: new ExecutionRevertedError({ message: "execution reverted" }),
+      })
+      channel.sendTransaction.mockRejectedValueOnce(estimate)
+      const sweep = selfSweepDeposit(record(), deps())
+      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toMatchObject({ code: "sweep.refusedBeforeSend" })
     })
 
     it("passes an unexplained failure through unchanged, including a hidden batch revert", async () => {

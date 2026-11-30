@@ -14,7 +14,15 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
-import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ExecutionRevertedError,
+  formatUnits,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -89,15 +97,22 @@ export async function assertSweepCapacity(
 }
 
 /**
- * Submit a sweep, turning a portal refusal decoded from the estimate into its own copy. A deploy-and-sweep batch
- * hides the portal's revert, and so does the desktop helper page; those failures pass through unchanged.
+ * Submit a sweep, turning a portal refusal decoded from the estimate into its own copy, and any other revert the
+ * estimate reports into a refusal that says nothing was sent. A deploy-and-sweep batch hides the portal's revert,
+ * and so does the desktop helper page; those failures pass through unchanged.
  */
 export async function submitSweep(channel: L1ExitChannel, to: Address, data: Hex): Promise<Hex> {
   try {
     return await channel.sendTransaction(to, data)
   } catch (err) {
     const kind = classifyPortalCapError(err)
-    throw kind ? new SweepRefusedError(REFUSED[kind]) : err
+    if (kind) throw new SweepRefusedError(REFUSED[kind])
+    const reverted =
+      err instanceof BaseError &&
+      err.walk(
+        (e) => e instanceof ExecutionRevertedError || e instanceof ContractFunctionRevertedError,
+      )
+    throw reverted ? new SweepRefusedError("sweep.refusedBeforeSend") : err
   }
 }
 
