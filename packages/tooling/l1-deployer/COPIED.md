@@ -202,5 +202,6 @@ oxide#1678 deletes these files.
 - `src/test/fixtures/oxide-c6806ecc-root.json`
 - `src/test/fixtures/root-inputs.json`
 - `src/test/test_root_reuse.ts`
+- `src/test/test_table_rows.ts`
 - `package.json`, `tsconfig.json`, `.gitignore`, `.prettierrc`
 - `iac/oxide-periphery/env.json`: the root's inputs, from Oxide's `infra/root/env.json` without the TEE and per-service state entries, with facts in place of Oxide's Terraform-managed parameters
