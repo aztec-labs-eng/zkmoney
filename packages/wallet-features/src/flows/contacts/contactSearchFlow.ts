@@ -113,9 +113,9 @@ export function openContactSearchFlow(deps: ContactSearchDeps, latest: () => Con
         try {
           const saved = await saveContact(deps.contacts(), tag, fresh.l2Address)
           if (saved) return saved
-          fail("addFailed")
+          fail("contact.unsaved")
         } catch {
-          fail("addFailed")
+          fail("contact.unsaved")
         }
         return null
       } finally {

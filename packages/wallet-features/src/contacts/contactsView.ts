@@ -18,6 +18,7 @@ import {
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import type { ErrorCode } from "@obsidion/core/errors"
+import { errorCatalog } from "../errorCatalog"
 import type { ContactSearchState } from "../flows/contacts/contactSearchTransition"
 import { shortenAddressSm } from "../shortenAddr"
 import copy from "./contactsView.copy"
@@ -145,6 +146,7 @@ export function selectRecipientUpgraded(
 export function contactSaveError(s: ContactSearchState, query: string): string {
   const failure = s.failure
   if (!failure || failure.generation !== s.generation || failure.query !== query) return ""
+  if (failure.code === "contact.unsaved") return errorCatalog[failure.code].words
   return copy.saveFailures[failure.code]
 }
 

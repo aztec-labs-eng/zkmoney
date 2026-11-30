@@ -29,6 +29,7 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
+import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../parts/keyboardInset"
@@ -215,7 +216,7 @@ function ContactDetail() {
       if (result === "changed") setAddError(copy.errors.changed)
     } catch (e) {
       console.warn(e)
-      setAddError(copy.errors.addFailed)
+      setAddError(errorMessage(new WalletError("contact.unsaved")))
     } finally {
       setAdding(false)
     }

@@ -84,7 +84,7 @@ describe("the contact search's save", () => {
       null,
     ],
     [
-      "addFailed",
+      "contact.unsaved",
       {
         contacts: () => ({
           all: async () => [],
@@ -96,7 +96,7 @@ describe("the contact search's save", () => {
       null,
     ],
     [
-      "addFailed",
+      "contact.unsaved",
       {
         contacts: () => ({
           all: async () => {
@@ -169,7 +169,7 @@ describe("contactSearchTransition", () => {
     expect(
       contactSearchTransition(dismissed, {
         type: "failed",
-        code: "addFailed",
+        code: "contact.unsaved",
         query: "alice",
         generation: 0,
       }),

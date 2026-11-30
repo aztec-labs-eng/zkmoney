@@ -5,6 +5,5 @@ export default {
   saveFailures: {
     changed: "Contact details changed. Check the result and try again.",
     unverified: "Couldn't verify this contact. Try adding it again.",
-    addFailed: "Could not add contact",
   },
 } as const

@@ -2,9 +2,9 @@
 
 /**
  * Why a save added nothing: the Registry moved on since the search showed the tag, the fresh read
- * failed, or the contact book refused the add.
+ * failed, or the contact book refused the add (`contact.unsaved`).
  */
-export type ContactSaveFailure = "changed" | "unverified" | "addFailed"
+export type ContactSaveFailure = "changed" | "unverified" | "contact.unsaved"
 
 export interface ContactSearchState {
   /** Bumped by each dismiss: a save from before one adds nothing. */
