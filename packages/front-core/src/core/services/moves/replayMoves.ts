@@ -3,8 +3,8 @@
 // the deposit's claim secret.
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { Hex } from "viem"
-import { WalletError } from "../../../engine/errors"
-import { moveScanRange } from "../../../engine/moves/moveScanCursor"
+import { bestEffort, WalletError } from "../../../engine/errors"
+import { MOVE_SCAN_SPAN, moveScanRange } from "../../../engine/moves/moveScanCursor"
 import type { Milestones } from "../../../engine/runtime/milestones"
 import {
   applyMoveEvents,
@@ -115,10 +115,10 @@ function skip(result: ReplayResult, burn: MoveBurn, why: string) {
 }
 
 /**
- * What L1 shows of `move` from its burn on, read a bounded range at a time until the route has run
- * or been recovered, or the search is at `head`.
+ * What L1 shows of `move` from its burn until its outcome or one span past its release, a range at
+ * a time: a run lands soon after its release, and the settle pass's cursor reads on from there.
  */
-async function readFromBurn<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+async function readThroughRelease<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   at: HoldingRoute<H, R, Q>,
   move: MoveRecord & RailMove<H["rail"]>,
   withdrawalId: Hex,
@@ -133,19 +133,19 @@ async function readFromBurn<H extends RouteHolding, R extends MoveRoute, Q exten
     const next = await chainEvents(at, read, move, withdrawalId, head, now, signal)
     const moved = applyMoveEvents(read, next)
     events.push(...next)
-    const stalled = moved.scannedTo === read.scannedTo && moved.phase === read.phase
-    if (moved.phase !== "burned" || stalled || !range || range.to >= head) return events
+    const stalled = moved.scannedTo === read.scannedTo
+    if (stalled || !range || range.to >= head) return events
+    const { releasedIn } = moved
+    if (releasedIn && range.to >= releasedIn.blockNumber + MOVE_SCAN_SPAN) return events
     read = moved
   }
 }
 
 /**
- * Reads each of the rail's moves an older build flagged to rebind again from its burn on, and
- * applies what L1 shows of it: a deposit it rebinds is the settle pass's to claim, and a route that
- * has not run since the release is searched for again. A move whose holding or swap destination
- * the rail no longer serves, whose burn's withdrawal does not read, or whose read falls short of
- * its release stays flagged for a later pass. One move's failed read never holds back another's;
- * the first fails the pass once every move is read.
+ * Reads each of the rail's moves flagged to rebind again, and applies what L1 shows of it. A move
+ * whose holding or swap destination the rail no longer serves, whose withdrawal does not read, or
+ * whose read falls short of its release stays flagged for a later pass, as does one whose read
+ * fails, which is logged.
  */
 async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
@@ -155,26 +155,30 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
   signal: AbortSignal,
 ): Promise<void> {
   const holdings = served.map(({ holding }) => holding)
-  const failures: unknown[] = []
-  for (const move of await loadRecords(deps.moves.view)) {
-    signal.throwIfAborted()
-    if (!move.rebind || !onRail(move, routes.rail)) continue
+  const routeOf = new Map(served.map(({ holding, route }) => [holding.id, route]))
+  const read = async (holding: H) => routeOf.get(holding.id)!
+  const rebind = async (move: MoveRecord & RailMove<H["rail"]>) => {
     const from = served.find(({ holding }) => holding.id === move.holdingId)
     const localId = move.withdrawalLocalId
     const withdrawalId =
       move.withdrawalId ?? (localId && (await deps.withdrawals.get(localId))?.withdrawalId)
-    if (!from || !withdrawalId) continue
-    try {
-      const at = await withInto({ ...from, routes }, move, holdings, routes.read)
-      // Its destination unserved, a swap's run cannot be read: the rebind waits for it.
-      if (move.intoHoldingId !== undefined && !at.into) continue
-      const events = await readFromBurn(at, move, withdrawalId, await head(), deps.now(), signal)
-      await deps.moves.apply(move.id, { type: "rebound", events })
-    } catch (error) {
-      failures.push(error)
-    }
+    if (!from || !withdrawalId) return
+    const at = await withInto({ ...from, routes }, move, holdings, read)
+    if (move.intoHoldingId !== undefined && !at.into) return
+    const events = await readThroughRelease(
+      at,
+      move,
+      withdrawalId,
+      await head(),
+      deps.now(),
+      signal,
+    )
+    await deps.moves.apply(move.id, { type: "rebound", events })
   }
-  if (failures.length > 0) throw failures[0]
+  for (const move of await loadRecords(deps.moves.view)) {
+    signal.throwIfAborted()
+    if (move.rebind && onRail(move, routes.rail)) await bestEffort("unknown", rebind(move))
+  }
 }
 
 /** Writes the rail's moves that no record holds. */
@@ -221,7 +225,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
       const scanFrom = await routes.blockAt(burn.timestampMs - REPLAY_CLOCK_MARGIN_MS)
       const move = burnedMove(holding, direction, burn, scanFrom, into?.holding)
       const at = deps.now()
-      const chain = await chainEvents(
+      const reading = chainEvents(
         { routes, route, into },
         move,
         burn,
@@ -230,6 +234,9 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         at,
         signal,
       )
+      // A route the node cannot read yet is read on by the settle pass.
+      const chain = (await bestEffort("move.routeUnread", reading)) ?? []
+      signal.throwIfAborted()
       const events: MoveEvent[] = [{ type: "replayed", record: move }, ...chain]
       const wrote = await deps.db.write(async (w) => {
         // Writes run one at a time, so a move `add` or `withdraw` saved during the reads is here.

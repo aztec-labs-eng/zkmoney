@@ -52,4 +52,4 @@ export * from "./migration/FrozenMetadataMigrationSource.js"
 export * from "./migration/FrozenRefundMigrationRuntime.js"
 export * from "./migration/sourceGenerationRuntime.js"
 
-export { chunkedContractEvents } from "./helpers/l1Logs.js"
+export { byLogPosition, chunkedContractEvents, type L1LogPosition } from "./helpers/l1Logs.js"

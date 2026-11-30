@@ -14,6 +14,7 @@ import {
   pinnedOxideDeployment,
   type ExecutorHolding,
 } from "@obsidion/core/oxide"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
@@ -28,6 +29,7 @@ import {
   maxUint256,
   parseAbi,
   parseEther,
+  parseEventLogs,
   toBytes,
 } from "viem"
 import type { Address, Hex } from "viem"
@@ -48,7 +50,6 @@ import {
   quoteMove,
   quoteVaultSwap,
   readHoldingRoute,
-  readMultiStepRecoveries,
 } from "../../src/index.js"
 import type { HoldingRoute } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
@@ -464,12 +465,12 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       transport: http(L1_RPC_URL),
     }).sendTransaction(call)
     const recoverReceipt = await l1.waitForTransactionReceipt({ hash: recoverHash })
-    const [recovered] = await readMultiStepRecoveries(l1, {
-      executor,
-      withdrawalId: dried.args.withdrawalId,
-      from: recoverReceipt.blockNumber,
-      to: recoverReceipt.blockNumber,
-    })
+    const [recovered] = parseEventLogs({
+      abi: MultiStepExecutorAbi,
+      eventName: "Recovered",
+      args: { withdrawalId: dried.args.withdrawalId },
+      logs: recoverReceipt.logs,
+    }).map((log) => log.args)
     console.log(
       `recovered: tx ${recoverHash}, gas ${recoverReceipt.gasUsed}, paid ${recovered?.amount} ` +
         `of token ${routeA.deployment.held.token} to ${recovered?.recipient}`,

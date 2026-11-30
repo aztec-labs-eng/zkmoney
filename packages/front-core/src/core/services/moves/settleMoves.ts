@@ -88,10 +88,7 @@ export function onRail<Rail extends MoveRail>(
 /**
  * What L1 shows of a move whose burn's withdrawal is spent, one bounded range a pass: the release,
  * read by `withdrawalId`, the route's run or recovery after it, and the deposit that run made.
- * Anyone can run a route's L1 target or deposit to the move's commitment, so only the release,
- * which the burn alone makes, anchors the move: while the search has not reached it, nothing it
- * finds is the move's. `rail`: the move's rail fields, in the port's types. `signal` aborts the
- * range's reads.
+ * `rail`: the move's rail fields, in the port's types. `signal` aborts the range's reads.
  */
 export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   { routes, route, into }: Pick<HoldingRoute<H, R, Q>, "routes" | "route" | "into">,
@@ -133,7 +130,7 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   const { deposit } = outcome
   return [
     ...seen,
-    { type: "released", txHash: release.txHash, assets: outcome.assets },
+    { type: "released", assets: outcome.assets },
     { type: "depositSeen", txHash: deposit.txHash, deposit: deposit.deposit },
   ]
 }
@@ -236,8 +233,6 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<void> {
-  // A deposit an older build bound to no release is claimed once the move's rebind reads it again.
-  if (move.rebind) return
   const record =
     move.phase === "depositSeen" ? move : await readMove(deps, at, move, head(), signal)
   if (record?.phase !== "depositSeen" || !record.deposit) return

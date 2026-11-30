@@ -5,16 +5,18 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import {
   buildSkyEscrowMove,
+  byLogPosition,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
   readExecutorPortal,
   readExecutorSubsidy,
-  readSkyEscrowOutcome,
+  readSkyEscrowLogs,
   readWithdrawalExecutor,
   recoverSkyEscrowBurns,
   SkyTipExceedsFundingError,
 } from "@obsidion/sdk"
 import type {
+  L1LogPosition,
   SkyEscrowMoveArgs,
   SwapRecovery,
   WithdrawalExecutor,
@@ -28,7 +30,7 @@ import type { MoveDirection, MoveQuote } from "../../../engine/moves/moveTransit
 import { signEscrowRecovery } from "../../../oxide/swapEscrowRecovery"
 import { escrowRecoverCall, escrowRunCall, type SkyLeg } from "../bridge/escrowLeg"
 import { skyEscrow, skyLeg, skyRoute } from "../bridge/skyEscrowLeg"
-import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
+import { l1MoveReads, lastDeposit, movePortals, txLogs } from "./moveReads"
 import { readSkyFactoryPortals } from "./skyFactoryPortals"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
@@ -75,6 +77,7 @@ export type SkyEscrowL1 = Pick<
   | "getCode"
   | "readContract"
   | "getContractEvents"
+  | "getTransactionReceipt"
   | "call"
   | "simulateBlocks"
   | "estimateMaxPriorityFeePerGas"
@@ -254,38 +257,31 @@ export function skyEscrowRoutes(
       }
     },
 
-    // The escrow's first run or recovery after the release is the move's, and the run's deposit
-    // is its tx's last portal deposit to the move's commitment before the run's log. Only a
-    // recovery of the DAI `recover` takes back is the move's.
+    // Anyone can fund and run the escrow, so the move's is its first run or recovery of DAI after
+    // the release, and the run's deposit is the last its tx logs before it.
     outcome: async (route, move, range, signal) => {
       signal?.throwIfAborted()
-      const found = await readSkyEscrowOutcome(l1, {
+      const { runs, recoveries } = await readSkyEscrowLogs(l1, {
         escrow: move.escrow.address,
         fromBlock: range.from,
         toBlock: range.to,
-        release: move.release,
-        token: route.base.token,
       })
       signal?.throwIfAborted()
-      if (found?.kind === "ran") {
-        const { destination } = movePortals(route, move.direction)
-        const made = await depositBefore(l1, destination, move.recipientCommitment, found, signal)
-        const deposit = made?.found
-        // A run always deposits: a node that answers without the log is read again next pass.
-        if (!deposit) throw new WalletError("move.routeUnread", `no deposit in ${found.txHash}`)
-        return { kind: "ran", assets: found.assets, deposit }
+      const paid = (log: L1LogPosition) => byLogPosition(move.release, log) < 0
+      const run = runs.find(paid)
+      const back = recoveries.find((r) => paid(r) && isAddressEqual(r.token, route.base.token))
+      if (back && (!run || byLogPosition(back, run) < 0)) {
+        const { txHash, to, token, blockNumber } = back
+        return { kind: "recovered", txHash, to, token, blockNumber }
       }
-      if (!found) return undefined
-      const [back] = found.recoveries
-      return (
-        back && {
-          kind: "recovered",
-          txHash: back.txHash,
-          to: back.to,
-          token: back.token,
-          blockNumber: back.blockNumber,
-        }
-      )
+      if (!run) return undefined
+      const logs = (await txLogs(l1, run)).filter((log) => log.logIndex < run.logIndex)
+      const { destination } = movePortals(route, move.direction)
+      const made = await lastDeposit(l1, logs, destination, move.recipientCommitment)
+      signal?.throwIfAborted()
+      if (!made) throw new WalletError("move.routeUnread", `no deposit in ${run.txHash}`)
+      const { logIndex, ...deposit } = made
+      return { kind: "ran", assets: run.assets, deposit }
     },
 
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>

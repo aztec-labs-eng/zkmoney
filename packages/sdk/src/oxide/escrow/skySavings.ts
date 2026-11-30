@@ -23,7 +23,6 @@ import {
 import {
   decodeFunctionResult,
   encodeFunctionData,
-  isAddressEqual,
   keccak256,
   numberToHex,
   type Address,
@@ -31,6 +30,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import { byLogPosition, type L1LogPosition } from "../../services/helpers/l1Logs.js"
 import type { WithdrawalOptions } from "../../services/withdrawal/plainWithdrawal.js"
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { SwapRecovery } from "./swapOnWithdraw.js"
@@ -281,55 +281,30 @@ export function buildSkyEscrowMove(move: SkyEscrowMoveArgs): SkyEscrowMove {
   }
 }
 
-/** One `EscrowRecovered`: a token the escrow's recovery account took back. */
-export interface SkyEscrowRecovery {
+/** One `SkyEscrowExecuted`. `assets`: its DAI after its tip, which a Stake puts into the vault. */
+export interface SkyEscrowRun extends L1LogPosition {
   txHash: Hash
-  /** The token the read asked for. */
+  assets: bigint
+}
+
+/** One `EscrowRecovered`: a token the escrow's recovery account took back. */
+export interface SkyEscrowRecovery extends L1LogPosition {
+  txHash: Hash
+  /** DAI, sUSDS, or the zero address for ETH. */
   token: Address
   amount: bigint
   to: Address
-  blockNumber: bigint
 }
 
 /**
- * What became of an escrow's DAI: its factory ran it, or its recovery account took tokens back. A
- * recovery lists each time it took back the token the read asked for, in log order. `assets`: the
- * run's DAI after its tip, which a Stake puts into the vault as USDS.
+ * The escrow's runs and recoveries in `fromBlock..toBlock`, each in chain order. The caller bounds
+ * the range to what its provider serves.
  */
-export type SkyEscrowOutcome =
-  | ({ kind: "ran"; assets: bigint; txHash: Hash } & L1LogPosition)
-  | { kind: "recovered"; recoveries: SkyEscrowRecovery[] }
-
-/** Where a log sits on L1: chain order is by block, then by the log's index in its block. */
-export interface L1LogPosition {
-  blockNumber: bigint
-  logIndex: number
-}
-
-const loggedBefore = (log: L1LogPosition, at: L1LogPosition) =>
-  log.blockNumber < at.blockNumber ||
-  (log.blockNumber === at.blockNumber && log.logIndex < at.logIndex)
-
-/**
- * The escrow's outcome in `fromBlock..toBlock`: the first of its `SkyEscrowExecuted` and its
- * `EscrowRecovered` of `token` logged after the `release` that paid it; undefined while it waits.
- * The caller bounds the range to what its provider serves. Anyone can fund and run the escrow, any
- * number of times, and anyone can submit the release in a tx of their own, so a run logged before
- * the release's log is a stranger's: neither Sky executor runs the escrow, they only pay it. The
- * first run or recovery after the release takes all it paid, and whatever reaches the escrow later
- * is someone else's. A recovery lists the `token` taken back before any such run.
- */
-export async function readSkyEscrowOutcome(
+export async function readSkyEscrowLogs(
   client: Pick<PublicClient, "getContractEvents">,
-  args: {
-    escrow: Address
-    fromBlock: bigint
-    toBlock: bigint
-    release: L1LogPosition
-    token: Address
-  },
-): Promise<SkyEscrowOutcome | undefined> {
-  const { escrow, fromBlock, toBlock, release, token } = args
+  args: { escrow: Address; fromBlock: bigint; toBlock: bigint },
+): Promise<{ runs: SkyEscrowRun[]; recoveries: SkyEscrowRecovery[] }> {
+  const { escrow, fromBlock, toBlock } = args
   const [ran, recovered] = await Promise.all([
     client.getContractEvents({
       address: escrow,
@@ -348,28 +323,21 @@ export async function readSkyEscrowOutcome(
       strict: true,
     }),
   ])
-  const run = ran.find((log) => loggedBefore(release, log))
-  const back = recovered.filter(
-    (log) =>
-      loggedBefore(release, log) &&
-      isAddressEqual(log.args.token, token) &&
-      !(run && loggedBefore(run, log)),
-  )
-  if (back.length > 0) {
-    return {
-      kind: "recovered",
-      recoveries: back.map((log) => ({
-        txHash: log.transactionHash,
-        token: log.args.token,
-        amount: log.args.amount,
-        to: log.args.target,
-        blockNumber: log.blockNumber,
-      })),
-    }
-  }
-  if (!run) return undefined
-  const { transactionHash: txHash, blockNumber, logIndex } = run
-  return { kind: "ran", assets: run.args.daiAmount, txHash, blockNumber, logIndex }
+  const runs = ran.map(({ transactionHash: txHash, blockNumber, logIndex, args }) => ({
+    txHash,
+    blockNumber,
+    logIndex,
+    assets: args.daiAmount,
+  }))
+  const recoveries = recovered.map(({ transactionHash: txHash, blockNumber, logIndex, args }) => ({
+    txHash,
+    blockNumber,
+    logIndex,
+    token: args.token,
+    amount: args.amount,
+    to: args.target,
+  }))
+  return { runs: runs.sort(byLogPosition), recoveries: recoveries.sort(byLogPosition) }
 }
 
 /** `factory.deploy(args)`: the Sky clone without the run. */

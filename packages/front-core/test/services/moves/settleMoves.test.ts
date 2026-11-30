@@ -286,7 +286,7 @@ describe("a move's own run and deposit", () => {
   })
 
   // The stranger's tx deposits around the release and forges a recovery of it with a portal of its
-  // own. A node behind the chain can leave the deposit out of a pass's read.
+  // own. A node behind the chain can lack the release's receipt in a pass's read.
   it("claims a vault move's own deposit when a stranger wraps its release in a tx of their own", async () => {
     const amount = 1_000n * 10n ** 18n
     const world = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
@@ -298,7 +298,7 @@ describe("a move's own run and deposit", () => {
       forged: STRANGER,
       behind: 2n,
     })
-    world.l1.shortDepositReads = 1
+    world.l1.missingReceipts = 1
     await world.settle()
     expect((await world.read(move.id)).phase).toBe("burned")
     await world.settle()

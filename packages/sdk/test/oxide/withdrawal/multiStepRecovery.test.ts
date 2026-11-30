@@ -3,10 +3,7 @@ import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import { decodeFunctionData, getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
-import {
-  buildMultiStepRecoverCall,
-  readMultiStepRecoveries,
-} from "../../../src/oxide/withdrawal/multiStepRecovery.js"
+import { buildMultiStepRecoverCall } from "../../../src/oxide/withdrawal/multiStepRecovery.js"
 
 const EXECUTOR = getAddress(`0x${"e5".repeat(20)}`)
 const PORTAL = getAddress(`0x${"0a".repeat(20)}`)
@@ -66,43 +63,5 @@ describe("buildMultiStepRecoverCall", () => {
     })
     expect(functionName).toBe("recover")
     expect(args).toEqual([PORTAL, release, SALT, ACCOUNT, "0x5167", RECIPIENT, 99n])
-  })
-
-  it("reads each of the executor's recoveries of one withdrawal in a block range, or none", async () => {
-    const asked: unknown[] = []
-    const log = {
-      transactionHash: `0x${"7a".repeat(32)}`,
-      blockNumber: 12n,
-      logIndex: 4,
-      args: { withdrawalId: WITHDRAWAL, recipient: RECIPIENT, amount: 97n },
-    }
-    const forged = { ...log, logIndex: 6, args: { ...log.args, recipient: ACCOUNT } }
-    const client = (logs: unknown[]) => ({
-      getContractEvents: async (query: unknown) => {
-        asked.push(query)
-        return logs
-      },
-    })
-    const range = { executor: EXECUTOR, withdrawalId: WITHDRAWAL, from: 10n, to: 14n }
-    const read = (logs: unknown[]) =>
-      readMultiStepRecoveries(client(logs) as Parameters<typeof readMultiStepRecoveries>[0], range)
-    const recovery = {
-      txHash: log.transactionHash,
-      recipient: RECIPIENT,
-      amount: 97n,
-      blockNumber: 12n,
-    }
-    expect(await read([log, forged])).toEqual([
-      { ...recovery, logIndex: 4 },
-      { ...recovery, recipient: ACCOUNT, logIndex: 6 },
-    ])
-    expect(await read([])).toEqual([])
-    expect(asked[0]).toMatchObject({
-      address: EXECUTOR,
-      eventName: "Recovered",
-      args: { withdrawalId: WITHDRAWAL },
-      fromBlock: 10n,
-      toBlock: 14n,
-    })
   })
 })

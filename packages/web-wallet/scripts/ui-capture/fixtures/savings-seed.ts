@@ -593,13 +593,22 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
       blockNumber: 4212,
     })
   const fees = DEMO_WITHDRAWAL_FEE + TIPS
+  const releaseSeen = (startTime: number) =>
+    ({
+      type: "releaseSeen",
+      txHash: TX_HASH as Hex,
+      blockNumber: 4212n,
+      logIndex: 0,
+      at: startTime + 1_800_000,
+    } as const)
   for (const [index, line] of held.entries()) {
     const cost = (line.cost * UNIT) / 10n ** BigInt(line.assetDecimals ?? 18)
     const id = line === SKY ? "capture-move-settled" : `capture-move-${line.holding}`
     const bought = move(line, id, cost + fees, now - (30 - index) * DAY)
     await moves.apply(bought.id, { type: "built", record: bought })
     await moves.apply(bought.id, { type: "burnMined" })
-    await moves.apply(bought.id, { type: "released", txHash: TX_HASH as Hex, assets: line.cost })
+    await moves.apply(bought.id, releaseSeen(bought.startTime))
+    await moves.apply(bought.id, { type: "released", assets: line.cost })
     await moves.apply(bought.id, {
       type: "depositSeen",
       txHash: TX_HASH as Hex,
@@ -627,7 +636,8 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
         })
       if (switched.end !== "claimed") continue
       const took = built.quote!.conversionOut
-      await moves.apply(built.id, { type: "released", txHash: TX_HASH as Hex, assets: took })
+      await moves.apply(built.id, releaseSeen(startTime))
+      await moves.apply(built.id, { type: "released", assets: took })
       await moves.apply(built.id, {
         type: "depositSeen",
         txHash: TX_HASH as Hex,

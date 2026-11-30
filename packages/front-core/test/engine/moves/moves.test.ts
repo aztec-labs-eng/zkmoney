@@ -57,7 +57,7 @@ describe("createMoveStore: versions", () => {
     const moves = createMoveStore(db)
     expect(await moves.get(built.id)).toMatchObject({ phase: "burned", amount: built.amount })
     const tx = `0x${"0d".repeat(32)}` as Hex
-    await moves.apply(built.id, { type: "released", txHash: tx })
+    await moves.apply(built.id, { type: "released", assets: 95n })
     const deposit = { inboxIndex: 3n, amount: 90n, at: 2_000 }
     await moves.apply(built.id, { type: "depositSeen", txHash: tx, deposit })
     expect((await moves.apply(built.id, { type: "claimed", at: 3_000 }))?.phase).toBe("claimed")
@@ -75,7 +75,7 @@ describe("createMoveStore: versions", () => {
 
   // An older build read a move's run and deposit unbound to its release (ZKM-2143).
   it.each(["1", "2"])(
-    "reads again from its burn a version %s move an older build searched for, and flags one it saw deposited",
+    "reads again from its burn a version %s move an older build had not claimed, and flags one it claimed",
     async (version) => {
       const tx = `0x${"0d".repeat(32)}` as Hex
       const deposit = { inboxIndex: 3n, amount: 90n, messageKey: tx, at: 2_000 }
@@ -106,7 +106,7 @@ describe("createMoveStore: versions", () => {
       const unbound = { ...built, phase: "burned" }
       expect(await moves.get("searched")).toEqual({ ...unbound, id: "searched" })
       expect(await moves.get("released")).toEqual({ ...unbound, id: "released" })
-      expect(await moves.get("seen")).toEqual({ ...seen, id: "seen", rebind: true })
+      expect(await moves.get("seen")).toEqual({ ...unbound, id: "seen" })
       expect(await moves.get("claimed")).toEqual({ ...claimed, id: "claimed", rebind: true })
       for (const id of ["retired", "recovered"] as const)
         expect(backend.entries.get(`acct/moves/${id}`)).toBe(encodeRecord({ ...records[id], id }))

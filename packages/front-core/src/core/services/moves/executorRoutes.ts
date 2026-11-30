@@ -10,23 +10,23 @@ import {
   quoteMove,
   quoteVaultSwap,
   readHoldingRoute,
-  readMultiStepRecoveries,
 } from "@obsidion/sdk"
 import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   erc20Abi,
   erc4626Abi,
   isAddressEqual,
+  parseEventLogs,
   zeroHash,
   type Address,
-  type Hash,
   type Hex,
 } from "viem"
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
 import type { MoveQuote } from "../../../engine/moves/moveTransition"
-import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
+import { l1MoveReads, lastDeposit, movePortals, txLogs, type TxLog } from "./moveReads"
 import type { MoveBurn, MoveOutcome, MoveRoute, MoveRoutes, ReleasedMove } from "./types"
 
 export interface ExecutorRoute extends MoveRoute {
@@ -43,6 +43,7 @@ export type ExecutorL1 = Pick<
   | "getBlock"
   | "readContract"
   | "getContractEvents"
+  | "getTransactionReceipt"
   | "simulateBlocks"
   | "estimateMaxPriorityFeePerGas"
 >
@@ -57,17 +58,11 @@ export interface ExecutorRoutesDeps {
 const SIZING_MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: zeroHash } })
 
 /**
- * What became of a burn's released funds through the executor. The source portal pays the release
- * to the executor and calls it just before it logs the release, so the executor's work for the
- * withdrawal is what the release's tx logs between that payment and the release. Anyone can submit
- * the release in a tx of their own, deposit to the move's commitment, or call the executor's
- * `recover` with a portal of their own to log `Recovered` for any withdrawal, so nothing outside
- * that call is the move's. A route ends in its deposit into `deposit.portal`: the move's deposit is
- * the last to its commitment inside the call, and what the vault took in or paid out is
- * `vault.token`'s last `vault.event` there before it. A call without that deposit is a recovery of
- * `source.token` only when the executor paid all of it on to one address and did nothing else: that
- * payout is the call's only log, and `recover` logs `Recovered` to the same address right after
- * the release. A route's call logs more than that, and a forged `Recovered` names no payout.
+ * What became of a burn's released funds through the executor: only what the source portal's
+ * call to it logs, between its payment and the release, is the move's. A route ends in its
+ * deposit, with the vault's last `vault.event` before it. A recovery's call logs only the
+ * executor's payout of all of it, and `recover` logs `Recovered` to the same address right after
+ * the release.
  */
 async function releasedFunds(
   l1: ExecutorL1,
@@ -86,63 +81,51 @@ async function releasedFunds(
   },
   signal?: AbortSignal,
 ): Promise<MoveOutcome | undefined> {
-  const { txHash, blockNumber } = release
-  const beforeRelease = (log: { transactionHash: Hash; logIndex: number }) =>
-    log.transactionHash === txHash && log.logIndex < release.logIndex
-  const inBlock = { fromBlock: blockNumber, toBlock: blockNumber }
   signal?.throwIfAborted()
-  const transfers = await l1.getContractEvents({
-    address: source.token,
-    abi: erc20Abi,
-    eventName: "Transfer",
-    args: { from: [source.portal, executor] },
-    ...inBlock,
-  })
-  const inTx = transfers.filter(beforeRelease)
-  const call = inTx.filter(({ args }) => isAddressEqual(args.from!, source.portal)).at(-1)
-  if (!call) return undefined
-  const { recipientCommitment } = deposit
-  const made = await depositBefore(
-    l1,
-    deposit.portal,
-    recipientCommitment,
-    release,
-    signal,
-    call.logIndex,
-  )
-  if (!made) {
-    const payout = inTx.find(({ logIndex }) => logIndex === call.logIndex + 1)
-    if (!payout || payout.args.value !== call.args.value) return undefined
-    if (release.logIndex !== payout.logIndex + 1) return undefined
-    const recoveries = await readMultiStepRecoveries(l1, {
-      executor,
-      withdrawalId,
-      from: blockNumber,
-      to: blockNumber,
-    })
-    signal?.throwIfAborted()
-    const recovery = recoveries.find(
-      (r) => r.txHash === txHash && r.logIndex === release.logIndex + 1,
+  const logs = await txLogs(l1, release)
+  signal?.throwIfAborted()
+  const transfers = (from: Address, among: TxLog[]) =>
+    parseEventLogs({ abi: erc20Abi, eventName: "Transfer", args: { from }, logs: among }).filter(
+      (log) => isAddressEqual(log.address, source.token),
     )
-    if (!recovery || !isAddressEqual(recovery.recipient, payout.args.to!)) return undefined
-    return { kind: "recovered", txHash, to: recovery.recipient, token: source.token, blockNumber }
+  const before = logs.filter((log) => log.logIndex < release.logIndex)
+  const call = transfers(source.portal, before).at(-1)
+  if (!call) return undefined
+  const inCall = before.filter((log) => log.logIndex > call.logIndex)
+  const { portal, recipientCommitment } = deposit
+  const made = await lastDeposit(l1, inCall, portal, recipientCommitment)
+  if (!made) {
+    const [payout] = transfers(executor, inCall)
+    if (inCall.length !== 1 || payout?.args.value !== call.args.value) return undefined
+    const after = logs.filter((log) => log.logIndex === release.logIndex + 1)
+    const [recovered] = parseEventLogs({
+      abi: MultiStepExecutorAbi,
+      eventName: "Recovered",
+      args: { withdrawalId, recipient: payout.args.to },
+      logs: after,
+    })
+    if (!recovered || !isAddressEqual(recovered.address, executor)) return undefined
+    const { txHash, blockNumber } = release
+    return {
+      kind: "recovered",
+      txHash,
+      to: recovered.args.recipient,
+      token: source.token,
+      blockNumber,
+    }
   }
-  const logs = await l1.getContractEvents({
-    address: vault.token,
+  const { logIndex: depositedAt, ...found } = made
+  const ran = parseEventLogs({
     abi: erc4626Abi,
     eventName: vault.event,
-    ...inBlock,
+    logs: inCall.filter((log) => log.logIndex < depositedAt),
   })
-  signal?.throwIfAborted()
-  const ran = logs
-    .filter(
-      (log) => beforeRelease(log) && log.logIndex > call.logIndex && log.logIndex < made.logIndex,
-    )
+    .filter((log) => isAddressEqual(log.address, vault.token))
     .at(-1)
-  if (ran?.args.assets === undefined) {
-    throw new WalletError("move.routeUnread", `no vault event in ${txHash}`)
+  if (ran === undefined) {
+    throw new WalletError("move.routeUnread", `no vault event in ${release.txHash}`)
   }
-  return { kind: "ran", assets: ran.args.assets, deposit: made.found }
+  return { kind: "ran", assets: ran.args.assets, deposit: found }
 }
 
 /** The executor rail's port over `deps.l1`. */

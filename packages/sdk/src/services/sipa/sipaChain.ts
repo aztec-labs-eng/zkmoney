@@ -8,7 +8,7 @@ import type { Address, Hex, PublicClient } from "viem"
 import { erc20Abi, parseEventLogs } from "viem"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { chunkedContractEvents } from "../helpers/l1Logs.js"
+import { byLogPosition, chunkedContractEvents } from "../helpers/l1Logs.js"
 
 /** Topic values per filter. */
 export const SIPA_TOPICS_PER_FILTER = 500
@@ -41,12 +41,6 @@ export interface TokenTransfer {
   txHash: Hex
   logIndex: number
 }
-
-const byPosition = (
-  a: { blockNumber: bigint; logIndex: number },
-  b: { blockNumber: bigint; logIndex: number },
-) =>
-  a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1
 
 function chunks<T>(values: readonly T[]): T[][] {
   const out: T[][] = []
@@ -101,7 +95,7 @@ export async function readPortalDeposits(
       txHash: log.transactionHash,
       logIndex: log.logIndex,
     }))
-    .sort(byPosition)
+    .sort(byLogPosition)
 }
 
 /**
@@ -138,7 +132,7 @@ export async function readTokenTransfers(
       txHash: log.transactionHash,
       logIndex: log.logIndex,
     }))
-    .sort(byPosition)
+    .sort(byLogPosition)
 }
 
 /**

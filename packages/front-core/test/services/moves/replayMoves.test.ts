@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { SWAP_STUCK_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
+import { MOVE_SCAN_SPAN } from "../../../src/engine/moves/moveScanCursor"
 import { moveExitOffer } from "../../../src/engine/feed/feedRules"
 import type { MovesAccount } from "../../../src/core/services/moves/types"
 import { holdingEarned, holdingLedger } from "../../../src/engine/balances/holdingLedger"
@@ -12,8 +13,15 @@ import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
 import { feedOf } from "../../engine/feedFixtures"
-import { SKY_HOLDING } from "./fixtures"
-import { moveWorld, releaseMove, runRoute, strangerRun, type MoveWorld } from "./moveWorld"
+import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING } from "./fixtures"
+import {
+  moveWorld,
+  releaseMove,
+  runRoute,
+  runVaultRoute,
+  strangerRun,
+  type MoveWorld,
+} from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
@@ -118,6 +126,24 @@ describe("replayPass", () => {
     const ledger = holdingLedger([claimed], new Map())
     expect(ledger).toMatchObject({ basis: 97n, shares: 90n, excluded: [] })
     expect(holdingEarned(ledger, 99n, 90n, 18)).toBe(2n)
+  })
+
+  it("rebuilds a move whose release's receipt the node lacks, and claims it once served", async () => {
+    const amount = 1_000n * 10n ** 18n
+    const first = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
+    const made = await first.service.add(VAULT_HOLDING.id, amount, "op-1")
+    const ran = await runVaultRoute(first, made, { assets: 900n, deposit: 900n })
+    const fresh = await moveWorld({ rail: "executor", l1: first.l1, account: first.account })
+    fresh.l1.missingReceipts = 1
+
+    expect((await fresh.replay()).written).toBe(1)
+    const [move] = (await fresh.moves.view.get()).records
+    expect(move).not.toHaveProperty("deposit")
+    await fresh.settle()
+    expect(await fresh.read(move?.id ?? "")).toMatchObject({
+      phase: "claimed",
+      deposit: ran.deposit,
+    })
   })
 
   it("rebuilds a burn from the base as a move in, and one from the held bridge as a move out", async () => {
@@ -328,19 +354,23 @@ describe("replayPass: a move an older build bound to no release", () => {
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
   })
 
-  it("keeps a move whose deposit is its own run's, as it was closed", async () => {
-    const { backend, first, move } = await device()
-    await strangerRun(first, move, 1n)
-    await releaseMove(first, move)
-    const { made } = await runRoute(first, move, { assets: 97n, deposit: 90n })
-    const closed = closedOn(move, made, 97n)
-    const world = await upgraded(backend, first, [closed])
+  // A run in the span after its release's is still read, or the move would reopen.
+  it.each([0, Number(MOVE_SCAN_SPAN)])(
+    "keeps a move whose deposit is its own run's, %s blocks after its release, as it was closed",
+    async (gap) => {
+      const { backend, first, move } = await device()
+      await strangerRun(first, move, 1n)
+      await releaseMove(first, move)
+      const { made } = await runRoute(first, move, { assets: 97n, deposit: 90n, gap })
+      const closed = closedOn(move, made, 97n)
+      const world = await upgraded(backend, first, [closed])
 
-    await world.replay()
-    await world.settle()
-    expect(await world.read(move.id)).toEqual(closed)
-    expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
-  })
+      await world.replay()
+      await world.settle()
+      expect(await world.read(move.id)).toEqual(closed)
+      expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
+    },
+  )
 
   it("opens again a move whose escrow has not run since its release, and claims the run", async () => {
     const { backend, first, move } = await device()
@@ -376,26 +406,7 @@ describe("replayPass: a move an older build bound to no release", () => {
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
   })
 
-  it("claims nothing of a stranger's deposit before its release, and claims its run's after", async () => {
-    const { backend, first, move } = await device()
-    const portal = SKY_HOLDING.held.portal as Address
-    const bare = await first.l1.deposit(portal, move.recipientCommitment, 5n)
-    const { endTime: _end, ...seen } = closedOn(move, bare, 5n)
-    const world = await upgraded(backend, first, [{ ...seen, phase: "depositSeen" }])
-
-    await world.replay()
-    await world.settle()
-    expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", rebind: true })
-    expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
-    await releaseMove(world, move)
-    const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
-    await world.replay()
-    await world.settle()
-    expect(await world.read(move.id)).toMatchObject({ phase: "claimed", deposit: made.deposit })
-    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
-  })
-
-  it("claims nothing of a stranger's deposit an older build saw, and claims its run's once rebound", async () => {
+  it("claims its run's deposit, not a stranger's an older build saw before claiming", async () => {
     const { backend, first, move } = await device()
     await releaseMove(first, move)
     const portal = SKY_HOLDING.held.portal as Address
@@ -404,10 +415,6 @@ describe("replayPass: a move an older build bound to no release", () => {
     const { endTime: _end, ...seen } = closedOn(move, bare, 97n)
     const world = await upgraded(backend, first, [{ ...seen, phase: "depositSeen" }])
 
-    await world.settle()
-    expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", deposit: bare.deposit })
-    expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
-    await world.replay()
     await world.settle()
     expect(await world.read(move.id)).toMatchObject({ phase: "claimed", deposit: made.deposit })
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)

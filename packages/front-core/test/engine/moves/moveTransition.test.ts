@@ -43,7 +43,7 @@ const RELEASED_IN = { txHash: TX, blockNumber: 9n, logIndex: 2 }
 type Changing = Exclude<MoveEvent["type"], "built" | "replayed" | "migrated" | "rebound">
 const EVENTS: Record<Changing, MoveEvent> = {
   burnMined: { type: "burnMined" },
-  released: { type: "released", txHash: TX },
+  released: { type: "released", assets: 97n },
   releaseSeen: { type: "releaseSeen", ...RELEASED_IN, at: NOW },
   scanned: { type: "scanned", to: 9n },
   depositSeen: { type: "depositSeen", txHash: TX, deposit: DEPOSIT },
@@ -111,7 +111,7 @@ describe("moveTransition", () => {
     expect(moveTransition(record("burned"), event)).toBeUndefined()
   })
 
-  it("times a release once, before the route runs, and keeps its tx when the run names none", () => {
+  it("times a release once, before the route runs", () => {
     const seen = moveTransition(record("burned"), EVENTS.releaseSeen)
     expect(seen).toMatchObject({
       phase: "burned",
@@ -122,7 +122,7 @@ describe("moveTransition", () => {
     const later: MoveEvent = { type: "releaseSeen", ...RELEASED_IN, at: NOW + 1 }
     expect(moveTransition(seen, later)).toBeUndefined()
     expect(moveTransition(record("released"), EVENTS.releaseSeen)).toBeUndefined()
-    expect(moveTransition(seen, { type: "released" })?.l1?.releaseTx).toBe(TX)
+    expect(moveTransition(seen, EVENTS.released)?.l1?.releaseTx).toBe(TX)
   })
 
   it("moves the search cursor forward only", () => {
@@ -133,26 +133,19 @@ describe("moveTransition", () => {
     expect(moveTransition(scanned, { type: "scanned", to: 10n })?.scannedTo).toBe(10n)
   })
 
-  it("records no release tx for a release that names none, and the vault's figure it carries", () => {
-    expect(moveTransition(record("burned"), { type: "released" })?.l1).toBeUndefined()
+  it("records the vault's figure a release carries", () => {
     const released = moveTransition(record("burned"), { type: "released", assets: 97n })
     expect(released?.assets).toBe(97n)
   })
 
-  it("keeps a seen deposit's release tx, or takes the deposit's on the executor rail", () => {
+  it("keeps a seen deposit's release tx", () => {
     const deposited = `0x${"d0".repeat(32)}` as Hash
     const event = { type: "depositSeen", txHash: deposited, deposit: DEPOSIT } as const
-    const released = moveTransition(record("burned"), EVENTS.released)
-    expect(moveTransition(released, event)).toMatchObject({
+    const seen = moveTransition(record("burned"), EVENTS.releaseSeen)
+    expect(moveTransition(seen, event)).toMatchObject({
       deposit: DEPOSIT,
       l1: { releaseTx: TX, depositTx: deposited },
     })
-    const executor: MoveRecord = { ...built, rail: "executor", phase: "burned" }
-    expect(moveTransition(executor, event)?.l1).toEqual({
-      releaseTx: deposited,
-      depositTx: deposited,
-    })
-    expect(moveTransition(record("burned"), event)?.l1).toEqual({ depositTx: deposited })
   })
 
   it("stamps the end of a terminal phase with the event's time", () => {
@@ -211,7 +204,7 @@ describe("moveTransition: a move to rebind", () => {
   const released: MoveEvent = { type: "releaseSeen", ...RELEASED_IN, at: 2_500 }
   const ran = (deposit = OWN): MoveEvent[] => [
     released,
-    { type: "released", txHash: TX, assets: 97n },
+    { type: "released", assets: 97n },
     { type: "depositSeen", txHash: RAN, deposit },
   ]
   const rebound = (events: MoveEvent[], move: MoveRecord = flagged) =>

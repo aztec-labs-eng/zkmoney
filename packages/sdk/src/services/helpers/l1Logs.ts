@@ -9,6 +9,16 @@ export const L1_LOG_RANGE_BLOCKS = 10_000n
  */
 export const L1_LOG_CHUNK_CONCURRENCY = 8
 
+/** Where a log sits on L1: chain order is by block, then by the log's index in its block. */
+export interface L1LogPosition {
+  blockNumber: bigint
+  logIndex: number
+}
+
+/** Sorts logs into chain order. */
+export const byLogPosition = (a: L1LogPosition, b: L1LogPosition) =>
+  a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1
+
 /**
  * `getContractEvents` over an explicit window, split into chunks an RPC serves. The window is the
  * caller's: how far back a scan must reach is a completeness decision, and each reader owns its

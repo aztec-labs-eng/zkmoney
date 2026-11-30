@@ -5,7 +5,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
-import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import {
+  SkyEscrowAbi,
+  SkyEscrowFactoryAbi,
+  SkyRoute,
+} from "@obsidion/app-client/sky/sky_savings.js"
 import {
   EscrowBaseAbi,
   MultiStepExecutorAbi,
@@ -14,16 +18,23 @@ import {
 import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
 import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
 import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import {
   decodeFunctionData,
+  encodeAbiParameters,
+  encodeEventTopics,
   encodeFunctionResult,
+  erc20Abi,
+  erc4626Abi,
   isAddressEqual,
   multicall3Abi,
   parseGwei,
+  TransactionReceiptNotFoundError,
   zeroAddress,
   zeroHash,
 } from "viem"
-import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
+import type { Abi, AbiEvent, Address, Hash, Hex, PublicClient, StateOverride } from "viem"
 import type {
   L1Log,
   MoveDeposit,
@@ -387,8 +398,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     runGas: 300_000n,
     /** Gas a simulated executor route uses, its tx's intrinsic gas included. */
     routeGas: 400_000n,
-    /** How many of the next portal deposit reads leave their logs out, as a lagging node can. */
-    shortDepositReads: 0,
+    /** How many of the next receipt reads find none, as a lagging node can. */
+    missingReceipts: 0,
     /** How many of the next withdrawal reads answer unspent, as a lagging node can. */
     unspentReads: 0,
     tokens: new Map<string, { symbol: string; decimals: number }>([
@@ -690,6 +701,41 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   })
 }
 
+/** A zero for an address or number field the fake does not model. */
+const zeroOf = (type: string) => (type === "address" ? zeroAddress : 0n)
+
+/** `eventName` of `abi`, logged by `address` in `tx` at `logIndex`, with `args` over zeros. */
+function rawLog(
+  abi: Abi,
+  eventName: string,
+  address: Address,
+  tx: L1Tx,
+  logIndex: number,
+  args: object,
+) {
+  const event = abi.find((i): i is AbiEvent => i.type === "event" && i.name === eventName)
+  if (!event) throw new Error(`the ABI has no ${eventName}`)
+  const given = args as Record<string, unknown>
+  // Fixtures' addresses are stubs whose case is no checksum.
+  const field = (value: unknown, type: string) =>
+    type === "address" && typeof value === "string" ? value.toLowerCase() : value
+  const full = Object.fromEntries(
+    event.inputs.map((i) => [i.name, field(given[i.name ?? ""] ?? zeroOf(i.type), i.type)]),
+  )
+  const data = event.inputs.filter((i) => !i.indexed)
+  return {
+    address,
+    topics: encodeEventTopics({ abi, eventName, args: full } as never),
+    data: encodeAbiParameters(data, data.map((i) => full[i.name ?? ""]) as never),
+    blockNumber: tx.blockNumber,
+    blockHash: stub(0xb1, Number(tx.blockNumber), 32),
+    transactionHash: tx.txHash,
+    transactionIndex: 0,
+    logIndex,
+    removed: false,
+  }
+}
+
 function batch(data: Hex): readonly { target: Address; callData: Hex }[] {
   const decoded = decodeFunctionData({ abi: multicall3Abi, data })
   if (decoded.functionName !== "aggregate3") throw new Error("the batch is not an aggregate3")
@@ -745,7 +791,7 @@ interface FakeContracts {
   factoryPortals: { dai: Address; sUsds: Address }
   runGas: bigint
   routeGas: bigint
-  shortDepositReads: number
+  missingReceipts: number
   unspentReads: number
   tokens: Map<string, { symbol: string; decimals: number }>
   spentOn(portal: Address, withdrawalId: Hex): boolean
@@ -781,6 +827,7 @@ type FakeClientMethod =
   | "getCode"
   | "readContract"
   | "getContractEvents"
+  | "getTransactionReceipt"
   | "call"
   | "simulateBlocks"
 
@@ -880,17 +927,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     const at = [address].flat()
     const within = (tx: L1Tx) => tx.blockNumber >= fromBlock && tx.blockNumber <= toBlock
     const listed = (value: string) => at.some((a) => same(a, value))
-    const vaultLogs = (name: VaultEvent["eventName"]) =>
-      chain.vaultEvents
-        .filter((e) => e.eventName === name && listed(e.vault) && within(e))
-        .map((e) => log(e, e.vault, { assets: e.assets, shares: 0n }, e.logIndex))
     switch (eventName) {
       case "Deposit": {
-        if (args.recipientCommitment === undefined) return vaultLogs("Deposit")
-        if (l1.shortDepositReads > 0) {
-          l1.shortDepositReads--
-          return []
-        }
         const wanted = [args.recipientCommitment as Hex | Hex[]].flat().map((c) => c.toLowerCase())
         return chain.deposits
           .filter((d) => listed(d.portal) && wanted.includes(d.recipientCommitment) && within(d))
@@ -908,8 +946,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
             ),
           )
       }
-      case "Withdraw":
-        return vaultLogs("Withdraw")
       case "WithdrawalOrRefund":
         return chain.spent
           .filter((s) => listed(s.portal) && s.withdrawalId === args.nullifier && within(s))
@@ -932,24 +968,53 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
               r.logIndex,
             ),
           )
-      case "Recovered":
-        return chain.executorRecoveries
-          .filter((r) => listed(MULTI_STEP_EXECUTOR) && r.withdrawalId === args.withdrawalId)
-          .filter(within)
-          .map(({ withdrawalId, recipient, amount, logIndex, ...tx }) =>
-            log(tx, MULTI_STEP_EXECUTOR, { withdrawalId, recipient, amount }, logIndex),
-          )
-      case "Transfer":
-        return chain.transfers
-          .filter((t) => listed(t.token) && [args.from].flat().some((f) => same(t.from, String(f))))
-          .filter(within)
-          .map((t) => log(t, t.token, { from: t.from, to: t.to, value: t.value }, t.logIndex))
       case "EscrowRecovered":
         return chain.recoveries
           .filter((r) => listed(r.escrow) && within(r))
           .map((r) => log(r, r.escrow, { token: r.token, target: r.to, amount: 0n }))
     }
     throw new Error(`the fake L1 emits no ${eventName}`)
+  }
+  /** Every log `txHash` made, ABI-encoded as its receipt holds them, in log order. */
+  const receipt = (txHash: Hash) => {
+    const of = <T extends L1Tx>(logs: readonly T[]) => logs.filter((l) => l.txHash === txHash)
+    const logs = [
+      ...of(chain.deposits).map((d) =>
+        rawLog(OxidePortalEventsAbi, "Deposit", d.portal, d, d.logIndex, {
+          recipientCommitment: d.recipientCommitment,
+          amount: d.deposit.amount,
+          key: d.deposit.messageKey,
+          index: d.deposit.inboxIndex,
+        }),
+      ),
+      ...of(chain.vaultEvents).map((e) =>
+        rawLog(erc4626Abi, e.eventName, e.vault, e, e.logIndex, { assets: e.assets }),
+      ),
+      ...of(chain.transfers).map((t) => rawLog(erc20Abi, "Transfer", t.token, t, t.logIndex, t)),
+      ...of(chain.spent).map((s) =>
+        rawLog(OxidePortalAbi, "WithdrawalOrRefund", s.portal, s, s.logIndex, {
+          nullifier: s.withdrawalId,
+        }),
+      ),
+      ...of(chain.runs).map((r) =>
+        rawLog(SkyEscrowAbi, "SkyEscrowExecuted", r.escrow, r, r.logIndex, {
+          daiAmount: r.assets,
+          deposited: r.assets,
+        }),
+      ),
+      ...of(chain.recoveries).map((r) =>
+        rawLog(SkyEscrowAbi, "EscrowRecovered", r.escrow, r, 0, { token: r.token, target: r.to }),
+      ),
+      ...of(chain.executorRecoveries).map((r) =>
+        rawLog(MultiStepExecutorAbi, "Recovered", MULTI_STEP_EXECUTOR, r, r.logIndex, r),
+      ),
+    ]
+    const [first] = logs
+    if (l1.missingReceipts > 0 || !first) {
+      l1.missingReceipts = Math.max(0, l1.missingReceipts - 1)
+      throw new TransactionReceiptNotFoundError({ hash: txHash })
+    }
+    return { blockNumber: first.blockNumber, logs: logs.sort((a, b) => a.logIndex - b.logIndex) }
   }
   interface Simulated {
     blocks: {
@@ -999,6 +1064,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     readContract: (async (request: Read) => read(request)) as PublicClient["readContract"],
     getContractEvents: (async (query: EventQuery) =>
       events(query)) as unknown as PublicClient["getContractEvents"],
+    getTransactionReceipt: (async ({ hash }: { hash: Hash }) =>
+      receipt(hash)) as unknown as PublicClient["getTransactionReceipt"],
     call: (async ({ to }: { to: Address }) => ({ data: subsidyQuote(to) })) as PublicClient["call"],
     simulateBlocks: (async (request: Simulated) =>
       simulate(request)) as unknown as PublicClient["simulateBlocks"],

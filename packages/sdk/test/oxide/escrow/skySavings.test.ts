@@ -45,7 +45,7 @@ import {
   encodeSkyEscrowDeployOnly,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
-  readSkyEscrowOutcome,
+  readSkyEscrowLogs,
 } from "../../../src/oxide/escrow/skySavings.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { memoryLogsClient, type HeldLog } from "../../utils/memoryLogs.js"
@@ -322,7 +322,7 @@ describe("buildSkyEscrowMove", () => {
   })
 })
 
-describe("readSkyEscrowOutcome", () => {
+describe("readSkyEscrowLogs", () => {
   const ESCROW = getAddress(`0x${"ec".repeat(20)}`)
   const OTHER_ESCROW = getAddress(`0x${"ed".repeat(20)}`)
   const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
@@ -357,92 +357,29 @@ describe("readSkyEscrowOutcome", () => {
     blockNumber,
     transactionHash: TX,
   })
-  const releasedAt = (blockNumber: bigint, logIndex = 0) => ({ blockNumber, logIndex })
-  const read = (logs: HeldLog[], release = releasedAt(4n)) =>
-    readSkyEscrowOutcome(memoryLogsClient(logs), {
-      escrow: ESCROW,
-      fromBlock: 5n,
-      toBlock: 9n,
-      release,
-      token: DAI,
-    })
-  const ranAt = (blockNumber: bigint, logIndex = 0) => ({
-    kind: "ran",
-    assets: DAI_AMOUNT,
-    txHash: TX,
-    blockNumber,
-    logIndex,
-  })
+  const read = (logs: HeldLog[]) =>
+    readSkyEscrowLogs(memoryLogsClient(logs), { escrow: ESCROW, fromBlock: 5n, toBlock: 9n })
 
-  it.each([
-    { name: "another escrow's run", logs: [ran(OTHER_ESCROW, 6n)] },
-    { name: "another escrow's recovery", logs: [recovered(6n, DAI, OTHER_ESCROW)] },
-    { name: "a run and a recovery before the range", logs: [ran(ESCROW, 4n), recovered(4n)] },
-    { name: "a run and a recovery past the range", logs: [ran(ESCROW, 10n), recovered(10n)] },
-  ])("reads nothing while the escrow waits, over $name", async ({ logs }) => {
-    expect(await read(logs)).toBeUndefined()
-  })
-
-  it("reads the run, its DAI and its log at either end of the range", async () => {
-    expect(await read([ran(ESCROW, 5n)])).toEqual(ranAt(5n))
-    expect(await read([ran(ESCROW, 9n)])).toEqual(ranAt(9n))
-  })
-
-  // Anyone can fund and run the escrow before its release; the run after the release is the move's.
-  it("reads only the first run logged after the release, in its block by log index", async () => {
-    const release = releasedAt(7n, 1)
-    const stranger = [ran(ESCROW, 6n), ran(ESCROW, 7n), recovered(7n, DAI, OTHER_ESCROW)]
-    expect(await read([...stranger, ran(ESCROW, 7n), ran(ESCROW, 8n)], release)).toEqual(
-      ranAt(7n, 2),
-    )
-    expect(await read([...stranger, ran(ESCROW, 8n)], release)).toEqual(ranAt(8n))
-    expect(await read(stranger, release)).toBeUndefined()
-  })
-
-  // Anyone can submit the release, in a tx of their own that runs the escrow before it.
-  it("reads nothing of a run logged before the release in its block, its tx included", async () => {
-    const release = releasedAt(7n, 1)
-    expect(await read([ran(ESCROW, 7n)], release)).toBeUndefined()
-    expect(await read([ran(ESCROW, 7n), ran(OTHER_ESCROW, 7n), ran(ESCROW, 7n)], release)).toEqual(
-      ranAt(7n, 2),
-    )
-  })
-
-  it("reads a recovery after a stranger's run before the release", async () => {
-    expect(await read([ran(ESCROW, 5n), recovered(8n)], releasedAt(6n))).toMatchObject({
-      kind: "recovered",
-      recoveries: [{ blockNumber: 8n }],
-    })
-  })
-
-  it("reads nothing of a recovery before the release, which took back none of what it paid", async () => {
-    expect(await read([recovered(5n)], releasedAt(6n))).toBeUndefined()
-  })
-
-  // Anyone can fund and run the escrow once its user took the release's DAI back (ZKM-1967).
-  it("reads a recovery after the release over a stranger's later run", async () => {
-    expect(await read([recovered(7n), ran(ESCROW, 8n)], releasedAt(6n))).toMatchObject({
-      kind: "recovered",
-      recoveries: [{ blockNumber: 7n }],
-    })
-  })
-
-  it("reads every recovery of its token in the range, in log order: what each took back, whom it paid and when", async () => {
-    const logs = [recovered(6n, SUSDS, ESCROW, 3n), recovered(7n), recovered(8n, DAI, ESCROW, 4n)]
+  it("reads the escrow's runs and recoveries in the range, each in chain order with its log", async () => {
+    const logs = [
+      ran(ESCROW, 4n),
+      ran(OTHER_ESCROW, 5n),
+      ran(ESCROW, 5n),
+      recovered(6n, SUSDS, ESCROW, 3n),
+      recovered(6n, DAI, OTHER_ESCROW),
+      ran(ESCROW, 6n),
+      recovered(9n),
+      ran(ESCROW, 10n),
+    ]
     expect(await read(logs)).toEqual({
-      kind: "recovered",
+      runs: [
+        { txHash: TX, blockNumber: 5n, logIndex: 1, assets: DAI_AMOUNT },
+        { txHash: TX, blockNumber: 6n, logIndex: 2, assets: DAI_AMOUNT },
+      ],
       recoveries: [
-        { txHash: TX, token: getAddress(DAI), amount: 5n, to: TO, blockNumber: 7n },
-        { txHash: TX, token: getAddress(DAI), amount: 4n, to: TO, blockNumber: 8n },
+        { txHash: TX, blockNumber: 6n, logIndex: 0, token: SUSDS, amount: 3n, to: TO },
+        { txHash: TX, blockNumber: 9n, logIndex: 0, token: getAddress(DAI), amount: 5n, to: TO },
       ],
     })
-  })
-
-  it("reads a run over a recovery of another token before it", async () => {
-    expect(await read([recovered(6n, SUSDS), ran(ESCROW, 7n)])).toEqual(ranAt(7n))
-  })
-
-  it("reads a run over a later recovery", async () => {
-    expect(await read([ran(ESCROW, 6n), recovered(8n)])).toEqual(ranAt(6n))
   })
 })

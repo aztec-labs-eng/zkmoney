@@ -1,13 +1,12 @@
 // A vault move's way back when its route cannot run: `MultiStepExecutor.recover` releases the
 // withdrawal itself and pays all of it but the prover tip to the recipient the recovery account
 // signs for.
-import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   encodeMultiStepRecover,
   multiStepRecoveryDigest,
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
-import type { Address, Hash, Hex, PublicClient } from "viem"
+import type { Address, Hex } from "viem"
 
 export type { WithdrawArgs }
 
@@ -44,39 +43,4 @@ export async function buildMultiStepRecoverCall(args: {
     deadline,
   })
   return { to: executor, data }
-}
-
-/** A `Recovered` the executor logged: whom it names and what, where it sits on L1. */
-export interface MultiStepRecovery {
-  txHash: Hash
-  recipient: Address
-  amount: bigint
-  blockNumber: bigint
-  logIndex: number
-}
-
-/**
- * Every `Recovered` the executor logged for `withdrawalId` in L1 blocks `[from, to]`, in log order.
- * Anyone can call `recover` with a portal of their own and log one for any withdrawal, so a log
- * proves nothing alone: the recovery is the one `recover` logs right after the withdrawal's own
- * release, in its tx, when that release's call paid all of it on to the recipient and ran no route.
- */
-export async function readMultiStepRecoveries(
-  client: Pick<PublicClient, "getContractEvents">,
-  args: { executor: Address; withdrawalId: Hex; from: bigint; to: bigint },
-): Promise<MultiStepRecovery[]> {
-  const logs = await client.getContractEvents({
-    address: args.executor,
-    abi: MultiStepExecutorAbi,
-    eventName: "Recovered",
-    args: { withdrawalId: args.withdrawalId },
-    fromBlock: args.from,
-    toBlock: args.to,
-  })
-  return logs.flatMap((log) => {
-    const { recipient, amount } = log.args
-    if (recipient === undefined || amount === undefined) return []
-    const { transactionHash: txHash, blockNumber, logIndex } = log
-    return [{ txHash, recipient, amount, blockNumber, logIndex }]
-  })
 }

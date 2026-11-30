@@ -33,8 +33,7 @@ const VERSION_KEY = "acct/meta/moves"
 /**
  * 2: a move may be a swap (`intoHoldingId`, `quote.out`). Every version 1 record reads as it is,
  * and a build that knows only version 1 refuses the store rather than misread a swap.
- * 3: a move's run and deposit are bound to its release (`releasedIn`). A version 1 or 2 record
- * searching L1 searches again from its burn, and one deposited is flagged to `rebind`.
+ * 3: a move's run and deposit are bound to its release (`releasedIn`).
  */
 const VERSION = 3
 

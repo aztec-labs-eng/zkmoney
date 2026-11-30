@@ -6,6 +6,7 @@
 
 import type { Address, Hex, PublicClient } from "viem"
 import {
+  byLogPosition,
   readPortalDeposits,
   readSipaHoldingsAtHead,
   readSweepEmitters,
@@ -170,7 +171,7 @@ export async function observeSipas(
   // emits: the deposit is the sender that emitted one (any contract can emit the log, so an emitter
   // that is no sender proves nothing), a stray when no sender did, and left for the next pass, with
   // its senders unobserved, when the receipt cannot be read.
-  for (const deposit of [...deposits.values()].sort(byPosition)) {
+  for (const deposit of [...deposits.values()].sort(byLogPosition)) {
     const senders = sendersOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
     let owner: string | undefined = senders[0]
     if (senders.length > 1) {
@@ -268,6 +269,3 @@ function dedupe(subjects: readonly SipaSubject[]): SipaSubject[] {
   }
   return [...byAddress.values()]
 }
-
-const byPosition = (a: PortalDeposit, b: PortalDeposit) =>
-  a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1

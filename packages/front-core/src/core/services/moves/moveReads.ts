@@ -1,16 +1,18 @@
-// The L1 reads every rail's port makes the same way: a move's release and the deposits a tx made on
-// its portals, a token's figures, and the L1 clock.
-import { isWithdrawalSpent, readPortalDeposits, readWithdrawalRelease } from "@obsidion/sdk"
+// The L1 reads every rail's port makes the same way: a move's release, a tx's logs and the deposit
+// among them, a token's figures, and the L1 clock.
+import { isWithdrawalSpent, readWithdrawalRelease } from "@obsidion/sdk"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { erc20Abi } from "viem"
-import type { Address, Hex, PublicClient } from "viem"
+import { erc20Abi, isAddressEqual, parseEventLogs, TransactionReceiptNotFoundError } from "viem"
+import type { Address, Hex, Log, PublicClient } from "viem"
+import { WalletError } from "../../../engine/errors"
 import type { L1Log, MoveDirection } from "../../../engine/moves/moveTransition"
 import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import type { FoundDeposit, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
 export type MoveReadsL1 = Pick<
   PublicClient,
-  "getBlock" | "getBlockNumber" | "getContractEvents" | "readContract"
+  "getBlock" | "getBlockNumber" | "getContractEvents" | "getTransactionReceipt" | "readContract"
 >
 
 /** The portal a move in `direction` burns from, and the one its route deposits into. */
@@ -19,48 +21,45 @@ export const movePortals = (route: MoveRoute, direction: MoveDirection) =>
     ? { source: route.base.portal, destination: route.held.portal }
     : { source: route.held.portal, destination: route.base.portal }
 
+/** A log as a mined tx's receipt holds it. */
+export type TxLog = Log<bigint, number, false>
+
 /**
- * The last deposit to `recipientCommitment` on `portal` that `at`'s tx logged before `at`, and
- * after the log at `after` when given, with its log index and its block's time: the route's own,
- * which its rail places in its run.
+ * `at`'s tx's logs, in log order. A node without its receipt, or that puts it in another block
+ * after a reorg, has it read again on a later pass.
  */
-export async function depositBefore(
+export async function txLogs(l1: MoveReadsL1, at: L1Log): Promise<TxLog[]> {
+  const receipt = await l1.getTransactionReceipt({ hash: at.txHash }).catch((error: unknown) => {
+    if (error instanceof TransactionReceiptNotFoundError) return undefined
+    throw error
+  })
+  if (receipt?.blockNumber !== at.blockNumber) {
+    throw new WalletError("move.routeUnread", `no receipt of ${at.txHash} in ${at.blockNumber}`)
+  }
+  return receipt.logs
+}
+
+/** The last of `logs` that deposits to `recipientCommitment` on `portal`, with its block's time. */
+export async function lastDeposit(
   l1: MoveReadsL1,
+  logs: TxLog[],
   portal: Address,
   recipientCommitment: Hex,
-  at: L1Log,
-  signal?: AbortSignal,
-  after = -1,
-): Promise<{ logIndex: number; found: FoundDeposit } | undefined> {
-  signal?.throwIfAborted()
-  const { txHash, blockNumber } = at
-  const logs = await readPortalDeposits(
-    l1,
-    [portal],
-    [recipientCommitment],
-    blockNumber,
-    blockNumber,
-  )
-  signal?.throwIfAborted()
-  const made = logs
-    .filter((log) => log.txHash === txHash && log.logIndex > after && log.logIndex < at.logIndex)
+): Promise<(FoundDeposit & { logIndex: number }) | undefined> {
+  const made = parseEventLogs({
+    abi: OxidePortalEventsAbi,
+    eventName: "Deposit",
+    args: { recipientCommitment: recipientCommitment.toLowerCase() as Hex },
+    logs,
+  })
+    .filter((log) => isAddressEqual(log.address, portal))
     .at(-1)
   if (!made) return undefined
+  const { blockNumber, transactionHash: txHash, logIndex, args } = made
   const { timestamp } = await l1.getBlock({ blockNumber })
-  signal?.throwIfAborted()
-  return {
-    logIndex: made.logIndex,
-    found: {
-      deposit: {
-        inboxIndex: made.index,
-        amount: made.amount,
-        messageKey: made.key,
-        at: Number(timestamp) * 1000,
-      },
-      txHash,
-      blockNumber,
-    },
-  }
+  const at = Number(timestamp) * 1000
+  const deposit = { inboxIndex: args.index, amount: args.amount, messageKey: args.key, at }
+  return { deposit, txHash, blockNumber, logIndex }
 }
 
 export function l1MoveReads(
