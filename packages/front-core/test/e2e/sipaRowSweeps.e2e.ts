@@ -618,12 +618,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       (
         await Promise.all(
           (
-            await broadcastCalls(
-              await resolve(undefined, user),
-              routes,
-              wallet,
-              user,
-            )
+            await broadcastCalls(await resolve(undefined, user), routes, wallet, user)
           ).map((call) => call.request()),
         )
       ).flatMap((request) => request.calls)
