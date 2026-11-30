@@ -16,6 +16,7 @@ import {
   type RotationFundability,
   type SpendShape,
   type TxHashCallback,
+  TxRejectedError,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { WalletError } from "../../engine/errors"
@@ -814,24 +815,16 @@ export async function rerootRotation(
   )
 }
 
-/**
- * The one-key account's balance in each move token `known` lacks; a token whose read fails is left
- * out.
- */
-async function readOneKeyBalances(
-  move: MoveDeps,
-  known: readonly TokenAmount[] = [],
-): Promise<TokenAmount[]> {
+/** The one-key account's balance in each move token; a token whose read fails is left out. */
+async function readOneKeyBalances(move: MoveDeps): Promise<TokenAmount[]> {
   const tokens = (await bestEffort("unknown", move.tokens())) ?? []
   const read = await Promise.all(
-    tokens
-      .filter((token) => !known.some((b) => b.token === token))
-      .map((token) =>
-        bestEffort(
-          "unknown",
-          move.shape(token).then(({ balance }) => ({ token, amount: `${balance}` })),
-        ),
+    tokens.map((token) =>
+      bestEffort(
+        "unknown",
+        move.shape(token).then(({ balance }) => ({ token, amount: `${balance}` })),
       ),
+    ),
   )
   return read.filter((balance) => balance !== undefined)
 }
@@ -847,13 +840,19 @@ const withBalances = (c: BackupRotationRecord, read: readonly TokenAmount[]) => 
   },
 })
 
-/** The tokens the re-root's read missed, saved while a paylink refund holds the first run. */
-async function fillOneKeyBalances(
+/**
+ * The one-key balances read again while a paylink refund holds the first run, since a refund that
+ * lands pays the one-key account and Home counts it only here. A token whose read fails keeps its
+ * earlier figure.
+ */
+async function rereadOneKeyBalances(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
 ): Promise<BackupRotationRecord> {
-  const read = await readOneKeyBalances(deps.move, record.reroot?.oneKeyBalances)
-  if (read.length === 0) return record
+  const read = await readOneKeyBalances(deps.move)
+  const next = withBalances(record, read)
+  if (JSON.stringify(next.reroot.oneKeyBalances) === JSON.stringify(record.reroot?.oneKeyBalances))
+    return record
   return save(deps, record, (c) =>
     c.phase === record.phase && !c.move?.runs.length ? withBalances(c, read) : null,
   )
@@ -868,43 +867,45 @@ const sendOpen = (c: MoveSend<string>) =>
   (c.state === "included" && c.effect === "reverted")
 
 /**
- * What the node shows of a send's transaction now, as the send's event; nothing is read for a send
- * with no hash, and one saved with no expiry ends by receipt alone. A claim reads as released, which
- * plans it again when it is from another life of the wallet.
+ * What the node shows of a send's transaction now, as the send's events; nothing is read for a send
+ * with no hash, and one saved with no expiry ends by receipt alone. A claim reads as released,
+ * which plans it again when it is from another life of the wallet.
  */
 async function sendRead(
   deps: RotationFlowDeps,
   send: MoveSend<string>,
   at: MoveSendAt,
-): Promise<MoveSendEvent | undefined> {
-  if (send.state === "claimed") return { type: "released", send: at, session: deps.session }
-  if (!send.txHash || send.state === "mined") return undefined
+): Promise<MoveSendEvent[]> {
+  if (send.state === "claimed") return [{ type: "released", send: at, session: deps.session }]
+  if (!send.txHash || send.state === "mined") return []
   const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now())
   const read = { send: at, txHash: send.txHash }
   switch (outcome.kind) {
     case "included":
-      return {
-        ...read,
-        type: "included",
-        inclusion: { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash },
-        reverted: outcome.effect === "reverted",
-        checkpointed: outcome.checkpointed,
-      }
+      return [
+        {
+          ...read,
+          type: "included",
+          inclusion: { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash },
+          reverted: outcome.effect === "reverted",
+          checkpointed: outcome.checkpointed,
+        },
+      ]
     case "mined":
-      return { ...read, type: "mined" }
+      return [{ ...read, type: "mined" }]
     case "reverted":
     case "dead":
-      return { ...read, type: "dropped" }
+      return [{ ...read, type: "dropped" }]
     case "pending":
-      return { ...read, type: "pending" }
+      return [{ ...read, type: "pending" }]
     default:
-      return undefined
+      return []
   }
 }
 
 /** `record` with `events` applied in order; one that does not apply leaves it as it is. */
-const applied = (record: BackupRotationRecord, events: readonly (MoveSendEvent | undefined)[]) =>
-  events.reduce((r, event) => (event && moveSendTransition(r, event)) || r, record)
+const applied = (record: BackupRotationRecord, events: readonly MoveSendEvent[]) =>
+  events.reduce((r, event) => moveSendTransition(r, event) ?? r, record)
 
 /** `record` with the latest run's chunks, or the paylink refunds, read again (`sendRead`). */
 async function readSends(
@@ -917,7 +918,7 @@ async function readSends(
   const events = await Promise.all(
     list.map((send, i) => sendRead(deps, send, sends === "chunks" ? { chunk: i } : { refund: i })),
   )
-  return applied(record, events)
+  return applied(record, events.flat())
 }
 
 type Covered = MoveSend<string> & { preauth?: number }
@@ -967,6 +968,12 @@ async function sendAuth(
     intents: batch.intents,
     ...(!(await batchWritten(deps, record, preauth, send.batch)) && { witness: batch.witness }),
   }
+}
+
+/** The node refused the transaction outright: it never entered the mempool, and never will. */
+function nodeRejected(err: unknown): boolean {
+  for (let e = err; e instanceof Error; e = e.cause) if (e instanceof TxRejectedError) return true
+  return false
 }
 
 /**
@@ -1154,10 +1161,19 @@ async function sendNextChunk(
   /** Applies `event` over the record as it reads now; it declines once the send lost the chunk. */
   const apply = (event: MoveSendEvent) =>
     save(deps, claimed, (c) => moveSendTransition(c, event) ?? null)
+  let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await apply({ type: "sent", send, claim: claim.id, txHash: txHash as Hex, expiresAtMs })
+    await apply({
+      type: "sent",
+      send,
+      claim: claim.id,
+      txHash: txHash as Hex,
+      expiresAtMs,
+    })
+    sent = txHash as Hex
   }
   let withdrawn = false
+  let rejected = false
   try {
     if (auth) await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, undefined, auth)
     else await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, signal)
@@ -1165,12 +1181,14 @@ async function sendNextChunk(
     // The screen the tap came from closed before the passkey answered: the chunk waits for the next tap.
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
+    rejected = sent !== undefined && nodeRejected(err)
     const spent = spentCover(auth, err)
     const envelope = isSpendEnvelopeRefusal(err)
-    // A chunk that got its hash is past the claim; the write over it declines. A chunk whose cover
-    // the node refused asks for an approval from then on, the refusal kept on the cover's send. A
-    // covered chunk the node turned away for its envelope, such as a balance spent elsewhere since
-    // the run was planned, gives its cover up so the retry cuts it again over the live balance.
+    // A chunk that got its hash is past the claim; the write over it declines, unless the node
+    // refused that hash. A chunk whose cover the node refused asks for an approval from then on,
+    // the refusal kept on the cover's send. A covered chunk the node turned away for its envelope,
+    // such as a balance spent elsewhere since the run was planned, gives its cover up so the retry
+    // cuts it again over the live balance.
     await apply({
       type: "failed",
       send,
@@ -1180,10 +1198,16 @@ async function sendNextChunk(
       ...(declined && { declined: true as const }),
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     }).catch(() => undefined)
+    if (sent && rejected) {
+      await bestEffort(
+        "unknown",
+        apply({ type: "rejected", send, txHash: sent, ...(spent && { refused: spent }) }),
+      )
+    }
     if (envelope) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !spent) throw err
+    if (!declined && !withdrawn && !spent && !rejected) throw err
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
@@ -1202,14 +1226,13 @@ async function readSentChunk(deps: RotationFlowDeps, record: BackupRotationRecor
   const stored = await deps.store.get(record.owner)
   const sent = stored?.move?.runs.at(-1)?.chunks[at]
   if (!stored || sent?.state !== "submitted" || !sent.txHash) return
-  const event = await sendRead(deps, sent, { chunk: at })
-  const seen = event && moveSendTransition(stored, event)?.move?.runs.at(-1)?.chunks[at]
+  const events = await sendRead(deps, sent, { chunk: at })
+  const seen = applied(stored, events).move?.runs.at(-1)?.chunks[at]
   if (!seen || !sendDone(seen)) return
   await save(
     deps,
     stored,
-    (c) =>
-      c.phase === stored.phase && sameRuns(c, stored) ? moveSendTransition(c, event) ?? null : null,
+    (c) => (c.phase === stored.phase && sameRuns(c, stored) ? applied(c, events) : null),
     // eslint-disable-next-line local/no-swallow -- ZKM-1671
   ).catch(() => undefined)
 }
@@ -1262,7 +1285,7 @@ async function takeBackLinks(
   )
   if (links.every((l) => l.state === "mined" || l.state === "skipped")) return { settled: current }
   // A refund still to land holds the first run, whose own read would otherwise name the balance.
-  current = await fillOneKeyBalances(deps, current)
+  current = await rereadOneKeyBalances(deps, current)
   if (links.some(sendOpen)) return { stop: { record: current, wait: "chunk" } }
   if (left) return { stop: await sendNextRefund(deps, current, options) }
   return { stop: { record: current, wait: "chunk" } }
@@ -1313,8 +1336,16 @@ async function sendNextRefund(
   /** Applies `event` over the record as it reads now; it declines once the send lost the link. */
   const apply = (event: MoveSendEvent) =>
     save(deps, claimed, (c) => moveSendTransition(c, event) ?? null)
+  let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await apply({ type: "sent", send, claim: claim.id, txHash: txHash as Hex, expiresAtMs })
+    await apply({
+      type: "sent",
+      send,
+      claim: claim.id,
+      txHash: txHash as Hex,
+      expiresAtMs,
+    })
+    sent = txHash as Hex
   }
   let withdrawn = false
   let later = false
@@ -1324,23 +1355,37 @@ async function sendNextRefund(
   } catch (err) {
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
+    const rejected = sent !== undefined && nodeRejected(err)
     const refundable =
       withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
     later = refundable === "later"
     const spent = spentCover(auth, err)
+    const skipped = refundable === "spent" && { skipped: true as const }
     await apply({
       type: "failed",
       send,
       claim: claim.id,
-      ...(refundable === "spent" && { skipped: true as const }),
+      ...skipped,
       ...(spent && { refused: spent }),
       ...(declined && { declined: true as const }),
       // eslint-disable-next-line local/no-swallow -- ZKM-1671
     }).catch(() => undefined)
+    if (sent && rejected) {
+      await bestEffort(
+        "unknown",
+        apply({
+          type: "rejected",
+          send,
+          txHash: sent,
+          ...skipped,
+          ...(spent && { refused: spent }),
+        }),
+      )
+    }
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !spent && refundable === "now") throw err
+    if (!declined && !withdrawn && !spent && !rejected && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")

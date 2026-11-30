@@ -5,6 +5,7 @@
  * whatever the approval does not cover falls back to asking.
  */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { TxRejectedError, type TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   fundRotation,
@@ -37,6 +38,11 @@ const preauth = (sends: MovePreauth["sends"], later = false): MovePreauth => ({
 const confirmed = (over: Partial<BackupRotationRecord>) =>
   signedRecord("rerooted", { fundings: [funding({ outcome: "swept" })], ...over })
 const coverSpent = (detail: string) => new WalletError("backupPasskey.coverSpent", detail)
+/** The node's refusal of the hash a covered send got, its intent spent, as the flow's deps throw it. */
+const rejection = () =>
+  new WalletError("backupPasskey.coverSpent", "Existing nullifier", {
+    cause: new TxRejectedError(word(0x1ff), new Error("Invalid tx: Existing nullifier")),
+  })
 
 /**
  * A harness whose node keeps the cover's rules, as the sandbox test pins them on the account: a
@@ -259,6 +265,37 @@ describe("a move the pay's approval covers", () => {
       ["planned", undefined],
     ])
     expect(sent.record.preauth?.sends[0]?.failure).toBeUndefined()
+  })
+
+  it("plans a chunk the node refused again at once, asking for an approval", async () => {
+    const run = node()
+    await run.store.put(confirmed({ preauth: preauth([transfer(2n * DAI, 0x41)]) }))
+    run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
+      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+      throw rejection()
+    })
+    const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+    const chunk = refused.record.move?.runs[0]?.chunks[0]
+    expect(chunk).toMatchObject({ state: "planned" })
+    expect(chunk?.txHash).toBeUndefined()
+    expect(chunk?.preauth).toBeUndefined()
+    expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
+  })
+
+  it("takes a link the node refused back again at once, asking for an approval", async () => {
+    const run = harness({ links: ["link-1"] })
+    await run.store.put(
+      confirmed({ preauth: preauth([{ link: "link-1", nonce: word(0x40), batch: 0 }]) }),
+    )
+    run.deps.move.refund = vi.fn(async (_l: string, onTxHash: TxHashCallback) => {
+      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+      throw rejection()
+    })
+    const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+    const link = refused.record.refunds?.links[0]
+    expect(link).toMatchObject({ state: "planned" })
+    expect(link?.txHash).toBeUndefined()
+    expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
   })
 
   it("takes a covered link back with no prompt", async () => {

@@ -47,6 +47,12 @@ export type MoveSendEvent =
       declined?: true
       skipped: true
     }
+  /**
+   * The node refused the send's hash outright, so it never entered the mempool: planned again with
+   * no hash, or `skipped` once the refund's link was spent meanwhile. `refused` as for `failed`.
+   */
+  | { type: "rejected"; send: MoveSendAt; txHash: Hex; refused?: Failure; skipped?: never }
+  | { type: "rejected"; send: RefundAt; txHash: Hex; refused?: Failure; skipped: true }
   /** A planned refund whose link was spent another way. */
   | { type: "skipped"; send: RefundAt }
   /** A claim from a life of the wallet other than `session`: no send is behind it. */
@@ -108,6 +114,10 @@ function sendTransition<S extends Send>(send: S, event: MoveSendEvent): S | unde
         claim: undefined,
         ...((event.refused || event.recut) && { preauth: undefined }),
       }
+    case "rejected":
+      if (send.state !== "submitted" || send.txHash !== event.txHash) return undefined
+      if (event.skipped) return { ...replanned(send), state: "skipped" }
+      return { ...replanned(send), ...(event.refused && { preauth: undefined }) }
     case "skipped":
       return send.state === "planned" ? { ...send, state: "skipped" } : undefined
     case "released":
@@ -149,14 +159,14 @@ const planned = <P extends object>(plan: P, cover: number | undefined) => ({
  * The record after a move send's `event`, or nothing when the event does not apply. Every write of
  * a chunk or a paylink refund goes through it, and with it every guard on one: a send planned only
  * at the end of its list, a claim taken only from a planned send, a write over a held send only by
- * the send holding it, a read only over the hash it read.
+ * the send holding it, a refusal or a read only over the hash it names.
  */
 export function moveSendTransition(
   record: BackupRotationRecord,
   event: MoveSendEvent,
 ): BackupRotationRecord | undefined {
   const declined = event.type === "failed" && event.declined
-  const refused = event.type === "failed" ? event.refused : undefined
+  const refused = event.type === "failed" || event.type === "rejected" ? event.refused : undefined
   if ("chunk" in event.send) {
     const at = event.send.chunk
     const runs = record.move?.runs ?? []

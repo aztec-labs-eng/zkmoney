@@ -163,7 +163,8 @@ export const fundCopy = {
   // Proposed: the chosen speed's ETA, worded as the speed picker words it.
   /** The chosen speed's ETA line, or the withdrawal's own bound when no speed is offered. */
   takesValue: "Up to 40 minutes",
-  afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
+  afterSend:
+    "Once sent, the funding cannot be cancelled. You can close zk.money while it lands, then open it again to finish.",
   fund: "Fund and continue",
 }
 
