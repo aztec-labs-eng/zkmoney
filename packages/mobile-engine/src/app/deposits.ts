@@ -1,5 +1,6 @@
 // The account's own deposit addresses, as the app's Add funds screens read them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { sipaFactoryFor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -72,15 +73,17 @@ const same = (a: string | undefined, b: string | undefined) =>
 
 /**
  * Whether `record`'s address sweeps `token` through `tuple`'s deployment, so the terms read off the
- * pinned table are its terms. A legacy address sweeps the one token it was derived for.
+ * pinned table are its terms. Its factory must be the one that deploys the deployment's deposit
+ * addresses. A per-type factory's address commits to no rollup version, and a legacy address sweeps
+ * the one token it was derived for.
  */
 export function onPinnedRoute(record: SipaDeposit, tuple: OxideEnvTuple, token: string): boolean {
   const { origin } = record
-  if (!origin || origin.rollupVersion !== tuple.rollupVersion) return false
-  if (!same(origin.sipaFactory, tuple.sipaFactory)) return false
-  return origin.protocol === "account"
-    ? same(origin.forwardingTable, tuple.forwardingTable)
-    : same(record.tokenAddress, token)
+  if (!origin || !same(origin.sipaFactory, sipaFactoryFor(tuple, "deposit"))) return false
+  if (origin.protocol !== "factory" && origin.rollupVersion !== tuple.rollupVersion) return false
+  return origin.protocol === "legacy-eoa"
+    ? same(record.tokenAddress, token)
+    : same(origin.forwardingTable, tuple.forwardingTable)
 }
 
 /**
