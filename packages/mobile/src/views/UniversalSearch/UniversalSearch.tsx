@@ -2,7 +2,7 @@ import type {
   ActivityItem,
   EngineContact,
   EngineReply,
-  EngineWallet,
+  EngineL1Wallet,
 } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
@@ -42,10 +42,10 @@ import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
 import {
   shortAddress,
-  walletNameAsWord,
-  walletSpelled,
-  walletsNamed,
-  walletTitle,
+  l1WalletNameAsWord,
+  l1WalletSpelled,
+  l1WalletsNamed,
+  l1WalletTitle,
 } from "../../logic/withdraw/withdraw"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { ContactItem } from "../ContactItem/ContactItem"
@@ -70,7 +70,7 @@ interface Props {
   engine: EngineClient
   contacts: readonly EngineContact[]
   /** The Ethereum wallets the account used, which a typed send names by their names. */
-  wallets: readonly EngineWallet[]
+  l1Wallets: readonly EngineL1Wallet[]
   /** The tags the account last paid or was paid by, newest first; absent until they are read. */
   recent?: readonly string[]
   activity: readonly ActivityItem[]
@@ -96,7 +96,7 @@ interface Props {
 export function UniversalSearch({
   engine,
   contacts,
-  wallets,
+  l1Wallets,
   recent,
   activity,
   ownTag,
@@ -116,7 +116,7 @@ export function UniversalSearch({
   const shown = typed
     ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
     : []
-  const parsed = walletNameAsWord(query, wallets)
+  const parsed = l1WalletNameAsWord(query, l1Wallets)
   // "withdraw 20 to etherfi" pays a saved wallet only. A send pays a tag, or a wallet it names.
   const withdrawal = /^\s*withdraw\s/i.test(query)
     ? searchResults(parsed.trim().replace(/^withdraw/i, "send"), NO_TARGETS, now).intent
@@ -143,19 +143,19 @@ export function UniversalSearch({
     ? payeesOf(intent, { people: contacts, matches: found.people, recent, registered })
     : []
   const offers = intent && !withdrawal ? offersOf(intent, payees, shownAmount(intent.amount)) : []
-  const toWallets =
+  const toL1Wallets =
     intent?.kind !== "send"
       ? []
       : intent.tag
-      ? walletsNamed(wallets, intent.tag)
+      ? l1WalletsNamed(l1Wallets, intent.tag)
       : withdrawal
-      ? wallets
+      ? l1Wallets
       : []
   const matched = found.people.length + found.activity.length + found.actions.length > 0
   const registry = registryRow({
     query,
     intent,
-    offered: offers.length + toWallets.length > 0,
+    offered: offers.length + toL1Wallets.length > 0,
     matched,
     lookup,
   })
@@ -180,18 +180,18 @@ export function UniversalSearch({
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onOpen(next.contact)
   }
-  const withdraw = (wallet: EngineWallet) => {
+  const withdraw = (l1Wallet: EngineL1Wallet) => {
     if (!intent) return
     leave()
-    onPay({ kind: "address", address: wallet.address, amount: intent.amount })
+    onPay({ kind: "address", address: l1Wallet.address, amount: intent.amount })
   }
   const submit = () => {
     const target = enterTarget(intent, offers)
-    const wallet = intent?.tag ? walletSpelled(wallets, intent.tag) : undefined
+    const l1Wallet = intent?.tag ? l1WalletSpelled(l1Wallets, intent.tag) : undefined
     if (target) take(target)
     // A tag being looked up may yet be offered, and it wins over a wallet's name.
     else if (lookup.kind === "looking-up") return
-    else if (wallet) withdraw(wallet)
+    else if (l1Wallet) withdraw(l1Wallet)
     else if (scanned?.kind === "send" || scanned?.kind === "contact") go(scanned)
   }
 
@@ -213,17 +213,17 @@ export function UniversalSearch({
         />
       ))}
       {intent &&
-        toWallets.map((wallet, index) => (
+        toL1Wallets.map((l1Wallet, index) => (
           <IntentRow
-            key={wallet.address}
+            key={l1Wallet.address}
             announce={offers.length === 0 && index === 0}
             icon={ICONS.send}
-            title={fill(withdrawal ? searchCopy.withdrawToWallet : searchCopy.sendToWallet, {
+            title={fill(withdrawal ? searchCopy.withdrawToL1Wallet : searchCopy.sendToL1Wallet, {
               amount: shownAmount(intent.amount),
-              name: walletTitle(wallet),
+              name: l1WalletTitle(l1Wallet),
             })}
-            subtitle={wallet.name ? shortAddress(wallet.address) : withdrawCopy.wallet}
-            onPress={() => withdraw(wallet)}
+            subtitle={l1Wallet.name ? shortAddress(l1Wallet.address) : withdrawCopy.l1Wallet}
+            onPress={() => withdraw(l1Wallet)}
           />
         ))}
       {scanned && <LinkRow next={scanned} onGo={go} />}

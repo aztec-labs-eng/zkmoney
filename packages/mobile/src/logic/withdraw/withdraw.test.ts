@@ -3,10 +3,10 @@ import { test } from "node:test"
 import {
   isEthAddress,
   shortAddress,
-  walletChat,
-  walletNameAsWord,
-  walletSpelled,
-  walletsNamed,
+  l1WalletChat,
+  l1WalletNameAsWord,
+  l1WalletSpelled,
+  l1WalletsNamed,
 } from "./withdraw.ts"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 
@@ -27,25 +27,28 @@ test("finds a wallet by any part of its name without its punctuation, the one sp
   const card = { address: "0x1", name: "ether.fi Cash" }
   const etherfi = { address: "0x2", name: "Etherfi" }
   const unnamed = { address: "0x3" }
-  assert.deepEqual(walletsNamed([card, etherfi, unnamed], "etherfi"), [etherfi, card])
-  assert.deepEqual(walletsNamed([card, unnamed], "etherfic"), [card])
-  assert.deepEqual(walletsNamed([card, unnamed], "rainbow"), [])
+  assert.deepEqual(l1WalletsNamed([card, etherfi, unnamed], "etherfi"), [etherfi, card])
+  assert.deepEqual(l1WalletsNamed([card, unnamed], "etherfic"), [card])
+  assert.deepEqual(l1WalletsNamed([card, unnamed], "rainbow"), [])
   const box = { address: "0x4", name: "Cashbox" }
-  assert.deepEqual(walletsNamed([card, box, etherfi], "cash"), [box, card])
-  assert.deepEqual(walletsNamed([card, unnamed], ".."), [])
+  assert.deepEqual(l1WalletsNamed([card, box, etherfi], "cash"), [box, card])
+  assert.deepEqual(l1WalletsNamed([card, unnamed], ".."), [])
 })
 
 test("Enter takes only a wallet whose whole name was typed, and only one", () => {
   const card = { address: "0x1", name: "ether.fi Cash" }
   const etherfi = { address: "0x2", name: "Etherfi" }
-  assert.equal(walletSpelled([card, etherfi], "ether.fi"), etherfi)
-  assert.equal(walletSpelled([card, etherfi], "ether"), undefined)
-  assert.equal(walletSpelled([etherfi, { address: "0x3", name: "ether-fi" }], "etherfi"), undefined)
-  assert.equal(walletSpelled([{ address: "0x4", name: "💳" }], "..."), undefined)
+  assert.equal(l1WalletSpelled([card, etherfi], "ether.fi"), etherfi)
+  assert.equal(l1WalletSpelled([card, etherfi], "ether"), undefined)
+  assert.equal(
+    l1WalletSpelled([etherfi, { address: "0x3", name: "ether-fi" }], "etherfi"),
+    undefined,
+  )
+  assert.equal(l1WalletSpelled([{ address: "0x4", name: "💳" }], "..."), undefined)
 })
 
 test("a typed send or withdrawal reads a saved wallet's name with spaces as one word, and no other name", () => {
-  const wallets = [
+  const l1Wallets = [
     { address: "0x1", name: "Meta Test" },
     { address: "0x2", name: "ether.fi Cash" },
     { address: "0x3" },
@@ -58,12 +61,12 @@ test("a typed send or withdrawal reads a saved wallet's name with spaces as one 
     ["send 25 to ada smith", "send 25 to ada smith"],
     ["send 25 to @ada", "send 25 to @ada"],
   ]
-  for (const [typed, read] of cases) assert.equal(walletNameAsWord(typed, wallets), read, typed)
-  assert.equal(walletSpelled(wallets, "metatest"), wallets[0])
+  for (const [typed, read] of cases) assert.equal(l1WalletNameAsWord(typed, l1Wallets), read, typed)
+  assert.equal(l1WalletSpelled(l1Wallets, "metatest"), l1Wallets[0])
 })
 
 test("a wallet's chat holds the withdrawals to it and the deposits from it, oldest first", () => {
-  const wallet = "0xAbC"
+  const l1Wallet = "0xAbC"
   const base = { pending: false, title: "", amount: "$1" }
   const items: ActivityItem[] = [
     {
@@ -79,7 +82,7 @@ test("a wallet's chat holds the withdrawals to it and the deposits from it, olde
     { ...base, id: "other", ts: 3, direction: "in", kind: "deposit", from: "0xdef" },
     { ...base, id: "unread", ts: 4, direction: "in", kind: "deposit" },
   ]
-  const chat = walletChat(items, wallet, 10)
+  const chat = l1WalletChat(items, l1Wallet, 10)
   assert.deepEqual(
     chat.map((line) => [line.item.id, line.side]),
     [

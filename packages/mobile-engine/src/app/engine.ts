@@ -560,7 +560,7 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    renameWallet: async (name) => signedIn().contacts.renameWallet(name),
+    renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     async queueAction(params) {
