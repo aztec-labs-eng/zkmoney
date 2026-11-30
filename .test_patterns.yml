@@ -40,12 +40,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2155: the desktop launcher's test failed in CI on a PR that does not touch it, and passes locally. Add an
-  # error_regex once the CI log is read; remove this entry when ZKM-2155 is fixed.
-  - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test$'
-    retry: true
-    channel: *ci_channel
-    owners: [*joe]
   # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
   # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
@@ -78,20 +72,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2151: the two-rollup-frozen settlement case fails now and then with no related change, after ZKM-2006 closed,
-  # by running past its 120s limit. Retry only that timeout. Remove this entry once the deflake fixes its cause.
-  - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-frozen'
-    error_regex: "Test timed out in 120000ms"
-    retry: true
-    channel: *ci_channel
-    owners: [*Cheetah0x]
-  # ZKM-2230: front-core's two-rollup metadata settlement e2e ran 120.4s against its 120s limit once on the new-ui
-  # stack (log 62f3f912153dfd9b) and passed on rerun. Retry only that timeout. Remove this entry once ZKM-2230 lands.
-  - regex: 'front-core test/e2e/metadataSettlement\.e2e\.ts -t two-rollup-deposits'
-    error_regex: 'Test timed out in 120000ms'
-    retry: true
-    channel: *ci_channel
-    owners: [*Cheetah0x]
   # ZKM-2305: the web wallet's auth service tests failed on one CI run (CI3 792791482d9b319d) for a PR that does not
   # touch platform/auth, and they pass locally. That log can't be read without credentials, so this entry has no
   # error_regex and retries any failure of this one command. Add one once a failure's log is read; remove this entry
@@ -112,6 +92,14 @@ tests:
   # passes on grego-box. Remove this entry once the test waits for the runner's log to finish.
   - regex: 'scripts/run_test\.sh packages/migration-lib src/runner\.test\.ts'
     error_regex: "to contain 'fake runner got shutdown in protocol"
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
+  # ZKM-2229: the send spec deposits first. On one CI run of #4710 (CI3 6baef408292b945f) that deposit's claim failed
+  # three times and was not retried before the 300 s wait ran out, so Home kept showing "Crediting". #4710 changes no
+  # wait the claim makes. Remove this entry with the deposit and withdraw specs' ZKM-2229 entry (#4551, #4701).
+  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
+    error_regex: 'getByText\(''Crediting'', \{ exact: true \}\)'
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]

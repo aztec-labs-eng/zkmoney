@@ -1,3 +1,4 @@
+import { bestEffortSync } from "@obsidion/core/errors"
 import { type LandingRate, readDrawnOffer, stashClaimLink } from "@obsidion/front-core"
 import { useState } from "react"
 import { createPortal } from "react-dom"
@@ -26,7 +27,8 @@ type PreBootProps = {
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(page: LinkPage, demo: DemoMode): PreBootPage | undefined {
-  try {
+  // A link that does not decode waits for its error card.
+  return bestEffortSync((): PreBootPage | undefined => {
     // A dev build's `?mock=` onboarding preview opens its own modals.
     const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
     if (demo.active() || preview || readDrawnOffer(tabStash) || hasConnectStash(tabStash))
@@ -43,11 +45,8 @@ function preBootPage(page: LinkPage, demo: DemoMode): PreBootPage | undefined {
       decodeLink(page, fragment)
       return { kind: "link", fragment }
     }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // A link that does not decode waits for its error card.
-  }
-  return undefined
+    return undefined
+  }, undefined)
 }
 
 /**

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "@obsidion/front-core/headless"
@@ -21,8 +22,7 @@ export function watchForFreeze(
 ): () => void {
   let stopped = false
   const poll = async () => {
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    const frozen = await Promise.all(tuples.map((t) => isFrozen(t).catch(() => false)))
+    const frozen = await Promise.all(tuples.map((t) => bestEffort("unknown", isFrozen(t))))
     if (stopped || !frozen.some(Boolean)) return
     stop()
     onFrozen()

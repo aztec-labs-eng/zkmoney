@@ -31,7 +31,9 @@ import {
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { errorCopy, errorMessage } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
+import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -104,7 +106,6 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   openDepositScreenFlow,
   type DepositScreenInputs,
@@ -531,6 +532,7 @@ function DepositScreenBody({
       action={
         checkAgain && (
           <CheckAgainPill
+            clock={session.page}
             checking={capacityEligibility.kind === "checking"}
             onClick={capacity.retry}
             testId="funding-capacity-retry"
@@ -852,8 +854,7 @@ function DepositScreenBody({
       address={shown?.address}
       paymentUri={paymentUri}
       publishing={!!shown?.publishing}
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
-      creatingNote={capped ? new AddressesPublishingError().message : undefined}
+      creatingNote={capped ? errorWords["deposit.addressesPublishing"] : undefined}
       canCopy={ready}
       copied={screen.copied}
       onCopy={copyAddress}

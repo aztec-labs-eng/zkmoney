@@ -57,7 +57,6 @@ import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
 import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
@@ -466,7 +465,6 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
               handoff,
               backupRotationUnreadable: (row) =>
                 reportBackupRotationUnreadable(page.analytics, row),
-              previousAccount: getPreviousAccountWatcher(),
             },
           }
         : {}),

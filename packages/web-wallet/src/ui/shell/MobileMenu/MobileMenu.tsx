@@ -1,7 +1,10 @@
 import { useCallback, useRef, useState, type ReactNode } from "react"
-import { useDomEffect, useDomLayoutEffect } from "../parts/useDomEffect"
+import { afterAnimations } from "../../parts/afterAnimations"
+import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
+import copy from "./MobileMenu.copy"
+import styles from "./MobileMenu.module.css"
 
-/** Stays mounted through its slide out; with no animation running it closes at once. */
+/** Stays mounted through its slide out; with no animation running it closes on the next microtask. */
 export function MobileMenu({
   open,
   children,
@@ -40,7 +43,7 @@ function MenuDialog({
     const previousOverflow = document.documentElement.style.overflow
     document.documentElement.style.overflow = "hidden"
     dialog.showModal()
-    dialog.querySelector<HTMLElement>('[aria-label="Close menu"]')?.focus()
+    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus()
     // The slide starts from a painted frame, so the work of opening cannot swallow it.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => dialog.setAttribute("data-shown", ""))
@@ -61,25 +64,15 @@ function MenuDialog({
   }, [])
   useDomLayoutEffect(() => {
     if (!closing) return
-    const animations = ref.current!.getAnimations?.({ subtree: true }) ?? []
-    if (animations.length === 0) return onClosed()
-    let live = true
-    const done = () => live && onClosed()
-    void Promise.all(animations.map((animation) => animation.finished)).then(done, done)
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    const timer = setTimeout(done, 1000)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
+    return afterAnimations(ref.current!, () => true, onClosed)
   }, [closing, onClosed])
 
   return (
     <dialog
       ref={ref}
       id="wallet-menu"
-      className="ww-menu-dialog"
-      aria-label="Wallet menu"
+      className={styles.dialog}
+      aria-label={copy.label}
       data-closing={closing || undefined}
       onKeyDown={(event) => {
         if (event.key !== "Tab") return

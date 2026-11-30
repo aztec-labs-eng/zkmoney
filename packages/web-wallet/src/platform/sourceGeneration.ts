@@ -78,8 +78,7 @@ export function withSourceSigner<T>(
       signThrough = undefined
     }
   })
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  signerTurn = run.catch(() => {})
+  signerTurn = Promise.allSettled([run])
   return run
 }
 

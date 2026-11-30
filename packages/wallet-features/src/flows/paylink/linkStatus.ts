@@ -148,7 +148,7 @@ export async function readLinkStatus(
   signal: AbortSignal,
   view = viewLink,
 ): Promise<LinkStatus> {
-  const fresh = await view({ session, ...(await chainOf(session, signal)) }, fragment)
+  const fresh = await view({ session, ...(await chainOf(session, signal)) }, fragment, signal)
   const missed = fresh.status === "unclaimed" && fresh.claimableFrom == null
   if (!missed) return { link: fresh, missed }
   const earlier = held && noteRead(held.link)
