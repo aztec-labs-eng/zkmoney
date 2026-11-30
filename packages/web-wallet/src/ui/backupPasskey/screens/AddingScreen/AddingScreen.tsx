@@ -11,7 +11,9 @@ import {
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
 
-/** A5: the add waits on the network after paying, safe to close. C6 once it is delayed. */
+/**
+ * A5 and B9: the add waits on the network after paying, safe to close. C6 once it is delayed.
+ */
 export function AddingScreen({ screen, actions }: BackupScreenProps<"adding">) {
   if (screen.delay) return <DelayedSheet screen={screen} actions={actions} />
   const { timing, failure } = screen
@@ -27,7 +29,7 @@ export function AddingScreen({ screen, actions }: BackupScreenProps<"adding">) {
     <SheetShell
       hero={failure ? "warning" : "key"}
       title={copy.title}
-      lead={copy.lead}
+      lead={screen.progress.automatic ? copy.automatic : copy.lead}
       primary={failure ? retryAction(screen, actions) : closeAction(actions, "plain")}
       secondary={failure ? closeAction(actions) : undefined}
     >

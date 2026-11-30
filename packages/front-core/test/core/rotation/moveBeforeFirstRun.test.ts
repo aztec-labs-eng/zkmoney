@@ -1,10 +1,11 @@
 // @vitest-environment node
 /** Home's count of the one-key balance from a backup add's switch until its move plans a run. */
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { describe, expect, it, vi } from "vitest"
 import { rerootRotation, resumeRotation } from "../../../src/core/rotation/backupRotationFlow"
 import { balanceToMove } from "../../../src/engine/backup/backupRotations"
 import { OWNER, TWO_KEY, signedRecord } from "../../__test-helpers__/backupRotation"
-import { DAI, harness } from "./rotationFlowHarness"
+import { DAI, harness, receipt } from "./rotationFlowHarness"
 
 describe("the balance a backup add still has to move, before its first run", () => {
   it("counts the one-key account's balance from the switch while a paylink refund waits on approval", async () => {
@@ -19,6 +20,26 @@ describe("the balance a backup add still has to move, before its first run", () 
     expect(waiting.wait).toBe("approval")
     expect(waiting.record.move).toBeUndefined()
     expect(await owed()).toBe(3n * DAI)
+  })
+
+  it("counts a paylink refund once it lands, while the first run waits on its checkpoint", async () => {
+    const { deps, store, world } = harness({ links: ["link-1"] })
+    const owed = async () => balanceToMove([(await store.get(OWNER))!], TWO_KEY, "tok", undefined)
+    await store.put(signedRecord("swept"))
+    await rerootRotation(deps, (await store.get(OWNER))!)
+    expect(await owed()).toBe(3n * DAI)
+
+    const sent = await resumeRotation(deps, (await store.get(OWNER))!, { prompt: true })
+    const refund = sent.record.refunds!.links[0]!
+    expect(refund.state).toBe("submitted")
+    // The refund is in a block no checkpoint holds yet, and its note is back on the one-key account.
+    world.receipts.set(refund.txHash!, receipt(TxStatus.PROPOSED))
+    world.shape = { notes: [3n * DAI, DAI], depositTotal: 0n, balance: 4n * DAI }
+
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("chunk")
+    expect(waiting.record.move).toBeUndefined()
+    expect(await owed()).toBe(4n * DAI)
   })
 
   it("reads the one-key balance on the move's next step when the read at the switch failed", async () => {

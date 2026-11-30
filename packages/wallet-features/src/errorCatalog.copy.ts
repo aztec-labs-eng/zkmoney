@@ -202,5 +202,8 @@ export default {
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",
+  // Proposed copy, pending review.
+  "backupPasskey.firstPasskeyRequired":
+    "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
   "unknown": "Something went wrong. Try again.",
 } as const
