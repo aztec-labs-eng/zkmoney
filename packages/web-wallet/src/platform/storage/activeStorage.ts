@@ -11,7 +11,8 @@
  * Readers take them from the page's device store (`deviceKeys.ts`). Only the active tab opens the
  * wallet database, so writes here do not race another tab.
  */
-import type { Database } from "@obsidion/front-core"
+import { bestEffortSync } from "@obsidion/core/errors"
+import { createTurn, type Database, type Turn } from "@obsidion/front-core"
 import { DEVICE_KEYS, writeDeviceKeys, type DeviceState } from "./deviceKeys"
 import { removeOldWalletKeys } from "./storageMigrations/oldLocalStorage"
 import { removeFromOtherDatabases, walletStoreIsPersistent } from "./walletStorage"
@@ -24,21 +25,14 @@ const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 /** The whole tuple, for a caller that has to treat the session as one thing. */
 export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MSK_KEY]
 
-/** Runs `fn` after every earlier call's `fn` has settled. */
-export type SessionLock = <T>(fn: () => Promise<T>) => Promise<T>
+export type SessionLock = Turn
 
 /**
  * The page's lock for session commits and sign-outs: each reads the session it replaces, or may
  * put back, before it writes, so none may run between another's read and write.
  */
 export function sessionLock(): SessionLock {
-  let turn: Promise<unknown> = Promise.resolve()
-  return (fn) => {
-    const run = turn.then(fn)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    turn = run.catch(() => {})
-    return run
-  }
+  return createTurn()
 }
 
 /** The tuple as device-key values; null for an absent key. */
@@ -90,24 +84,19 @@ export const cachedMsk = (device: DeviceState): CachedMsk | null => parseCachedM
 
 function parseCachedMsk(raw: string | null): CachedMsk | null {
   if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as Partial<CachedMsk>
-    if (
-      parsed.v === 1 &&
-      typeof parsed.storageId === "string" &&
-      typeof parsed.credentialId === "string" &&
-      isHex32(parsed.msk)
-    ) {
-      return {
-        v: 1,
-        storageId: parsed.storageId,
-        credentialId: parsed.credentialId,
-        msk: parsed.msk,
-      }
+  const parsed = bestEffortSync(() => JSON.parse(raw) as Partial<CachedMsk> | null, null)
+  if (
+    parsed?.v === 1 &&
+    typeof parsed.storageId === "string" &&
+    typeof parsed.credentialId === "string" &&
+    isHex32(parsed.msk)
+  ) {
+    return {
+      v: 1,
+      storageId: parsed.storageId,
+      credentialId: parsed.credentialId,
+      msk: parsed.msk,
     }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Not JSON: no cache.
   }
   return null
 }
