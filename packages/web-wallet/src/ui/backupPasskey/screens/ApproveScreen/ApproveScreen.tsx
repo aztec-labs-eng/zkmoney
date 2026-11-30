@@ -6,7 +6,14 @@ import {
   type BalanceView,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { FactBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@obsidion/web-ds"
+import {
+  FactBox,
+  InfoBox,
+  KeyStatusRow,
+  SheetCard,
+  SheetShell,
+  type SheetAction,
+} from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor, usdFromCents } from "../../../parts/format"
@@ -48,7 +55,7 @@ function feeRows({ fees }: BackupFundingQuote, fee: bigint) {
 const QUOTE_ANSWER_WITHIN_MS = 15_000
 
 /**
- * A4: step 2 approves the backup and then pays for it, two prompts on one step (D3). C3 is a closed
+ * B6: step 2 approves the backup and then pays for it, two prompts on one step (D3). C3 is a closed
  * approval prompt, shown on the step.
  */
 export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">) {
@@ -70,32 +77,41 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
         testId: "backup-cancel",
       }
     : undefined
-  if (shown === "sign")
+  if (shown === "sign") {
+    const key = screen.savedIn !== undefined && "securityKey" in screen.savedIn
+    const kind = key ? copy.kind.key : copy.kind.passkey
+    // The browser's prompt names the manager, so the sheet does too.
+    const signer = screen.approverManager ?? screen.approver
     return (
       <SheetShell
         ref={sheet}
         hero={hero}
-        title={copy.title}
+        title={fmt(copy.title, { kind })}
         lead={failure?.kind === "declined" ? copy.closed : copy.lead}
         primary={{
-          label: copy.confirm,
+          label: fmt(copy.confirm, { kind }),
           onClick: actions.approve,
           loading: busy,
           testId: "backup-approve",
         }}
         secondary={cancel}
-        note={copy.pick}
       >
-        <SheetCard>
+        <SheetCard label={copy.adding}>
           <KeyStatusRow
-            name={copy.passkey}
-            detail={screen.approver ?? copy.unnamed}
-            status="added"
+            name={fmt(copy.added, { kind })}
+            detail={copy.saved}
+            {...(key && { icon: "security-key" as const })}
           />
         </SheetCard>
-        <AddTracker screen={screen} />
+        <SheetCard label={copy.approveWith}>
+          <KeyStatusRow name={copy.passkey} detail={signer ?? copy.unnamed} status="added" />
+        </SheetCard>
+        <InfoBox>
+          {signer ? fmt(copy.pick, { approver: signer, kind }) : fmt(copy.pickUnnamed, { kind })}
+        </InfoBox>
       </SheetShell>
     )
+  }
   if (pay)
     return <PaySheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel} />
   // The driver publishes the deposit address, then reads what the payment needs.

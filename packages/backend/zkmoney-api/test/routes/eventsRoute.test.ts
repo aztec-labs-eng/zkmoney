@@ -997,7 +997,14 @@ describe("POST /events", () => {
     it("forwards every outcome, provider, refusal reason and Windows release a backup event sends", async () => {
       const outcomes = ["succeeded", "cancelled", "refused", "failed"]
       const providers = [...PASSKEY_CEREMONY_ENUM_PROPS.get("provider")!]
-      const reasons = ["provider", "no-prf", "key-no-prf", "unverified", "other-credential"]
+      const reasons = [
+        "provider",
+        "no-prf",
+        "key-no-prf",
+        "unverified",
+        "other-credential",
+        "same-manager",
+      ]
       const sent = [
         ...outcomes.map((outcome) => ({ outcome })),
         ...providers.map((provider) => ({ provider })),
@@ -1124,7 +1131,7 @@ describe("POST /events", () => {
         },
         backup_failure_answered: {
           sheet: ["closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"],
-          control: ["retry", "phone", "back", "cancel", "keys", "check", "report"],
+          control: ["retry", "phone", "back", "cancel", "keys", "check", "report", "close"],
         },
         backup_leave_prompted: { kind: ["leave", "cancel"], answer: ["stay", "confirm"], phase },
         backup_block_action: {

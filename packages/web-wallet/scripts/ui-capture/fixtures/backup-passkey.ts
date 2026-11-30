@@ -11,6 +11,7 @@ import {
 import {
   backupAddOptionsFor,
   BackupPasskeyRefusedError,
+  markPasskeyWritten,
   type BackupAddOptions,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
@@ -138,6 +139,7 @@ const PLACE: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
+  signUpManager: "iCloud Keychain",
 })
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   allowance: ALLOWANCE,
@@ -403,6 +405,12 @@ export const BACKUP_FIXTURES = {
   },
   // A4, the pay step, C3
   "approve": { screen: "approve", keys: [SIGN_UP], input: saved(created(), null) },
+  // B6: approving a backup on a security key.
+  "approve-key": {
+    screen: "approve",
+    keys: [SIGN_UP_ICLOUD],
+    input: saved(created({ backup: { ...created().backup, securityKey: true } }), null),
+  },
   "approve-publish": { screen: "approve", keys: [SIGN_UP], input: saved(signed()) },
   "approve-pay": {
     screen: "approve",
@@ -544,6 +552,20 @@ export const BACKUP_FIXTURES = {
       failure: {
         step: "add",
         error: new BackupPasskeyRefusedError("key-no-prf", { userAgent: DEVICE }),
+      },
+    }),
+  },
+  // B5: the backup landed beside the sign-up passkey.
+  "failed-same-manager": {
+    screen: "failed",
+    keys: [SIGN_UP],
+    input: start({
+      picked: "computer",
+      failure: {
+        step: "add",
+        error: markPasskeyWritten(
+          new BackupPasskeyRefusedError("same-manager", { providerName: "iCloud Keychain" }),
+        ),
       },
     }),
   },

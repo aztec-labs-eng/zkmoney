@@ -156,6 +156,8 @@ export interface PasskeyPolicy<
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
   /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
   securityKeyWithoutPrf(error: unknown): boolean
+  /** The backup passkey landed in the sign-up passkey's manager, which no retry moves it out of. */
+  sameManagerRefused(error: unknown): boolean
   /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
   base64Url(bytes: Uint8Array): string
   /** Renames the passkey whose base64url `userHandle` names it under `rpId`, where its manager allows. */

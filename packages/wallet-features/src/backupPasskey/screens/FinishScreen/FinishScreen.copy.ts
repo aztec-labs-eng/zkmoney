@@ -31,7 +31,6 @@ export default {
     },
   },
   // Step 4 as the move's rows. Proposed copy, pending review.
-  step: "Step 4 of 4",
   rows: {
     link: "Take back 1 paylink",
     links: "Take back {count} paylinks",

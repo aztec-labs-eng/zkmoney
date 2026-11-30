@@ -31,6 +31,11 @@ export const Unmarked: Story = {
   args: { name: "Backup passkey", detail: "Not added" },
 }
 
+/** B6: the backup being added sits on a security key. */
+export const SecurityKey: Story = {
+  args: { name: "Backup security key", detail: "Saved just now", icon: "security-key" },
+}
+
 export const BothKeys: Story = {
   args: Added.args,
   render: () => (

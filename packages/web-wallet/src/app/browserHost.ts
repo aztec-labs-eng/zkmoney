@@ -47,7 +47,11 @@ import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSig
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../session/l1ExitChannels"
-import { backupRefusal, securityKeyWithoutPrf } from "../platform/auth/backupCreation"
+import {
+  backupRefusal,
+  sameManagerRefused,
+  securityKeyWithoutPrf,
+} from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -115,6 +119,7 @@ export function browserHost(
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
       securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
+      sameManagerRefused: (error) => sameManagerRefused(error),
       base64Url: (bytes) => bytesToBase64Url(bytes),
       rename: (rpId, userHandle, name) => renamePasskey(rpId, base64UrlToBytes(userHandle), name),
       providerName: (aaguid) => providerNameFor(aaguid),

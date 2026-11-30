@@ -479,6 +479,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "keys",
     "check",
     "report",
+    "close",
   ),
   // With hardware_concurrency: the device class proving depends on.
   cross_origin_isolated: BOOL,
@@ -689,6 +690,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "key-no-prf",
     "unverified",
     "other-credential",
+    "same-manager",
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,

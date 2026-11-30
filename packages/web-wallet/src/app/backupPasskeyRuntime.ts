@@ -15,6 +15,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
+import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { linkFragmentOf } from "../ui/parts/activityView"
 
 /** Whether the user closed the passkey prompt or let it time out. */
@@ -50,6 +51,8 @@ export async function buildBackupAddDeps(input: {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
   const userName = backupUserName(identity.get().value?.handle, input.owner)
+  const { passkeyMap, credentialId } = input.session.device.get()
+  const signUpAaguid = credentialId && backupRecordFor(passkeyMap, credentialId)?.prfAaguid
   return {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
@@ -62,6 +65,7 @@ export async function buildBackupAddDeps(input: {
               userName,
               observe,
               ...(input.choice ? { choice: input.choice } : {}),
+              ...(signUpAaguid ? { signUpAaguid } : {}),
               ...(signal ? { signal } : {}),
             }),
           ),

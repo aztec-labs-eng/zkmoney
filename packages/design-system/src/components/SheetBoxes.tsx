@@ -146,7 +146,7 @@ export function FactBox({ facts, head, layout = "split" }: FactBoxProps) {
 }
 
 export interface InfoBoxProps {
-  title: string
+  title?: string
   children: ReactNode
 }
 
@@ -156,7 +156,7 @@ export function InfoBox({ title, children }: InfoBoxProps) {
     <div className="zkm-info-box" role="note">
       <Icon name="information-fill" size={16} className="zkm-info-box__icon" />
       <div className="zkm-info-box__text">
-        <div className="zkm-info-box__title">{title}</div>
+        {title && <div className="zkm-info-box__title">{title}</div>}
         <div className="zkm-info-box__body">{children}</div>
       </div>
     </div>
