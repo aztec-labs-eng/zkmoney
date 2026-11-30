@@ -84,7 +84,7 @@ export const cachedMsk = (device: DeviceState): CachedMsk | null => parseCachedM
 
 function parseCachedMsk(raw: string | null): CachedMsk | null {
   if (!raw) return null
-  const parsed = bestEffortSync(() => JSON.parse(raw) as Partial<CachedMsk> | null, null)
+  const parsed = bestEffortSync("unknown", () => JSON.parse(raw) as Partial<CachedMsk> | null, null)
   if (
     parsed?.v === 1 &&
     typeof parsed.storageId === "string" &&

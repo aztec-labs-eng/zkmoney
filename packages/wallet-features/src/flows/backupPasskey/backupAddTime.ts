@@ -16,9 +16,9 @@ import {
   type Service,
   burnLanding,
   SWAP_QUOTE_REFRESH_MS,
+  within,
 } from "@obsidion/front-core/headless"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { withTimeout } from "@obsidion/front-core/headless"
 
 /** The page's withdrawal speed-up estimator, which the front builds. */
 export type SpeedupPage = { speedupEstimator: Service<WithdrawalSpeedupEstimator> }
@@ -36,8 +36,7 @@ export async function readBackupAddTakesMs(
   const [landing, constants, calibration] = await Promise.all([
     burnLanding(durations),
     node.getL1Constants(),
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    bestEffort("timeout", withTimeout(calibrate, CALIBRATE_WITHIN_MS)),
+    bestEffort("timeout", within(calibrate, "proof calibration", { ms: CALIBRATE_WITHIN_MS })),
   ])
   const fullProof = calibration?.fullProofSeconds ?? DEFAULT_PROOF_LATENCY.fullProofSeconds
   return backupAddTakesMs(landing.latest, constants, fullProof)

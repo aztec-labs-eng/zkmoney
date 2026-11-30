@@ -66,6 +66,7 @@ import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broad
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { readOneKeyAccount } from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import {
@@ -508,6 +509,7 @@ const mobileFront =
             signal,
           ),
         ),
+        backupChainReads: backupChainReads(page.query, { ...core, page, auth }),
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,
