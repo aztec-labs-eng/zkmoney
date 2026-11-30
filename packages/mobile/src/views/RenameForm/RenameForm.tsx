@@ -48,7 +48,9 @@ export function RenameForm({
       <Text variant="caption" tone="secondary">
         {hint}
       </Text>
-      {problem && typeof problem !== "string" && <FailureMessage failure={problem} reports={reports} />}
+      {problem && typeof problem !== "string" && (
+        <FailureMessage failure={problem} reports={reports} />
+      )}
       <View style={styles.buttons}>
         <View style={styles.button}>
           <Button
