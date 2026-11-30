@@ -151,7 +151,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
     // Nothing reads those keys, so a failed removal is left to the next activation or logout.
     prepare: async (opened) => {
       try {
-        removeOldWalletKeys(config.profileRollupVersion)
+        removeOldWalletKeys()
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }

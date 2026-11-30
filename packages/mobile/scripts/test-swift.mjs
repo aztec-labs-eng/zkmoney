@@ -9,8 +9,12 @@ import { fileURLToPath } from "node:url"
 
 const ios = join(dirname(fileURLToPath(import.meta.url)), "../modules/wallet-engine/ios")
 const sources = [
+  "AppVersion.swift",
   "AppearanceChoice.swift",
+  "KeptAccount.swift",
+  "KeychainVault.swift",
   "LaunchHold.swift",
+  "LinkInbox.swift",
   "RememberedAccount.swift",
   "SignatureWindow.swift",
 ]

@@ -81,7 +81,6 @@ const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSlic
     passwordFPC: L2(6),
   },
   claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
-  zkJwtVkeyHash: hex(0x2e, 32),
   ...overrides,
 })
 
@@ -140,7 +139,6 @@ describe("manifest slice", () => {
         obsidionAccountAlpha: { classId: CLASS(9) },
         linkLocator: { classId: CLASS(11) },
       },
-      vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
     })
   })
 
@@ -246,13 +244,12 @@ describe("manifest envelope", () => {
       oxide,
     })
     expect(written.contracts.accountFactory).toBeUndefined()
-    expect(written.vkeys.zkJwtVkeyHash).toEqual(hex(0x2e, 32))
   })
 
   it("keeps the oxide block out of the slice the publisher merges", () => {
     const slice = buildManifestSlice(testnetInput())
 
-    expect(Object.keys(slice)).toEqual(["contracts", "vkeys"])
+    expect(Object.keys(slice)).toEqual(["contracts"])
     expect(Object.keys(envelope())).toContain("oxide")
   })
 
@@ -322,7 +319,6 @@ describe("readSeedEnvelope", () => {
       policyManifest: POLICY_MANIFEST,
     })
     expect(fresh.contracts).toHaveProperty("sponsorFPC")
-    expect(fresh.vkeys).toHaveProperty("zkJwtVkeyHash")
     rmSync(dir, { recursive: true, force: true })
   })
 

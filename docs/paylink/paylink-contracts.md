@@ -9,8 +9,8 @@ in a single private note until a recipient proves they satisfy the link's claim 
 covers both flavour contracts and the shared library they are built on.
 
 For the end-to-end product view (link format, client-side storage, refund UX) see
-[paylinks.md](paylinks.md). For how the email flavour's zkJWT proof is generated, cached, and reused
-on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
+[paylinks.md](paylinks.md). The wallet no longer makes or claims email links; the email contract
+stays on chain, refundable by its creator, until a ClaimFPC roll retires it.
 
 > Source of truth: the Noir contracts under `packages/contracts/contracts/paylink/` and the shared
 > library `packages/contracts/contracts/libs/paylink_note/src/lib.nr`.
@@ -226,8 +226,7 @@ fn claim(
   bounded-vector `len` do not affect the final partial chunk.
 - `assert_valid(h_iss, aud_hash, jwk_id, iat)` checks the issuer-scoped signing key and OAuth client
   against the on-chain `OidcKeyRegistry`, then asserts `now <= iat + 14 days`. The proof binds
-  `iat`, so the contract rejects the proof after `iat + 14 days`. The client cache can check the
-  allowlists before reuse — see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
+  `iat`, so the contract rejects the proof after `iat + 14 days`.
 
 ## 5b. Claim to L1
 

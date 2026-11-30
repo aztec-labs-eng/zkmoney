@@ -74,6 +74,7 @@ export function WalletScreen({ engine, account, address, onBack, onSend, onOpen 
           onChange={setDraft}
           saving={renaming}
           problem={problem}
+          reports={engine.reports}
           onSave={() => void rename()}
           onCancel={() => {
             setProblem(undefined)

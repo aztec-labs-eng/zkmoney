@@ -329,7 +329,6 @@ describe("sponsored send paid by another account's note", () => {
         acting,
         tokens,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
       const paid = { ...sponsor, payer: payer.getAddress() }
