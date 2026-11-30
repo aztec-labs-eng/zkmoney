@@ -86,6 +86,7 @@ export const PASSKEY_PROVIDERS = [
   "proton_pass",
   "samsung_pass",
   "yubikey",
+  "ledger",
   "not_reported",
   "other",
   "unknown",

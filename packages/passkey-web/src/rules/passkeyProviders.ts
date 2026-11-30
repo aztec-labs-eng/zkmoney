@@ -1,6 +1,12 @@
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
+  LEDGER_FLEX_AAGUID,
+  LEDGER_NANO_GEN5_AAGUID,
+  LEDGER_NANO_S_AAGUID,
+  LEDGER_NANO_S_PLUS_AAGUID,
+  LEDGER_NANO_X_AAGUID,
+  LEDGER_STAX_AAGUID,
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
   YUBIKEY_5_NFC_AAGUID,
@@ -89,6 +95,12 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   [YUBIKEY_5_SERIES_NFC_AAGUID]: { name: "YubiKey 5 NFC", slug: "yubikey" },
   [YUBIKEY_5_SERIES_AAGUID]: { name: "YubiKey 5 series", slug: "yubikey" },
   "f8a011f3-8c0a-4d15-8006-17111f9edc7d": { name: "Security Key by Yubico", slug: "yubikey" },
+  [LEDGER_NANO_X_AAGUID]: { name: "Ledger Nano X", slug: "ledger" },
+  [LEDGER_NANO_S_AAGUID]: { name: "Ledger Nano S", slug: "ledger" },
+  [LEDGER_NANO_S_PLUS_AAGUID]: { name: "Ledger Nano S Plus", slug: "ledger" },
+  [LEDGER_FLEX_AAGUID]: { name: "Ledger Flex", slug: "ledger" },
+  [LEDGER_STAX_AAGUID]: { name: "Ledger Stax", slug: "ledger" },
+  [LEDGER_NANO_GEN5_AAGUID]: { name: "Ledger Nano Gen5", slug: "ledger" },
   "531126d6-e717-415c-9320-3d9aa6981239": { name: "Dashlane", slug: "dashlane" },
   [PROTON_PASS_AAGUID]: { name: PROTON_PASS, slug: "proton_pass" },
   [SAMSUNG_PASS_AAGUID]: { name: "Samsung Pass", slug: "samsung_pass" },
@@ -96,7 +108,8 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
 
 /**
  * A provider's name for a refusal message; undefined where naming one would be a guess. Every
- * Yubico id is admitted, so an unlisted one is still named for what it is.
+ * Ledger id is listed above, and every Yubico id is admitted, so an unlisted one in the key set is
+ * still named for what it is.
  */
 export function providerNameFor(aaguid: string | undefined): string | undefined {
   if (!aaguid) return undefined
@@ -117,8 +130,8 @@ export function providerSlugFor(aaguid: string | undefined): PasskeyProvider {
   const id = aaguid.toLowerCase()
   if (id === ZERO_AAGUID) return "not_reported"
   if (!UUID.test(id)) return "unknown"
-  if (SECURITY_KEY_AAGUIDS.has(id)) return "yubikey"
-  return Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id]!.slug : "other"
+  if (Object.hasOwn(PROVIDERS, id)) return PROVIDERS[id]!.slug
+  return SECURITY_KEY_AAGUIDS.has(id) ? "yubikey" : "other"
 }
 
 /**

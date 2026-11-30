@@ -1,8 +1,10 @@
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
+  LEDGER_AAGUIDS,
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
+  YUBICO_AAGUIDS,
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
@@ -343,6 +345,14 @@ describe("providerNameFor", () => {
     }
   })
 
+  it("names every Ledger as a Ledger, never a YubiKey", () => {
+    const yubiKey = providerNameFor(YUBICO_AAGUIDS[0])
+    for (const id of LEDGER_AAGUIDS) {
+      expect(providerNameFor(id)).toBeTruthy()
+      expect(providerNameFor(id)).not.toBe(yubiKey)
+    }
+  })
+
   it("gives Windows Hello and Proton Pass the names their refusal copy keys on", () => {
     expect(providerNameFor(WINDOWS_HELLO)).toBe(WINDOWS_HELLO_NAME)
     expect(providerNameFor(PROTON_PASS_AAGUID)).toBe(PROTON_PASS)
@@ -354,8 +364,11 @@ describe("providerSlugFor", () => {
     expect(providerSlugFor(APPLE_ICLOUD_AAGUID.toUpperCase())).toBe("icloud_keychain")
   })
 
-  it("counts every measured security key as a YubiKey", () => {
-    for (const id of SECURITY_KEY_AAGUIDS) expect(providerSlugFor(id)).toBe("yubikey")
+  it("counts every Ledger as a Ledger, and every other measured security key as a YubiKey", () => {
+    const ledgers = new Set(LEDGER_AAGUIDS)
+    for (const id of SECURITY_KEY_AAGUIDS) {
+      expect(providerSlugFor(id)).toBe(ledgers.has(id) ? "ledger" : "yubikey")
+    }
   })
 
   it("tells a provider that did not report itself from one that said nothing", () => {

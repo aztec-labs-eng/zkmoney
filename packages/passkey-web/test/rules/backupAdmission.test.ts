@@ -37,6 +37,7 @@ const DASHLANE = "531126d6-e717-415c-9320-3d9aa6981239"
 const CHROME_PROFILE = "adce0002-35bc-c60a-648b-0b25f1f05503"
 const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
 const UNLISTED = "abcdef12-3456-4789-abcd-ef1234567890"
+const LEDGER_NANO_S_PLUS = "58b44d0b-0a7c-f33a-fd48-f7153c871352"
 
 const OS_FAMILIES: readonly OsFamily[] = [
   "ios",
@@ -88,6 +89,8 @@ describe("backupProviderAllowed", () => {
   it("admits any security key whose id names no manager", () => {
     const key = { securityKey: true, attachment: "cross-platform" as const }
     expect(backupProviderAllowed(answer(YUBIKEY_5_NFC_AAGUID, key))).toBe(true)
+    // Named, but a key: a Ledger whose browser reports its id.
+    expect(backupProviderAllowed(answer(LEDGER_NANO_S_PLUS, key))).toBe(true)
     expect(backupProviderAllowed(answer(UNLISTED, key))).toBe(true)
     expect(backupProviderAllowed(answer("not-a-uuid", key))).toBe(true)
     expect(backupProviderAllowed(answer("constructor", key))).toBe(true)

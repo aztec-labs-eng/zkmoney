@@ -92,7 +92,9 @@ export function backupProviderAllowed(
 ): boolean {
   const slug = providerSlugFor(answer.aaguid)
   // A security key passes unless its id names a passkey manager; `other` covers some that do.
-  if (answer.securityKey) return slug === "yubikey" || providerNameFor(answer.aaguid) === undefined
+  if (answer.securityKey) {
+    return slug === "yubikey" || slug === "ledger" || providerNameFor(answer.aaguid) === undefined
+  }
   if (providerAllowed(answer.aaguid, false, options.extraProviders)) return true
   const candidates = options.candidates ?? BACKUP_CANDIDATES
   if (!Object.hasOwn(candidates, slug)) return false
