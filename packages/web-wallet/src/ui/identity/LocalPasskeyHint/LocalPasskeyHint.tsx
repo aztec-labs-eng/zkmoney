@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react"
 import {
   type DevicePosture,
   type OsFamily,
@@ -7,13 +6,18 @@ import {
   isPhysicalOnly,
   providerSlugFor,
 } from "@obsidion/passkey-web"
-import { type AnswerRecord, answerRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { bestEffort } from "@obsidion/core/errors"
-import { countHintShowing, savePrefs, type DeviceState } from "../../platform/storage/deviceKeys"
-import { useSession } from "../../session/session"
-
-/** Signature attempts the line accompanies before it stops by itself. */
-const MAX_SHOWN = 3
+import { useStore } from "@obsidion/front-core/react"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import {
+  HINT_SHOWINGS,
+  openPasskeyHintFlow,
+} from "@obsidion/wallet-features/flows/identity/passkeyHintFlow"
+import copy from "@obsidion/wallet-features/identity/LocalPasskeyHint/LocalPasskeyHint.copy"
+import { type AnswerRecord, answerRecordFor } from "../../../platform/auth/WebPasskeyIdentityMap"
+import { countHintShowing, savePrefs, type DeviceState } from "../../../platform/storage/deviceKeys"
+import { useSession } from "../../../session/session"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import styles from "./LocalPasskeyHint.module.css"
 
 type Readers = {
   posture: () => DevicePosture
@@ -42,7 +46,7 @@ export const liveHintReaders = ({
  * left out, since neither can have one here.
  */
 export function localPasskeyHintApplies(read: Readers): boolean {
-  if (read.posture() !== "laptop" || read.shown() >= MAX_SHOWN) return false
+  if (read.posture() !== "laptop" || read.shown() >= HINT_SHOWINGS) return false
   const record = read.record()
   if (record?.answered !== "remote") return false
   if (record.inferredTransports || (record.transports && isPhysicalOnly(record.transports))) {
@@ -51,52 +55,35 @@ export function localPasskeyHintApplies(read: Readers): boolean {
   return !(providerSlugFor(record.prfAaguid) === "icloud_keychain" && read.osFamily() !== "macos")
 }
 
-export const localPasskeyHintCopy = (osFamily: OsFamily) =>
-  `If your passkey has synced to this computer, choose ${
-    osFamily === "macos" ? "Touch ID" : "the passkey saved on this computer"
-  } or your password manager in the passkey prompt instead of the QR code.`
-
 /**
  * The line a working beat shows before and during the passkey prompt. Each signature attempt it
  * sits beside is one showing; it stays through the last one.
  */
 export function LocalPasskeyHint() {
   const { database, device, page } = useSession()
-  const [show, setShow] = useState(() => {
-    try {
-      return localPasskeyHintApplies(liveHintReaders(device.get()))
-    } catch {
-      return false
-    }
-  })
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (!show) return
-    // Each attempt counts one showing; once they are spent the line goes.
-    const { progress } = page.prover
-    let started = progress.get().signing.started
-    return progress.subscribe(() => {
-      if (progress.get().signing.started === started) return
-      started = progress.get().signing.started
-      void bestEffort("unknown", countHintShowing(database, MAX_SHOWN)).then((shown) => {
-        if (shown !== undefined && shown >= MAX_SHOWN) setShow(false)
-      })
-    })
-  }, [show, database, page])
-
-  if (!show) return null
+  const flow = useScreenFlow(
+    {
+      progress: page.prover.progress,
+      countShowing: () => countHintShowing(database, HINT_SHOWINGS),
+      saveDismissed: () => savePrefs(database, { localPasskeyHintShown: String(HINT_SHOWINGS) }),
+    },
+    (latest) => {
+      let shown: boolean
+      try {
+        shown = localPasskeyHintApplies(liveHintReaders(device.get()))
+      } catch {
+        shown = false
+      }
+      return openPasskeyHintFlow(shown, latest)
+    },
+  )
+  if (!useStore(flow.show)) return null
+  const passkey = currentUserAgentInfoSync().osFamily === "macos" ? copy.touchId : copy.savedHere
   return (
     <span className="ww-pay__hint">
-      {localPasskeyHintCopy(currentUserAgentInfoSync().osFamily)}{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-pay__hint-dismiss"
-        onClick={() => {
-          savePrefs(database, { localPasskeyHintShown: String(MAX_SHOWN) })
-          setShow(false)
-        }}
-      >
-        Don't show again
+      {fmt(copy.line, { passkey })}{" "}
+      <button type="button" className={`zkm-btn-reset ${styles.dismiss}`} onClick={flow.dismiss}>
+        {copy.dismiss}
       </button>
     </span>
   )

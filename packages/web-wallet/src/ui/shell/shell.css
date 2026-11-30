@@ -5841,16 +5841,6 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   text-align: center;
 }
-.zkm-btn-reset.ww-pay__hint-dismiss {
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-}
-.zkm-btn-reset.ww-pay__hint-dismiss:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
 
 /* Transaction detail modal. */
 .ww-txd {

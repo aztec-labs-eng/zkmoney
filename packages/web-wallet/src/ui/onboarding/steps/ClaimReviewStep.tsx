@@ -1,7 +1,10 @@
 import { useRef, type ReactNode } from "react"
 import { GradientSpinner, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import { OperationHandOff, type OperationHandOffHandle } from "../../operations/OperationHandOff"
+import {
+  OperationHandOff,
+  type OperationHandOffHandle,
+} from "../../operations/OperationHandOff/OperationHandOff"
 import { OnboardingCard } from "../OnboardingCard"
 import { ticketAmountFigure } from "./GoldenTicketHead"
 import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"

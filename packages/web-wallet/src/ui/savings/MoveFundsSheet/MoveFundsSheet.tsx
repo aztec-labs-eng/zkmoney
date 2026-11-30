@@ -50,7 +50,7 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { LimitNotice } from "../../limits/publicLimit"

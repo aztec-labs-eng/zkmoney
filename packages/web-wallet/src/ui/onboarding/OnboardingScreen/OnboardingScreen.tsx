@@ -39,7 +39,7 @@ import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   boundTicketSignup,
   claimPublishesAddress,

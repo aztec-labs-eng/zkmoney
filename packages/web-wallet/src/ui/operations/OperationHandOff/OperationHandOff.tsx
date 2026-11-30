@@ -1,28 +1,19 @@
 /**
- * A flow's working phase: the working beat until the user's part is over, then it leaves at once
- * and the bell carries the operation. The user's part ends when the passkey ceremony does, when the
- * flow's operation starts proving (a flow with no ceremony), or when the operation leaves this
- * page. A flow that fails, or a ceremony that fails, stays so its screen can say why.
+ * A flow's working phase, drawn: the working beat until the hand-off flow leaves and the bell
+ * carries the operation. The flow decides when (`openHandOffFlow`).
  */
-import {
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useReducer,
-  useRef,
-  useState,
-  type ReactNode,
-  type Ref,
-} from "react"
-import { bestEffort } from "@obsidion/core/errors"
-import type { OperationRecord } from "@obsidion/front-core"
+import { useImperativeHandle, type ReactNode, type Ref } from "react"
 import { useStore } from "@obsidion/front-core/react"
-import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
-import { LocalPasskeyHint } from "../identity/LocalPasskeyHint"
+import {
+  openHandOffFlow,
+  type HandOffUntil,
+} from "@obsidion/wallet-features/flows/operations/handOffFlow"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import copy from "@obsidion/wallet-features/operations/OperationHandOff.copy"
-import { useSession } from "../../session/session"
-import { currentOperation } from "@obsidion/wallet-features/operations/operations"
+import { PayWorking, type PayWorkingBeat } from "../../contacts/PayWorking"
+import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
+import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
+import { useSession } from "../../../session/session"
 
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
@@ -46,18 +37,9 @@ export interface OperationHandOffProps {
   renderWorking?: (beat: PayWorkingBeat, label?: string, hint?: ReactNode) => ReactNode
   /** Each beat the hand-off moves to, for a flow that draws its status elsewhere. */
   onBeat?: (beat: PayWorkingBeat) => void
-  /**
-   * `sent` holds the beat through the proof, for a flow whose next screen would compete with it:
-   * it leaves once the operation is sent. `prepared` holds it through every ceremony and proof the
-   * flow asks for, until `prepared` is set.
-   */
-  until?: "handoff" | "sent" | "prepared"
+  until?: HandOffUntil
+  /** With `until="prepared"`, the flow is prepared: the hand-off leaves. */
   prepared?: boolean
-}
-
-/** Settled, or `sent` and released: the chain has it, and nothing is left for this page to show. */
-function leftPage(root: OperationRecord, live: boolean): boolean {
-  return !live && (root.state === "settled" || root.state === "sent")
 }
 
 export function OperationHandOff({
@@ -69,89 +51,16 @@ export function OperationHandOff({
   prepared = false,
   ref,
 }: OperationHandOffProps) {
-  const [beat, showBeat] = useState<PayWorkingBeat>("preparing")
-  const onBeatRef = useRef(onBeat)
-  onBeatRef.current = onBeat
-  const setBeat = useCallback((next: PayWorkingBeat) => {
-    showBeat(next)
-    onBeatRef.current?.(next)
-  }, [])
-  const [, refresh] = useReducer((n: number) => n + 1, 0)
-  const { operations, page } = useSession()
+  const session = useSession()
+  const { operations, page } = session
+  const flow = useScreenFlow({ session, onLeave, onBeat, until }, openHandOffFlow)
+  const { beat, root } = useStore(flow.state)
+  useImperativeHandle(ref, () => ({ leave: flow.leave, beat }), [flow, beat])
   const lastSendWait = useStore(page.prover.progress, (p) => p.waitingForLastSend)
-  const rootId = useRef<string | undefined>(undefined)
-  const left = useRef(false)
-  const leaveRef = useRef(onLeave)
-  leaveRef.current = onLeave
-  const leave = useCallback(() => {
-    if (left.current) return
-    left.current = true
-    if (rootId.current)
-      void bestEffort(
-        "unknown",
-        operations.apply(rootId.current, { type: "handedOff", at: page.now() }),
-      )
-    leaveRef.current()
-  }, [operations, page])
-  useImperativeHandle(ref, () => ({ leave, beat }), [leave, beat])
-
-  // The flow's operation is the root one running when this mounts, or the first to start after.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    const check = () => {
-      const live = operations.live.get()
-      rootId.current ??= currentOperation(operations.running.get(), live)?.operationId
-      const root = operations.view.get().records.find((r) => r.operationId === rootId.current)
-      if (until === "prepared") {
-        if (root && leftPage(root, live.has(root.operationId))) leave()
-        else refresh()
-        return
-      }
-      if (until === "sent") {
-        if (root?.state === "sent" || root?.state === "settled") return leave()
-        if (root?.provingStartedAt !== undefined) setBeat("proving")
-        return refresh()
-      }
-      if (root?.provingStartedAt !== undefined) leave()
-      else if (root && leftPage(root, live.has(root.operationId))) leave()
-      else refresh()
-    }
-    check()
-    const offLive = operations.live.subscribe(check)
-    const offList = operations.view.subscribe(check)
-    return () => {
-      offLive()
-      offList()
-    }
-  }, [leave, until, operations, setBeat])
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (until === "prepared" && prepared) leave()
-  }, [leave, until, prepared])
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    const { progress } = page.prover
-    let last = progress.get().signing
-    return progress.subscribe(() => {
-      const { signing } = progress.get()
-      const started = signing.started !== last.started
-      const ended = signing.ended !== last.ended
-      last = signing
-      if (started) setBeat("signing")
-      else if (ended && !signing.failed) {
-        if (until === "handoff") leave()
-        else setBeat("proving")
-      }
-    })
-  }, [leave, until, page, setBeat])
-
-  const root = rootId.current
-  const live = operations.live.get()
-  const child = root
-    ? operations.view.get().records.find((r) => r.parent === root && live.has(r.operationId))
-    : undefined
+  const live = useStore(operations.live)
+  const child = useStore(operations.view, ({ records }) =>
+    root ? records.find((r) => r.parent === root && live.has(r.operationId)) : undefined,
+  )
   const label = lastSendWait
     ? copy.waitingForLastPayment
     : child
@@ -159,9 +68,14 @@ export function OperationHandOff({
     : undefined
   // Up from the first beat: the browser's sheet is modal, so the line should be up before it.
   const hint = beat === "proving" ? undefined : <LocalPasskeyHint />
-  return renderWorking ? (
-    renderWorking(beat, label, hint)
-  ) : (
-    <PayWorking beat={beat} label={label} onCancel={onCancel} hint={hint} />
+  return (
+    <>
+      {until === "prepared" && prepared && <Opened fire={flow.leave} />}
+      {renderWorking ? (
+        renderWorking(beat, label, hint)
+      ) : (
+        <PayWorking beat={beat} label={label} onCancel={onCancel} hint={hint} />
+      )}
+    </>
   )
 }

@@ -18,7 +18,7 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../operations/OperationHandOff"
+import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
 import {
   actionUpgradeTitle,

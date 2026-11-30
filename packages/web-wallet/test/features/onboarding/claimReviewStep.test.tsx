@@ -36,7 +36,7 @@ vi.mock("../../../src/ui/onboarding/steps/SignupStepper", () => ({
 }))
 /** The hand-off's own leave, which a close while the claim runs must take. */
 const leave = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/ui/operations/OperationHandOff", async () => {
+vi.mock("../../../src/ui/operations/OperationHandOff/OperationHandOff", async () => {
   const { useImperativeHandle } = await import("react")
   return {
     OperationHandOff: ({
