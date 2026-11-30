@@ -52,7 +52,7 @@ export interface ChatLine {
   settled: boolean
   /** The Activity item the bubble opens. */
   activity?: string
-  /** An open request, which the bubble answers with its buttons in place of a time. */
+  /** An open request. Its bubble opens the request's sheet, where the user answers it. */
   request?: ChatRequest
 }
 
