@@ -1527,6 +1527,27 @@ describe("the watch", () => {
     expect(swept).toMatchObject({ phase: "swept", attention: undefined, suspended: undefined })
   })
 
+  it("keeps the time a stranded hold began while polls save it, and drops it once the hold ends", async () => {
+    const { deps, store, world } = harness()
+    world.balance = 1400n
+    await store.put(
+      signedRecord("funded", {
+        fundings: [funding()],
+        publish: { count: PUBLISH_BOUND, history: [] },
+      }),
+    )
+    world.clock.t = 1000
+    const parked = (await watchRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ attention: "stranded", heldAt: 1000 })
+    world.clock.t = 2000
+    const polled = (await resumeRotation(deps, parked)).record
+    expect(polled).toMatchObject({ attention: "stranded", heldAt: 1000, updatedAt: 2000 })
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    const swept = (await resumeRotation(deps, polled)).record
+    expect(swept.phase).toBe("swept")
+    expect(swept).not.toHaveProperty("heldAt")
+  })
+
   it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {
     const { deps, store, world } = harness()
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))

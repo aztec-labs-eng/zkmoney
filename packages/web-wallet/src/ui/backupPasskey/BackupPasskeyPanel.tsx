@@ -1,10 +1,10 @@
 import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { shortAddr, toCents, usdFigure } from "../parts/format"
 import { DepositFact } from "../parts/DepositFact"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   failureLine,
   type BackupFailure,
@@ -31,7 +31,7 @@ import type {
   RotationScreen,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
-import { KeysScreen } from "./screens/KeysScreen/KeysScreen"
+import { KeysLoading, KeysScreen } from "./screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"
 import "./backupPasskey.css"
 
@@ -422,16 +422,6 @@ function RotationStandIn({
         {cancel}
       </div>
     )
-  } else if (screen.id === "approve" && screen.sipa) {
-    body = (
-      <>
-        <BroadcastStatusRow address={screen.sipa.toLowerCase()} />
-        <div className="ww-backup__actions">
-          {error && tryAgain}
-          {cancel}
-        </div>
-      </>
-    )
   } else if (screen.id === "approve" && screen.pay) {
     body = (
       <FundScreen
@@ -441,7 +431,7 @@ function RotationStandIn({
         onCancel={() => actions.askCancel()}
       />
     )
-  } else if (screen.id === "approve" && screen.progress.stage === "pay") {
+  } else if (screen.id === "approve") {
     errorInline = true
     body = (
       <>
@@ -559,6 +549,8 @@ export function BackupStandIn({
         </p>
       ) : screen.cancelled ? (
         <CancelledLine />
+      ) : backupPasskeySettingsEnabled ? (
+        <KeysLoading />
       ) : null
     case "keys":
       return withFailure(<KeysScreen screen={screen} actions={actions} />, failure)

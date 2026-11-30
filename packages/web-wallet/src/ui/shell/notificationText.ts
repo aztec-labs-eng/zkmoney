@@ -27,6 +27,7 @@ import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
+import { rowLabels, stepCounter } from "../backupPasskey/screens/AddTracker/trackerSteps"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import {
   operationText,
@@ -391,6 +392,23 @@ export function notificationText(
     }
     case "registrationLive":
       return registrationLive(about)
+    case "previousMove":
+      return {
+        title: copy.previousMove[about.state],
+        description: copy.previousMove[`${about.state}Description`],
+      }
+    case "backupAdd": {
+      const words = copy.backupAdd
+      if (!about.outcome)
+        return {
+          title: about.waiting === "you" ? words.you : words.live,
+          description: fmt(words.step, {
+            counter: stepCounter(about),
+            row: about.waiting === "delayed" ? words.delayed : rowLabels(about)[about.step - 1]!,
+          }),
+        }
+      return { title: words[about.outcome], description: words[`${about.outcome}Description`] }
+    }
     case "bridgeInEnded":
     case "paymentBridgeEnded":
       return bridgeInEnded(about, bridge)

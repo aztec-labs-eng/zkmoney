@@ -6043,6 +6043,14 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-panel--settings .ww-contacts__section {
   width: 100%;
 }
+.ww-panel--settings .ww-contacts__group {
+  padding: 16px 20px;
+}
+@media (max-width: 640px) {
+  .ww-panel--settings .ww-panel__scroll {
+    padding-inline: 20px;
+  }
+}
 .ww-settings__user {
   display: flex;
   flex-direction: column;

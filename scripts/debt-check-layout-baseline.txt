@@ -51,6 +51,8 @@ dev ui/settings/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/DemoBoot.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/configDraft.ts  # ZKM-1881
 dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
+logic ui/backupPasskey/moving.ts  # ZKM-1881
+logic ui/backupPasskey/protection.ts  # ZKM-1881
 logic ui/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
 logic ui/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
 logic ui/shell/PxeBoot.tsx  # ZKM-1881

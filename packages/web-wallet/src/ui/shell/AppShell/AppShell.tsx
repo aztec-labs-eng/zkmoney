@@ -42,7 +42,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { BackupNudgeBadge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
@@ -324,7 +323,6 @@ export function SidebarLayout({
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
-      {item === NAV_SETTINGS && <BackupNudgeBadge className={styles.navBadge} />}
     </button>
   )
 
