@@ -23,7 +23,7 @@ export default {
   addBackup: "Add backup",
   // Proposed copy, pending review: the backup was made for a tag the account no longer claims, so a
   // new device can't find the wallet by it; before the claim, Add backup makes it again.
-  backupStale: "Made for @{old}. Add it again for @{tag}.",
+  backupStale: "This backup was made for @{old}. Add it again for @{tag}.",
   // Proposed copy, pending review: the same, once the account claims its tag.
   backupStaleClaimed: "This backup was made for @{old}, so it can't open @{tag} on a new device.",
   pastUser: {

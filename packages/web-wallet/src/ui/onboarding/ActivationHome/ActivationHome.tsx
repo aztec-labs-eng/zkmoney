@@ -287,7 +287,10 @@ function PasskeyText(props: { passkey: SignupPasskey }) {
 function AccountPasskeys(props: {
   root: SignupPasskey
   backup?: SignupPasskey
-  /** The tag the account claims, and the other one its backup was made for, which can't find it. */
+  /**
+   * The tag the account claims, and the other one its backup was made for, which can't open the
+   * account on a new device.
+   */
   tag: string
   staleFor?: string
   /** Absent where no backup can be added from here. */
