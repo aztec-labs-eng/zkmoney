@@ -1051,12 +1051,6 @@ describe("POST /events", () => {
         "uses",
       ]
       const sent: Record<string, Record<string, unknown[]>> = {
-        backup_nudge_shown: {
-          surface: ["home", "settings"],
-          kind: ["one_key", "one_device", "resume", "adding", "finish", "move_funds"],
-          threshold: ["100", "1k", "10k", "100k+"],
-        },
-        backup_nudge_exit: { control: ["open", "not_now"] },
         backup_sheet_opened: {
           from: ["home_card", "settings_card", "settings_row", "activity"],
           screen: [

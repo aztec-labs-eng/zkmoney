@@ -81,10 +81,8 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_sign_in",
   // A saved backup rotation the wallet cannot read: only what it tells of funds.
   "backup_rotation_unreadable",
-  // The backup passkey funnel: the card, the sheet, the add and its payment, the rotation's
+  // The backup passkey funnel: the sheet, the add and its payment, the rotation's
   // phases, failures and exits, and the funds found at the account's earlier address.
-  "backup_nudge_shown",
-  "backup_nudge_exit",
   "backup_sheet_opened",
   "backup_add_tapped",
   "backup_intro_answered",
@@ -473,9 +471,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "try_again",
     "phone_link",
     "security_key",
-    // backup_nudge_exit: the backup card's controls.
-    "open",
-    "not_now",
     // backup_failure_answered: the failure sheet's controls.
     "retry",
     "phone",
@@ -569,13 +564,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "network",
     "check",
     "error",
-    // backup_nudge_*: which backup card.
-    "one_key",
-    "one_device",
-    "resume",
-    "adding",
-    "finish",
-    "move_funds",
     // backup_step_failed: why the step failed.
     "declined",
     "refused",
@@ -781,8 +769,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // backup_pay_submitted: the speed picked.
   speed: enumOf("standard", "faster"),
-  // admission_checked: which surface ran the verify; backup_nudge_*: where the card showed.
-  surface: enumOf("gate", "enter", "onboarding", "home", "settings"),
+  // admission_checked: which surface ran the verify.
+  surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).
     "building",
@@ -842,8 +830,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "finish",
   ),
   sync_ms: INT,
-  // backup_nudge_* with kind=one_key: the balance step, in USD, that showed the card.
-  threshold: enumOf("100", "1k", "10k", "100k+"),
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
   ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),

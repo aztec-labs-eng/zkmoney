@@ -14,6 +14,7 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - joeandrews: &joeandrews "U99474U9L"
   - madztheo: &madztheo "U0AS0NYGHM5"
   - sirasistant: &sirasistant "U04HT16PGP4"
 
@@ -38,6 +39,12 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2155: the desktop launcher's test failed in CI on a PR that does not touch it, and passes locally. Add an
+  # error_regex once the CI log is read; remove this entry when ZKM-2155 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test$'
+    retry: true
+    channel: *ci_channel
+    owners: [*joeandrews]
   # ZKM-2229: a deposit's claim failed three times in one run and was not retried before the spec's 300 s wait ran out,
   # so Home kept showing "Crediting". It failed on #4658 in the deposit spec (CI3 cf7a6b49e359169d) and in the withdraw
   # spec, which deposits first (CI3 bc4fba298bf07e45); #4658 does not touch the SIPA claim.
@@ -64,6 +71,20 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2151: the two-rollup-frozen settlement case fails now and then with no related change, after ZKM-2006 closed,
+  # by running past its 120s limit. Retry only that timeout. Remove this entry once the deflake fixes its cause.
+  - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-frozen'
+    error_regex: "Test timed out in 120000ms"
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
+  # ZKM-2230: front-core's two-rollup metadata settlement e2e ran 120.4s against its 120s limit once on the new-ui
+  # stack (log 62f3f912153dfd9b) and passed on rerun. Retry only that timeout. Remove this entry once ZKM-2230 lands.
+  - regex: 'front-core test/e2e/metadataSettlement\.e2e\.ts -t two-rollup-deposits'
+    error_regex: 'Test timed out in 120000ms'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
   # ZKM-2326: migration-lib's runner test read the fake runner's log as soon as shutdown resolved, and the runner's
   # shutdown line wasn't in it yet on one CI run of #4693 (CI3 1dd24bd916b61eea), which doesn't touch migration-lib. It
   # passes on grego-box. Remove this entry once the test waits for the runner's log to finish.

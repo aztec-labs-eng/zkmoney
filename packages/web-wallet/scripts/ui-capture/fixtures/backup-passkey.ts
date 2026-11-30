@@ -14,7 +14,7 @@ import {
   type BackupAddOptions,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
-import { GPM_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
 import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import type { Address, Hex } from "viem"
@@ -58,6 +58,7 @@ export interface FixtureKey {
   name?: string
   /** The manager id this browser recorded at the key's creation. */
   aaguid?: string
+  securityKey?: true
 }
 
 /** What the sheet's key read answers. */
@@ -69,13 +70,14 @@ interface BackupFixture {
   keys: FixtureKeys
   /** What overrides the host's own input. */
   input: Partial<BackupScreenInput>
-  /** The session passkey lives on one device: Settings shows its card and badge. */
+  /** The session passkey lives on one device: its protection reads Poor. */
   oneDevice?: true
 }
 
 const SIGN_UP: FixtureKey = { role: "sign-up", session: true, name: "This Mac" }
 /** Unnamed, so the key list names its manager. */
-const SIGN_UP_GPM: FixtureKey = { role: "sign-up", session: true, aaguid: GPM_AAGUID }
+const SIGN_UP_ICLOUD: FixtureKey = { role: "sign-up", session: true, aaguid: APPLE_ICLOUD_AAGUID }
+const SIGN_UP_SECURITY_KEY: FixtureKey = { role: "sign-up", session: true, securityKey: true }
 const BOTH: readonly FixtureKey[] = [SIGN_UP, { role: "backup", session: false, name: "iPhone" }]
 /** A session signed in with a key the account doesn't list as installed here. */
 const ELSEWHERE: readonly FixtureKey[] = [{ ...SIGN_UP, session: false }]
@@ -327,9 +329,22 @@ export const BACKUP_FIXTURES = {
     input: { saved: signed(), deps: "building" },
   },
   // A1. Only Settings reads the one-device flag; `keys` names the sign-up key's manager.
-  "keys": { screen: "keys", keys: [SIGN_UP_GPM], input: start() },
-  "keys-one-device": { screen: "keys", keys: [SIGN_UP], input: start(), oneDevice: true },
-  "keys-two": { screen: "keys", keys: BOTH, input: { saved: null } },
+  "keys": {
+    screen: "keys",
+    keys: [SIGN_UP_ICLOUD],
+    input: start({ release: RELEASE, offer: CAPTURE_OFFER }),
+  },
+  "keys-one-device": {
+    screen: "keys",
+    keys: [SIGN_UP_SECURITY_KEY],
+    input: start({ release: RELEASE, offer: CAPTURE_OFFER }),
+    oneDevice: true,
+  },
+  "keys-two": {
+    screen: "keys",
+    keys: [SIGN_UP_ICLOUD, { role: "backup", session: false }],
+    input: { saved: null },
+  },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
   // A2, A3
   "intro": {

@@ -11,7 +11,6 @@ import {
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
-  createBackupNudges,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
@@ -459,8 +458,6 @@ export interface FrontPorts {
    * `catchUp` group needs them.
    */
   catchUp?: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
-  /** The account can add a backup passkey from Settings; false when missing. */
-  backupPasskeySettings?: boolean
   /** The demo switch: a claim's verdict skips the upgrade lock while it is on; off when missing. */
   demo?: { active(): boolean }
   /** The groups whose Tasks the session runs; every group when missing. */
@@ -1254,8 +1251,6 @@ export function sessionFront(
       /** The account's sponsored-transaction allowance; null for a visitor. */
       sponsoredAllowance: allowance,
       subscriptionChecks: session.subscriptionChecks,
-      /** When the account's nudges to add a backup passkey were put off; none without the add. */
-      backupNudges: signIn && front.backupPasskeySettings ? createBackupNudges({ db }) : null,
       get requests() {
         return open().requests
       },

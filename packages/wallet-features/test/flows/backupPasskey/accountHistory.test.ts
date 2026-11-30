@@ -9,7 +9,6 @@ import {
   selectAccountHistory,
   selectHeldTotal,
   selectHistoryRow,
-  selectMoveUnfinished,
 } from "../../../src/flows/backupPasskey/accountHistory"
 import type {
   PreviousAccountState,
@@ -287,27 +286,6 @@ describe("selectAccountHistory", () => {
       note: "failed",
     })
     expect(status({ lastResult: { kind: "stopped" } })).toMatchObject({ action: "move" })
-  })
-})
-
-describe("selectMoveUnfinished", () => {
-  const unfinished = (state: Partial<PreviousAccountState>, rotations: unknown = []) =>
-    selectMoveUnfinished(
-      selectAccountHistory({ ...FOUND, ...state }, undefined, rotations as never),
-    )
-  const run = { rows: [row("main", { moved: 1 })], approvals: 1 }
-
-  it("holds once a move ended early with funds left that the session can move", () => {
-    expect(unfinished({ run, lastResult: { kind: "stopped" } })).toBe(true)
-    expect(unfinished({ run, lastResult: { kind: "failed", error: new Error("x") } })).toBe(true)
-  })
-
-  it("does not hold for funds no move touched, a running or finished move, or a move the session can't make", () => {
-    expect(unfinished({})).toBe(false)
-    expect(unfinished({ run, moving: true })).toBe(false)
-    expect(unfinished({ holdings: [main(0n)], moved: true })).toBe(false)
-    expect(unfinished({ run, signs: false })).toBe(false)
-    expect(selectMoveUnfinished(selectAccountHistory(NOTHING, undefined, []))).toBe(false)
   })
 })
 

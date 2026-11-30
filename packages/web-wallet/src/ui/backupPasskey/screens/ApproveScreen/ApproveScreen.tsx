@@ -1,5 +1,10 @@
 import { useRef, useState, type Ref } from "react"
-import { backupFundingQuote, untippedFunding, type BackupFundingQuote } from "@obsidion/front-core"
+import {
+  backupFundingQuote,
+  untippedFunding,
+  type BackupFundingQuote,
+  type BalanceView,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { FactBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
@@ -22,9 +27,11 @@ import type {
   BackupPayFacts,
   BackupScreenProps,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { mainBalance } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+
+/** Main Account's balance once the session knows it. */
+const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)
 
 /** The charges the fee, in cents, is made of, as the funding's Activity sheet names them. */
 function feeRows({ fees }: BackupFundingQuote, fee: bigint) {

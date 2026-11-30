@@ -55,6 +55,7 @@ export type IconName =
   | "hourglass"
   | "info-circle"
   | "key"
+  | "passkey"
   | "link"
   | "link-unlink"
   | "lock"
@@ -601,6 +602,15 @@ const ICONS: Record<IconName, IconDef> = {
         <path d="M10 5L6.001 5L6 17L4 17L4 5L0 5L5 0L10 5Z" />
         <path d="M20 13L15 18L10 13L14 13L14 1L16 1L16 13L20 13Z" />
       </g>
+    ),
+  },
+  "passkey": {
+    stroke: true,
+    content: (
+      <>
+        <circle cx="15" cy="9" r="5" />
+        <path d="M11.5 12.5L4 20M6.5 17.5l2 2" />
+      </>
     ),
   },
   "pencil": {

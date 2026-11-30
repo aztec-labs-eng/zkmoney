@@ -165,12 +165,6 @@ function checkStatus(
   return found(undefined, state.run && movedSome(state.run) ? "continue" : "move")
 }
 
-/** Whether a move stopped early with funds left that this session can go on moving. */
-export function selectMoveUnfinished(history: AccountHistory): boolean {
-  if (history.kind !== "rotation" || history.status.kind !== "found") return false
-  return history.status.rows !== undefined && history.status.action !== undefined
-}
-
 /** What the Settings row shows: no event, one, or one whose check found funds. */
 export function selectHistoryRow(history: AccountHistory): "none" | "one" | "found" {
   if (history.kind === "none") return "none"
