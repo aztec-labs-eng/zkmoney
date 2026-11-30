@@ -89,10 +89,12 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
   return withMulticall({
     readContract: vi.fn(
       async ({
+        address,
         functionName,
         args,
         stateOverride,
       }: {
+        address: Address
         functionName: string
         args?: readonly unknown[]
         stateOverride?: StateOverride
@@ -103,7 +105,7 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
           case "latestRoundData":
             return [0n, ETH_USD, 0n, feedUpdatedAt, 0n]
           case "decimals":
-            return 8
+            return address === DAI ? 18 : 8
           case "balanceOf": {
             const wanted = mappingSlot(args![0] as Address, DAI_BALANCE_SLOT)
             const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -115,6 +117,7 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
       },
     ),
     getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW })),
+    getChainId: vi.fn(async () => 31337),
     estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
     // The executor takes the six-argument `execute` only.
     simulateBlocks: vi.fn(async ({ blocks }: { blocks: { calls: { args: unknown[] }[] }[] }) => [
@@ -149,7 +152,7 @@ describe("quoteSkyEscrowTip", () => {
       minPayout,
       gasUsed: GAS_USED,
       maxFeePerGas: FEES.maxFeePerGas,
-      usdPerEth: ETH_USD,
+      tokenWeiPerEth: weiToUSD(WEI_PER_ETH, ETH_USD),
       baseFee: BASE_FEE,
       priorityFee: FEES.maxPriorityFeePerGas,
     })

@@ -3,9 +3,9 @@
  * so a quote needs the ETH/USD price and that token's price. Each quote states the token's price source here; the
  * gas maths stays oxide's.
  *
- * The source must value the token as the relayer does on that path, or the tip misses its floor. Oxide's relayer
- * values every L1 operation's payout at one USD per 18-dec unit (`L1OperationSubmitter`), so L1 operation tips are
- * priced at `PAR_TIP_TOKEN` only. A prover claim is valued at the relayer's price oracle's rate.
+ * The source must value the token as the relayer does on that path, or the tip misses its floor. L1 operation tips
+ * are priced by `quoteL1OperationTip` with the relayer's own price sources. A prover claim is valued at the relayer's
+ * price oracle's rate.
  */
 import {
   ETH_USD_FEED_DECIMALS,

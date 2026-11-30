@@ -13,18 +13,12 @@ import {
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { decodeFunctionResult, numberToHex, type Address, type Hex, type PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
-import {
-  PAR_TIP_TOKEN,
-  ethUsdFeedOf,
-  readTokenPrice,
-  usdToToken,
-  withTipMargin,
-  type EthUsdSource,
-  type TipTokenPrice,
-} from "./tipQuote.js"
+import { RoutedPriceOracle } from "@obsidion/app-client/price_oracle/routed_price_oracle.js"
+import { withTipMargin } from "./tipQuote.js"
 
 type QuoteArgs = Parameters<typeof quoteL1Operation>[1]
-type QuoteClient = Parameters<typeof quoteL1Operation>[0] & Pick<PublicClient, "readContract">
+type QuoteClient = Parameters<typeof quoteL1Operation>[0] &
+  Pick<PublicClient, "readContract" | "multicall" | "getChainId">
 
 /**
  * `quoteL1Operation` through an executor of either shape. Executors deployed before the six-argument `execute` take
@@ -59,36 +53,30 @@ export interface RelayerTipEstimate {
   gasUsed: bigint
   /** The max fee per gas the relayer would send with, wei. */
   maxFeePerGas: bigint
-  /** The ETH/USD feed answer, 8 decimals. */
-  usdPerEth: bigint
+  /** Payout-token units that one ETH is worth. */
+  tokenWeiPerEth: bigint
   /** The base fee the quote was simulated at, wei. */
   baseFee: bigint
   /** The priority fee the relayer would sign, wei. */
   priorityFee: bigint
 }
 
-/** Simulates the operation as the relayer will send it and prices its gas in the payout token. */
+/**
+ * Simulates the operation as the relayer will send it and prices its gas in the payout token with the relayer's price
+ * sources.
+ */
 export async function quoteL1OperationTip(
   client: QuoteClient,
-  args: Omit<QuoteArgs, "executorVersion" | "ethUsdFeed"> & {
-    eth: EthUsdSource
-    /** The payout token. An 18-dec dollar token by default. */
-    token?: TipTokenPrice
-  },
+  args: Omit<QuoteArgs, "executorVersion" | "prices">,
 ): Promise<RelayerTipEstimate> {
-  const { eth, token = PAR_TIP_TOKEN, ...simulation } = args
-  const [quote, price] = await Promise.all([
-    quoteEitherExecutor(client, { ...simulation, ethUsdFeed: ethUsdFeedOf(eth) }),
-    readTokenPrice(client, token),
-  ])
-  // Oxide quotes `minPayout` in 18-dec USD.
-  const minPayout = usdToToken(quote.minPayout, price)
+  const prices = new RoutedPriceOracle(client, BigInt(await client.getChainId()))
+  const quote = await quoteEitherExecutor(client, { ...args, prices })
   return {
-    relayerTip: withTipMargin(minPayout),
-    minPayout,
+    relayerTip: withTipMargin(quote.minPayout),
+    minPayout: quote.minPayout,
     gasUsed: quote.gasUsed,
     maxFeePerGas: quote.maxFeePerGas,
-    usdPerEth: quote.usdPerEth,
+    tokenWeiPerEth: quote.tokenWeiPerEth,
     baseFee: quote.baseFeePerGas,
     priorityFee: quote.maxPriorityFeePerGas,
   }
