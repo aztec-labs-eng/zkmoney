@@ -4,7 +4,7 @@
  * the session that commits a record. Collaborators are faked at their boundaries over a real store.
  */
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -26,6 +26,7 @@ import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   AMR,
   BACKUP,
+  BACKUP_CREDENTIAL,
   CLAIM,
   CREDENTIAL_ID,
   DERIVATION,
@@ -43,6 +44,7 @@ import {
   RESOLVER,
   SIPA,
   recordAt,
+  registrationStore,
   sessionDeps,
 } from "./oxideRegistrationFakes"
 
@@ -284,6 +286,60 @@ describe("startOxideRegistrationSession", () => {
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
     expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
+  it("refuses to re-enter a record from before #1643, which pins no passkey", async () => {
+    const legacy = recordAt({ r1Key: undefined, credentialId: undefined })
+    const { registrations, at } = registrationStore([legacy])
+    const { deps } = sessionDeps({ registrations })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({ code: "invariant" })
+    expect(await at(SIPA)).not.toHaveProperty("r1Key")
+  })
+
+  it("installs the saved passkeys when the backup's session re-enters", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const first = await startOxideRegistrationSession(deps)
+    if (first.status !== "awaiting_deposit") throw new Error("unreachable")
+    Object.assign(deps, { r1Key: BACKUP.pubkey, credentialId: BACKUP_CREDENTIAL })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install).toEqual(first.payload.r1Install)
+  })
+
+  it("starts no registration from the backup's session, before the claim", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at, signDomain } = sessionDeps({
+      backup: BACKUP,
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      seedSipaDeposit,
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(signDomain).not.toHaveBeenCalled()
+    expect(
+      (deps as { deriveRegistrationSipa: () => unknown }).deriveRegistrationSipa,
+    ).not.toHaveBeenCalled()
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(SIPA)).toBeNull()
+  })
+
+  it("opens no other address from the backup's session when the fee moved, before the seed", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at } = sessionDeps({ backup: BACKUP, seedSipaDeposit })
+    await startOxideRegistrationSession(deps)
+    seedSipaDeposit.mockClear()
+    Object.assign(deps, {
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      deriveRegistrationSipa: vi.fn(async () => ({ ...DERIVATION, sipaAddress: OTHER_SIPA })),
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(OTHER_SIPA)).toBeNull()
   })
 
   it("installs the backup with the envelope a backup opens the wallet with", async () => {
