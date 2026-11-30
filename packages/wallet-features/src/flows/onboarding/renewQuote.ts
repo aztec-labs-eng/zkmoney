@@ -1,13 +1,11 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
-  buildRetrySignDeps,
   claimRecord,
   loadedRegistrations,
   quoteExpired,
-  type OnboardingKeys,
+  type OxideSignDeps,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core/headless"
-import type { ObsidionWallet } from "@obsidion/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { runDetectionTick } from "../registration/registrationDetection"
 import type { SignupFront, SignupSession } from "./signupFlow"
@@ -16,29 +14,23 @@ import type { SignupFront, SignupSession } from "./signupFlow"
  * Re-signs a lapsed quote in a forced detection tick. The tick reads the Registry first: a name
  * this account now holds needs no quote, and a name someone else holds closes the record, which
  * `taken` says. Any other outcome that leaves the quote lapsed throws, so Activate can try again.
+ * `signDeps` builds what the re-sign needs from the account's keys.
  */
 export async function renewRegistrationQuote(
   session: SignupSession,
   front: Pick<SignupFront, "askRules" | "detectionDeps">,
   rec: PendingRegistrationRecord,
-  { keys, wallet }: { keys: OnboardingKeys; wallet: ObsidionWallet },
+  signDeps: () => Promise<OxideSignDeps>,
 ): Promise<{ taken: boolean }> {
   await session.registrations.apply(rec.sipaAddress, { type: "broadcastReset" })
   const saves: Promise<unknown>[] = []
   const detection = await front.detectionDeps(session, {
     getSignDeps: async () => {
-      const signDeps = await buildRetrySignDeps(
-        session.signup.grantToken(rec.tag),
-        keys,
-        session.page,
-        wallet.networkId,
-        session.sipaDeposits,
-        session.accountRecord,
-      )
+      const built = await signDeps()
       // The terms follow a re-issued claim.
-      const { accountService } = signDeps
+      const { accountService } = built
       return {
-        ...signDeps,
+        ...built,
         accountService: {
           signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
             const claim = await accountService.signDomain(...args)

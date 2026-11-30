@@ -1,7 +1,7 @@
 /**
  * Activate's re-sign of a lapsed quote: the Registry decides first, so a name this account now holds
- * stays its own and one someone else holds closes the record. A tick that saves no fresh terms
- * fails the renewal, so Home never opens the deposit sheet on a lapsed quote.
+ * stays its own and one someone else holds closes the record. The renewal resolves only once a
+ * re-issued claim's fresh terms are saved, so Home never opens the deposit sheet on a lapsed quote.
  */
 import { describe, expect, it } from "vitest"
 import type { Address, PublicClient } from "viem"
@@ -14,21 +14,22 @@ import {
   createSipaDeposits,
   createTurn,
   encodeRecord,
+  loadedRegistrations,
   memoryBackend,
   openDatabase,
   registrationAt,
   registrationId,
-  loadedRegistrations,
-  type OnboardingKeys,
+  type OxideSignDeps,
   type PendingRegistrationRecord,
+  type Session,
   type WalletIdentity,
 } from "@obsidion/front-core/headless"
-import type { ObsidionWallet } from "@obsidion/sdk"
 import { renewRegistrationQuote } from "../../../src/flows/onboarding/renewQuote"
 import type { SignupFront, SignupSession } from "../../../src/flows/onboarding/signupFlow"
 import type { DetectionDeps } from "../../../src/flows/registration/registrationDetection"
 
 const DEADLINE = 1_800_000_000
+const RENEWED = DEADLINE + 3_600
 const NOW = DEADLINE * 1000 + 60_000
 const ZERO = "0x0000000000000000000000000000000000000000"
 const SOMEONE = "0x00000000000000000000000000000000000000ff"
@@ -48,11 +49,29 @@ const record = {
   terms: { deadline: DEADLINE, fee: "1", minDeposit: "5" },
 } as unknown as PendingRegistrationRecord
 
+/** A record whose predecessor spent the account's broadcast rail: a re-sign only renews its claim. */
+const spent = {
+  ...record,
+  replaced: { sipaAddress: `0x${"c4".repeat(20)}`, refunded: false, broadcastSpent: true },
+} as PendingRegistrationRecord
+
+/** What the account's keys sign with, over a claim server that re-issues the claim until RENEWED. */
+const reissuing = async () =>
+  ({
+    masterSecret: { toString: () => `0x${"ab".repeat(32)}` },
+    accountService: { signDomain: async () => ({ hold: { deadline: String(RENEWED) } }) },
+    deriveRegistrationSipa: async () => ({ sipaAddress: record.sipaAddress }),
+  } as unknown as OxideSignDeps)
+
+const unread = async (): Promise<OxideSignDeps> => {
+  throw new Error("the claim server's config is unavailable")
+}
+
 /**
  * A page whose Registry names `owner` for the tag, over real registration and identity Stores. The
- * claim server's config can't be read, so a forced tick that has to re-sign stays pending.
+ * renewal's own writes land a macrotask late, as a database write may.
  */
-async function world(owner: string) {
+async function world(owner: string, rec = record, signDeps: () => Promise<OxideSignDeps> = unread) {
   const root = openDatabase(memoryBackend())
   const prefix = "webwallet.ns."
   const db = root.scoped(prefix)
@@ -67,41 +86,42 @@ async function world(owner: string) {
   })
   const identity = createIdentity({ db, legacy: root, opened: () => undefined })
   await Promise.all([registrations.ready, identity.ready, sipaDeposits.ready])
-  const own: WalletIdentity = { handle: record.tag, address: record.l2Address, claimedAt: 1 }
+  const own: WalletIdentity = { handle: rec.tag, address: rec.l2Address, claimedAt: 1 }
   await db.write(async (w) => {
-    w.put(`acct/registrations/${registrationId(record.sipaAddress)}`, encodeRecord(record))
+    w.put(`acct/registrations/${registrationId(rec.sipaAddress)}`, encodeRecord(rec))
     w.put("acct/identity/current", encodeRecord(own))
   })
-  const unread = async () => {
-    throw new Error("the claim server's config is unavailable")
-  }
   const signup = { grantToken: () => undefined, clearGrant: () => {} }
-  const page = {
-    now,
-    chain: {
-      oxideEnv: { read: unread },
-      resolveTag: async () => ({ status: owner === ZERO ? "notFound" : "resolved" }),
-    },
-  }
-  const session = {
-    page,
+  const stores = {
     registrations,
-    sipaDeposits,
     identity,
-    signup,
-    namespace: { prefix },
+    namespace: { prefix } as Session["namespace"],
     database: root,
-    accountRecord: { get: () => undefined },
+  }
+  const close: DetectionDeps["close"] = (r, event) => closeRegistration(stores, r, event)
+  const session = {
+    ...stores,
+    page: { now },
+    signup,
+    sipaDeposits,
+    registrations: {
+      ...registrations,
+      apply: async (...args: Parameters<typeof registrations.apply>) => {
+        await new Promise((r) => setTimeout(r, 0))
+        return registrations.apply(...args)
+      },
+    },
   } as unknown as SignupSession
   const front = {
     askRules: {},
     detectionDeps: async (_, extras) =>
       ({
         ...extras,
-        env: { registry: `0x${"10".repeat(20)}`, feeToken: record.depositToken },
+        env: { registry: `0x${"10".repeat(20)}`, feeToken: rec.depositToken },
         l1: {
           readUserAddress: async () => owner as Address,
           readNameOf: async () => `0x${"00".repeat(32)}`,
+          predictAccountAddress: async () => rec.account as Address,
         },
         deposits: {
           readBalance: async () => 0n,
@@ -112,7 +132,7 @@ async function world(owner: string) {
         },
         registrations,
         turn: createTurn(),
-        close: (r, event) => closeRegistration(session, r, event),
+        close,
         pace: { gateMs: (ms: number) => ms },
         publicClient: {
           readContract: async () => `0x${"00".repeat(32)}`,
@@ -122,15 +142,14 @@ async function world(owner: string) {
         signup,
         now,
         front: { rememberTag: async () => {}, tagClaimed: () => {} },
-      } as DetectionDeps),
+      } as unknown as DetectionDeps),
   } as Pick<SignupFront, "askRules" | "detectionDeps">
-  const renew = () =>
-    renewRegistrationQuote(session, front, record, {
-      keys: {} as OnboardingKeys,
-      wallet: { networkId: "test" } as ObsidionWallet,
-    })
-  const phase = () => registrationAt(loadedRegistrations(registrations), record.sipaAddress)?.phase
-  return { renew, phase, identity: () => identity.get().value }
+  const stored = () => registrationAt(loadedRegistrations(registrations), rec.sipaAddress)
+  return {
+    renew: () => renewRegistrationQuote(session, front, rec, signDeps),
+    stored,
+    identity: () => identity.get().value,
+  }
 }
 
 describe("renewRegistrationQuote", () => {
@@ -140,7 +159,7 @@ describe("renewRegistrationQuote", () => {
   ])("%s", async (_, owner, taken, phase) => {
     const w = await world(owner)
     expect(await w.renew()).toEqual({ taken })
-    expect(w.phase()).toBe(phase)
+    expect(w.stored()?.phase).toBe(phase)
     expect(w.identity()?.handle ?? null).toBe(taken ? null : record.tag)
   })
 
@@ -152,7 +171,13 @@ describe("renewRegistrationQuote", () => {
     )
     expect(failed).toBeInstanceOf(WalletError)
     expect((failed as WalletError).code).toBe("registration.quoteUnrenewed")
-    expect(w.phase()).toBe("awaiting_deposit")
+    expect(w.stored()?.phase).toBe("awaiting_deposit")
     expect(w.identity()?.handle).toBe(record.tag)
+  })
+
+  it("resolves renewed once the re-issued claim's terms are saved", async () => {
+    const w = await world(ZERO, spent, reissuing)
+    expect(await w.renew()).toEqual({ taken: false })
+    expect(w.stored()).toMatchObject({ phase: "awaiting_deposit", terms: { deadline: RENEWED } })
   })
 })
