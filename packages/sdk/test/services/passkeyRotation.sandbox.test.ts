@@ -85,6 +85,7 @@ import {
   type Address,
   type Hex,
   type PublicClient,
+  type StateOverride,
   type TransactionReceipt,
   type WalletClient,
 } from "viem"
@@ -140,16 +141,6 @@ const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED 
 const QUOTE_GAS_PRICE = parseGwei("5")
 /** The subsidy's ETH/USD answer, 8 decimals. */
 const ETH_USD = 3000_00000000n
-/**
- * The chain's ETH/USD feed, which the quote prices with, answering `ETH_USD` as the subsidy's feed does. Slot 1 is
- * the sandbox mock's answer. A state override, since other sandbox files read the same feed.
- */
-const ETH_USD_FEED_OVERRIDE = [
-  {
-    address: priceFeedForChainId(BigInt(foundry.id)).toString() as Address,
-    stateDiff: [{ slot: numberToHex(1n, { size: 32 }), value: numberToHex(ETH_USD, { size: 32 }) }],
-  },
-]
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -167,6 +158,11 @@ let depositSubsidy: Address
 let operationExecutor: Address
 let tuple: BackupRotationTuple
 let deployBlock: bigint
+/**
+ * The chain's ETH/USD feed, which the quote prices with, as a copy of the subsidy's feed. A state override, since
+ * other sandbox files read the chain's feed.
+ */
+let chainFeedOverride: StateOverride
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -496,7 +492,7 @@ const quoteClient = () =>
   ({
     ...publicClient,
     multicall: (args: Parameters<PublicClient["multicall"]>[0]) =>
-      publicClient.multicall({ ...args, stateOverride: ETH_USD_FEED_OVERRIDE } as never),
+      publicClient.multicall({ ...args, stateOverride: chainFeedOverride } as never),
     getBlock: async (args?: Parameters<PublicClient["getBlock"]>[0]) => ({
       ...(await publicClient.getBlock(args)),
       baseFeePerGas: QUOTE_GAS_PRICE,
@@ -599,6 +595,17 @@ beforeAll(async () => {
     8,
     ETH_USD,
   ])
+  // MockV3Aggregator's slots: 0 its decimals, 1 its answer.
+  chainFeedOverride = [
+    {
+      address: priceFeedForChainId(BigInt(foundry.id)).toString() as Address,
+      code: await publicClient.getCode({ address: feed.address.toString() as Address }),
+      state: [
+        { slot: numberToHex(0n, { size: 32 }), value: numberToHex(8n, { size: 32 }) },
+        { slot: numberToHex(1n, { size: 32 }), value: numberToHex(ETH_USD, { size: 32 }) },
+      ],
+    },
+  ]
   operationExecutor = (await deployOperationExecutor(extended)).toString() as Address
   depositSubsidy = (
     await deployDepositSubsidy(
