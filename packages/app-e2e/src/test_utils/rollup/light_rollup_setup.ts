@@ -22,7 +22,10 @@ import {
   getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { createFundedPasskeyTestAccounts } from '@oxide/end-to-end/dest/src/test_utils/rollup/passkey_accounts.js';
-import type { RollupRootContext } from '@oxide/end-to-end/dest/src/test_utils/rollup/rollup_setup.js';
+import type {
+  RollupRootContext,
+  RollupSetupCreateOptions,
+} from '@oxide/end-to-end/dest/src/test_utils/rollup/rollup_setup.js';
 
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -66,8 +69,8 @@ export class LightRollupSetup implements AppRollupRoot {
     this.priceFeed = periphery.priceFeed;
   }
 
-  /** A light world, and the root of its first rollup with `accounts` funded passkey test accounts. */
-  static async start({ accounts = 2 }: { accounts?: number } = {}): Promise<LightRollupSetup> {
+  /** A light world, and the root of its first rollup with the funded passkey test accounts of `accounts`. */
+  static async start({ accounts }: Pick<RollupSetupCreateOptions, 'accounts'> = {}): Promise<LightRollupSetup> {
     // The light node mines a tx before `sendTx` returns, but aztec.js polls for its receipt every second by default.
     DefaultWaitOpts.interval = 0.05;
     const funded = await passkeyTestAccounts(accounts);
@@ -84,7 +87,7 @@ export class LightRollupSetup implements AppRollupRoot {
    * The root of the world's second rollup: another Aztec deployment on the same L1, with its own registry, inbox and
    * outbox.
    */
-  async otherRollup({ accounts = 2 }: { accounts?: number } = {}): Promise<LightRollupSetup> {
+  async otherRollup({ accounts }: Pick<RollupSetupCreateOptions, 'accounts'> = {}): Promise<LightRollupSetup> {
     const funded = await passkeyTestAccounts(accounts);
     const { node } = await this.world.otherRollup({ funded: funded.map(account => account.address) });
     return await LightRollupSetup.onNode(this.world, node as unknown as AztecNode, funded, false);
@@ -166,9 +169,15 @@ export class LightRollupSetup implements AppRollupRoot {
   }
 }
 
-function passkeyTestAccounts(amount: number): Promise<PasskeyTestAccountData[]> {
+/** The given passkey accounts, or `amount` generated ones. Defaults to 2 generated accounts, as Oxide's root does. */
+function passkeyTestAccounts(
+  accounts: RollupSetupCreateOptions['accounts'] = { amount: 2 },
+): Promise<PasskeyTestAccountData[]> {
+  if ('passkey' in accounts) {
+    return Promise.resolve(accounts.passkey);
+  }
   return Promise.all(
-    Array.from({ length: amount }, () =>
+    Array.from({ length: accounts.amount }, () =>
       getPasskeyTestAccountData(Fr.random(), Fr.random(), [StubPasskeySigner.random()]),
     ),
   );

@@ -50,7 +50,7 @@ import { expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } 
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
@@ -73,11 +73,11 @@ const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 describe('e2e_registration_relayer_submission', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
-  // `RollupSetup` makes the direct-write account the registry owner and the domain owner, so its key signs the
+  // The rollup root makes the direct-write account the registry owner and the domain owner, so its key signs the
   // NameClaim every registration consumes.
   const domainOwner = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
 
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let portal: Portal;
   let publicClient: PublicClient;
   let broadcaster: BroadcasterContract;
@@ -97,7 +97,7 @@ describe('e2e_registration_relayer_submission', () => {
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await LightRollupSetup.start();
     const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
     const l1Client = deployL1ContractsValues.l1Client;
     rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
