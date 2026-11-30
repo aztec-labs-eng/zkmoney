@@ -29,6 +29,17 @@ export function walletsNamed(wallets: readonly EngineWallet[], typed: string): E
     .map(({ w }) => w)
 }
 
+/**
+ * The query with a saved wallet's name after "to" as one word, as search reads a tag: "send 25 to
+ * Meta Test" offers Meta Test as "send 25 to metatest" does. A name no saved wallet holds stays as
+ * typed.
+ */
+export function walletNameAsWord(query: string, wallets: readonly EngineWallet[]): string {
+  const typed = /^(.*?\sto\s+)(\S+(?:\s+\S+)+)\s*$/i.exec(query)
+  if (!typed || walletsNamed(wallets, typed[2]!).length === 0) return query
+  return typed[1] + folded(typed[2]!)
+}
+
 /** The one wallet a typed name spells out, as Enter takes it: never a prefix or a tie. */
 export function walletSpelled(
   wallets: readonly EngineWallet[],
