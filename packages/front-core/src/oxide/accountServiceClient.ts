@@ -1,48 +1,14 @@
 /**
- * AccountServiceClient — drives Obsidion's account-service (a1 gasless onboarding)
- * routes. Every mutating route is attestation-gated: the client builds a
- * service-namespaced preimage, `sha256`es it, and sends the digest's assertion in
- * `x-app-attest-assertion`. How the assertion is produced is platform-specific
- * (App Attest on iOS), so it is injected via `AssertionProvider`; `testMode`
- * clients (web on sandbox, where the server gate is a pass-through) send none.
- *
- * The `SPONSOR` preimage is a keccak fingerprint the backend keeps un-exported,
- * replicated here byte-for-byte and pinned by a parity test against the server.
+ * AccountServiceClient — drives Obsidion's account-service `/domain` routes. Every mutating route is
+ * bootstrap-key gated: the client builds a service-namespaced preimage, `sha256`es it, and the
+ * wallet's bootstrap key signs the digest into `BOOTSTRAP_SIGNATURE_HEADER`. `testMode` clients
+ * (web on sandbox, where the server gate is a pass-through) send none.
  */
 
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
-import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
-
-/** Produces the platform attestation assertion over a base64 clientDataHash. */
-export interface AssertionProvider {
-  generateAssertion(keyId: string, clientDataHashB64: string): Promise<string>
-}
-
-/**
- * Signs gated requests with a session credential — the browser path, where no platform attestation
- * exists. `subject` is what the server re-derives from the session and matches against the `keyId`
- * in the body, so it is the value callers must pass as `keyId`.
- */
-export interface SessionCredentialProvider {
-  readonly subject: string
-  /** Headers proving this request: a signature over the raw clientDataHash plus a fresh counter. */
-  authorize(clientDataHash: Uint8Array): Promise<Record<string, string>>
-}
-
-/** ERC-4337 v0.8 PackedUserOperation, JSON wire shape (mirrors the backend `UserOpSchema`). */
-export interface UserOpJson {
-  sender: Hex
-  nonce: string
-  initCode: Hex
-  callData: Hex
-  accountGasLimits: Hex
-  preVerificationGas: string
-  gasFees: Hex
-  paymasterAndData: Hex
-  signature: Hex
-}
+import type { Hex } from "viem"
 
 export interface DomainInfoResponse {
   service: string
@@ -97,36 +63,7 @@ export interface BootstrapKeyProvider {
 
 export { BOOTSTRAP_SIGNATURE_HEADER }
 
-/**
- * The op fields the sponsorship fixed (the sponsor re-prices gas, so all four are
- * server-set) — adopt them into the locally-built op, then sign over the result.
- */
-export interface SponsorResponse {
-  accountGasLimits: Hex
-  preVerificationGas: string
-  gasFees: Hex
-  paymasterAndData: Hex
-  validUntil: string
-  validAfter: string
-}
-
-export interface BundleResponse {
-  userOpHash: Hex
-}
-
-export interface UserOpReceipt {
-  txHash: Hex
-  success: boolean
-}
-
-export interface ReceiptResponse {
-  receipt: UserOpReceipt | null
-}
-
-// ── Attestation preimages (byte-identical to the account-service routers) ─────
-
-export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:ATTEST:${keyId}`
+// ── Request-auth preimages (byte-identical to the account-service routers) ─────
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
@@ -153,34 +90,6 @@ export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string
 
 export const PAST_USER_PREIMAGE = (nullifier: string, owner: string): string =>
   `OBSIDION_ACCT_AUTH_V1:PAST_USER:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
-
-export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
-
-export const BUNDLER_BUNDLE_PREIMAGE = (userOpHash: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:BUNDLE:${userOpHash.toLowerCase()}`
-
-/**
- * Replica of the backend's un-exported `sponsorRequestFingerprint`: a stable hash
- * over the client-controlled unsigned op fields, excluding the server-set
- * paymasterAndData and the account signature. Pinned by the parity test.
- */
-export function sponsorRequestFingerprint(op: UserOpJson): Hex {
-  return keccak256(
-    encodeAbiParameters(
-      parseAbiParameters("address, uint256, bytes, bytes, bytes32, uint256, bytes32"),
-      [
-        op.sender,
-        BigInt(op.nonce),
-        op.initCode,
-        op.callData,
-        op.accountGasLimits,
-        BigInt(op.preVerificationGas),
-        op.gasFees,
-      ],
-    ),
-  )
-}
 
 /** A typed error carrying the server status so callers can branch (409/502/503). */
 export class AccountServiceError extends Error {
@@ -344,8 +253,6 @@ export class AccountServiceClient {
   private readonly timeoutMs: number
   private readonly testMode: boolean
   private readonly readOnly: boolean
-  private readonly assertionProvider?: AssertionProvider
-  private readonly sessionProvider?: SessionCredentialProvider
   private readonly bootstrapProvider?: BootstrapKeyProvider
   private readonly grantToken?: string
 
@@ -355,13 +262,11 @@ export class AccountServiceClient {
       timeoutMs?: number
       testMode?: boolean
       /**
-       * Detection mode: construction needs no credential provider, open routes (status/receipt)
-       * work, and gated routes throw — even under testMode, so a test can't accidentally mutate
-       * through a client meant only to read.
+       * Detection mode: construction needs no credential provider, open routes work, and gated
+       * routes throw — even under testMode, so a test can't accidentally mutate through a client
+       * meant only to read.
        */
       readOnly?: boolean
-      assertionProvider?: AssertionProvider
-      sessionProvider?: SessionCredentialProvider
       /** Bootstrap-key request auth for `/domain/sign` — the sole gate registration uses (PR #1174). */
       bootstrapProvider?: BootstrapKeyProvider
       /** Single-use token from a `?grant=` link, waiving the blocklist for the one name it names. */
@@ -370,36 +275,21 @@ export class AccountServiceClient {
   ) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
-    if (
-      !opts.readOnly &&
-      !opts.testMode &&
-      !opts.assertionProvider &&
-      !opts.sessionProvider &&
-      !opts.bootstrapProvider
-    ) {
+    if (!opts.readOnly && !opts.testMode && !opts.bootstrapProvider) {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
-        "AccountServiceClient: an assertionProvider, sessionProvider, or bootstrapProvider is required outside testMode",
-      )
+      throw new Error("AccountServiceClient: a bootstrapProvider is required outside testMode")
     }
     this.baseUrl = baseUrl.replace(/\/$/, "")
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.testMode = opts.testMode ?? false
     this.readOnly = opts.readOnly ?? false
-    this.assertionProvider = opts.assertionProvider
-    this.sessionProvider = opts.sessionProvider
     this.bootstrapProvider = opts.bootstrapProvider
     this.grantToken = opts.grantToken
   }
 
-  /** The subject gated calls must carry as `keyId` (bootstrap-key or session credential). */
+  /** The subject gated calls must carry as `keyId`: the bootstrap key's address. */
   get subject(): string | undefined {
-    return this.bootstrapProvider?.subject ?? this.sessionProvider?.subject
-  }
-
-  /** POST /attest/key — open route; relays the one-time attestation. No assertion header. */
-  async registerKey(req: { keyId: string; attestation: string }): Promise<{ keyId: string }> {
-    return this.post("/attest/key", req)
+    return this.bootstrapProvider?.subject
   }
 
   /**
@@ -419,22 +309,21 @@ export class AccountServiceClient {
     keyId?: string
   }): Promise<NameClaimResponse> {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
-    const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
 
     if (this.bootstrapProvider) {
-      const keyId = this.bootstrapProvider.subject
       const body = {
-        keyId,
+        keyId: this.bootstrapProvider.subject,
         nameHash: req.nameHash,
         userAddress: req.userAddress,
         grantToken: this.grantToken,
       }
-      return this.postBootstrapSigned("/domain/sign", keyId, preimage, body)
+      const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
+      return this.postBootstrapSigned("/domain/sign", preimage, body)
     }
 
-    // testMode / legacy providers without a bootstrap key: the caller's synthetic id (or a placeholder).
+    // testMode without a bootstrap key: the caller's synthetic id (or a placeholder).
     const keyId = req.keyId ?? "test"
-    return this.postGated("/domain/sign", keyId, preimage, {
+    return this.postGated("/domain/sign", {
       keyId,
       nameHash: req.nameHash,
       userAddress: req.userAddress,
@@ -466,7 +355,7 @@ export class AccountServiceClient {
       classIds: req.classIds,
     }
     const preimage = GOLDEN_TICKET_PREIMAGE(req.nullifier, owner)
-    return this.postBootstrapSigned("/domain/golden-ticket", owner, preimage, body)
+    return this.postBootstrapSigned("/domain/golden-ticket", preimage, body)
   }
 
   /**
@@ -482,24 +371,18 @@ export class AccountServiceClient {
     const body = { keyId, proof: req.proof, publicInputs: req.publicInputs }
     return this.postBootstrapSigned(
       "/domain/eligibility/claim",
-      keyId,
       PAST_USER_PREIMAGE(nullifier, owner),
       body,
     )
   }
 
-  private async postBootstrapSigned<T>(
-    path: string,
-    keyId: string,
-    preimage: string,
-    body: unknown,
-  ): Promise<T> {
+  private async postBootstrapSigned<T>(path: string, preimage: string, body: unknown): Promise<T> {
     if (this.bootstrapProvider && !this.testMode) {
       const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
       const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
       return this.post(path, body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
     }
-    return this.postGated(path, keyId, preimage, body)
+    return this.postGated(path, body)
   }
 
   /** GET /domain/invite — the caller's invite code, created on the first call. */
@@ -655,48 +538,10 @@ export class AccountServiceClient {
     return (await this.availableNameDetails(nameHash)).status
   }
 
-  /** POST /paymaster/sponsor — gated; returns the sponsored fields to adopt into the local op. */
-  async sponsor(req: { keyId: string; userOp: UserOpJson }): Promise<SponsorResponse> {
-    const preimage = PAYMASTER_SPONSOR_PREIMAGE(sponsorRequestFingerprint(req.userOp))
-    return this.postGated("/paymaster/sponsor", req.keyId, preimage, req)
-  }
-
-  /** POST /bundler/bundle — gated; async submit. The preimage binds the locally-derived `userOpHash`. */
-  async bundle(req: {
-    keyId: string
-    userOp: UserOpJson
-    userOpHash: Hex
-  }): Promise<BundleResponse> {
-    const preimage = BUNDLER_BUNDLE_PREIMAGE(req.userOpHash)
-    return this.postGated("/bundler/bundle", req.keyId, preimage, {
-      keyId: req.keyId,
-      userOp: req.userOp,
-    })
-  }
-
-  /** POST /bundler/receipt — open read; null while the op is still pending. */
-  async receipt(req: { userOpHash: Hex }): Promise<ReceiptResponse> {
-    return this.post("/bundler/receipt", req)
-  }
-
-  private async postGated<T>(
-    path: string,
-    keyId: string,
-    preimage: string,
-    body: unknown,
-  ): Promise<T> {
+  /** The testMode pass-through: the server's gate takes the declared `keyId` unsigned. */
+  private async postGated<T>(path: string, body: unknown): Promise<T> {
     if (this.readOnly) throw new ReadOnlyClientError(path)
-    if (this.testMode) return this.post(path, body)
-
-    const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
-    if (this.sessionProvider) {
-      return this.post(path, body, await this.sessionProvider.authorize(clientDataHash))
-    }
-    const assertion = await this.assertionProvider!.generateAssertion(
-      keyId,
-      Buffer.from(clientDataHash).toString("base64"),
-    )
-    return this.post(path, body, { "x-app-attest-assertion": assertion })
+    return this.post(path, body)
   }
 
   private async post<T>(

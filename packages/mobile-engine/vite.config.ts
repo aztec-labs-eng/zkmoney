@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { getPackageVersion } from "@aztec-labs/stdlib/update-checker"
+import { metricsBuildTarget } from "@obsidion/metrics-policy/build"
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
@@ -51,6 +52,20 @@ const sqliteRuntimeAssets: Plugin = {
 const passkeyRpId = (mode: string) =>
   selectWebPasskeyRpId(loadEnv(mode, import.meta.dirname, "VITE_"))
 
+// The usage proxy the build reports to: the one of its tier (VITE_METRICS_ENVIRONMENT), whose origin
+// the page names, since it posts from its own (docs/mobile/README.md#usage-data-and-error-reports).
+function checkUsageUrl(mode: string, command: string) {
+  const { analyticsUrl } = metricsBuildTarget(
+    loadEnv(mode, import.meta.dirname, "VITE_"),
+    "wallet",
+    command,
+  )
+  if (analyticsUrl.startsWith("/"))
+    throw new Error(
+      "VITE_ZKMONEY_API_URL must name the proxy's origin: the page posts from its own",
+    )
+}
+
 // The app reads this file from its bundle to ask a passkey (docs/mobile/README.md#signing-in).
 function passkeyRequestAsset(rpId: string): Plugin {
   return {
@@ -80,33 +95,39 @@ const signingPolicyAsset: Plugin = {
   },
 }
 
-export default defineConfig(({ command, mode }) => ({
-  define: {
-    // Aztec reads the log level when its modules load.
-    "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
-    // The kv-store patch's test switch (docs/conventions/dependency-patches.md), off in this bundle.
-    "globalThis.__KV_SKIP_VALUE_HASH": "false",
-    "__PAGE_BUILD__": JSON.stringify(`${new Date().toISOString().slice(0, 16)}Z`),
-    // The page asks the app for the native prover of its own Aztec version.
-    "__AZTEC_MAJOR__": JSON.stringify(getPackageVersion().split(".")[0]),
-    // The page creates its passkeys under the domain the app's `passkey.json` names.
-    "__PASSKEY_RP_ID__": JSON.stringify(passkeyRpId(mode)),
-  },
-  plugins: [
-    nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
-    shimResolveFix,
-    sqliteRuntimeAssets,
-    passkeyRequestAsset(passkeyRpId(mode)),
-    signingPolicyAsset,
-  ],
-  server: { headers: crossOriginIsolation },
-  preview: { headers: crossOriginIsolation },
-  resolve: {
-    // The dev server reads workspace packages from their source; a build reads their dist.
-    ...(command === "serve" ? { conditions: ["source", ...defaultClientConditions] } : {}),
-    alias: {
-      "@crate-crypto/node-eth-kzg": path.resolve(import.meta.dirname, "src/shims/node-eth-kzg.ts"),
-      "node:module": path.resolve(import.meta.dirname, "src/shims/node-module.ts"),
+export default defineConfig(({ command, mode }) => {
+  checkUsageUrl(mode, command)
+  return {
+    define: {
+      // Aztec reads the log level when its modules load.
+      "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
+      // The kv-store patch's test switch (docs/conventions/dependency-patches.md), off in this bundle.
+      "globalThis.__KV_SKIP_VALUE_HASH": "false",
+      "__PAGE_BUILD__": JSON.stringify(`${new Date().toISOString().slice(0, 16)}Z`),
+      // The page asks the app for the native prover of its own Aztec version.
+      "__AZTEC_MAJOR__": JSON.stringify(getPackageVersion().split(".")[0]),
+      // The page creates its passkeys under the domain the app's `passkey.json` names.
+      "__PASSKEY_RP_ID__": JSON.stringify(passkeyRpId(mode)),
     },
-  },
-}))
+    plugins: [
+      nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
+      shimResolveFix,
+      sqliteRuntimeAssets,
+      passkeyRequestAsset(passkeyRpId(mode)),
+      signingPolicyAsset,
+    ],
+    server: { headers: crossOriginIsolation },
+    preview: { headers: crossOriginIsolation },
+    resolve: {
+      // The dev server reads workspace packages from their source; a build reads their dist.
+      ...(command === "serve" ? { conditions: ["source", ...defaultClientConditions] } : {}),
+      alias: {
+        "@crate-crypto/node-eth-kzg": path.resolve(
+          import.meta.dirname,
+          "src/shims/node-eth-kzg.ts",
+        ),
+        "node:module": path.resolve(import.meta.dirname, "src/shims/node-module.ts"),
+      },
+    },
+  }
+})

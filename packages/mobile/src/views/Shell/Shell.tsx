@@ -34,6 +34,7 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import type { Reports } from "../../logic/report/report"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
@@ -264,6 +265,7 @@ export function Shell({
           onSettings={() => go("settings")}
           signingOut={signingOut}
           failure={signOutFailure}
+          reports={engine.reports}
           onSignOut={confirmSignOut}
           remembered={remembered}
           onForget={onForget}
@@ -397,6 +399,7 @@ function Menu({
   onSettings,
   signingOut,
   failure,
+  reports,
   onSignOut,
   remembered,
   onForget,
@@ -406,6 +409,7 @@ function Menu({
   onSettings(): void
   signingOut: boolean
   failure?: EngineFailure
+  reports: Reports
   onSignOut(): void
   remembered?: string
   onForget(): void
@@ -448,7 +452,9 @@ function Menu({
               />
             )}
             <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
-            {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
+            {failure && (
+              <FailureMessage failure={failure} reports={reports} style={styles.menuFailure} />
+            )}
           </>
         )}
       </View>

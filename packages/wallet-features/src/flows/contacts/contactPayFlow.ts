@@ -8,6 +8,7 @@ import {
   accountKitOf,
   amountBucket,
   bestEffort,
+  lapTimer,
   memoryStore,
   requestAmountBucket,
   TxInFlightError,
@@ -22,6 +23,7 @@ import {
   type Transaction,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { findContactEntry } from "../../contacts/contactsView"
 import { fireRequestOpened } from "../requestOpened"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
@@ -230,7 +232,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       dispatch({ type: "working" })
       const cancellation = new Error("Cancelled")
       cancelled = false
-      const elapsed = telemetry.lapTimer()
+      const elapsed = lapTimer(deps.clock.now)
       // Range only — never the exact amount or tag.
       const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
         telemetry.event("send_submitted", {
@@ -317,7 +319,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
           return
         }
         const context = isSend ? "contact:send" : "contact:request"
-        telemetry.event("action_failed", { action: context, code: telemetry.failureCode(e) })
+        telemetry.event("action_failed", { action: context, code: failureCode(e) })
         if (left) return
         errors.report(e, context)
         dispatch({ type: "failed" })

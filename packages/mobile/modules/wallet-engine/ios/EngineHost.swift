@@ -182,9 +182,25 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
+    case ("app", _):
+      answer(replyHandler) { try AppVersion.bundled.json() }
     case ("forgetStoreKey", _):
       do {
         try StoreKey.forget()
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
+    case ("keepAccount", let record?):
+      do {
+        try KeptAccount.shared.keep(record)
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
+    case ("forgetAccount", _):
+      do {
+        try KeptAccount.shared.forget()
         replyHandler(nil, nil)
       } catch {
         replyHandler(nil, error.localizedDescription)

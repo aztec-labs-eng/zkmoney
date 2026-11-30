@@ -2,6 +2,9 @@ import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mob
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
+import { asksConsent } from "../../logic/consent/consent"
+import type { Links } from "../../logic/links/links"
+import type { OpenedLinks } from "../../logic/links/opened"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -12,7 +15,14 @@ import {
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import { screenFor } from "../../logic/screen/screen"
-import { asking, IDLE, rememberedTag, settle } from "../../logic/signIn/signIn"
+import {
+  asking,
+  IDLE,
+  keptDue,
+  rememberedTag,
+  settle,
+  type KeptTurn,
+} from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
 import {
   back,
@@ -22,14 +32,17 @@ import {
   type Tab,
   type Where,
 } from "../../logic/stack/stack"
-import { walletFirst } from "../../logic/walletFirst/walletFirst"
+import { walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
+import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
+import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
+import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
@@ -48,6 +61,10 @@ import { WayInSheet } from "../WayInSheet/WayInSheet"
 
 interface Props {
   engine: EngineClient
+  /** The paylink whose claim sheet shows, over whatever shows. */
+  links: Links
+  /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
+  openedLinks: OpenedLinks
   /** The look Settings picked. */
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
@@ -78,11 +95,22 @@ function useTick(on: boolean) {
  * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
  * the wallet boots, and the app's own sheet shows only when the way in waits on the person.
  */
-export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: Props) {
+export function Root({
+  engine,
+  links,
+  openedLinks,
+  appearance,
+  app,
+  testPasskey,
+  demo,
+  askEarly,
+}: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const claiming = useSyncExternalStore(links.subscribe, links.get)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const look = useSyncExternalStore(appearance.subscribe, appearance.get)
+  const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
@@ -90,6 +118,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
   const [mayAskEarly, setMayAskEarly] = useState(askEarly)
   const askedEarly = useRef(false)
+  /** The kept account's turn on this page: the launch's page, and each one iOS or Android replaced. */
+  const [keptTurn, setKeptTurn] = useState<KeptTurn>("due")
+  /** Why Face ID or a fingerprint didn't open the kept account, until one signs in or out. */
+  const [missed, setMissed] = useState<KeptMissed["kind"]>()
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
@@ -115,6 +147,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
+  /** The person answered the analytics ask, which waits no more for the page to post the answer. */
+  const [consentAnswered, setConsentAnswered] = useState(false)
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   const hidden = !!state?.prefs?.hideBalances
@@ -128,10 +162,14 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   const askingSoon =
     mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
   const autoTag = rememberedTag(state?.signIn, signIn, remembered)
+  // The phone may open the remembered account by itself, so no sheet offers a passkey before then.
+  const keptSoon = keptTurn === "opening" || (keptTurn === "due" && !!remembered)
+  const method = engine.unlockMethod()
   const page = walletFirst(
     wayIn(state, signIn, Date.now()),
     remembered?.tag,
-    askingSoon || !state || !!autoTag,
+    askingSoon || keptSoon || !state || !!autoTag,
+    missed && method && { kind: missed, method: method.kind },
   )
 
   useEffect(() => {
@@ -157,12 +195,55 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
         : await engine.signInWithPasskey(credentialId)
-    if (reply?.ok) setSignOut(SIGNED_IN)
+    if (reply?.ok) {
+      setSignOut(SIGNED_IN)
+      setMissed(undefined)
+    }
     setSignIn((current) => settle(current, asked, reply))
   }
 
+  /**
+   * Asks Face ID or a fingerprint, and opens the account the phone kept without its passkey. A
+   * key that opens nothing leaves the way in to the passkey, as if none was kept. The person's
+   * choice of their passkey asks for it at once. A closed check, or a key that no longer opens,
+   * waits on Welcome back, which says so.
+   */
+  const onReopen = async () => {
+    setKeptTurn("opening")
+    setMissed(undefined)
+    const opening = await engine.openKeptAccount()
+    setKeptTurn("over")
+    switch (opening.outcome) {
+      case "opened":
+        if (!opening.reply.ok) return
+        // The reply may land before the state that holds the account: no passkey is asked for it.
+        setMayAskEarly(false)
+        setSignOut(SIGNED_IN)
+        return
+      case "fallback":
+        askedEarly.current = true
+        if (remembered) void onSignIn(remembered.credentialId)
+        return
+      case "cancelled":
+      case "invalidated":
+        setMayAskEarly(false)
+        setMissed(opening.outcome)
+        return
+      case "none":
+        return
+    }
+  }
+
   useEffect(() => {
-    if (!askingSoon || !state || !remembered || askedEarly.current) return
+    // A page iOS or Android replaced holds no account, and the kept one opens on it again.
+    if (!state && keptTurn === "over" && !signOut.leaving) setKeptTurn("due")
+    if (!keptDue(keptTurn, state, signIn)) return
+    if (engine.keepsAccount()) void onReopen()
+    else setKeptTurn("over")
+  })
+
+  useEffect(() => {
+    if (!askingSoon || !state || !remembered || askedEarly.current || keptTurn !== "over") return
     askedEarly.current = true
     void onSignIn(remembered.credentialId)
   })
@@ -179,6 +260,8 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
 
   const onSignOut = async () => {
     setMayAskEarly(false)
+    setKeptTurn("over")
+    setMissed(undefined)
     setReceiving(undefined)
     setSending(false)
     setSignIn(IDLE)
@@ -187,6 +270,12 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
   }
 
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
+  const onShare = (share: boolean) => void engine.request("savePrefs", { analyticsConsent: share })
+  const onConsent = (share: boolean) => {
+    setConsentAnswered(true)
+    onShare(share)
+  }
+  const onUnlock = (on: boolean) => void engine.request("savePrefs", { biometricUnlock: on })
   const closePay = useCallback(() => setPaying(undefined), [])
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
@@ -235,6 +324,21 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
     return () => handler.remove()
   })
 
+  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner
+  // and the menu.
+  useEffect(() => {
+    if (!link && !claiming) return
+    setScanning(false)
+    setMenu(false)
+  }, [link, claiming])
+
+  // A pay link opens Send on its @tag, as a scanned one does, once an account is signed in.
+  useEffect(() => {
+    if (link?.kind !== "send" || screen.name !== "home") return
+    openSend(link.tag)
+    openedLinks.done()
+  })
+
   if (screen.name === "outdated") {
     const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
     return <BootScreen notHosted={protocols} />
@@ -261,59 +365,76 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           },
         }
       : undefined
-  const sheet = paying ? (
-    <PaySheet
-      engine={engine}
-      to={paying.to}
-      account={state?.account ?? paying.account}
-      signedOut={!state?.account}
-      hidden={hidden}
-      paused={paused}
-      onClose={closePay}
-      onWallet={payOnWallet}
-    />
-  ) : opened ? (
-    <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
-  ) : account && receiving === "whom" ? (
-    <ReceiveSheet
-      onYourself={() => setReceiving("addFunds")}
-      onSomeoneElse={() => {
-        setReceiving(undefined)
-        openRequest()
-      }}
-      onClose={() => setReceiving(undefined)}
-    />
-  ) : account && sending ? (
-    <SendSheet
-      onYourself={() => {
-        setSending(false)
-        open("withdraw")
-      }}
-      onSomeoneElse={() => {
-        setSending(false)
-        openSend()
-      }}
-      onClose={() => setSending(false)}
-    />
-  ) : account && receiving === "addFunds" ? (
-    <AddFundsSheet
-      engine={engine}
-      onPick={(token) => {
-        setReceiving(undefined)
-        setDepositToken(token)
-        open("deposit")
-      }}
-      onBack={() => setReceiving("whom")}
-      onClose={() => setReceiving(undefined)}
-    />
-  ) : (
-    !account &&
-    page.sheet && (
+  // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
+  const sheet =
+    claiming && state?.signIn?.step !== "needsTag" ? (
+      <ClaimSheet
+        engine={engine}
+        request={claiming}
+        remembered={remembered?.tag}
+        signingIn={!!state?.signIn}
+        onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onClose={() => links.close(claiming.id)}
+      />
+    ) : paying ? (
+      <PaySheet
+        engine={engine}
+        to={paying.to}
+        account={state?.account ?? paying.account}
+        signedOut={!state?.account}
+        hidden={hidden}
+        paused={paused}
+        onClose={closePay}
+        onWallet={payOnWallet}
+      />
+    ) : link?.kind === "missing" ? (
+      <LinkSheet
+        feature={link.feature}
+        onOpenInBrowser={openedLinks.openInBrowser}
+        onClose={openedLinks.done}
+      />
+    ) : opened ? (
+      <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+    ) : account && receiving === "whom" ? (
+      <ReceiveSheet
+        onYourself={() => setReceiving("addFunds")}
+        onSomeoneElse={() => {
+          setReceiving(undefined)
+          openRequest()
+        }}
+        onClose={() => setReceiving(undefined)}
+      />
+    ) : account && sending ? (
+      <SendSheet
+        onYourself={() => {
+          setSending(false)
+          open("withdraw")
+        }}
+        onSomeoneElse={() => {
+          setSending(false)
+          openSend()
+        }}
+        onClose={() => setSending(false)}
+      />
+    ) : account && receiving === "addFunds" ? (
+      <AddFundsSheet
+        engine={engine}
+        onPick={(token) => {
+          setReceiving(undefined)
+          setDepositToken(token)
+          open("deposit")
+        }}
+        onBack={() => setReceiving("whom")}
+        onClose={() => setReceiving(undefined)}
+      />
+    ) : !account && page.sheet ? (
       <WayInSheet
         sheet={page.sheet}
+        reports={engine.reports}
         route={route?.kind}
         dataStayed={signOut.dataStayed}
         onLogIn={() => void onSignIn(remembered?.credentialId)}
+        onUnlock={() => void onReopen()}
         onAnotherPasskey={() => void onSignIn()}
         onForget={() => engine.forgetRemembered()}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -324,8 +445,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
         }}
         onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
       />
+    ) : (
+      !consentAnswered &&
+      asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
-  )
   return (
     <>
       <Shell
@@ -392,7 +515,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   onHide={onHide}
                   notice={
                     page.notice ? (
-                      <WayInNotice notice={page.notice} />
+                      <WayInNotice notice={page.notice} reports={engine.reports} />
                     ) : (
                       <>
                         {engine.demo && <DemoNotice />}
@@ -401,6 +524,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                           dropped={account?.dropped}
                           activity={account?.activity}
                           paused={paused}
+                          reports={engine.reports}
                           onRetry={pay}
                         />
                       </>
@@ -420,6 +544,7 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
               )}
               {holds === "send" && account && (
                 <SendScreen
+                  key={sendQuery}
                   engine={engine}
                   account={account}
                   onBack={() => open("wallet")}
@@ -460,6 +585,11 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
                   onLook={appearance.set}
                   hidden={hidden}
                   onHide={onHide}
+                  sharing={state?.prefs?.analyticsConsent === true}
+                  onShare={onShare}
+                  unlock={method}
+                  unlockOn={state?.prefs?.biometricUnlock !== false}
+                  onUnlock={onUnlock}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
@@ -490,6 +620,10 @@ export function Root({ engine, appearance, app, testPasskey, demo, askEarly }: P
           onContact={({ tag, address }) => {
             setScanning(false)
             setPerson({ tag, address })
+          }}
+          onPaylink={(id) => {
+            setScanning(false)
+            links.claim({ id })
           }}
         />
       )}
