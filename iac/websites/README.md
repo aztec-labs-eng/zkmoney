@@ -1,6 +1,6 @@
 # websites
 
-The tier's websites: the marketing site at the zone apex and `www`, and production `auth.zk.money`. Account roots own the zones, DNSSEC and the publisher roles. The app tier owns the wildcard certificates and their validation records (`iac/modules/app-tier/dns.tf`).
+The tier's websites: the marketing site at the zone apex and `www`, the download and docs hosts, and production `auth.zk.money`. Account roots own the zones, DNSSEC and the publisher roles. The app tier owns the wildcard certificates and their validation records (`iac/modules/app-tier/dns.tf`).
 
 | File | Hosts | Module |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ The tier's websites: the marketing site at the zone apex and `www`, and producti
 | staging | `zkmoney-staging` | `obsidion-tfstate-staging` | `iac/envs/staging/websites/terraform.tfstate` |
 | prod | `zkmoney-prod` | `obsidion-tfstate-prod` | `iac/envs/prod/websites/terraform.tfstate` |
 
-Applied from a workstation. CI runs `fmt` and `validate`. Site files are published by the website deploy workflow, which never runs Terraform. It reads the SSM facts this root writes: `/obsidion/<env>/facts/apex/{bucket,distribution-id}` and, on prod, `/obsidion/prod/facts/static-sites/auth-web/{bucket,distribution-id,distribution-domain}`.
+Applied from a workstation. CI runs `fmt` and `validate`. Site files are published by `Deploy Websites` (`.github/workflows/deploy-websites.yml`), which never runs Terraform. It reads the SSM facts this root writes: `/obsidion/<env>/facts/apex/*`, `/obsidion/<env>/facts/static-sites/desktop-download-web/*` and, on prod, `/obsidion/prod/facts/static-sites/auth-web/*`.
 
 ## Apex behavior
 
