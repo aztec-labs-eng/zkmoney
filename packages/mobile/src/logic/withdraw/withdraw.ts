@@ -1,4 +1,4 @@
-import type { ActivityItem, EngineWallet } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
 /** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
@@ -8,11 +8,12 @@ export const isEthAddress = (text: string) => /^0x[0-9a-fA-F]{40}$/.test(text)
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
 
 /** What the app calls a wallet: its name, else its short address. */
-export const walletTitle = (wallet: EngineWallet) => wallet.name ?? shortAddress(wallet.address)
+export const l1WalletTitle = (l1Wallet: EngineL1Wallet) =>
+  l1Wallet.name ?? shortAddress(l1Wallet.address)
 
 /** The saved wallet at `address`, whatever its case. */
-export const walletAt = (wallets: readonly EngineWallet[] | undefined, address: string) =>
-  wallets?.find((w) => w.address.toLowerCase() === address.toLowerCase())
+export const l1WalletAt = (l1Wallets: readonly EngineL1Wallet[] | undefined, address: string) =>
+  l1Wallets?.find((w) => w.address.toLowerCase() === address.toLowerCase())
 
 /** Letters and digits only, so "etherfi" finds "ether.fi Cash". */
 const folded = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
@@ -52,7 +53,7 @@ export function walletSpelled(
 }
 
 /** The withdrawals to a wallet and the deposits from it, as its chat shows them. */
-export function walletChat(
+export function l1WalletChat(
   items: readonly ActivityItem[],
   address: string,
   now: number,

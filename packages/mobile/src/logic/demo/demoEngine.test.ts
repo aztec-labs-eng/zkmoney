@@ -300,11 +300,11 @@ test("a withdrawal lists under its wallet's saved name, and renaming the wallet 
       .map((item) => item.title)
   await withdraw()
   assert.deepEqual(titles(), [shortAddress(address)])
-  await client.request("renameWallet", { address: address.toLowerCase(), name: " Ledger " })
+  await client.request("renameL1Wallet", { address: address.toLowerCase(), name: " Ledger " })
   assert.deepEqual(titles(), ["Ledger"])
   await withdraw()
   assert.deepEqual(titles(), ["Ledger", "Ledger"])
-  await client.request("renameWallet", { address, name: " " })
+  await client.request("renameL1Wallet", { address, name: " " })
   assert.deepEqual(titles(), [shortAddress(address), shortAddress(address)])
 })
 

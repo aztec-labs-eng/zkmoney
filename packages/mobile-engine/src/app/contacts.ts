@@ -21,7 +21,7 @@ import type { EngineContacts, EngineRequests } from "../protocol"
 const RECENT = 4
 
 type Requests = {
-  [M in "addContact" | "renameContact" | "removeContact" | "renameWallet"]: (
+  [M in "addContact" | "renameContact" | "removeContact" | "renameL1Wallet"]: (
     params: EngineRequests[M]["params"],
   ) => Promise<EngineRequests[M]["result"]>
 }
@@ -42,7 +42,7 @@ const isL2 = (entry: StoredContact) => (entry.addressKind ?? "aztec-l2") === "az
 
 const lastUsed = (entry: StoredContact) => entry.l1Wallet?.lastUsedAt ?? 0
 /** A wallet the app lists: an Ethereum row the user has not removed. */
-const isWallet = (entry: StoredContact) =>
+const isL1Wallet = (entry: StoredContact) =>
   entry.addressKind === "ethereum-l1" && isPaymentContactEntry(entry)
 
 export function openContacts({ book, transactions, resolveFresh }: ContactsDeps): AccountContacts {
@@ -59,8 +59,8 @@ export function openContacts({ book, transactions, resolveFresh }: ContactsDeps)
           address,
           ...(autoAdded && { autoAdded: true as const }),
         })),
-        wallets: saved.records
-          .filter(isWallet)
+        l1Wallets: saved.records
+          .filter(isL1Wallet)
           .sort((a, b) => lastUsed(b) - lastUsed(a))
           .map(({ address, name }) => ({ address, ...(isUserLabel(name) && { name }) })),
         recent: recentContacts(people, sources, RECENT).flatMap(({ tag }) => (tag ? [tag] : [])),
@@ -95,9 +95,9 @@ export function openContacts({ book, transactions, resolveFresh }: ContactsDeps)
       await book.removeEntry(await entryOf(tag))
       return null
     },
-    async renameWallet({ address, name }) {
+    async renameL1Wallet({ address, name }) {
       const entry = (await book.all()).find(
-        (e) => isWallet(e) && e.address.toLowerCase() === address.toLowerCase(),
+        (e) => isL1Wallet(e) && e.address.toLowerCase() === address.toLowerCase(),
       )
       // A wallet known only from its activity gets its row on its first rename.
       const saved = entry?.address ?? address
