@@ -43,6 +43,7 @@ export function ChatList({ chat, me, them, onOpen }: Props) {
         contentContainerStyle={styles.chat}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        nestedScrollEnabled
         onLayout={toEnd}
         onContentSizeChange={toEnd}
       >
@@ -76,9 +77,10 @@ export function ChatList({ chat, me, them, onOpen }: Props) {
   )
 }
 
-// The list reaches into the gaps above and below it, where bubbles fade out as they scroll.
+// The list reaches into the gaps above and below it, where bubbles fade out as they scroll. On a
+// page too short for it, it keeps only those gaps.
 const styles = StyleSheet.create({
-  list: { flex: 1, marginVertical: -space[24] },
+  list: { flex: 1, minHeight: 2 * space[24], marginVertical: -space[24] },
   scroll: { flex: 1 },
   chat: { flexGrow: 1, gap: space[24], paddingVertical: space[24] },
   fade: { position: "absolute", left: 0, right: 0, height: space[24] },
