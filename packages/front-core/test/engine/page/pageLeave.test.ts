@@ -11,12 +11,12 @@ import { flush } from "../taskTable"
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
-function exit(stopPxe: () => Promise<void>) {
+function exit(stopPxe: () => Promise<void>, database = openDatabase(memoryBackend())) {
   const leaving = memoryStore<Leaving>("no")
   const leavePage = vi.fn(async () => {})
   const reported: (() => void)[] = []
   const page = openPageTasks({
-    database: openDatabase(memoryBackend()),
+    database,
     leaving,
     stopPxe,
     platform: {
@@ -71,4 +71,25 @@ it("retries a failed stop 0.5, 1 and 2 s apart, then reports the last failure wi
   expect(leaving.get()).toBe("stopping")
   expect(stopPxe).toHaveBeenCalledTimes(5)
   expect(leavePage).toHaveBeenCalledOnce()
+})
+
+it("counts the tries an earlier page load made toward the four", async () => {
+  const database = openDatabase(memoryBackend())
+  const stopPxe = vi.fn(async () => {
+    throw new Error("busy")
+  })
+  const before = exit(stopPxe, database)
+  before.leaving.set("stopping")
+  await before.page.wake(before.page.tasks.leave)
+  await vi.advanceTimersByTimeAsync(500)
+  expect(stopPxe).toHaveBeenCalledTimes(2)
+  await flush()
+
+  const { leaving, reported, page } = exit(stopPxe, database)
+  leaving.set("stopping")
+  await vi.advanceTimersByTimeAsync(1_000)
+  await page.wake(page.tasks.leave)
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(leaving.get()).toBe("stuck")
+  expect(reported).toHaveLength(1)
 })

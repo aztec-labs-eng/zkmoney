@@ -6,8 +6,7 @@ import { derived, type ReadonlyStore, type Store } from "../store/store"
 import type { Leaving, WalletPlatform } from "./page"
 
 /** A shutdown's tries: the first, then retries 0.5, 1 and 2 s apart before the page shows stuck. */
-const TRIES = 4
-const BACKOFF = { baseMs: 500, maxMs: 2_000 }
+const BACKOFF = { baseMs: 500, maxMs: 2_000, tries: 4 }
 
 /** Stops the page's PXE, if it booted. */
 export async function stopPageWallet({
@@ -21,9 +20,9 @@ export async function stopPageWallet({
 /**
  * The page's exit once a sign-out commits: it stops the PXE, which must release its OPFS handles
  * before the reload or the next document can race them while opening its store, then leaves the
- * page. It runs while `leaving` is `stopping`. A failed stop retries on the backoff, and the
- * last failure is reported with a retry, which sets `stopping` again, while the page shows no
- * route.
+ * page. It runs while `leaving` is `stopping`. A failed stop retries on the Runtime's backoff,
+ * and the last try's failure sets `stuck` and is reported with a retry, which sets `stopping`
+ * again.
  */
 export function pageLeave(deps: {
   leaving: Store<Leaving>
@@ -31,24 +30,20 @@ export function pageLeave(deps: {
   platform: Pick<WalletPlatform, "navigation" | "errors">
 }): Task {
   const { leaving, platform } = deps
-  let failures = 0
   return task("pageLeave", {
     needs: {},
     when: derived([leaving], (l) => l === "stopping"),
     every: "once",
-    backoff: BACKOFF,
-    run: async () => {
-      try {
-        await deps.stopPxe()
-      } catch (e) {
-        if (++failures < TRIES) throw e
-        failures = 0
-        // Ends this run unfinished, so `stopping` again runs the task again.
+    backoff: {
+      ...BACKOFF,
+      // The failed run leaves the task unfinished, so `stopping` again runs it again.
+      giveUp(e) {
         leaving.set("stuck")
         platform.errors.logoutFailed(e, () => leaving.set("stopping"))
-        return
-      }
-      failures = 0
+      },
+    },
+    run: async () => {
+      await deps.stopPxe()
       await platform.navigation.leavePage()
     },
   })
