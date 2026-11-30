@@ -11,7 +11,6 @@ import { fmt } from "../../../../../lib/fmt"
 import { useSession } from "../../../../../session/session"
 import { backupAddSheetOptions } from "../../../../../platform/auth/backupAddOptions"
 import { OnboardingCard } from "../../../OnboardingCard"
-import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   SignupBackupRefusal,
   SignupPasskey,
@@ -89,7 +88,7 @@ export function BackupPickStep({
       >
         {refused === "credential-too-long" ? (
           <InfoBox tone="alert">
-            <span data-testid="signup-backup-too-long">{panelCopy.credentialIdTooLong}</span>
+            <span data-testid="signup-backup-too-long">{copy.backup.tooLong}</span>
           </InfoBox>
         ) : refused === "same-manager" ? (
           <InfoBox
