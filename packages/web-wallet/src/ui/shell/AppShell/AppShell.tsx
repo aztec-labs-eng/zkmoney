@@ -1,6 +1,7 @@
 import {
   GradientInitialAvatar,
   Icon,
+  PrimaryGradientButton,
   TabBar,
   ZkMoneyRoot,
   type IconName,
@@ -33,6 +34,8 @@ import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"
 import { BrandLockup } from "../../parts/BrandLockup"
 import { BootSplash } from "../PxeBoot"
+import { BOOT_ERROR_LAYOUT } from "../BootErrorScreen"
+import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import { MobileMenu } from "../MobileMenu/MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
@@ -66,12 +69,27 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   )
 }
 
-/** The routes, off screen from a sign-out's commit to the reload: none may react to it. */
+/**
+ * The routes, off screen from a sign-out's commit to the reload: none may react to it. A shutdown
+ * that gave up shows its own retry, which stays once its report is dismissed.
+ */
 function LeaveHold() {
-  const leaving = useStore(useSession().leaving)
-  if (leaving === "no") return <Outlet />
-  // The boot screen would cover a failed shutdown's retry.
-  return leaving === "stuck" ? null : <BootSplash />
+  const { leaving } = useSession()
+  const state = useStore(leaving)
+  if (state === "no") return <Outlet />
+  if (state !== "stuck") return <BootSplash />
+  return (
+    <div role="alert" data-testid="leave-stuck" style={BOOT_ERROR_LAYOUT}>
+      <span className="zkm-type-body" style={{ color: "var(--text-secondary)" }}>
+        {logoutCopy.failed}
+      </span>
+      <PrimaryGradientButton
+        title={logoutCopy.retry}
+        testId="leave-retry"
+        onClick={() => leaving.set("stopping")}
+      />
+    </div>
+  )
 }
 
 export function ShellRoot({ children }: { children: ReactNode }) {
