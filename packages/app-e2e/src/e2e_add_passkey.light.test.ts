@@ -10,6 +10,7 @@ import {
   getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
+import { findPasskeyTestAccount } from '@oxide/end-to-end/dest/src/test_utils/rollup/passkey_accounts.js';
 import { OxidePortalAbi } from '@oxide/l1-contracts';
 
 import {
@@ -59,7 +60,7 @@ import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { RESOLVER_OPERATOR_PUBLIC_KEY } from './test_utils/resolver/name_resolution.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 import { privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 900_000;
@@ -74,7 +75,7 @@ describe('e2e_add_passkey', () => {
 
   let passkeyA: StubPasskeySigner;
   let passkeyB: AddedPasskey;
-  let setup: RollupSetup;
+  let setup: LightRollupSetup;
   let publicClient: PublicClient;
   let portal: Portal;
   let broadcaster: BroadcasterContract;
@@ -97,7 +98,7 @@ describe('e2e_add_passkey', () => {
     accountAB = await getPasskeyTestAccountData(Fr.random(), Fr.random(), [passkeyA]);
     passkeyB = { signer: accountAB.signers[0], credentialId: bytesToHex(new Uint8Array(20).fill(0xb1)) };
 
-    setup = await RollupSetup.create({ accounts: { passkey: [accountA, accountAB] } });
+    setup = await LightRollupSetup.start({ accounts: { passkey: [accountA, accountAB] } });
     const { l1Client, l1ContractAddresses } = setup.context.deployL1ContractsValues;
     const { wallet, accounts } = setup.context;
     publicClient = createPublicClient({
@@ -405,7 +406,7 @@ describe('e2e_add_passkey', () => {
     const notesToRefund = await portal.refundableFrozenNotes(accountAB.address);
     expect(notesToRefund).toHaveLength(1);
     expect(notesToRefund[0].amount.toBigInt()).toBe(refunded);
-    const { signer } = setup.passkeyAccount(accountAB.address);
+    const { signer } = findPasskeyTestAccount(setup.fundedAccounts, accountAB.address).account;
     expect(signer.kind === 'passkey' && signer.passkeySigner.publicKey).toEqual(passkeyB.signer.publicKey);
     const l1Recipient = EthAddress.fromString(privateKeyToAccount(generatePrivateKey()).address);
     await portal.refundFrozenNotes({ owner: accountAB.address, l1Recipient, notesToRefund });

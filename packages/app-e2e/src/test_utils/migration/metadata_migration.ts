@@ -279,10 +279,10 @@ export class MetadataMigrationHarness {
   static async create(): Promise<MetadataMigrationHarness> {
     // Both rollups run on one light world: the source on its first rollup, the destination on its second. Every case
     // has its own account index.
-    const sourceSetup = await LightRollupSetup.start({ accounts: 6 });
+    const sourceSetup = await LightRollupSetup.start({ accounts: { amount: 6 } });
     let setup: LightRollupSetup | undefined;
     try {
-      setup = await sourceSetup.otherRollup({ accounts: 6 });
+      setup = await sourceSetup.otherRollup({ accounts: { amount: 6 } });
       expect(setup.context.deployL1ContractsValues.rollupVersion).not.toBe(
         sourceSetup.context.deployL1ContractsValues.rollupVersion,
       );
