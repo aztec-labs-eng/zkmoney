@@ -32,6 +32,7 @@ describe("logout", () => {
   const assign = vi.fn()
   const reports: ErrorModalPayload[] = []
   let unsubscribe = () => {}
+  let stopTasks = () => {}
   beforeEach(() => {
     localStorage.clear()
     assign.mockClear()
@@ -39,12 +40,18 @@ describe("logout", () => {
     // Each test's page exit is a fresh page's, over a PXE whose shutdown the test scripts. Its own
     // exit state keeps the test page's exit, and the last test's, from running beside it.
     const leaving = memoryStore<Leaving>("no")
-    Object.assign(page, { leaving, ...openPageTasks({ ...page, leaving, stopPxe }) })
+    const { tasks, wake, stop } = openPageTasks({ ...page, leaving, stopPxe })
+    Object.assign(page, { leaving, tasks, wake })
+    stopTasks = stop
     reports.length = 0
     unsubscribe = subscribeErrorModal((payload) => reports.push(payload))
     Object.defineProperty(window, "location", { value: { assign }, writable: true })
   })
-  afterEach(() => unsubscribe())
+  afterEach(() => {
+    unsubscribe()
+    stopTasks()
+    vi.useRealTimers()
+  })
 
   it("clears the active session, stops the PXE, then hard-reloads", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", credentialId: "cred-a", msk: CACHE })
@@ -145,12 +152,14 @@ describe("logout", () => {
   it("retries a failed PXE shutdown on its own, and reports nothing once it stops", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
     stopPxe.mockRejectedValueOnce(new Error("PXE did not stop"))
+    vi.useFakeTimers()
 
     await logout(page)
 
     expect(assign).not.toHaveBeenCalled()
     expect(page.leaving.get()).toBe("stopping")
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/claim"))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(assign).toHaveBeenCalledWith("/claim")
     expect(stopPxe).toHaveBeenCalledTimes(2)
     expect(reports).toEqual([])
   })
@@ -159,11 +168,13 @@ describe("logout", () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
     const failure = new Error("PXE did not stop")
     for (let i = 0; i < 4; i++) stopPxe.mockRejectedValueOnce(failure)
+    vi.useFakeTimers()
 
     await logout(page)
 
     expect(committed().storageId).toBeNull()
-    await vi.waitFor(() => expect(page.leaving.get()).toBe("stuck"), { timeout: 8_000 })
+    await vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000)
+    expect(page.leaving.get()).toBe("stuck")
     expect(stopPxe).toHaveBeenCalledTimes(4)
     expect(reports).toEqual([
       expect.objectContaining({ context: "identity:logout", detail: failure.stack }),
@@ -174,5 +185,5 @@ describe("logout", () => {
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/claim"))
     expect(stopPxe).toHaveBeenCalledTimes(5)
     expect(page.leaving.get()).toBe("stopping")
-  }, 15_000)
+  })
 })

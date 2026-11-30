@@ -51,7 +51,8 @@ export function pageLeave(deps: {
 
 /**
  * The page's own tasks, on a runtime beside every session's: the page's exit outlives the session
- * it stops. The page has no boot order, so no task waits for a milestone.
+ * it stops. The page has no boot order, so no task waits for a milestone. The document's unload
+ * ends the runtime; `stop` ends it sooner, for a host that opens the page's tasks again.
  */
 export function openPageTasks(deps: {
   database: Database
@@ -61,7 +62,7 @@ export function openPageTasks(deps: {
   visible: ReadonlyStore<boolean>
   pace: Pace
   now: () => number
-}): { tasks: { leave: Task }; wake(task: Task): Promise<void> } {
+}): { tasks: { leave: Task }; wake(task: Task): Promise<void>; stop(): void } {
   const leave = pageLeave(deps)
   const runtime = startRuntime([leave], {
     db: deps.database,
@@ -71,5 +72,5 @@ export function openPageTasks(deps: {
     now: deps.now,
     sinceLoad: () => deps.now() - deps.platform.startedAt,
   })
-  return { tasks: { leave }, wake: runtime.wake }
+  return { tasks: { leave }, wake: runtime.wake, stop: runtime.stop }
 }
