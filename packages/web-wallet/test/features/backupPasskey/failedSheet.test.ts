@@ -10,7 +10,10 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { failedSheet } from "@obsidion/wallet-features/backupPasskey/failedSheet"
-import { securityKeyWithoutPrf } from "../../../src/platform/auth/backupCreation"
+import {
+  sameManagerRefused,
+  securityKeyWithoutPrf,
+} from "../../../src/platform/auth/backupCreation"
 import { SignerKeyMismatchError } from "../../../src/platform/auth/webauthnSigning"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
@@ -26,7 +29,10 @@ const PLACE: BackupAddOptions = {
 const OVER_PLACE: BackupScreen = { id: "place", place: PLACE, opened: "key", busy: false }
 
 /** The browser's reads of the failures a sheet answers its own way, as the page's host binds them. */
-const ERRORS = { passkey: { securityKeyWithoutPrf }, authErrors: browserAuthErrors }
+const ERRORS = {
+  passkey: { securityKeyWithoutPrf, sameManagerRefused },
+  authErrors: browserAuthErrors,
+}
 
 const sheet = (failure: BackupFailure, over: { under?: BackupScreen; canCancel?: boolean } = {}) =>
   failedSheet(
@@ -58,6 +64,17 @@ describe("failedSheet", () => {
       BACKUP_PASSKEY,
     )
     expect(sheet(unverified, { under: OVER_PLACE }).primary).toBe("retry")
+  })
+
+  it("returns a backup beside the sign-up passkey to the picker, with no retry", () => {
+    const same = backupFailure(new BackupPasskeyRefusedError("same-manager"), "add", BACKUP_PASSKEY)
+    expect(sheet(same, { under: OVER_PLACE })).toEqual({
+      kind: "refused",
+      primary: "back",
+      secondary: "close",
+    })
+    // With no picker under it, the only way on leaves the flow.
+    expect(sheet(same)).toEqual({ kind: "refused", secondary: "close" })
   })
 
   it("offers no retry for a credential id the account cannot store, only dropping the attempt", () => {

@@ -773,6 +773,7 @@ const local = {
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
  * @param {string[]} [migrated.timerFree] flows, Tasks and engine code: no timer or pace poll, as in a view
  * @param {string[]} [migrated.timerOwners] the files in `timerFree` that own timers by design
+ * @param {string[]} [migrated.messageReaders] dev tools, whose views may show an error's message
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
  * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
@@ -794,6 +795,7 @@ export function migrated({
   pageTime = [],
   timerFree = [],
   timerOwners = [],
+  messageReaders = [],
   allowBarrels = false,
   moduleStateIgnores = [],
 }) {
@@ -873,6 +875,7 @@ export function migrated({
       ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}"],
       rules: { "local/timer-in-view": "error", "local/message-in-state": "error" },
     },
+    debt && messageReaders.length > 0 && { files: messageReaders, rules: { "local/message-in-state": "off" } },
     debt &&
       timerFree.length > 0 && {
         files: timerFree,

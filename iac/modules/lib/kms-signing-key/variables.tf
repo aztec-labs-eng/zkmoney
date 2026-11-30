@@ -41,3 +41,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "denied_signing_principal_arns" {
+  description = "Principal ARN patterns denied signing and changes that authorize signing on this key."
+  type        = list(string)
+  default     = []
+}

@@ -3,8 +3,9 @@
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
  * then a backup passkey's balance move, then the sponsored rail. A new link or Savings move also
  * waits while a backup passkey add has yet to switch the account. A deposit stays open to the
- * registration that owes it. Withdraw refunds an old version's funds to L1 before anything else, since that needs none
- * of them.
+ * registration that owes it, and Receive to an account whose registrations can't be read, since it
+ * shows that itself and holds its code. Withdraw refunds an old version's funds to L1 before
+ * anything else, since that needs none of them.
  */
 import type { UpgradeState } from "./migration/upgradeState"
 import {
@@ -51,6 +52,8 @@ export interface ActionState {
   /** No identity reads as named. */
   named: boolean
   claimPending: boolean
+  /** The registrations can't be read. A signed-in account's tag claim then reads as pending. */
+  registrationsUnread: boolean
   depositOwed: boolean
   railPending: boolean | undefined
   upgrade: UpgradeState
@@ -97,7 +100,8 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   if (action === "withdraw" && s.oldWithdrawable && !s.demo) return "refund"
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
-  if (needs.claim && s.claimPending) return "home"
+  if (needs.claim && s.claimPending && !(action === "receive" && s.registrationsUnread))
+    return "home"
   const upgrade = s.demo ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
   if (needs.sponsor && s.moving && !s.demo) return "moving"

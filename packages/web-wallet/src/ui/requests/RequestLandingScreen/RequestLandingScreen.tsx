@@ -325,6 +325,7 @@ function AccountlessRequest({
   const here = `${pathname}${hash}`
   const back = useBack("/")
   const { copied, share } = useLinkSharing(
+    page,
     `${window.location.origin}${here}`,
     fmt(copy.shareTitle, { tag: packet.requesterTag }),
   )

@@ -92,7 +92,7 @@ export function TxDetailModal({
   notice?: string
   onClose: () => void
 }) {
-  const { copied, copy: copyText } = useCopy()
+  const { copied, copy: copyText } = useCopy(useSession().page)
   const phone = usePhoneLayout()
   const navigate = useNavigate()
   const pathname = useLocation().pathname

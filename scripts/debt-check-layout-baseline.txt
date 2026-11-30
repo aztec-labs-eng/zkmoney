@@ -335,7 +335,6 @@ platform platform/wallet.ts -> lib/analytics.ts  # ZKM-1881
 platform platform/wallet.ts -> lib/provingDevice.ts  # ZKM-1881
 platform platform/wallet.ts -> ui/shell/PxeBoot.tsx  # ZKM-1881
 platform platform/xmtp/XmtpMount.tsx -> session/session.ts  # ZKM-1881
-platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts  # ZKM-1881
 rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> ui/requests/NonContactRequestsScreen.tsx  # ZKM-1881
 rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> packages/wallet-features/src/requests/nonContactView.ts  # ZKM-1881
 rank ui/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> ui/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
