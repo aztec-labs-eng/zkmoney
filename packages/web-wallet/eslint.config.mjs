@@ -45,7 +45,6 @@ const lint = migrated({
     "src/errors/ErrorModalHost.tsx",
     "src/ui/limits/AboutLimitsSheet.tsx",
     "src/main.tsx",
-    "src/profiling/ProfilePanel.tsx",
     "src/ui/shell/BootErrorScreen.tsx",
     "src/ui/parts/BrandLockup.tsx",
     "src/ui/shell/ConfigNotice.tsx",

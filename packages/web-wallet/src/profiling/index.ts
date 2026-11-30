@@ -17,8 +17,10 @@
  */
 
 // eslint-disable-next-line local/barrel -- ZKM-1668
+import { service, type Service } from "@obsidion/front-core"
 import { appVersion } from "../lib/analytics"
 import type { WebWalletConfig } from "../config/env"
+import type { ScreenFlow } from "../ui/parts/useScreenFlow"
 import {
   installFetchInterceptor,
   installWasmInterceptor,
@@ -560,4 +562,36 @@ class Profiler {
   }
 }
 
-export { Profiler }
+/**
+ * The panel's screen flow. It installs the interceptors, parks the profiler on `window.__profiler`
+ * for scripted recordings from the console or a Playwright run (`__profiler.start()` and
+ * `.stop()` around a flow, `.download(report)` to save it), and wraps each wallet the page builds,
+ * a rebuilt one included, until the panel goes.
+ *
+ * The wrap is a Service built from the wallet, so the flow never asks for the wallet, which would
+ * boot a PXE the page doesn't want yet, and never reads its status.
+ */
+function openProfilerFlow({
+  profiler,
+  config,
+  wallet,
+}: {
+  profiler: Profiler
+  config: WebWalletConfig
+  wallet: Service<object>
+}): ScreenFlow {
+  return {
+    start(signal) {
+      void profiler.install(config)
+      ;(window as unknown as { __profiler: Profiler }).__profiler = profiler
+      const wrapping = service(
+        "profiledWallet",
+        { from: [wallet], retry: "manual" },
+        async ([built]) => profiler.instrumentWallet(built),
+      )
+      signal.addEventListener("abort", () => wrapping.close(), { once: true })
+    },
+  }
+}
+
+export { Profiler, openProfilerFlow }
