@@ -1,6 +1,6 @@
 name: Deploy Marketing Web
 
-# Builds packages/marketing-web and publishes it to the tier's apex bucket (iac/apex) through
+# Builds packages/marketing-web and publishes it to the tier's apex bucket (iac/websites) through
 # .github/scripts/marketing-web-publish.sh. A push to main publishes to staging. Prod is a dispatch
 # from main through the `marketing-production` environment (required reviewers), using the role
 # defined in iac/accounts/prod/marketing_deploy_role.tf.

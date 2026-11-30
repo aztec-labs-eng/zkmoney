@@ -52,7 +52,7 @@ The production account-service domainOwner key has a separate key-policy deny fo
 | Name | Type | Points to |
 | --- | --- | --- |
 | `old` | A alias | A CloudFront distribution in the Labs management account |
-| `auth`, `docs` | CNAME | Vercel projects |
+| `docs` | CNAME | Vercel project |
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |
@@ -82,7 +82,7 @@ terraform -chdir=iac/accounts/prod apply /tmp/prod-account.tfplan
 
 Apply this root before either prod app root: their alarms publish to the topics it creates.
 
-For the marketing-role handoff, apply the import here, then the state removal in `iac/apex` as prod. Both states temporarily track the role between these steps; no other apex apply may run in that window.
+Finish the marketing-role handoff from a checkout before the website consolidation, since `iac/websites` cannot be applied until its state migration is done: apply the import here, then the state removal in `iac/apex` as prod. Both states temporarily track the role between these steps; no other apex apply may run in that window.
 
 ## After apply
 
@@ -103,7 +103,7 @@ For the marketing-role handoff, apply the import here, then the state removal in
 
 ## Apex
 
-`zk.money` and `www.zk.money`, their alias records and their certificate belong to [`iac/apex`](../../apex). This root keeps the zone.
+`zk.money` and `www.zk.money`, their alias records and their certificate belong to [`iac/websites`](../../websites/README.md), as do `auth.zk.money`'s hosting and CNAME. This root keeps the zone.
 
 The names moved to this account from the Labs management account (`278380418400`), where `E3KTTO4MPL95Y` (`zk.money`, `aztec-connect-prod.zk.money`) and `E28INPZ5UKJP88` (`www.zk.money`) remain, disabled, until they are deleted there.
 
