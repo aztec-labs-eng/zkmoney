@@ -2,19 +2,80 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
-import { addressParts, depositView, paidRequest, searchTokens, unfunded } from "./receive.ts"
+import {
+  addressParts,
+  depositView,
+  funded,
+  onItsWay,
+  paidRequest,
+  searchTokens,
+  unfunded,
+} from "./receive.ts"
+
+const transfer = { kind: "transfer", pending: false }
+const arriving = { kind: "deposit", pending: true }
+const landed = { kind: "deposit", pending: false }
+const unpaidLink = { kind: "request", pending: true, paid: false }
+const paidLink = { kind: "request", pending: false, paid: true }
+
+const account = (atomic: string, items: object[], complete = true, balanceComplete = complete) =>
+  ({
+    balance: { atomic, complete: balanceComplete },
+    activity: { items, complete },
+  } as unknown as WalletAccount)
 
 test("an account is unfunded while its balance is $0 and it has no activity, both read in full", () => {
-  const account = (atomic: string, items: number, complete = true) =>
-    ({
-      balance: { atomic, complete },
-      activity: { items: Array.from({ length: items }), complete },
-    }) as unknown as WalletAccount
-  assert.equal(unfunded(account("0", 0)), true)
-  assert.equal(unfunded(account("1", 0)), false)
-  assert.equal(unfunded(account("0", 1)), false)
-  assert.equal(unfunded(account("0", 0, false)), false)
+  assert.equal(unfunded(account("0", [])), true)
+  assert.equal(unfunded(account("1", [])), false)
+  assert.equal(unfunded(account("0", [transfer])), false)
+  assert.equal(unfunded(account("0", [], false)), false)
+  assert.equal(unfunded(account("0", [], true, false)), false)
   assert.equal(unfunded(undefined), false)
+})
+
+test("an account stays unfunded while its first deposit is on its way, until it lands", () => {
+  assert.equal(unfunded(account("0", [arriving])), true)
+  assert.equal(unfunded(account("0", [arriving], true, false)), true)
+  assert.equal(unfunded(account("0", [arriving], false)), false)
+  assert.equal(unfunded(account("0", [arriving, transfer])), false)
+  assert.equal(unfunded(account("0", [landed])), false)
+})
+
+test("an account is funded once it holds money or has moved some", () => {
+  assert.equal(funded(account("1", [], false)), true)
+  assert.equal(funded(account("0", [transfer], false)), true)
+  assert.equal(funded(account("0", [landed], false)), true)
+  assert.equal(funded(account("0", [], false)), false)
+  assert.equal(funded(undefined), false)
+})
+
+test("a deposit on its way is no money yet", () => {
+  assert.equal(funded(account("0", [arriving])), false)
+  assert.equal(funded(account("1", [arriving])), true)
+})
+
+test("a request no one has paid is no money: the account stays unfunded and isn't funded", () => {
+  assert.equal(unfunded(account("0", [unpaidLink])), true)
+  assert.equal(unfunded(account("0", [unpaidLink], true, false)), false)
+  assert.equal(unfunded(account("0", [unpaidLink, arriving], true, false)), true)
+  assert.equal(funded(account("0", [unpaidLink])), false)
+  assert.equal(funded(account("0", [unpaidLink, arriving])), false)
+  assert.equal(unfunded(account("0", [paidLink])), false)
+  assert.equal(funded(account("0", [paidLink])), true)
+})
+
+test("follows a deposit on its way until the balance holds it, and none still waiting", () => {
+  assert.equal(onItsWay(undefined), undefined)
+  assert.equal(onItsWay([{ address: "0xa", stage: "waiting" }]), undefined)
+  assert.equal(onItsWay([{ address: "0xa", stage: "stuck" }]), undefined)
+  assert.equal(
+    onItsWay([
+      { address: "0xa", stage: "waiting" },
+      { address: "0xb", stage: "arriving" },
+    ]),
+    "arriving",
+  )
+  assert.equal(onItsWay([{ address: "0xa", stage: "added" }]), "added")
 })
 
 test("shows the address to copy until it is copied, then waits", () => {
