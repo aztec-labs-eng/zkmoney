@@ -136,9 +136,6 @@ locals {
       ttl     = 60
       records = ["_59089ad4a6799b1aa24fccb80ea6b844.vhzmpjdqfx.acm-validations.aws."]
     }
-    # Product docs, served by the desktop-download-web Vercel project. The live download.zk.money
-    # CNAME (same target) was created by hand and is not managed here.
-    "docs"          = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }
     "email.mailgun" = { ttl = 300, records = ["mailgun.org."] }
   }
 }
