@@ -457,8 +457,6 @@ describe("the deposit modal's sheet", () => {
   it("closes an address sheet with nothing to show and nothing coming", async () => {
     const { addresses, pending } = addressSource()
     const handing = world({}, { demo: undefined, addresses })
-    // The open's pool read comes back empty before the coin row is picked.
-    await settled()
     handing.flow.coin("DAI")
     expect(handing.flow.state.get().sheet).toEqual({ kind: "address" })
     await vi.waitFor(() => expect(pending).toHaveLength(1))
@@ -490,8 +488,6 @@ describe("the deposit modal's sheet", () => {
     }
     const { flow, records } = world({}, { demo: undefined, addresses: { depositAddress } })
     records.set({ records: [publishing(1), publishing(2)] })
-    // The open's pool read comes back empty before the coin row is picked.
-    await settled()
     flow.coin("DAI")
     await vi.waitFor(() => expect(flow.handOut.state.get().capped).toBe(true))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
@@ -835,6 +831,21 @@ describe("the pool read on open", () => {
     await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
     expect(derives).toHaveLength(0)
+  })
+
+  it("keeps a coin's address sheet open when the open's read finds an empty pool, and hands out", async () => {
+    const { addresses, asks, derives } = askedSource()
+    const { flow } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
+    flow.coin("DAI")
+    asks[0]!.empty()
+    await vi.waitFor(() => expect(asks).toHaveLength(2))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    asks[1]!.empty()
+    await vi.waitFor(() => expect(derives).toHaveLength(1))
+    derives[0]!.resolve({ address: SIPA, name: "alice", source: "derived" })
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
   })
 })
 
