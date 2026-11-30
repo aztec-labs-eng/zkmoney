@@ -7,7 +7,7 @@ import { ownsRotation, serviceStatus, type After } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
-import { usePxeBoot } from "../shell/PxeBoot"
+import { usePxeBoot } from "../shell/PxeBoot/PxeBoot"
 import { warnFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 
 const AFTER: After = { firstBalance: true }

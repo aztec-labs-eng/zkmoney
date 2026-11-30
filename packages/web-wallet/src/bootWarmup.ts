@@ -3,7 +3,7 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
 import { warmSyncBackend } from "./platform/barretenberg"
 import { ACTIVE_TAB_LOCK } from "./platform/storage/activeTabLifecycle"
 import type { FreshOrigin } from "./platform/storage/freshOrigin"
-import { isPayPath } from "./ui/shell/PxeBoot"
+import { isPayPath } from "./app/pxeBoot"
 
 /** Another tab runs the wallet, so this one boots no PXE unless the visitor takes it over. */
 async function walletRunsElsewhere(): Promise<boolean> {
