@@ -1,44 +1,28 @@
-import { useEffect, useState } from "react"
+import type { Page } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, Spinner } from "@obsidion/web-ds"
+import { openCheckAgainFlow } from "@obsidion/wallet-features/flows/checkAgainFlow"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
+import { useScreenFlow } from "../useScreenFlow"
 import copy from "./CheckAgainPill.copy"
-
-/** The least a press spins for, so a read that answers at once still shows it ran. */
-const CHECK_SPIN_MS = 700
-const CHECKED_MS = 1500
 
 /** Reads a figure again: spins while the read is out, then says it checked. */
 export function CheckAgainPill({
+  clock,
   checking,
   onClick,
   testId,
 }: {
+  /** The page's clock, which times the spin and the "Checked" note. */
+  clock: Pick<Page, "now" | "seconds">
   checking: boolean
   onClick: () => void
   testId?: string
 }) {
-  const [pressedAt, setPressedAt] = useState<number>()
-  const [spun, setSpun] = useState(false)
-  const [checked, setChecked] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (pressedAt === undefined) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    const timer = setTimeout(() => setSpun(true), CHECK_SPIN_MS)
-    return () => clearTimeout(timer)
-  }, [pressedAt])
-  const busy = checking || (pressedAt !== undefined && !spun)
-  if (pressedAt !== undefined && !busy) {
-    setChecked(true)
-    setPressedAt(undefined)
-  }
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (!checked) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    const timer = setTimeout(() => setChecked(false), CHECKED_MS)
-    return () => clearTimeout(timer)
-  }, [checked])
+  const flow = useScreenFlow({ checking }, (latest) => openCheckAgainFlow({ clock }, latest))
+  const { phase } = useStore(flow.state)
+  const busy = checking || phase === "spinning"
+  const checked = phase === "checked"
   return (
     <button
       type="button"
@@ -46,9 +30,7 @@ export function CheckAgainPill({
       disabled={busy}
       aria-busy={busy || undefined}
       onClick={() => {
-        setChecked(false)
-        setSpun(false)
-        setPressedAt(Date.now())
+        flow.press()
         onClick()
       }}
       data-testid={testId}

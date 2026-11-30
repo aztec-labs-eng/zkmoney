@@ -18,7 +18,6 @@ import {
   type DepositTokenOption,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   COPIED_MS,
   openDepositScreenFlow,
@@ -79,7 +78,7 @@ const disconnected: L1WalletView = {
 function addressSource() {
   const pending: { resolve(a: DepositAddress): void; reject(e: unknown): void }[] = []
   const depositAddress = async (_tag: string, opts?: { publishingLimit?: number }) => {
-    if (opts?.publishingLimit === 0) throw new AddressesPublishingError()
+    if (opts?.publishingLimit === 0) throw new WalletError("deposit.addressesPublishing")
     return new Promise<DepositAddress>((resolve, reject) => pending.push({ resolve, reject }))
   }
   return { addresses: { depositAddress }, pending }
@@ -429,7 +428,8 @@ describe("the deposit modal's sheet", () => {
     const pending: ((a: DepositAddress) => void)[] = []
     let refuse = true
     const depositAddress = async (_tag: string, opts?: { publishingLimit?: number }) => {
-      if (refuse || opts?.publishingLimit === 0) throw new AddressesPublishingError()
+      if (refuse || opts?.publishingLimit === 0)
+        throw new WalletError("deposit.addressesPublishing")
       return new Promise<DepositAddress>((resolve) => pending.push(resolve))
     }
     const { flow, records } = world({}, { demo: undefined, addresses: { depositAddress } })

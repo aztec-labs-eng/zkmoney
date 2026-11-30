@@ -43,7 +43,8 @@ export function fulfillmentSatisfiesRequest(
   // satisfies nothing.
   const owed = request.amountAtomic
   const paid = tx.amountAtomic
-  if (owed != null && paid != null) return bestEffortSync(() => BigInt(paid) >= BigInt(owed), false)
+  if (owed != null && paid != null)
+    return bestEffortSync("unknown", () => BigInt(paid) >= BigInt(owed), false)
   const requested =
     request.amountAtomic != null && request.tokenDecimals != null
       ? Number(request.amountAtomic) / 10 ** request.tokenDecimals

@@ -47,7 +47,9 @@ export async function openQueued(db: Database): Promise<QueuedPayments> {
   const left = await bestEffort("unknown", db.get(KEY))
   if (left !== undefined) await bestEffort("unknown", keep(undefined))
   const dropped = memoryStore(
-    left === undefined ? undefined : bestEffortSync(() => queuedOf(JSON.parse(left)), undefined),
+    left === undefined
+      ? undefined
+      : bestEffortSync("unknown", () => queuedOf(JSON.parse(left)), undefined),
   )
   return {
     dropped: dropped.readonly,

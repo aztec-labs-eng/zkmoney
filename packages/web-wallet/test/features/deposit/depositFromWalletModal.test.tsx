@@ -723,14 +723,15 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
 describe("DepositFromWalletModal waiting on the wallet", () => {
   const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
   const note = () => byTestId("wallet-prompt-stall")
-  const stall = () => act(async () => vi.advanceTimersByTime(30_000))
+  // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+  const stall = () => act(async () => vi.advanceTimersByTime(31_000))
   const cancel = () => act(async () => note()!.querySelector("button")!.click())
   /** Reaches the confirm step, then a transfer the wallet holds until the test answers for it. */
   async function toPrompt() {
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
     deposit.mockImplementationOnce(async (params) => {
       params.onStage?.("sending")

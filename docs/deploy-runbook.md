@@ -27,7 +27,7 @@ operator-run path, where the funded key never leaves the operator's machine.)
 contracts shells out to `yarn install` + `forge build`.
 
 ```sh
-git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main
+git clone --recurse-submodules -b main <repo-url> && cd zkmoney   # the launch ships from main
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
 node packages/oxide-build/scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1 min cold)
 ```

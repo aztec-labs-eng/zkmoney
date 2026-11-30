@@ -8,8 +8,12 @@ export const copy = {
   reading: "Reading the paylink…",
   claim: "Claim",
   claimAmount: "Claim {amount}",
-  /** Under Claim, when the reads missed when the link opens. */
+  /** Over Claim, off, while the page checks when the link opens. */
+  windowChecking: "Checking when this link can be claimed…",
+  /** Over Try again, when the reads missed when the link opens. */
   windowUnread: "Couldn't check when this link can be claimed.",
+  /** Reads the link again, after the reads missed when it opens. */
+  readAgain: "Try again",
   waiting: {
     title: "Not open yet",
     body: "This paylink can be claimed in {time}.",

@@ -91,6 +91,10 @@ export interface PendingRegistrationRecord {
   notice?: { recovery?: true; acknowledged?: true }
   /** The quote ran out with the deposit still owed. */
   lapsedAt?: number
+  /** ms epoch the wallet last re-derived another address from this record's committed intent: the
+   *  deployment that minted it was replaced, so no sweep this wallet signs lands there and its
+   *  deposit is only recovered. Cleared when the derivation lands here again. */
+  retiredAt?: number
 }
 
 /** A transaction this wallet sent, with its sender and nonce when the node reported them. */

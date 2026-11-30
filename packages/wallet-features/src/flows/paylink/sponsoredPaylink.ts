@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -32,7 +32,6 @@ import {
   committedProverTip,
   createRegistrationBroadcaster,
   currentRegistration,
-  deadline,
   deriveAllowanceState,
   goldenTicketCoverage,
   latestChainSeconds,
@@ -70,7 +69,6 @@ import {
   type Session,
   type SponsorParts,
   type SubmissionTracker,
-  TimeoutError,
   type TokenInTxService,
   trackSubmission,
   trackWithdrawalSubmission,
@@ -83,7 +81,7 @@ import {
   withdrawalFailure,
   withdrawalRecipients,
   type WithdrawalRecord,
-  withTimeout,
+  within,
   type Write,
   type PageChainCore,
 } from "@obsidion/front-core/headless"
@@ -621,17 +619,17 @@ function emitPaylinkStage(
   amount: bigint | undefined,
   decimals: number,
 ): void {
-  void paylinkPh({ rollupAddress: deps.rollupAddress, secret })
-    .then((ph) =>
+  void bestEffort(
+    "unknown",
+    paylinkPh({ rollupAddress: deps.rollupAddress, secret }).then((ph) =>
       deps.session.page.platform.telemetry.paylinkEvent({
         stage,
         flavor,
         amount_bucket: paylinkAmountBucket(amount, decimals),
         paylink_ph: ph,
       }),
-    )
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    .catch(() => {})
+    ),
+  )
 }
 
 export type CreatedLink = PaymentLink & { txHash: string }
@@ -697,8 +695,7 @@ async function linkVoucher(
       { wallet: deps.wallet, contractService: deps.contractService, sponsor },
       params,
     )
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-    uses = await withTimeout(read, timeoutMs)
+    uses = await within(read, "voucher uses", { ms: timeoutMs })
   } catch (err) {
     throw new VoucherReadError(err)
   }
@@ -717,8 +714,7 @@ export async function voucherAvailable(
   readAllowance = readClaimFpcAllowance,
 ): Promise<boolean> {
   try {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-    return await withTimeout(
+    return await within(
       (async () => {
         const deps = await readyPaylinkDeps(input)
         // The deployment has to offer the rail at all — an older one has no voucher slot.
@@ -733,7 +729,8 @@ export async function voucherAvailable(
         )
         return allowanceCovers(deriveAllowanceState(allowance), 2)
       })(),
-      VOUCHER_CHECK_TIMEOUT_MS,
+      "voucher availability",
+      { ms: VOUCHER_CHECK_TIMEOUT_MS },
     )
   } catch {
     return false
@@ -784,8 +781,9 @@ async function createSponsoredLinkFlow(
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
-  // eslint-disable-next-line local/no-swallow -- ZKM-1671
-  const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
+  const voucherRail = voucher
+    ? await bestEffort("paylink.voucherUnread", voucherSponsor(deps))
+    : undefined
   await redeemPendingDeposits(deps.session, deps)
 
   const { network } = input.session.page.config
@@ -926,17 +924,13 @@ export async function claimSponsoredLink(
       },
       (op) => {
         // From inside the gate: a background proof the claim waits out is not its preparation.
-        // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-        const prepare = deadline(
-          CLAIM_PREPARE_TIMEOUT_MS,
-          () =>
-            new Error(CLAIM_PREPARE_TIMEOUT_MESSAGE, {
-              cause: new TimeoutError(CLAIM_PREPARE_TIMEOUT_MS),
-            }),
-        )
-        return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, opts).finally(
-          prepare.clear,
-        )
+        const { now } = deps.session.page
+        const ends = now() + CLAIM_PREPARE_TIMEOUT_MS
+        const prepare: Prepare = (step) =>
+          within(step, "claim preparation", { ms: ends - now() }).catch((e: unknown) => {
+            throw now() >= ends ? new Error(CLAIM_PREPARE_TIMEOUT_MESSAGE, { cause: e }) : e
+          })
+        return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, opts)
       },
       (txHash) => txHash,
       { dropRetryable: opts?.dropRetryable },
@@ -955,12 +949,15 @@ export interface ClaimSponsoredLinkOptions {
   batchRegistrationBroadcast?: boolean
 }
 
+/** One step of a claim's preparation, bounded by what is left of the preparation's budget. */
+type Prepare = <T>(step: Promise<T>) => Promise<T>
+
 /** Resolves to the claim tx hash. */
 async function claimSponsoredLinkFlow(
   op: OperationHandle,
   input: SponsoredPaylinkDeps,
   fragment: string,
-  prepare: ReturnType<typeof deadline>,
+  prepare: Prepare,
   onStage?: (stage: CreateStage) => void,
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
@@ -971,7 +968,7 @@ async function claimSponsoredLinkFlow(
   const params = decodePaylinkInline(fragment)
   // The operation's row is up already; the note read fills it in. The payload names the link, so
   // every failure after it, the voucher's refusal included, is the link's claim's.
-  const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
+  const note = await claimNote(op, deps, params, prepare(readPaylinkNote(svc, params)))
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
@@ -982,7 +979,7 @@ async function claimSponsoredLinkFlow(
     params,
     note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
   )
-  const { sponsor, voucherRail } = await prepare.within(
+  const { sponsor, voucherRail } = await prepare(
     claimRail(deps, params, Boolean(opts?.fundRegistration)),
   )
   onStage?.("proving")
@@ -991,15 +988,14 @@ async function claimSponsoredLinkFlow(
   let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
   const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
-    const slice = await prepare.within(
+    const slice = await prepare(
       registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
     )
     const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
     publish = slice?.unpublished
-      ? await prepare.within(registrationPublish(deps, slice.unpublished, batched))
+      ? await prepare(registrationPublish(deps, slice.unpublished, batched))
       : undefined
     // What follows sends, and is never cut short.
-    prepare.clear()
     // The address the burn pays is published before the burn, by the batch or on its own.
     if (publish && !publish.calls) {
       await publish.alone()
@@ -1265,8 +1261,9 @@ async function registrationPublish(
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-    await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS)
+    await within(broadcastAttemptEnded(store.view, address), "registration publish", {
+      ms: PUBLISH_SETTLE_MS,
+    })
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
@@ -1337,10 +1334,11 @@ async function registrationPublish(
         release()
         if (!noted) throw err
         await noted
-        // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-        await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS).catch(
-          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-          () => {},
+        await bestEffort(
+          "unknown",
+          within(broadcastAttemptEnded(store.view, address), "registration publish", {
+            ms: PUBLISH_SETTLE_MS,
+          }),
         )
         if (job()?.state !== "landed") throw err
       }
@@ -1439,10 +1437,10 @@ async function seedRegistrationBurn(
       const durationMs = deps.session.page.now() - startTime
       submission.stop()
       try {
-        const receipt = await deps.wallet.node
-          .getTxReceipt(TxHash.fromString(txHash))
-          // eslint-disable-next-line local/no-swallow -- ZKM-1671
-          .catch(() => undefined)
+        const receipt = await bestEffort(
+          "unknown",
+          deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)),
+        )
         if (receipt?.blockNumber !== undefined) {
           await store.apply(localId, {
             type: "mined",
@@ -1943,25 +1941,27 @@ export function emitLinkOpened(
   rollupAddress: string,
   fragment: string,
 ): void {
-  try {
-    const params = decodePaylinkInline(fragment)
-    const flavor: LinkFlavor =
-      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    void paylinkPh({ rollupAddress, secret: params.secret })
-      .then((ph) =>
-        telemetry.paylinkEvent({
-          stage: "link_opened",
-          flavor,
-          amount_bucket: "unknown",
-          paylink_ph: ph,
-        }),
+  // A malformed fragment: the screen shows its own error card.
+  bestEffortSync(
+    "unknown",
+    () => {
+      const params = decodePaylinkInline(fragment)
+      const flavor: LinkFlavor =
+        params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+      void bestEffort(
+        "unknown",
+        paylinkPh({ rollupAddress, secret: params.secret }).then((ph) =>
+          telemetry.paylinkEvent({
+            stage: "link_opened",
+            flavor,
+            amount_bucket: "unknown",
+            paylink_ph: ph,
+          }),
+        ),
       )
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      .catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Malformed fragment: the screen shows its own error card; nothing to report.
-  }
+    },
+    undefined,
+  )
 }
 
 /**
@@ -1987,10 +1987,10 @@ async function verifiedSenderTag(
 ): Promise<string | undefined> {
   if (!tag || !from) return undefined
   try {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-    const resolution = await withTimeout(
+    const resolution = await within(
       page.chain.resolveTag(tag, { fresh: false, signIn: false }),
-      SENDER_TAG_CHECK_TIMEOUT_MS,
+      "sender tag check",
+      { ms: SENDER_TAG_CHECK_TIMEOUT_MS },
     )
     return resolution.status === "resolved" &&
       resolution.l2Address.toLowerCase() === from.toLowerCase()
@@ -2012,7 +2012,11 @@ export function linkClaimed(deps: ViewLinkDeps, fragment: string): Promise<boole
   return statusService(deps).isPaylinkClaimed(decodePaylinkInline(fragment))
 }
 
-export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
+export async function viewLink(
+  deps: ViewLinkDeps,
+  fragment: string,
+  signal?: AbortSignal,
+): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
   const link = decodeLink(deps.session.page, fragment)
   if (link.status === "retired") return link
@@ -2024,8 +2028,10 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
     // read cannot pin the screen's status check; without it the link shows as claimable now and
     // the contract still gates the claim.
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
-    const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
+    const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
+      ms: NOTE_READ_TIMEOUT_MS,
+      signal,
+    })
     const { page } = deps.session
     const decimals = tokenDecimalsForNetwork(page.config.network)
     const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
