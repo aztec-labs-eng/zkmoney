@@ -6,5 +6,7 @@ interface ImportMetaEnv {
   readonly VITE_L1_RPC_URL?: string
   readonly VITE_NODE_API_KEY?: string
   readonly VITE_LINK_ORIGIN?: string
+  readonly VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL?: string
+  readonly VITE_REGISTRATION_ASK_DEPOSIT_TOTAL?: string
   readonly VITE_ZKMONEY_API_URL?: string
 }

@@ -33,7 +33,7 @@ import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
-import type { PrimedReads } from "@obsidion/front-core"
+import { STAGE_NOTHING, type PrimedReads } from "@obsidion/front-core"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
@@ -115,7 +115,11 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
     completeAddress: DEMO_COMPLETE_ADDRESS,
     signer: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
   })
-  await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  await saveIdentity(
+    page,
+    { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() },
+    STAGE_NOTHING,
+  )
   return committed.session
 }
 

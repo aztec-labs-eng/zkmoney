@@ -15,6 +15,13 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
+import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
+import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
+import type { ReadonlyStore } from "@obsidion/front-core"
+import {
+  upgradeRunUnfinished,
+  type UpgradeStatus,
+} from "@obsidion/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../ui/parts/activityView"
 
 /** Whether the user closed the passkey prompt or let it time out. */
@@ -46,10 +53,14 @@ export async function buildBackupAddDeps(input: {
   choice?: BackupAddChoice
   /** The add's try in this sheet, from 1; the add's report carries it. */
   attempt?: number
+  /** Where the account's upgrade stands, read when the add starts. */
+  upgrade: Pick<ReadonlyStore<UpgradeStatus>, "get">
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
   const userName = backupUserName(identity.get().value?.handle, input.owner)
+  const { passkeyMap, credentialId } = input.session.device.get()
+  const signUpAaguid = credentialId && backupRecordFor(passkeyMap, credentialId)?.prfAaguid
   return {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
@@ -62,6 +73,7 @@ export async function buildBackupAddDeps(input: {
               userName,
               observe,
               ...(input.choice ? { choice: input.choice } : {}),
+              ...(signUpAaguid ? { signUpAaguid } : {}),
               ...(signal ? { signal } : {}),
             }),
           ),
@@ -72,6 +84,11 @@ export async function buildBackupAddDeps(input: {
       ),
     passkey: input.session.page.platform.passkey,
     store: accountRotations(input.session),
+    upgradeUnfinished: () => {
+      const account = identity.get().value?.address
+      const lock = upgradeLockNow(input.session, account).state
+      return upgradeRunUnfinished(input.upgrade.get().state, lock)
+    },
     now: input.session.page.now,
   }
 }

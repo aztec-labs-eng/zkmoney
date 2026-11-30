@@ -21,8 +21,10 @@ import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import { claimFpcPolicySponsorsAnyCall } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import {
   type ClaimSponsorContext,
+  type PreauthorizedIntents,
   authorizeSponsoredBatch,
   chainInfoFields,
+  preauthorizedBatch,
   contractClassWitness,
   registerSponsorFpc,
   giftVoucherInteraction,
@@ -1792,6 +1794,40 @@ export class PaylinkService extends ServiceBase {
     return { txHash, blockNumber: Number(receipt!.blockNumber) }
   }
 
+  /** The link's escrow contract, at the instance its params rebuild. */
+  private async escrowOf(
+    claimParams: PaylinkParams,
+    instance: { address: AztecAddress },
+  ): Promise<Contract> {
+    const artifact = await this.contractService.getArtifactForContract(
+      claimParams.paylinkType as ContractName,
+      instance.address,
+    )
+    return Contract.at(instance.address, artifact, this.wallet)
+  }
+
+  /**
+   * The intent this account's sponsored refund of the link under `authwitNonce` carries, with no
+   * memo, as `refundSponsoredPaylink` computes it: what an earlier signature has to cover for that
+   * refund to ask for none.
+   */
+  public async sponsoredRefundIntent(
+    claimParams: PaylinkParams,
+    sponsor: Pick<PaylinkSponsorContext, "fpcAddress">,
+    authwitNonce: Fr,
+  ): Promise<Fr> {
+    const user = this.asObsidionAccount().getAddress()
+    const { instance } = await this.reconstructPaylinkContract(claimParams)
+    const escrow = await this.escrowOf(claimParams, instance)
+    return computeAuthWitMessageHash(
+      {
+        caller: sponsor.fpcAddress,
+        action: escrow.methods.refund!(user, authwitNonce, buildTransferMetaForSend({})),
+      },
+      await chainInfoFields(this.wallet),
+    )
+  }
+
   /**
    * ClaimFPC-sponsored, TEE-attested paylink refund (both flavors). The refund is
    * authorized BY the original sender (msg_sender is the FPC), so the escrow
@@ -1802,38 +1838,53 @@ export class PaylinkService extends ServiceBase {
   public async refundSponsoredPaylink(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string; memo?: string; onTxHash?: TxHashCallback },
+    options?: {
+      operationId?: string
+      memo?: string
+      onTxHash?: TxHashCallback
+      /** The refund's authwit nonce; a fresh one when absent. */
+      authwitNonce?: Fr
+      /** An earlier signature covers the refund's intent: the send asks for none. */
+      preauthorized?: PreauthorizedIntents
+    },
   ): Promise<string> {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
 
-    const paylinkType = claimParams.paylinkType as ContractName
     const { instance, keys, depositTxHash } = await this.reconstructPaylinkContract(claimParams)
-    const artifact = await this.contractService.getArtifactForContract(
-      paylinkType,
-      instance.address,
-    )
-    const escrow = Contract.at(instance.address, artifact, this.wallet)
+    const escrow = await this.escrowOf(claimParams, instance)
 
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
     const meta = buildTransferMetaForSend({ memo: options?.memo })
-    const refundInteraction = escrow.methods.refund!(user, Fr.random(), meta)
+    const refundInteraction = escrow.methods.refund!(
+      user,
+      options?.authwitNonce ?? Fr.random(),
+      meta,
+    )
     const refundIntentHash = await computeAuthWitMessageHash(
       { caller: sponsor.fpcAddress, action: refundInteraction },
       { chainId, version },
     )
-    const authorized = await authorizeSponsoredBatch(
-      this.wallet,
-      this.contractService,
-      sponsor,
-      user,
-      account.getAuthProvider(),
-      [refundIntentHash],
-      { chainId, version },
-    )
+    const authorized = options?.preauthorized
+      ? await preauthorizedBatch(
+          this.wallet,
+          this.contractService,
+          user,
+          refundIntentHash,
+          options.preauthorized,
+        )
+      : await authorizeSponsoredBatch(
+          this.wallet,
+          this.contractService,
+          sponsor,
+          user,
+          account.getAuthProvider(),
+          [refundIntentHash],
+          { chainId, version },
+        )
     const paying = sponsoredAccounts(sponsor, user)
     const op = await buildSponsoredTeeOperation(
       {
