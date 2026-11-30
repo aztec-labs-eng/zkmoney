@@ -41,7 +41,9 @@ const state = vi.hoisted(() => ({
 }))
 /** Presses run unless the action waits for the upgrade, or go through the real guard. */
 async function actionGuardMock(importOriginal: <T>() => Promise<T>) {
-  const real = await importOriginal<typeof import("../../../wallet-features/src/flows/actionGuard")>()
+  const real = await importOriginal<
+    typeof import("../../../wallet-features/src/flows/actionGuard")
+  >()
   return {
     ...real,
     openActionGuard: (
