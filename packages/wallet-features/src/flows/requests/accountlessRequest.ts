@@ -37,7 +37,7 @@ import {
   SipaNameUndepositableError,
   sipaFactoryOf,
 } from "@obsidion/sdk"
-import { requireTupleField, withTimeout } from "@obsidion/front-core/headless"
+import { requireTupleField, within } from "@obsidion/front-core/headless"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
@@ -241,27 +241,16 @@ async function resolveSipaViaCcip(
 ): Promise<Address> {
   const sipaResolver = requireTupleField(deps.tuple, "sipaResolver") as Address
   const ensDomain = requireTupleField(deps.tuple, "ensDomain")
-  const timeoutMs = deps.timeoutMs ?? 60_000
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<never>((_, reject) => {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1941
-    timer = setTimeout(
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      () => reject(new Error("Address resolution timed out — try again")),
-      timeoutMs,
-    )
-  })
   try {
-    return await Promise.race([
+    return await within(
       resolveSipaAddress(deps.publicClient, sipaResolver, `${packet.requesterTag}.${ensDomain}`),
-      deadline,
-    ])
+      "address resolution",
+      { ms: deps.timeoutMs ?? 60_000 },
+    )
   } catch (e) {
     if (e instanceof SipaNameUndepositableError)
       throw new RequesterNotUpgradedError(packet.requesterTag)
     throw e
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -317,8 +306,7 @@ async function mismatchReason(
     )
   const history = await bestEffort(
     "contact.requestMismatch",
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1941
-    withTimeout(read(), MISMATCH_REASON_TIMEOUT_MS),
+    within(read(), "requester history", { ms: MISMATCH_REASON_TIMEOUT_MS }),
   )
   if (!history) return "unknown"
   return history.some((recorded) => pins(pin, recorded)) ? "moved" : "otherOwner"

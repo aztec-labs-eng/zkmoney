@@ -94,9 +94,17 @@ const sends = {
   claimSponsoredPaylink: vi.fn(),
   refundSponsoredPaylink: vi.fn(),
 }
+/** The link's note read: none to read, one that never answers, or none after `failsAfterMs`. */
+const noteRead = { hangs: false, failsAfterMs: 0 }
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
+    sync_note = () =>
+      noteRead.hangs
+        ? new Promise<never>(() => {})
+        : new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("no note")), noteRead.failsAfterMs),
+          )
     claimSponsoredPaylinkToL1 = claimToL1
     createSponsoredPaylink = sends.createSponsoredPaylink
     claimSponsoredPaylink = sends.claimSponsoredPaylink
@@ -252,8 +260,6 @@ describe("claimLinkToL1", () => {
       undefined,
       "DAI",
       undefined,
-      undefined,
-      undefined,
       tip,
     )
     expect(burnArgs().opts.proverTip).toBe(tip)
@@ -275,8 +281,6 @@ describe("claimLinkToL1", () => {
         vi.fn(),
         undefined,
         "DAI",
-        undefined,
-        undefined,
         undefined,
         tip,
       ),
@@ -434,48 +438,6 @@ describe("claimLinkToL1", () => {
     })
   })
 
-  it("burns to a pre-planned leg's escrow without planning again", async () => {
-    const escrow = `0x${"ee".repeat(20)}` as Address
-    const leg = {
-      output: "ETH",
-      source: PORTAL_ONLY,
-      plan: {
-        escrow,
-        escrowArgs: {
-          nonce: `0x${"07".repeat(32)}`,
-          recoveryCommitment: `0x${"c0".repeat(32)}`,
-          relayerTip: RELAYER_TIP,
-        },
-        recovery: { account: ACCOUNT, salt: { toString: () => "0x5a" } },
-      },
-      factory: SWAP_TUPLE.swapEscrowFactoryV2,
-    } as never
-    // No factory in the tuple: planning here would throw, so the leg must be taken as given.
-    const record = await claimLinkToL1(
-      deps(),
-      "frag-planned",
-      RECIPIENT,
-      screener,
-      vi.fn(),
-      undefined,
-      "ETH",
-      SWAP_COMMIT,
-      undefined,
-      leg,
-    )
-    const { recipient, opts } = burnArgs()
-    expect(recipient).toBe(escrow)
-    expect(opts.withdrawal).toEqual({
-      tuple: PORTAL_ONLY,
-      l1: expect.anything(),
-      swap: expect.objectContaining({
-        escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
-      }),
-    })
-    expect(record.swapEscrow).toBe(escrow)
-    expect(record.swapOutput).toBe("ETH")
-  })
-
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP
@@ -512,12 +474,82 @@ describe("claimLinkToL1", () => {
         undefined,
         "ETH",
         SWAP_COMMIT,
-        undefined,
-        undefined,
         tip,
       ),
     ).rejects.toThrow(/nothing left to swap/)
     expect(claimToL1).not.toHaveBeenCalled()
+  })
+})
+
+describe("a sponsored claim's preparation", () => {
+  afterEach(() => {
+    noteRead.hangs = false
+    noteRead.failsAfterMs = 0
+    vi.useRealTimers()
+  })
+
+  it("gives up once its budget runs out, before anything is sent", async () => {
+    vi.useFakeTimers()
+    noteRead.hangs = true
+    const d = deps()
+    Object.assign((d as unknown as { session: { page: object } }).session.page, {
+      now: () => Date.now(),
+    })
+    let settled = false
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    void claim.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(109_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("gives every step what is left of one budget", async () => {
+    vi.useFakeTimers()
+    noteRead.failsAfterMs = 100_000
+    const d = deps()
+    const { page } = (d as unknown as { session: { page: { sponsors: object } } }).session
+    Object.assign(page, { now: () => Date.now() })
+    Object.assign(page.sponsors, { context: () => new Promise<never>(() => {}) })
+    let settled = false
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    void claim.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(109_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+  })
+
+  it("starts no step once a slow payout has spent the budget", async () => {
+    vi.useFakeTimers()
+    noteRead.failsAfterMs = 100_000
+    const d = deps()
+    const { session } = d as unknown as { session: { page: object } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session, {
+      token: fixed("token", {
+        fetchTokenInformation: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ symbol: "DAI", decimals: 18 }), 15_000),
+          ),
+      }),
+    })
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("fails with a step's own error inside the budget", async () => {
+    const refused = new Error("rail refused")
+    const d = deps()
+    const { page } = (d as unknown as { session: { page: { sponsors: object } } }).session
+    Object.assign(page, { now: () => Date.now() })
+    Object.assign(page.sponsors, { context: () => Promise.reject(refused) })
+    expect(await claimSponsoredLink(d, "frag").catch((e: unknown) => e)).toMatchObject({
+      code: "paylink.voucherUnread",
+    })
   })
 })
 

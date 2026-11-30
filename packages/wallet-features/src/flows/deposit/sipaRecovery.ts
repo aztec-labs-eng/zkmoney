@@ -359,10 +359,7 @@ async function recoveryDeployment(
         continue
       const implementation =
         (candidate.depositSIPAImplementation as Address | undefined) ??
-        (await readDepositSIPAImplementation(publicClient, candidate).catch(
-          // eslint-disable-next-line local/no-swallow -- ZKM-1671
-          () => undefined,
-        ))
+        (await bestEffort("unknown", readDepositSIPAImplementation(publicClient, candidate)))
       if (implementation)
         deployments.push({
           sipaFactory: candidate.sipaFactory as Address,
@@ -397,7 +394,7 @@ async function registrationCandidate(
 ): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(session.registrations, record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
-  if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
+  if (!pending || pending.fee === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
   const { tuple, env, publicClient } = await session.page.chain.oxideEnv.read()
@@ -411,7 +408,6 @@ async function registrationCandidate(
     nameHash: pending.nameHash,
     l2Address: pending.l2Address,
     fee: BigInt(pending.fee),
-    beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
   return {

@@ -2,12 +2,14 @@ import { useRef, useState } from "react"
 import { StyledQr } from "../../parts/StyledQr"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { CODE_LOGO } from "../ReceiveCodeFace"
+import { fmt } from "../../../lib/fmt"
+import copy from "@obsidion/wallet-features/receive/PrintedCard/PrintedCard.copy"
+import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 
 /** The printed code's host: it opens the pay page, and wallets resolve it through ENS. */
 export const printedCodeHost = (tag: string) => `${tag}.zk.money`
 
-const blurb = (tag: string) =>
-  `Scan with your phone camera, or send USDC to ${printedCodeHost(tag)} from any Ethereum wallet.`
+const blurb = (tag: string) => fmt(copy.blurb, { host: printedCodeHost(tag) })
 
 async function dataUrl(src: string): Promise<string> {
   const blob = await (await fetch(src)).blob()
@@ -63,8 +65,8 @@ async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
   ctx.fillStyle = "#fff"
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.textAlign = "center"
-  text("zk.money", 110, 44)
-  text("Scan to pay", 220, 80)
+  text(copy.brand, 110, 44)
+  text(receiveCodeCopy.scanToPay, 220, 80)
   ctx.drawImage(code, 200, 290, 800, 800)
   text(`@${tag}`, 1200, 72)
   text(printedCodeHost(tag), 1275, 44, 500, "#6b6b6b")
@@ -82,13 +84,13 @@ async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
 export function PrintedCard({ tag }: { tag: string }) {
   return (
     <div className="ww-print-card ww-print-card--offscreen" aria-hidden>
-      <span className="ww-print-card__brand">zk.money</span>
-      <span className="ww-print-card__title">Scan to pay</span>
+      <span className="ww-print-card__brand">{copy.brand}</span>
+      <span className="ww-print-card__title">{receiveCodeCopy.scanToPay}</span>
       <StyledQr
         value={`https://${printedCodeHost(tag)}`}
         icon={CODE_LOGO}
         size={220}
-        label="Your printable code"
+        label={copy.label}
       />
       <b className="ww-print-card__tag">@{tag}</b>
       <span className="ww-print-card__host">{printedCodeHost(tag)}</span>

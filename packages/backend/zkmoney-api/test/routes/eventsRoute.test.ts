@@ -161,9 +161,10 @@ describe("POST /events", () => {
         props: {
           duration_ms: 1234.6, // rounded server-side
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           unknown_key: "anything", // key not in the schema
+          email_locked: false, // an older build's key, no longer in the schema
           stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
           reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
           action: "smuggledtag", // allowlisted key, out-of-enum value
@@ -180,7 +181,7 @@ describe("POST /events", () => {
         properties: {
           duration_ms: 1235,
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           platform: "web",
           app_version: "dev",
@@ -996,7 +997,14 @@ describe("POST /events", () => {
     it("forwards every outcome, provider, refusal reason and Windows release a backup event sends", async () => {
       const outcomes = ["succeeded", "cancelled", "refused", "failed"]
       const providers = [...PASSKEY_CEREMONY_ENUM_PROPS.get("provider")!]
-      const reasons = ["provider", "no-prf", "key-no-prf", "unverified", "other-credential"]
+      const reasons = [
+        "provider",
+        "no-prf",
+        "key-no-prf",
+        "unverified",
+        "other-credential",
+        "same-manager",
+      ]
       const sent = [
         ...outcomes.map((outcome) => ({ outcome })),
         ...providers.map((provider) => ({ provider })),
@@ -1043,6 +1051,7 @@ describe("POST /events", () => {
         "savings",
         "withdrawal",
         "link",
+        "upgrade",
         "migration",
         "balance",
         "pieces",
@@ -1050,12 +1059,6 @@ describe("POST /events", () => {
         "uses",
       ]
       const sent: Record<string, Record<string, unknown[]>> = {
-        backup_nudge_shown: {
-          surface: ["home", "settings"],
-          kind: ["one_key", "one_device", "resume", "adding", "finish", "move_funds"],
-          threshold: ["100", "1k", "10k", "100k+"],
-        },
-        backup_nudge_exit: { control: ["open", "not_now"] },
         backup_sheet_opened: {
           from: ["home_card", "settings_card", "settings_row", "activity"],
           screen: [
@@ -1073,7 +1076,8 @@ describe("POST /events", () => {
             "unreadable",
           ],
         },
-        backup_add_tapped: {
+        backup_add_tapped: {},
+        backup_add_checked: {
           entry: ["ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"],
           block,
           blocks: ["1", "2", "3+"],
@@ -1129,7 +1133,7 @@ describe("POST /events", () => {
         },
         backup_failure_answered: {
           sheet: ["closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"],
-          control: ["retry", "phone", "back", "cancel", "keys", "check", "report"],
+          control: ["retry", "phone", "back", "cancel", "keys", "check", "report", "close"],
         },
         backup_leave_prompted: { kind: ["leave", "cancel"], answer: ["stay", "confirm"], phase },
         backup_block_action: {
@@ -1403,7 +1407,7 @@ describe("POST /events", () => {
         name: "a wallet release version",
         body: { platform: "web", session_id: sid, app_version: "1.4.0-rc.2" },
         stored: [sid, "web", "1.4.0-rc.2"],
-        forwarded: { platform: "web" },
+        forwarded: { platform: "web", app_version: "1.4.0-rc.2" },
       },
       {
         name: "a wallet dev build",

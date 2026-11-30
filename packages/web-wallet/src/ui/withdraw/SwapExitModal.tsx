@@ -23,7 +23,9 @@ import {
   withdrawalOutput,
   type L1ExitStage,
   withdrawKind,
+  lapTimer,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -38,7 +40,7 @@ import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { Modal } from "../parts/Modal"
-import { failureCode, lapTimer, useAnalytics } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
@@ -63,6 +65,7 @@ import {
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
@@ -112,7 +115,7 @@ export function SwapExitModal({
   const { l1TxUrl } = l1Links({ config, demo })
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(session.page)
   const swap = move ? undefined : record
   const moved = move?.record
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
@@ -192,7 +195,7 @@ export function SwapExitModal({
     setPhase("working")
     setStage(undefined)
     setSubmitUrl(undefined)
-    const elapsed = lapTimer()
+    const elapsed = lapTimer(session.page.now)
     let request: WalletPromptToken | undefined
     const opts = {
       destination: target ?? undefined,
@@ -224,8 +227,7 @@ export function SwapExitModal({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setRefused(e.message)
+        setRefused(promptCopy.walletPromptOpen)
         return
       }
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return

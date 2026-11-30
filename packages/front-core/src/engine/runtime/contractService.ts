@@ -1,6 +1,5 @@
 import {
   ContractService,
-  DEFAULT_CONTRACTS,
   type ContractServiceFactory,
   type ContractServiceOptions,
   type IContractServiceStorage,
@@ -46,9 +45,6 @@ export function contractServiceFactory({
 export interface OpenContractServiceDeps {
   wallet: Service<ObsidionWallet>
   options: Pick<ContractServiceOptions, "onL1AddressesLoaded">
-  /** Registers the sponsor FPC with the PXE. A host that pays no fee through it skips the work, which
-   *  otherwise queues on the PXE ahead of the host's first reads. */
-  registerSponsorFpc?: boolean
 }
 
 /** The page's contract service: the wallet's, built once the wallet is. The wallet owns it. */
@@ -89,27 +85,10 @@ export function manifestGate(contractService: Service<ContractService>): Service
 }
 
 async function prepare(service: ContractService, deps: OpenContractServiceDeps) {
-  if (deps.registerSponsorFpc ?? true) await initFPC(service)
   try {
     const l1Addresses = await service.getL1Addresses()
     deps.options.onL1AddressesLoaded?.(l1Addresses)
   } catch (err) {
     logger.warn("Failed to load L1 addresses:", err)
-  }
-}
-
-/** The sponsor FPC is optional fee infra: a missing or failed registration never fails the service. */
-async function initFPC(service: ContractService) {
-  try {
-    const sponsoredFPCAddress = await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-    if (!sponsoredFPCAddress) {
-      logger.warn("Sponsored FPC address not found in registry — skipping sponsor FPC")
-    } else {
-      // Guarded: no-op when the PXE already has the instance + artifact.
-      await service.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-      logger.log("Sponsor FPC registered at:", sponsoredFPCAddress.toString())
-    }
-  } catch (e) {
-    console.warn("Failed to register sponsor FPC:", e)
   }
 }

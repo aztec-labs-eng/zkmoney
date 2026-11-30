@@ -8,7 +8,11 @@ import {
 } from "../../core/services/holdings/holdingFigures"
 import type { SavingsDirection } from "../../core/services/savings/types"
 import type { ChainReads, SavingsPrice, SavingsPriceRead } from "../../oxide/chainReads"
-import { balanceToMove, type BackupRotationRecord } from "../backup/backupRotations"
+import {
+  balanceToMove,
+  type BackupRotationRecord,
+  type TokenAmount,
+} from "../backup/backupRotations"
 import { WalletError } from "../errors"
 import type { MoveRecord } from "../moves/moveTransition"
 import type { QueryState } from "../runtime/query"
@@ -313,16 +317,23 @@ export function selectSavingsTokens(
 
 /**
  * The shares a backup passkey add has yet to move into the account at `address`, by the holding of
- * each line that still waits for some.
+ * each line that still waits for some. `oneKey` is `balanceToMove`'s.
  */
 export const selectBackupShares = (
   lines: readonly SavingsLineFigures[],
   rotations: readonly BackupRotationRecord[],
   address: string | undefined,
+  oneKey?: readonly TokenAmount[],
 ): ReadonlyMap<string, bigint> =>
   new Map(
     lines.flatMap(({ line, position }) => {
-      const owed = balanceToMove(rotations, address, position?.sharesToken, position?.sharesAnchor)
+      const owed = balanceToMove(
+        rotations,
+        address,
+        position?.sharesToken,
+        position?.sharesAnchor,
+        oneKey,
+      )
       return owed > 0n ? [[line.id, owed] as const] : []
     }),
   )

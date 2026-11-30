@@ -7,9 +7,12 @@ import {
   type ReadonlyStore,
   type SipaDeposit,
   RegistrationPendingError,
+  WalletError,
   type WalletPlatform,
+  lapTimer,
 } from "@obsidion/front-core/headless"
-import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
+import { failureCode } from "../../failureCode"
+import { addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
 import type { SipaAddresses } from "./sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"
@@ -64,7 +67,7 @@ export function openDepositHandOutFlow(
   const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {
     // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
     const quiet = limit === 0
-    const elapsed = telemetry.lapTimer()
+    const elapsed = lapTimer(now)
     const signal = screen
     if (!quiet) telemetry.event("address_resolve_started", { fresh: false })
     try {
@@ -77,7 +80,7 @@ export function openDepositHandOutFlow(
         })
       const { address, name, publish, source } = next
       set({ address: { address, name, source, publishing: !!publish } })
-      const publishLap = telemetry.lapTimer()
+      const publishLap = lapTimer(now)
       // The ledger keeps it owed whatever this reports; the status row shows where it stands.
       void publish?.().then(
         () => {
@@ -90,20 +93,20 @@ export function openDepositHandOutFlow(
             ? telemetry.event("address_publish_deferred", { reason: e.state.pending })
             : telemetry.event("address_publish_failed", {
                 duration_ms: publishLap(),
-                code: telemetry.failureCode(e),
+                code: failureCode(e),
               }),
       )
       return true
     } catch (e) {
       if (signal?.aborted) return false
-      if (e instanceof AddressesPublishingError) {
+      if (e instanceof WalletError && e.code === "deposit.addressesPublishing") {
         set({ capped: !quiet })
         // The limit may have freed since the refusal: check once this run has settled.
         queueMicrotask(release)
       } else if (!quiet) {
         telemetry.event("address_resolve_failed", {
           duration_ms: elapsed(),
-          code: telemetry.failureCode(e),
+          code: failureCode(e),
         })
         errors.report(e, "deposit:resolve", { message: friendlyError(e) })
         set({ failed: true })
@@ -122,7 +125,7 @@ export function openDepositHandOutFlow(
       return running.limit >= limit ? running.run : running.run.then((ok) => ok || handOut(limit))
     const { handle, addresses } = latest()
     if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
-    const stageLap = telemetry.lapTimer()
+    const stageLap = lapTimer(now)
     const onStage = (stage: DepositStage) =>
       telemetry.event("deposit_resolve_stage", { stage, prev_stage_ms: stageLap() })
     const signal = screen

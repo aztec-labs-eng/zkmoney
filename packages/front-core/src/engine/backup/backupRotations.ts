@@ -5,7 +5,7 @@ import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
 import type { Database } from "../store/database"
-import { bestEffort, bestEffortSync, WalletError } from "../errors"
+import { bestEffort, bestEffortSync, WalletError, type Failure } from "../errors"
 import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { SipaOrigin } from "../deposits/sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
@@ -348,7 +348,10 @@ export interface TokenAmount {
   amount: string
 }
 
-export interface MoveChunkRecord extends MoveSend, TokenAmount {}
+export interface MoveChunkRecord extends MoveSend, TokenAmount {
+  /** The send of `preauth.sends` that covers it; it asks for no approval. */
+  preauth?: number
+}
 
 /**
  * An open paylink the move takes back: its refund pays the one-key account, which the move then
@@ -360,6 +363,8 @@ export interface LinkRefundRecord extends MoveSend<MoveChunkState | "skipped"> {
    * is included, and a reorg can still drop that refund.
    */
   link: string
+  /** As a chunk's. */
+  preauth?: number
 }
 
 /** The open paylinks the move takes back before its first run, listed once. */
@@ -380,6 +385,42 @@ export interface MoveRun {
   chunks: MoveChunkRecord[]
 }
 
+/**
+ * One move send the pay's approval covers: a transfer of `amount` of `token` to the two-key
+ * account, or the refund of `link`.
+ */
+export interface PreauthorizedSend {
+  token?: string
+  /** Atomic units, decimal. */
+  amount?: string
+  link?: string
+  /** The send's authwit nonce, a field. */
+  nonce: Hex
+  /** Its batch in `MovePreauth.batches`. */
+  batch: number
+  /** Why the node refused the send under its cover; no chunk rides it again. */
+  failure?: Failure
+}
+
+/** The intents one signature covers, and that signature as an AuthWitness, hex. */
+export interface PreauthorizedBatch {
+  intents: Hex[]
+  witness: Hex
+}
+
+/**
+ * The moves the pay's approval authorized ahead, saved with the funding's hash. The first batch
+ * holds the pay's own intent first and is written by the pay; a later one by its first send.
+ */
+export interface MovePreauth {
+  /** The attempt of the funding that carries the first batch. */
+  funding: string
+  batches: PreauthorizedBatch[]
+  sends: PreauthorizedSend[]
+  /** Every move the pay planned rides a signature: no further prompt was closed. */
+  complete?: true
+}
+
 export interface BackupRotationRecord {
   /** The L1 account the backup is installed on; the record key. */
   owner: string
@@ -387,6 +428,8 @@ export interface BackupRotationRecord {
   attemptId: string
   phase: BackupRotationPhase
   attention?: BackupRotationAttention
+  /** When the record entered its attention state, kept while the same one goes on. */
+  heldAt?: number
   /** The phase the attention state interrupted; the record returns to it. */
   suspended?: BackupRotationPhase
   backup: BackupRotationPasskey
@@ -425,16 +468,15 @@ export interface BackupRotationRecord {
     rebound?: boolean
     receiveCode?: boolean
     /**
-     * What the one-key account held per move token, read just before the switch; a token whose
-     * read failed there is read again while a paylink refund holds the first run. Home counts it
-     * until the first run
-     * names what is left to move: the session then runs on the two-key account, whose balance
-     * leaves it out.
+     * What the one-key account held per move token, read just before the switch. Home counts it
+     * until its live read of the one-key account lands, and that until the first run names what is
+     * left to move: the session then runs on the two-key account, whose balance leaves it out.
      */
     oneKeyBalances?: TokenAmount[]
   }
   move?: { runs: MoveRun[] }
   refunds?: LinkRefunds
+  preauth?: MovePreauth
   createdAt: number
   updatedAt: number
 }
@@ -605,15 +647,37 @@ const isTokenAmount = (v: unknown): v is TokenAmount =>
   isObj(v) && isStr(v.token) && isDecimal(v.amount)
 
 const isChunk = (v: unknown): v is MoveChunkRecord =>
-  isObj(v) && isSend(v, CHUNK_STATES) && isTokenAmount(v)
+  isObj(v) && isSend(v, CHUNK_STATES) && isTokenAmount(v) && optional(v.preauth, isNum)
 
 const isRefunds = (v: unknown): v is LinkRefunds =>
   isObj(v) &&
   optional(v.declined, (d) => d === true) &&
   arrayOf(
     v.links,
-    (l): l is LinkRefundRecord => isObj(l) && isStr(l.link) && isSend(l, REFUND_STATES),
+    (l): l is LinkRefundRecord =>
+      isObj(l) && isStr(l.link) && isSend(l, REFUND_STATES) && optional(l.preauth, isNum),
   )
+
+const isPreauthSend = (v: unknown): v is PreauthorizedSend =>
+  isObj(v) &&
+  isField(v.nonce) &&
+  isNum(v.batch) &&
+  optional(v.failure, (f) => isObj(f) && isStr(f.code) && optional(f.detail, isStr)) &&
+  (isStr(v.link)
+    ? v.token === undefined && v.amount === undefined
+    : isStr(v.token) && isDecimal(v.amount) && v.link === undefined)
+
+const isPreauth = (v: unknown): v is MovePreauth =>
+  isObj(v) &&
+  isStr(v.funding) &&
+  arrayOf(
+    v.batches,
+    (b): b is PreauthorizedBatch =>
+      isObj(b) && arrayOf(b.intents, isField) && b.intents.length > 0 && isHex(b.witness),
+  ) &&
+  arrayOf(v.sends, isPreauthSend) &&
+  v.sends.every((s) => s.batch >= 0 && s.batch < (v.batches as unknown[]).length) &&
+  optional(v.complete, (c) => c === true)
 
 const isRun = (v: unknown): v is MoveRun =>
   isObj(v) &&
@@ -664,6 +728,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     )
   )
     return false
+  if (!optional(v.heldAt, isNum)) return false
   if (!optional(v.unswept, (u) => u === true)) return false
   if (!optional(v.dismissed, (d) => d === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false
@@ -683,6 +748,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     return false
   if (!optional(v.move, (m) => isObj(m) && arrayOf(m.runs, isRun))) return false
   if (!optional(v.refunds, isRefunds)) return false
+  if (!optional(v.preauth, isPreauth)) return false
   return isNum(v.createdAt) && isNum(v.updatedAt)
 }
 
@@ -692,6 +758,54 @@ export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome 
 /** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
+
+/** Whether the add's pay is sent and may still land: a funding with its hash out that may land. */
+export const rotationLanding = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
+
+/** Whether the add's pay is still being made: a funding that may land, its prompt or proof out. */
+export const rotationPaying = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash === undefined && fundingLanding(f))
+
+/**
+ * The add's row on its four-step tracker at `phase`: 2 approves and pays, 3 waits on the network
+ * once a sent funding may land, 4 moves the funds. An attention state stays on the step it stopped.
+ */
+export function rotationStep(
+  record: Pick<BackupRotationRecord, "fundings" | "suspended">,
+  phase: BackupRotationPhase,
+): 2 | 3 | 4 {
+  switch (phase) {
+    case "created":
+    case "signed":
+      return 2
+    case "published":
+      return rotationLanding(record) ? 3 : 2
+    case "funded":
+    case "swept":
+    case "installed":
+      return 3
+    case "attention":
+      return record.suspended && record.suspended !== "attention"
+        ? rotationStep(record, record.suspended)
+        : 2
+    default:
+      return 4
+  }
+}
+
+/**
+ * The add's sends that still ask for an approval: an open paylink's refund or a move chunk the pay's
+ * approval does not cover, planned or with its prompt out. A run not planned yet asks for nothing.
+ */
+export function rotationAsks({
+  refunds,
+  move,
+}: Pick<BackupRotationRecord, "refunds" | "move">): number {
+  const asking = (send: { state: string; preauth?: number }) =>
+    send.preauth === undefined && (send.state === "planned" || send.state === "claimed")
+  return [...(refunds?.links ?? []), ...(move?.runs.at(-1)?.chunks ?? [])].filter(asking).length
+}
 
 /** Whether a funding entry was ever appended; the next send mints its own id. */
 export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
@@ -779,11 +893,12 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
 }
 
 /**
- * The record as `done` keeps it: the signature and the envelope gone, the salt too once no funding
- * can land unswept, nothing is held and the sweep is no longer re-read. A record whose funding
- * resolves later is stripped again by the same function.
+ * The record as `done` keeps it: the signature, the envelope and the moves' pre-authorization gone,
+ * the salt too once no funding can land unswept, nothing is held and the sweep is no longer re-read.
+ * A record whose funding resolves later is stripped again by the same function.
  */
-export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
+export function stripSettled(settled: BackupRotationRecord): BackupRotationRecord {
+  const { preauth: _preauth, ...record } = settled
   const { envelopeHex: _envelope, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
@@ -839,36 +954,64 @@ const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean 
   (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
   (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
 
+/** The add moving into the two-key account at `address`, a move paused for the user's retry included. */
+const movingInto = (records: readonly BackupRotationRecord[], address: string) =>
+  records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === address.toLowerCase() &&
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+
+/**
+ * The one-key account whose balance Home counts for the two-key account at `address`: an add's,
+ * until it plans its first run. Undefined when none is to be read.
+ */
+export function oneKeyToRead(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+): string | undefined {
+  const record = address ? movingInto(records, address) : undefined
+  return record?.move?.runs.length ? undefined : record?.rotation?.builtOver.l2Address
+}
+
 /**
  * What a backup passkey add still has to move into the two-key account at `address` in `token`,
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
  * planned only once the one before is checkpointed, so only the latest counts. Before the first,
- * `reroot.oneKeyBalances` counts.
+ * `reroot.oneKeyBalances` counts, with `oneKey`, the live read of the account
+ * {@link oneKeyToRead} names, over it by {@link withReadBalances}.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
   address: string | undefined,
   token: string | null | undefined,
   anchor: number | undefined,
+  oneKey?: readonly TokenAmount[],
 ): bigint {
   if (!address || !token) return 0n
-  const key = address.toLowerCase()
   const unit = token.toLowerCase()
-  const record = records.find(
-    (r) =>
-      r.plan?.address.toLowerCase() === key &&
-      // A move paused for the user's retry still owes its balance.
-      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
-  )
+  const record = movingInto(records, address)
   const run = record?.move?.runs.at(-1)
   const owed = run
     ? run.chunks.filter((c) => !chunkHeld(c, anchor))
-    : record?.reroot?.oneKeyBalances ?? []
+    : withReadBalances(record?.reroot?.oneKeyBalances ?? [], oneKey ?? [])
   return owed
     .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)
 }
+
+/**
+ * `read` over `saved`, token by token: a token read takes its read figure, a zero included, and
+ * one whose read failed keeps its saved figure.
+ */
+export const withReadBalances = (
+  saved: readonly TokenAmount[],
+  read: readonly TokenAmount[],
+): TokenAmount[] => [
+  ...saved.filter((b) => !read.some((r) => r.token.toLowerCase() === b.token.toLowerCase())),
+  ...read,
+]
 
 /**
  * {@link balanceMoving} once the records have loaded, for callers outside React that defer while it
@@ -936,7 +1079,7 @@ export function createBackupRotations({
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
     // A hook that throws must not replace the damaged-row error the read fails with.
-    bestEffortSync(() => onUnreadable?.(unreadableRow(value)), undefined)
+    bestEffortSync("unknown", () => onUnreadable?.(unreadableRow(value)), undefined)
     throw damaged(key)
   }
   const records = strictRecords(db, {

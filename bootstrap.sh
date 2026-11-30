@@ -202,6 +202,12 @@ function toolchain {
     env -u NARGO_HOME VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
   ) 9> /tmp/obsidion-aztec-install.lock
 }
+# The Makefile's toolchain target: on a full run, before contracts and oxide-build, so no forge runs while the
+# installer's foundryup replaces it. A fast run (CI_FULL=0) needs no toolchain.
+function toolchain_step {
+  [ "${CI_FULL:-}" = 0 ] && return
+  toolchain
+}
 
 # The compiled contracts. Each Noir package has its own key (.github/scripts/noir-cache.mjs); the store of every
 # package's object is one CI3 cache entry named by their aggregate key, so a hit restores them all and a miss compiles
@@ -308,8 +314,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-bench
-  packages/web-faucet)
+app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-faucet)
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"

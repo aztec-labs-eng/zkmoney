@@ -7,7 +7,7 @@
 //
 // Run after recompiling solidity:
 //
-//   (cd solidity && forge build) && node scripts/gen_abis.mjs
+//   solidity/bootstrap.sh build && node scripts/gen_abis.mjs
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

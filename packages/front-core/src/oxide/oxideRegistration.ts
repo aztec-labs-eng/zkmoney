@@ -161,8 +161,6 @@ export interface RegistrationDerivationInput {
    *  the claim carries terms, else the controller's schedule fee. Committed into the SIPA address;
    *  the sweep pays exactly this and the controller only checks it. */
   fee: bigint
-  /** The allowlisted funder the fee goes to. Committed into the SIPA address. */
-  beneficiary: Address
   masterSecret: FieldLike
   /** A salt seeded with an address shown before the wallet's salt key, replayed in its place. */
   sharedSecretSalt?: Hex
@@ -440,8 +438,6 @@ export interface OxideRegistrationDeps {
   /** The user's Aztec L2 account address, recorded as `UserRecord.l2Address`. */
   l2Address: Hex
   accountService: OxideAccountServiceRoutes
-  /** The allowlisted funder the fee is committed to (config; the sandbox seeds id 1's address). */
-  beneficiary: Address
   /** The controller's schedule fee, read live: what the intent commits when the claim carries no
    *  signed terms. Signed terms override it, which is why the claim is requested before the SIPA
    *  is derived. */
@@ -552,10 +548,7 @@ export type OxideResumeOutcome =
  * passing `sharedSecretSalt` for an address salted before the self-SIPA key.
  */
 export async function deriveRegistrationAddress(
-  deps: Pick<
-    OxideRegistrationDeps,
-    "masterSecret" | "l2Address" | "beneficiary" | "deriveRegistrationSipa"
-  >,
+  deps: Pick<OxideRegistrationDeps, "masterSecret" | "l2Address" | "deriveRegistrationSipa">,
   owner: Address,
   nameHash: Hex,
   fee: bigint,
@@ -566,7 +559,6 @@ export async function deriveRegistrationAddress(
     nameHash,
     l2Address: deps.l2Address,
     fee,
-    beneficiary: deps.beneficiary,
     masterSecret: deps.masterSecret,
     sharedSecretSalt,
   })
@@ -673,7 +665,6 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
       fee: fee.toString(),
-      beneficiary: deps.beneficiary,
       depositToken: env.feeToken,
       ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
       ...(deps.replaced ? { replaced: deps.replaced } : {}),
@@ -960,16 +951,15 @@ async function rebuildBody(
   // Counted before anything is spent; a strict-write failure aborts.
   await registrations.apply(sipa, { type: "retried" })
 
-  // The record's own committed payment, never a fresh quote: the SIPA address commits to it.
-  const committed = { fee: BigInt(record.fee), beneficiary: record.beneficiary as Address }
+  // The record's own committed fee, never a fresh quote: the SIPA address commits to it.
+  const committedFee = BigInt(record.fee)
   const derivation = await deriveRecordedRegistrationSipa(
     signDeps.deriveRegistrationSipa,
     {
       owner: account,
       nameHash,
       l2Address: record.l2Address,
-      fee: committed.fee,
-      beneficiary: committed.beneficiary,
+      fee: committedFee,
       masterSecret: signDeps.masterSecret,
     },
     record.sipaAddress as Address,
@@ -984,7 +974,10 @@ async function rebuildBody(
       record.fundedAt !== undefined ||
       record.sweptAt !== undefined ||
       record.fundingTxHash !== undefined
-    if (custodial) return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
+    if (custodial) {
+      await registrations.apply(sipa, { type: "derived", lands: false })
+      return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
+    }
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
@@ -1000,6 +993,7 @@ async function rebuildBody(
     await deps.close(record, { type: "replaced" })
     return { kind: "closed", outcome: "failed" }
   }
+  await registrations.apply(sipa, { type: "derived", lands: true })
   if (signDeps.seedSipaDeposit)
     await bestEffort(
       "unknown",
@@ -1009,7 +1003,7 @@ async function rebuildBody(
         recipientHash: derivation.recipientCommitment,
         origin: derivation.origin,
         recipientL2Address: record.l2Address,
-        registrationFee: committed.fee,
+        registrationFee: committedFee,
       }),
     )
 
@@ -1031,9 +1025,9 @@ async function rebuildBody(
   // The re-issued quote must price the fee the address committed to: the sweep pays exactly that
   // fee and the controller refuses any other, so a payload carrying different terms cannot land.
   const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
-  if (quotedFee !== committed.fee) {
+  if (quotedFee !== committedFee) {
     logger.warn("[oxideRegistration] re-issued quote does not match the committed fee", {
-      committed: committed.fee.toString(),
+      committed: committedFee.toString(),
       quoted: quotedFee.toString(),
     })
     return wait(RESUME_TRANSIENT_RETRY_MS, "The quote no longer matches the address")

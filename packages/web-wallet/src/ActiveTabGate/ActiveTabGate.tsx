@@ -151,7 +151,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
     // Nothing reads those keys, so a failed removal is left to the next activation or logout.
     prepare: async (opened) => {
       try {
-        removeOldWalletKeys(config.profileRollupVersion)
+        removeOldWalletKeys()
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
@@ -318,7 +318,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
     <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
       <BootErrorScreen
-        error={describeBootError(error, config)}
+        stopped={describeBootError(error, config)}
         onRetry={() => void reloadPage()}
         walletOpen={false}
         config={config}

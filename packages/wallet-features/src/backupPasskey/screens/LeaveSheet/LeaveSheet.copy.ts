@@ -2,7 +2,7 @@
 export default {
   leave: {
     title: "Leave for now?",
-    lead: "Your backup passkey is saved but not active yet. You can pick it up again from Home or Settings.",
+    lead: "Your backup passkey is saved but not active yet. You can pick it up again from Notifications or Settings.",
     confirm: "Leave for now",
   },
   cancel: {

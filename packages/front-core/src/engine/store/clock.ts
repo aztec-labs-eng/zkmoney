@@ -16,16 +16,18 @@ export function createClock(
   const ticks = liveStore(at(), {
     whileSubscribed(set) {
       let timer: ReturnType<typeof setTimeout> | undefined
+      let running = true
       const tick = () => {
         clearTimeout(timer)
         set(at())
-        if (visible && !visible.get()) return
+        if (!running || (visible && !visible.get())) return
         timer = setTimeout(tick, periodMs - (now() % periodMs))
       }
       ticking = true
       tick()
       const offVisible = visible?.subscribe(tick)
       return () => {
+        running = false
         ticking = false
         clearTimeout(timer)
         offVisible?.()
@@ -33,4 +35,15 @@ export function createClock(
     },
   })
   return { get: () => (ticking ? ticks.get() : at()), subscribe: ticks.subscribe }
+}
+
+/** A stopwatch over `now`: each call returns the milliseconds since the last, or since it started. */
+export function lapTimer(now: () => number): () => number {
+  let last = now()
+  return () => {
+    const at = now()
+    const ms = Math.round(at - last)
+    last = at
+    return ms
+  }
 }

@@ -81,10 +81,6 @@ vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => 
   decodeLink: vi.fn(),
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
-}))
 vi.mock("../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))

@@ -8,7 +8,6 @@ import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
@@ -19,7 +18,8 @@ import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPromp
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import type { L1ExitStage } from "@obsidion/front-core"
-import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import { WalletPromptOpenError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
+import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 const STAGE_LABEL: Record<L1ExitStage, string> = {
   "signing": "Approve the transaction in your wallet",
@@ -81,7 +81,7 @@ export function ManualExitSheet({
   const { page } = useSession()
   const { config, pace, demo } = page
   const { l1TxUrl } = l1Links({ config, demo })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(page)
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const ready = bridgeMode || (!!l1.account && !l1.wrongChain)
@@ -109,7 +109,7 @@ export function ManualExitSheet({
     setPhase("working")
     setStage(undefined)
     setSubmitUrl(undefined)
-    const elapsed = lapTimer()
+    const elapsed = lapTimer(page.now)
     let request: WalletPromptToken | undefined
     // Confirming means the wallet answered; the slot frees before the receipt lands.
     const onStage = (next: L1ExitStage) => {
@@ -136,8 +136,7 @@ export function ManualExitSheet({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setRefused(e.message)
+        setRefused(promptCopy.walletPromptOpen)
         return
       }
       if (prompt.cancelled(request) || isWalletRejection(e)) return

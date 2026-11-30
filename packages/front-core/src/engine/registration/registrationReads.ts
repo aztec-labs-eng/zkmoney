@@ -11,6 +11,7 @@ import type { RegistrationClose } from "../../oxide/oxideRegistration"
 import { stageIdentity, type WalletIdentity } from "../account/identity"
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import type { Session } from "../session/session"
+import type { RecordSet } from "../store/persistentStore"
 import { cacheNameClaimFromLog, type ConfirmedClaimSubject } from "./nameClaimLog"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
 import {
@@ -33,9 +34,16 @@ export type NameClaimCache = Pick<Session["nameClaims"], "put">
 export function loadedRegistrations(
   registrations: RegistrationReads,
 ): readonly PendingRegistrationRecord[] {
-  const { records, loaded, failed } = registrations.view.get()
-  if (!loaded && !failed) throw new WalletError("wallet.notReady", "registrations not loaded")
-  return records
+  return loadedRecordsOf(registrations.view.get())
+}
+
+/** `loadedRegistrations` over the records the view holds. */
+export function loadedRecordsOf(
+  view: RecordSet<PendingRegistrationRecord>,
+): readonly PendingRegistrationRecord[] {
+  if (!view.loaded && !view.failed)
+    throw new WalletError("wallet.notReady", "registrations not loaded")
+  return view.records
 }
 
 /**
@@ -139,9 +147,17 @@ export function isTagPresentationPending(
   registrations: RegistrationReads,
   identity: WalletIdentity | null,
 ): boolean {
+  return tagPresentationPendingOf(registrations.view.get(), identity)
+}
+
+/** `isTagPresentationPending` over the records the view holds. */
+export function tagPresentationPendingOf(
+  view: RecordSet<PendingRegistrationRecord>,
+  identity: WalletIdentity | null,
+): boolean {
   // Records that failed to load are unknown, never none: the tag keeps rendering as claiming.
-  if (identity?.handle && registrations.view.get().failed) return true
-  const record = [...loadedRegistrations(registrations)]
+  if (identity?.handle && view.failed) return true
+  const record = [...loadedRecordsOf(view)]
     .sort((a, b) => b.startTime - a.startTime)
     .find((r) => isIdentityRecord(identity, r))
   if (!record) return false

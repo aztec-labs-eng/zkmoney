@@ -4,7 +4,7 @@
  * in one write once the two-key account is built. A sign-out during it saves nothing.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createAccountRecord, type Session } from "@obsidion/front-core"
+import { createAccountRecord, loadRecords, STAGE_NOTHING, type Session } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { afterEach, describe, expect, it } from "vitest"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
@@ -23,6 +23,7 @@ import { testAuth, testCore, testPage, closeTestSession } from "../../support/pa
 
 const dbs = testWalletDbs()
 const ACCOUNT_KEY = "acct/account/current"
+const IDENTITY_KEY = "acct/identity/current"
 const ONE_KEY = word(0x1a)
 // The first passkey the signed change names: a re-root refuses any other session.
 const ROOT = `${word(14).slice(2)}${word(15).slice(2)}`
@@ -68,7 +69,7 @@ async function signedIn() {
     completeAddress: ONE_KEY,
     signer: { credentialId: CRED, pubkey: ROOT },
   })
-  await saveIdentity(page, { handle: "alice", address: ONE_KEY, claimedAt: 1 })
+  await saveIdentity(page, { handle: "alice", address: ONE_KEY, claimedAt: 1 }, STAGE_NOTHING)
   return { auth, session }
 }
 
@@ -147,6 +148,30 @@ describe("a reload during a backup re-root", () => {
     expect(await reload()).toBe(TWO_KEY)
     expect(await identityAddress()).toBe(TWO_KEY)
     expect(testCore().device.get().credentialId).toBe(CRED)
+    expect(await loadRecords(session.rotationMarks.view)).toEqual([
+      { to: TWO_KEY.toLowerCase(), from: ONE_KEY.toLowerCase() },
+    ])
+  })
+
+  it("saves the identity's move and its rotation mark in one write, so one that never lands saves neither", async () => {
+    const { session } = await signedIn()
+    const unloaded = new Error("page unloaded")
+    let failed: string[] = []
+    dbs.onApply = (_version, ops) => {
+      if (!ops.some(([key]) => key.endsWith(IDENTITY_KEY))) return
+      failed = ops.map(([key]) => key)
+      throw unloaded
+    }
+    const { build, commit, run } = reroot(session)
+    build.release()
+    commit.release()
+
+    await expect(run()).rejects.toBe(unloaded)
+    expect(failed.some((key) => key.includes("acct/rotationMarks/"))).toBe(true)
+
+    dbs.onApply = undefined
+    expect(await identityAddress()).toBe(ONE_KEY)
+    expect(await loadRecords(session.rotationMarks.view)).toEqual([])
   })
 
   it("saves both records and the account in one write, so one that never lands keeps the one-key session", async () => {
