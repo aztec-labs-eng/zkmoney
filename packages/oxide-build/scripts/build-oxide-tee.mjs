@@ -38,6 +38,7 @@ import {
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { buildStamp, isCurrent, writeBuildConfig } from "./build-config.mjs"
 import { moveChanged } from "./move-changed.mjs"
 import { extractOxidePin, hasOxidePin } from "./oxide-pins.mjs"
 
@@ -258,35 +259,23 @@ const EXTRA_EXCLUDES = {
   [DEPLOYER]: ["src/test/**"],
 }
 
-function writeBuildConfig(buildConfig, pkg) {
-  const config =
-    JSON.stringify(
-      {
-        extends: "./tsconfig.json",
-        exclude: ["**/*.test.ts", ...(EXTRA_EXCLUDES[pkg] ?? [])],
-      },
-      null,
-      2,
-    ) + "\n"
-  if (!existsSync(buildConfig) || readFileSync(buildConfig, "utf8") !== config) {
-    writeFileSync(buildConfig, config)
-  }
-  return config
-}
-
-// The config a dest/ was built under, kept inside it so that a cache restores the two together.
-// A dest/ built under other excludes is stale however new it is.
-const BUILD_STAMP = ".wallet-build.json"
+const buildConfigOf = (pkg) =>
+  JSON.stringify(
+    {
+      extends: "./tsconfig.json",
+      exclude: ["**/*.test.ts", ...(EXTRA_EXCLUDES[pkg] ?? [])],
+    },
+    null,
+    2,
+  ) + "\n"
 
 for (const pkg of BUILT_PACKAGES) {
   const dir = packageDir(pkg)
   const dest = outDir(pkg)
   const src = resolve(dir, "src")
-  const buildConfig = resolve(dir, "tsconfig.wallet-build.json")
-  const config = writeBuildConfig(buildConfig, pkg)
-  const stamp = resolve(dest, BUILD_STAMP)
-  const sameConfig = existsSync(stamp) && readFileSync(stamp, "utf8") === config
-  if (sameConfig && newestMtime(src) <= newestMtime(dest)) {
+  const { file: buildConfig, key } = writeBuildConfig(dir, buildConfigOf(pkg))
+  const stamp = buildStamp(dest, key)
+  if (isCurrent(stamp, newestMtime(src))) {
     continue
   }
   console.error(`Building @oxide/${pkg} ${outDir(pkg).slice(dir.length + 1)}/ ...`)
@@ -296,9 +285,8 @@ for (const pkg of BUILT_PACKAGES) {
   try {
     execFileSync(tsc, ["-p", buildConfig, "--outDir", emitted], { stdio: "inherit" })
     moveChanged(emitted, dest)
-    // Last, so a failed build leaves dest/ stale, and one that moved nothing leaves it newer
-    // than src/.
-    writeFileSync(stamp, config)
+    // Last, so a failed build leaves this config stale, and one that moved nothing leaves it newer than src/.
+    writeFileSync(stamp, "")
   } finally {
     rmSync(emitted, { recursive: true, force: true })
   }
