@@ -36,6 +36,7 @@ function liveAbout(processing?: SipaProcessingState, deposits: SipaDeposit[] = [
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
+    rotations: [],
     bridgeIns: { records: [], hydrated: true },
     deposits: { records: deposits, hydrated: true },
     withdrawals: { records: [], hydrated: true },

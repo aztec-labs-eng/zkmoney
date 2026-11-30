@@ -120,7 +120,7 @@ export function DepositExitModal({
   )
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { copied, copy: copyLink } = useCopy()
+  const { copied, copy: copyLink } = useCopy(session.page)
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.
   const unread = useStore(session.registrations.view, (view) => view.failed)

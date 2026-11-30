@@ -110,6 +110,7 @@ export type SignInPage = RegistrationPage &
     | "platform"
     | "now"
     | "oxideGenerations"
+    | "query"
     | "readAuthKeys"
     | "readInstalledPasskeyKey"
     | "registrationTurn"

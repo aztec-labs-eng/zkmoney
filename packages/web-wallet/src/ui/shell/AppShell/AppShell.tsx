@@ -33,7 +33,7 @@ import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"
 import { BrandLockup } from "../../parts/BrandLockup"
 import { BootSplash } from "../PxeBoot"
-import { MobileMenu } from "../MobileMenu"
+import { MobileMenu } from "../MobileMenu/MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
@@ -42,7 +42,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { BackupNudgeBadge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
@@ -324,7 +323,6 @@ export function SidebarLayout({
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
-      {item === NAV_SETTINGS && <BackupNudgeBadge className={styles.navBadge} />}
     </button>
   )
 
@@ -414,6 +412,7 @@ export function SidebarLayout({
                 : "zkm-btn-reset zkm-pressable ww-iconbtn"
             }
             aria-label={copy.closeMenu}
+            data-autofocus
             onClick={() => setOpen(false)}
           >
             {phone ? (

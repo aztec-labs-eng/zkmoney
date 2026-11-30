@@ -3,7 +3,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
   type Context,
   type ReactNode,
@@ -54,6 +53,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
@@ -87,6 +87,7 @@ import { SwapExitModal } from "../../withdraw/SwapExitModal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../parts/hooks"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { usdFigure } from "../../parts/format"
 import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
 import {
@@ -237,6 +238,8 @@ interface RouterState {
   openRequestId?: string
   /** A bridge-in's origin hash. */
   openBridgeIn?: string
+  /** A backup add's notification: the Passkeys sheet, at the add's screen. */
+  openPasskeys?: true
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
@@ -298,6 +301,7 @@ export function ActivityDetailHost({
     openUpgradeRun,
     openRequestId,
     openBridgeIn,
+    openPasskeys,
     notice: routedText,
     noticeStaleOn: routedStale,
   } = (useLocation().state as RouterState | null) ?? {}
@@ -333,19 +337,13 @@ export function ActivityDetailHost({
   )
   const regs = { records: registrations, handle }
 
-  // Desktop has no useful share sheet, so a sent link's row copies; the id keeps the "Copied!"
-  // flash on the one row that was clicked.
-  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => () => clearTimeout(copiedTimer.current), [])
-  const copyLink = useCallback(async (id: string, url: string) => {
-    if (!(await writeClipboard(url))) return
-    setCopiedLinkId(id)
-    clearTimeout(copiedTimer.current)
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
-  }, [])
+  // Desktop has no useful share sheet, so a sent link's row copies; the row's id keys the "Copied!"
+  // beat, so it shows on the one row that was clicked.
+  const linkCopy = useScreenFlow(session.page, () =>
+    openCopyFlow({ clock: session.page, write: writeClipboard }),
+  )
+  const copiedLinkId = useStore(linkCopy.state, (s) => s.copied?.key ?? null)
+  const copyLink = linkCopy.copy
 
   const { remind, stateOf } = useRemind(
     session,
@@ -496,10 +494,14 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
-    if (sheet && "passkeys" in sheet) {
-      const { back } = sheet.passkeys
+    // A bell entry opens the sheet through router state, which closing it clears, so a back or
+    // refresh doesn't reopen it.
+    const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
+    if (passkeys) {
+      const { back } = passkeys
+      const leave = openPasskeys ? () => navigate(".", { replace: true, state: null }) : close
       return (
-        <PasskeysSheet from="activity" onClose={back ? () => open(back) : close} onLeave={close} />
+        <PasskeysSheet from="activity" onClose={back ? () => open(back) : leave} onLeave={leave} />
       )
     }
     if (!detail) return null

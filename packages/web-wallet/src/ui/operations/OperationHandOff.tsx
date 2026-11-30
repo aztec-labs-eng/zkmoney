@@ -14,6 +14,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
@@ -86,10 +87,12 @@ export function OperationHandOff({
     if (left.current) return
     left.current = true
     if (rootId.current)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      void operations.apply(rootId.current, { type: "handedOff", at: Date.now() }).catch(() => {})
+      void bestEffort(
+        "unknown",
+        operations.apply(rootId.current, { type: "handedOff", at: page.now() }),
+      )
     leaveRef.current()
-  }, [operations])
+  }, [operations, page])
   useImperativeHandle(ref, () => ({ leave, beat }), [leave, beat])
 
   // The flow's operation is the root one running when this mounts, or the first to start after.

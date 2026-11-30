@@ -7,7 +7,8 @@ import {
   type OnboardingKeys,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { errorCopy, errorMessage } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"

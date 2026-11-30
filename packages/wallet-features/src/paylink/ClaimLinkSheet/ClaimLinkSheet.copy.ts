@@ -1,5 +1,4 @@
 const copy = {
-  loading: "The wallet is still loading — try again in a moment",
   notClaimable: "This link is not currently claimable",
   statusFailed: "Could not check the link's status: {reason}",
   unknownFailure: "Something went wrong",
