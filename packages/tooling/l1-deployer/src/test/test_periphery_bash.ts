@@ -234,7 +234,7 @@ test('a service release may add its own collector rule and no other collector ch
       env: {},
       allowed: [
         'module.oxide_periphery.module.relayer["r1"].aws_instance.relayer',
-        'aws_ssm_parameter.release["relayer/r1"]',
+        'aws_ssm_parameter.relayer_release["r1"]',
         producerRule('relayer-r1'),
       ],
       refused: [
@@ -268,7 +268,7 @@ test('a relayer release plans only its own addresses', t => {
   writeFileSync(path.join(out, 'relayer-image.json'), JSON.stringify({ digest: `sha256:${'d'.repeat(64)}` }));
   const own = [
     'module.oxide_periphery.module.relayer["r1"]',
-    'aws_ssm_parameter.release["relayer/r1"]',
+    'aws_ssm_parameter.relayer_release["r1"]',
     producerRule('relayer-r1'),
   ] as const;
   const args = path.join(w.dir, 'plan-args');
