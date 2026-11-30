@@ -93,7 +93,7 @@ import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/home/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
 import { SettingsScreen } from "./ui/settings/SettingsScreen"
-import { LeaveGuardMount } from "./ui/operations/LeaveGuardMount"
+import { LeaveGuard } from "./ui/operations/LeaveGuard/LeaveGuard"
 import { KeepOpenNotice } from "./ui/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
 import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
@@ -351,7 +351,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <style>{rainbowkitLightCss}</style>
           <RainbowKitModalLayer>
-            <LeaveGuardMount tab={page.tabState} />
+            <LeaveGuard tab={page.tabState} />
             <KeepOpenNotice />
             {ProfilePanel && (
               <Suspense fallback={null}>
