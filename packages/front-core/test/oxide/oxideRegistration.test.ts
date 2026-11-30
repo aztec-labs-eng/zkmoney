@@ -263,6 +263,29 @@ describe("startOxideRegistrationSession", () => {
     expect((await at(SIPA))?.backup).toEqual(BACKUP)
   })
 
+  it.each([
+    [
+      "keeps the saved backup when a re-entry comes without one",
+      BACKUP,
+      undefined,
+      [R1KEY, BACKUP.pubkey],
+    ],
+    [
+      "installs no backup the saved record lacks when a re-entry brings one",
+      undefined,
+      BACKUP,
+      [R1KEY],
+    ],
+  ])("%s", async (_, first, again, installed) => {
+    const { deps, at } = sessionDeps(first ? { backup: first } : {})
+    await startOxideRegistrationSession(deps)
+    Object.assign(deps, { backup: again })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
+    expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
   it("installs the backup with the envelope a backup opens the wallet with", async () => {
     const { deps } = sessionDeps({ backup: BACKUP })
     const out = await startOxideRegistrationSession(deps)

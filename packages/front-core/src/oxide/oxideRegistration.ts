@@ -650,8 +650,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // Durable checkpoint BEFORE the consent: a crash in the signing leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record at the same address is a re-entry: it keeps its
   // deposit bookmarks and takes the renewed terms. The account's other open records close as
-  // replaced, and stay recoverable.
-  await registrations.start({
+  // replaced, and stay recoverable. The install signs the record's backup, as the rebuild and the
+  // sweep do, so a re-entry that brings another backup cannot sign keys the record doesn't hold.
+  const started = await registrations.start({
     type: "started",
     record: {
       account: oxideAccount,
@@ -691,7 +692,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     deps.r1Key,
     deps.credentialId,
     derivation.sipaArgs.implementation,
-    deps.backup,
+    started.backup,
   )
   const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
 
