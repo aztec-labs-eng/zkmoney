@@ -35,7 +35,8 @@ type OnboardingMock = SignupMock<BrowserPasskey>
  * - `ready`, `ready-poor`: "Your passkey is ready" for a synced passkey and for one on a single
  *   device; both keep Back, as a passkey not yet saved to an account does. `backup`: the backup
  *   picker; `backup-adding` while the backup is made; `backup-refused`: a backup in the sign-up
- *   passkey's own manager. `account-ready`: both passkeys. `draft` (on `/`, not /claim): Home's
+ *   passkey's own manager; `backup-too-long`: a backup whose credential id no backup key can
+ *   carry. `account-ready`: both passkeys. `draft` (on `/`, not /claim): Home's
  *   drawn tag with the passkey made and no backup yet; its "Add backup" needs
  *   `VITE_BACKUP_PASSKEY_SIGNUP=true`, which the UI capture server sets itself. `draft-verified`:
  *   the same Home after a past user's old wallet checked out, with the welcome-back banner.
@@ -105,7 +106,12 @@ const MOCKS = {
   "backup-refused": {
     step: "backup",
     busy: false,
-    state: { rootPasskey: SYNCED, backupRefused: true },
+    state: { rootPasskey: SYNCED, backupRefused: "same-manager" },
+  },
+  "backup-too-long": {
+    step: "backup",
+    busy: false,
+    state: { rootPasskey: SYNCED, backupRefused: "credential-too-long" },
   },
   "backup-provider": {
     step: "backup",

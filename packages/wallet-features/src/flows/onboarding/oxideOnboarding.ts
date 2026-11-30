@@ -32,6 +32,7 @@ import {
   type KeyedSession,
   type PageChainCore,
   type PageIdentityConfig,
+  PasskeyEnvelopeError,
   type RegistrationConfig,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -245,12 +246,12 @@ async function withinBudget<T>(
 /**
  * The backup key of the account the passkey's user handle names, settled and its envelope opened
  * from the one assertion. Undefined when the name reads no account that installed this credential
- * as a backup, the read fails, times out or is cancelled, or settling on that account fails: the
- * sign-in goes on as a root's. A cancel is reported by the caller's own check; a passkey cancel
- * while settling ends the attempt.
+ * as a backup, the read fails, times out or is cancelled, or that account refuses the assertion (its
+ * envelope does not open, or its key is not the signature's): the sign-in goes on as a root's. A
+ * cancel is reported by the caller's own check, and any other error ends the attempt.
  */
 async function backupNamedByHandle(
-  passkey: Pick<WalletPlatform["passkey"], "isCancelled">,
+  authErrors: Pick<WalletPlatform["authErrors"], "isHintedKeyMismatch">,
   recovered: UnsettledRecovery,
   userHandle: string,
   lookup: (tag: string) => Promise<PasskeyByTagLookup>,
@@ -270,11 +271,15 @@ async function backupNamedByHandle(
   try {
     return await recovered.adopt({ account, l2Address, keys })
   } catch (err) {
-    if (isGateCancelled(err) || passkey.isCancelled(err)) throw err
-    // The error's text can carry the account, so only its class is logged.
-    const name = err instanceof Error ? err.name : "unknown"
+    const refusal =
+      err instanceof PasskeyEnvelopeError
+        ? "envelope"
+        : authErrors.isHintedKeyMismatch(err)
+        ? "key-mismatch"
+        : undefined
+    if (!refusal) throw err
     console.warn(
-      `[oxideOnboarding] backup by user handle: adopt-failed (${name}); asking the passkey again`,
+      `[oxideOnboarding] backup by user handle: ${refusal} refused; asking the passkey again`,
     )
     return undefined
   }
@@ -599,7 +604,7 @@ async function enterOnce(
     const { userHandle } = begun
     if (installed === "none" && userHandle) {
       const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
-      backupKey = await backupNamedByHandle(platform.passkey, begun, userHandle, lookup, cancels)
+      backupKey = await backupNamedByHandle(platform.authErrors, begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
   }

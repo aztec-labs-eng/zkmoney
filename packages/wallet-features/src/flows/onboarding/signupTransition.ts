@@ -86,11 +86,17 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   rootPasskey?: SignupPasskey
   backupPasskey?: SignupPasskey
   backupBusy?: boolean
-  /** The backup the user just made was refused: it is in the sign-up passkey's own manager. */
-  backupRefused?: boolean
+  /** Why the backup the user just made was refused; the picker shows it. */
+  backupRefused?: SignupBackupRefusal
   /** The backup the user just made was refused for anything else: the refusal card shows. */
   backupRefusal?: RouteRefusal
 }
+
+/**
+ * A backup the sign-up can't take: one in the sign-up passkey's own manager, or one whose credential
+ * id is longer than a backup key can carry.
+ */
+export type SignupBackupRefusal = "same-manager" | "credential-too-long"
 
 export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "to"; step: Step }
@@ -126,7 +132,7 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "passkeyReady"; passkey: SignupPasskey }
   | { type: "backupPick" }
   | { type: "backupBusy"; on: boolean }
-  | { type: "backupRefused" }
+  | { type: "backupRefused"; refusal: SignupBackupRefusal }
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
   | { type: "backupRefusal"; refusal: RouteRefusal }
@@ -252,7 +258,7 @@ export function signupTransition<P extends CreateTypes>(
       return {
         ...s,
         step: "backup",
-        backupRefused: false,
+        backupRefused: undefined,
         backupRefusal: undefined,
         modalError: undefined,
       }
@@ -260,10 +266,12 @@ export function signupTransition<P extends CreateTypes>(
       return {
         ...s,
         backupBusy: e.on,
-        ...(e.on ? { backupRefused: false, backupRefusal: undefined, modalError: undefined } : {}),
+        ...(e.on
+          ? { backupRefused: undefined, backupRefusal: undefined, modalError: undefined }
+          : {}),
       }
     case "backupRefused":
-      return { ...s, step: "backup", backupRefused: true }
+      return { ...s, step: "backup", backupRefused: e.refusal }
     case "backupRefusal":
       return { ...s, step: "backup", backupRefusal: e.refusal }
     case "backupAdded":

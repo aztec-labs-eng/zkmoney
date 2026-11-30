@@ -245,6 +245,10 @@ const ONBOARDING_MOCKS = {
   "backup": { group: BACKUP, about: "Backup picker" },
   "backup-adding": { group: BACKUP, about: "Backup picker while the backup is made" },
   "backup-refused": { group: BACKUP, about: "A backup in the sign-up passkey's own manager" },
+  "backup-too-long": {
+    group: BACKUP,
+    about: "A backup whose credential id no backup key can carry",
+  },
   "backup-provider": { group: BACKUP, about: "A backup in a manager zk.money doesn't admit" },
   "account-ready": { group: BACKUP, about: "Your account is ready, with both passkeys" },
   "draft": { group: BACKUP, about: "Home's drawn tag with the passkey made and Add backup" },

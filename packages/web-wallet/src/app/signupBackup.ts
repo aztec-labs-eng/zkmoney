@@ -1,21 +1,19 @@
-import { deriveBootstrapKey, stageTicketSignupAccount, WalletError } from "@obsidion/front-core"
 import {
   BackupPasskeyRefusedError,
   base64UrlToBytes,
   decodeUserHandle,
 } from "@obsidion/passkey-web"
 import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
-import { predictAccountAddressLocally } from "@obsidion/sdk"
-import { sealBackup } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
-import { passkeySetRecords } from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"
+import {
+  addSignupBackup,
+  makeSignupBackup,
+  saveSignupBackup,
+} from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
 import type {
   MadeSignupBackup,
   SignupBackupFront,
-  SignupSession,
 } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import type { OnboardingKeys } from "@obsidion/front-core"
-import type { Address } from "viem"
 import {
   accountBackupFor,
   backupRecordFor,
@@ -55,103 +53,22 @@ export function selectAccountPasskeys(
   }
 }
 
-/** Creates a backup passkey and seals `secretKey` to it, before any record names it. */
-async function makeBackup(input: {
-  session: SignupSession
-  secretKey: OnboardingKeys["secretKey"]
-  /** The sign-up passkey's manager, which the backup may not share. */
-  signUpAaguid?: string
-  tag: string
-  choice?: Parameters<SignupBackupFront["add"]>[0]["choice"]
-  attempt: number
-  signal: AbortSignal
-}): Promise<MadeSignupBackup> {
-  const { session, secretKey, signal } = input
-  const { page } = session
-  const { env } = await page.chain.oxideEnv.read()
-  const owner = predictAccountAddressLocally(
-    env.factory as Address,
-    deriveBootstrapKey(secretKey).address,
-  )
-  const create = backupCreate(session, {
-    userName: input.tag,
-    attempt: input.attempt,
-    ...(input.choice && { choice: input.choice }),
-    ...(input.signUpAaguid && { signUpAaguid: input.signUpAaguid }),
-  })
-  const { creation, backup } = await create(
-    async (creation) => ({
-      creation,
-      backup: await sealBackup(creation, {
-        owner,
-        masterKey: () => new Uint8Array(secretKey.toBuffer()),
-        passkey: page.platform.passkey,
-      }),
-    }),
-    signal,
-  )
-  return {
-    credentialId: backup.credentialId,
-    passkey: {
-      ...(creation.created.aaguid && { aaguid: creation.created.aaguid }),
-      securityKey: creation.securityKey,
-      deviceBound: !creation.created.backupEligible,
-    },
-    /** Moves the one-key account to the two-key set in one write before its claim. */
-    async save({ session, keys, tag, ticketId }) {
-      const { auth, device } = session
-      const credentialId = device.get().credentialId
-      if (!credentialId) throw new WalletError("account.locked", "no session passkey to back up")
-      const wallet = await session.wallet.ready()
-      const rootRecord = await auth.accountRecord(keys.account.getAddress().toString())
-      const root = {
-        credentialId,
-        pubkeyHex: rootRecord?.pubkey ?? keys.pubkeyHex.replace(/^0x/, ""),
-      }
-      const set = [root.pubkeyHex, backup.pubkeyHex]
-      const address = (await wallet.deriveAccountAddress(keys.secretKey, set)).toString()
-      const authProvider = auth.providerFor({ ...root, passkeys: set })
-      const account = await wallet.createObsidionAccount(keys.secretKey, authProvider)
-      if (account.getAddress().toString() !== address)
-        throw new WalletError("invariant", "the two-key account is not at the set's address")
-      const records = passkeySetRecords({ root, rootRecord, backup, owner, address, set })
-      const accounts = page.platform.session.signedInAccount(session)
-      await accounts.ready
-      const { prefix } = page.platform.session.activeNamespace(device)
-      const held = auth.holdsSession(credentialId)
-      await session.database.write(async (w) => {
-        await auth.stageRecoveryMetadata(w, records)
-        await accounts.apply(
-          {
-            type: "moved",
-            completeAddress: account.getCompleteAddress().toString(),
-            signer: { credentialId, pubkey: root.pubkeyHex },
-          },
-          w.scoped(prefix),
-        )
-        if (ticketId)
-          stageTicketSignupAccount(w, page.config.rpId, ticketId, {
-            credentialId,
-            l2Address: address,
-            tag,
-          })
-        if (!held()) throw new WalletError("aborted", "the session changed")
-      })
-      for (const record of records) await auth.recordLearned(record.credentialId)
-      const generation = await auth.commitSecret(
-        { secretKey: keys.secretKey, authProvider },
-        () => device.get().credentialId === credentialId,
-      )
-      if (generation === false || !auth.sessionHeld(generation))
-        throw new WalletError("aborted", "the session changed")
-      return { account, session: page.platform.session.handOff(session, account) }
-    },
-  }
-}
+/** The facts the sign-up's cards show for a backup the browser just created. */
+const createdPasskey = ({
+  created,
+  securityKey,
+}: {
+  created: { aaguid?: string; backupEligible?: boolean }
+  securityKey: boolean
+}): SignupPasskey => ({
+  ...(created.aaguid && { aaguid: created.aaguid }),
+  securityKey,
+  deviceBound: !created.backupEligible,
+})
 
 /**
- * The sign-up's backup passkey on this page: the passkey is created and sealed as a Settings add
- * creates it, and the one-key account moves to the two-key set in one write before its claim.
+ * The sign-up's backup passkey on this page: the browser's passkey ceremony creates it, and the
+ * shared add moves the one-key account to the two-key set before its claim.
  */
 export const signupBackup: SignupBackupFront = {
   passkeyOf(session) {
@@ -168,23 +85,49 @@ export const signupBackup: SignupBackupFront = {
     }
   },
 
-  make: ({ made, ...input }) =>
-    makeBackup({
-      ...input,
+  async make({ session, made, tag, attempt, choice, signal }): Promise<MadeSignupBackup> {
+    const sealed = await makeSignupBackup({
+      session,
       secretKey: made.secretKey,
-      ...(made.prfAaguid && { signUpAaguid: made.prfAaguid }),
-    }),
+      signal,
+      create: backupCreate(session, {
+        userName: tag,
+        attempt,
+        ...(choice && { choice }),
+        ...(made.prfAaguid && { signUpAaguid: made.prfAaguid }),
+      }),
+      credentialIdBytes: base64UrlToBytes,
+    })
+    return {
+      credentialId: sealed.backup.credentialId,
+      passkey: createdPasskey(sealed.creation),
+      save: (input) => saveSignupBackup({ ...input, made: sealed }),
+    }
+  },
 
   async add(input) {
-    const { session, keys } = input
-    const rootRecord = await session.auth.accountRecord(keys.account.getAddress().toString())
-    const made = await makeBackup({
-      ...input,
-      secretKey: keys.secretKey,
-      ...(rootRecord?.prfAaguid && { signUpAaguid: rootRecord.prfAaguid }),
+    const { session } = input
+    const { credentialId, passkeyMap } = session.device.get()
+    const signUpAaguid = credentialId && backupRecordFor(passkeyMap, credentialId)?.prfAaguid
+    const added = await addSignupBackup({
+      session,
+      keys: input.keys,
+      tag: input.tag,
+      ...(input.ticketId && { ticketId: input.ticketId }),
+      signal: input.signal,
+      create: backupCreate(session, {
+        userName: input.tag,
+        attempt: input.attempt,
+        ...(input.choice && { choice: input.choice }),
+        ...(signUpAaguid && { signUpAaguid }),
+      }),
+      credentialIdBytes: base64UrlToBytes,
     })
-    const saved = await made.save(input)
-    return { ...saved, passkey: made.passkey }
+    return {
+      account: added.account,
+      session: added.session,
+      passkey: createdPasskey(added.creation),
+    }
   },
 
   sameManager: (error) =>

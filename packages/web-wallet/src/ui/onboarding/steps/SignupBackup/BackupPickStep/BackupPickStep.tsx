@@ -7,7 +7,11 @@ import {
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
 import { InfoBox, SheetShell } from "@obsidion/web-ds"
-import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import type {
+  SignupBackupRefusal,
+  SignupPasskey,
+} from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { fmt } from "../../../../../lib/fmt"
 import { useSession } from "../../../../../session/session"
@@ -25,7 +29,8 @@ function lead(root: SignupPasskey, manager: string | undefined): string {
 
 /**
  * A3: where the backup lives, before the account derives. A laptop picks another device; a phone,
- * with nothing to pick, names the tag and goes on to its own prompt. A backup in the sign-up passkey's own manager comes back here,
+ * with nothing to pick, names the tag and goes on to its own prompt. A backup in the sign-up
+ * passkey's own manager, or one whose credential id no backup key can carry, comes back here,
  * refused; any other refused backup shows the refusal card, whose one way on is the picker again.
  * Any other failed add shows its `error` here, and Add tries again.
  */
@@ -44,7 +49,7 @@ export function BackupPickStep({
   root: SignupPasskey
   /** Bare tag the backup is for, named on a phone's sheet. */
   tag: string
-  refused: boolean
+  refused: SignupBackupRefusal | undefined
   refusal?: RouteRefusal
   /** Why the last add failed, as words. */
   error?: string
@@ -109,7 +114,11 @@ export function BackupPickStep({
           testId: "signup-backup-add",
         }}
       >
-        {refused && (
+        {refused === "credential-too-long" ? (
+          <InfoBox tone="alert">
+            <span data-testid="signup-backup-too-long">{panelCopy.credentialIdTooLong}</span>
+          </InfoBox>
+        ) : refused === "same-manager" ? (
           <InfoBox
             tone="alert"
             title={
@@ -118,7 +127,7 @@ export function BackupPickStep({
           >
             <span data-testid="signup-backup-refused">{copy.backup.refusedBody}</span>
           </InfoBox>
-        )}
+        ) : null}
         {error && (
           <InfoBox tone="alert">
             <span role="alert" data-testid="signup-backup-error">

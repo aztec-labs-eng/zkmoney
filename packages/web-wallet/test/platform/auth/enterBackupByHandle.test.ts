@@ -100,6 +100,24 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
 
   type Created = Awaited<ReturnType<typeof freshBrowserWithPasskey>>["created"]
   type Lookup = NonNullable<Parameters<typeof enterWithPasskey>[3]["lookup"]>
+  /** The credential listed by hash under `pubkey`, beside an envelope sealed under another PRF. */
+  async function backupListing(created: Created, pubkey: string) {
+    const { sealMasterKey } = await import("@obsidion/front-core")
+    const { backupKeyEntry } = await import("@obsidion/sdk")
+    const envelope = await sealMasterKey({
+      masterKey: new Uint8Array(created.secretKey.toBuffer()),
+      prfOutput: new Uint8Array(32).fill(9),
+      slot: "first",
+      account: OXIDE_ACCOUNT,
+      credentialId: created.credentialId,
+    })
+    const { metadata } = backupKeyEntry({
+      pubkey: { qx: `0x${pubkey.slice(0, 64)}`, qy: `0x${pubkey.slice(64)}` },
+      credentialId: credentialIdToMetadata(created.credentialId),
+      envelope: `0x${Buffer.from(envelope).toString("hex")}`,
+    })
+    return listed(pubkey, metadata)
+  }
   const rootLookups: [string, (created: Created) => Promise<Lookup>][] = [
     ["names no account", async () => async () => ({ kind: "notFound" as const })],
     [
@@ -110,23 +128,11 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
     ["cannot be read", async () => async () => Promise.reject(new Error("rpc down"))],
     [
       "names an account whose envelope for it does not open",
-      async (created) => {
-        const { sealMasterKey } = await import("@obsidion/front-core")
-        const { backupKeyEntry } = await import("@obsidion/sdk")
-        const envelope = await sealMasterKey({
-          masterKey: new Uint8Array(created.secretKey.toBuffer()),
-          prfOutput: new Uint8Array(32).fill(9),
-          slot: "first",
-          account: OXIDE_ACCOUNT,
-          credentialId: created.credentialId,
-        })
-        const { metadata } = backupKeyEntry({
-          pubkey: { qx: `0x${created.pubkey.slice(0, 64)}`, qy: `0x${created.pubkey.slice(64)}` },
-          credentialId: credentialIdToMetadata(created.credentialId),
-          envelope: `0x${Buffer.from(envelope).toString("hex")}`,
-        })
-        return resolvedTo([listed(created.pubkey, metadata)])
-      },
+      async (created) => resolvedTo([await backupListing(created, created.pubkey)]),
+    ],
+    [
+      "names an account that lists the credential under another key",
+      async (created) => resolvedTo([await backupListing(created, "ef".repeat(64))]),
     ],
   ]
 

@@ -25,7 +25,7 @@ const step = (error: string | undefined, onAdd = vi.fn()) => (
   <BackupPickStep
     root={{ securityKey: false, deviceBound: false }}
     tag="alice"
-    refused={false}
+    refused={undefined}
     error={error}
     busy={false}
     onAdd={onAdd}
