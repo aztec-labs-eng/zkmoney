@@ -602,7 +602,7 @@ export interface AccountSessionDeps {
   passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[] }
   /** The signed-in passkey's signer for the account of `passkeys`. */
   signerOver(passkeys: readonly string[]): AlphaAuthProvider
-  /** While true, the Session's background tasks start no run: a payment prepares. */
+  /** While true, the Session's background tasks hold: a payment is sending. */
   held: ReadonlyStore<boolean>
 }
 

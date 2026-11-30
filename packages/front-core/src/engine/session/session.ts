@@ -98,7 +98,7 @@ export interface SessionDeps {
   /** The page's, over `wallet`. */
   contractService: Service<ContractService>
   visible: ReadonlyStore<boolean>
-  /** While true, the session's background tasks start no run, and runs in flight go on. */
+  /** While true, the session's background tasks start no run, as `RuntimeDeps.held` describes. */
   held?: ReadonlyStore<boolean>
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource

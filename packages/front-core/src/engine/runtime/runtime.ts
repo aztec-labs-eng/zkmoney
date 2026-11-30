@@ -133,7 +133,8 @@ export interface RuntimeDeps {
   /** Ms since the page loaded: the times its log prints. */
   sinceLoad: () => number
   /**
-   * While true, no task starts a run: a run in flight goes on, and a task due meanwhile runs once
+   * While true, no task starts a run, and a pausing task's run in flight is aborted, as hiding the
+   * page aborts it. Every other run in flight goes on. A task due meanwhile, or aborted, runs once
    * it turns false. A payment holds them, so its calls into the PXE queue behind none of theirs.
    */
   held?: ReadonlyStore<boolean>
@@ -170,7 +171,7 @@ interface Slot {
   /** The wait in place is `every`'s store value: when the last run ended, and its pace mark. */
   follows?: { endedAt: number; since: number }
   waiters: (() => void)[]
-  /** A run came due while the runtime was held: whether it was woken. */
+  /** A run came due, or was aborted, while the runtime was held: whether it runs woken. */
   due?: boolean
 }
 
@@ -208,6 +209,9 @@ const interval = (every: number | ReadonlyStore<number>) =>
 
 /** Keeps running while hidden, at its own pace. */
 const paced = ({ spec }: Slot) => spec.every !== "once" && typeof spec.whenHidden === "number"
+
+/** Hiding the page aborts its run in flight. */
+const pausing = (slot: Slot) => slot.spec.every !== "once" && !paced(slot)
 
 /**
  * A wait inside a run: settles with `work`, or rejects once `ms` passes or `signal` aborts, so an
@@ -496,9 +500,16 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     }
   }
 
-  /** The hold ended: each task that came due during it runs. */
+  /** The hold began: a pausing task's run in flight aborts. It ended: each task held runs. */
   const onHeld = () => {
-    if (deps.held?.get()) return
+    if (deps.held?.get()) {
+      for (const slot of slots.values()) {
+        if (!slot.run || !pausing(slot)) continue
+        slot.due = true
+        slot.run.abort()
+      }
+      return
+    }
     for (const slot of slots.values()) {
       const woken = slot.due
       if (woken === undefined) continue

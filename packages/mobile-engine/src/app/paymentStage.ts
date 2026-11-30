@@ -91,27 +91,26 @@ export interface PaymentStage {
   run: ReadonlyStore<PaymentRun | undefined>
   /** Moves the payment on, through `paymentTransition` alone. */
   hear(event: PaymentEvent): void
-  /** A payment of this page runs, from its request until its flow ends. */
-  paying: Store<boolean>
+  /** Set from a payment's request until its transaction is sent, or until the payment ends. */
+  sending: Store<boolean>
   /**
-   * A payment runs and has yet to ask for its passkey, and waits for no earlier send. The Session's
-   * background tasks start no run meanwhile, so the payment's calls into the PXE queue behind none
-   * of theirs. A payment that asks no passkey, such as a paylink's claim, holds them until it ends.
+   * A payment is sending and waits for no earlier send. The Session's background tasks hold
+   * meanwhile, so the payment's calls into the PXE, from its setup to its proof, queue behind none
+   * of theirs. The wait for an earlier send can last minutes and needs no PXE, so the tasks run.
    */
-  preparing: ReadonlyStore<boolean>
+  holdsTasks: ReadonlyStore<boolean>
 }
 
 /** The page's payment, timed by `now`. */
 export function createPaymentStage(now: () => number): PaymentStage {
   const run = memoryStore<PaymentRun | undefined>(undefined)
-  const paying = memoryStore(false)
+  const sending = memoryStore(false)
   return {
     run: run.readonly,
-    paying,
-    preparing: derived(
-      [paying.readonly, run.readonly],
-      (on, current) =>
-        on && current?.step === "preparing" && !current.failure && !current.waitsForLast,
+    sending,
+    holdsTasks: derived(
+      [sending.readonly, run.readonly],
+      (on, current) => on && !current?.waitsForLast,
     ),
     hear(event) {
       const current = run.get()
