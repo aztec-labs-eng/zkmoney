@@ -51,25 +51,21 @@ export interface RouterState {
   /** A bridge-in's origin hash. */
   openBridgeIn?: string
   /** A backup add's notification: the Passkeys sheet, at the add's screen. */
-  openPasskeys?: string
+  openPasskeys?: true
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
 }
 
-/** The sheet a deep link opens: a row's detail, or the Passkeys sheet with no detail to go back to. */
-export type RoutedSheet =
-  | { detail: DetailTarget; notice?: DetailNotice }
-  | { passkeys: { back?: DetailTarget } }
+/** The sheet a deep link opens. */
+export type RoutedSheet = { detail: DetailTarget; notice?: DetailNotice }
 
 /**
  * The sheet router state asks for, once its row is listed: a tx or link row by hash or claim URL, a
- * bridge row, an upgrade run with the notice's text alone, a request link, and a bridge-in and a
- * backup add's Passkeys sheet at once.
+ * bridge row, an upgrade run with the notice's text alone, a request link, and a bridge-in at once.
  */
 export function routedDetail(feed: Feed, state: RouterState | null): RoutedSheet | undefined {
   if (!state) return undefined
-  if (state.openPasskeys) return { passkeys: {} }
   const { openTxHash, openPaylink, openWithdrawalId, openDepositAddress } = state
   const { openUpgradeRun, openRequestId, openBridgeIn, notice: text } = state
   const notice = text ? { text, staleOn: state.noticeStaleOn } : undefined

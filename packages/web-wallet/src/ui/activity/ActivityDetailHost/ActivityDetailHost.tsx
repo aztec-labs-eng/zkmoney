@@ -252,6 +252,7 @@ export function ActivityDetailHost({
   const savedWallets = useSavedL1Wallets(Infinity)
   const location = useLocation()
   const routerState = location.state as RouterState | null
+  const openPasskeys = routerState?.openPasskeys
   const [sheet, setSheet] = useState<Sheet>(null)
   const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   // A row outside the listed rows stays watched by its hash while its sheet is open.
@@ -410,10 +411,14 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
-    if (sheet && "passkeys" in sheet) {
-      const { back } = sheet.passkeys
+    // A bell entry opens the sheet through router state, which closing it clears, so a back or
+    // refresh doesn't reopen it.
+    const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
+    if (passkeys) {
+      const { back } = passkeys
+      const leave = openPasskeys ? () => navigate(".", { replace: true, state: null }) : close
       return (
-        <PasskeysSheet from="activity" onClose={back ? () => open(back) : close} onLeave={close} />
+        <PasskeysSheet from="activity" onClose={back ? () => open(back) : leave} onLeave={leave} />
       )
     }
     if (!detail) return null

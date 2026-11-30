@@ -202,10 +202,9 @@ export const Approve: Story = {
   },
 }
 
-/** B6: step 2 approves the backup, on a security key here; the eyebrow names the step. */
+/** B6: step 2 approves the backup, on a security key here. */
 export const ApproveKey: Story = {
   args: {
-    eyebrow: "Step 2 of 4",
     hero: "key",
     title: "Approve adding your backup security key",
     lead: "Your account only accepts a new passkey when your current one approves it.",
@@ -230,7 +229,6 @@ export const ApproveKey: Story = {
 /** B8: one approval pays and approves the move; the footnote sits under the primary. */
 export const MoveFunds: Story = {
   args: {
-    eyebrow: "Step 2 of 4",
     hero: "key",
     title: "Move your money to your new account",
     lead: "Your money moves once your backup is confirmed, in about 25 min.",

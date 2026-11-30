@@ -163,6 +163,18 @@ export type ErrorCode =
   | "backupPasskey.firstPasskeyRequired"
   /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
   | "backupPasskey.coverSpent"
+  /**
+   * A simulation refused a move send's envelope: a balance spent elsewhere since the run was
+   * planned, or gas the envelope does not fit.
+   */
+  | "backupPasskey.envelopeRefused"
+  /** The node refused a move's send for a reason no new proof clears; `detail` holds its reasons. */
+  | "backupPasskey.sendRefused"
+  /**
+   * A move the backup add's pay would authorize could not be built: a paylink's escrow refund or a
+   * transfer's intent. The move asks for its own approval later.
+   */
+  | "backupPasskey.moveIntentUnbuilt"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

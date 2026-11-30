@@ -3,7 +3,7 @@ import { InfoBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "
 import { fmt } from "../../../../lib/fmt"
 import { useDomLayoutEffect } from "../../../parts/useDomEffect"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { savedLine } from "../AddTracker/AddTracker"
+import { signFacts } from "@obsidion/wallet-features/flows/backupPasskey/addSheets"
 import { MoveFundsScreen } from "../MoveFundsScreen/MoveFundsScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
@@ -30,12 +30,8 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
       }
     : undefined
   if (shown === "sign") {
-    const key = screen.savedIn !== undefined && "securityKey" in screen.savedIn
+    const { securityKey: key, savedDetail, signer } = signFacts(screen)
     const kind = key ? copy.kind.key : copy.kind.passkey
-    // A resumed attempt says where the backup is, not when it was saved.
-    const savedDetail = screen.savedJustNow ? copy.saved : savedLine(screen.savedIn)
-    // The browser's prompt names the manager, so the sheet does too.
-    const signer = screen.approverManager ?? screen.approver
     return (
       <SheetShell
         ref={sheet}
