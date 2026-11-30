@@ -16,6 +16,7 @@ import {
   pinVariable,
   readFeatureSeedFile,
   requireFeePoolSpenderTerms,
+  requireSameFeePoolSpenderTerms,
   withFeatureBridges,
 } from '../feature/feature_seed.js';
 import { root } from '../lib/commands.js';
@@ -186,6 +187,16 @@ test('prepare requires fee-pool spender terms that the pool accepts, with a fund
     }
     assert.throws(() => requireFeePoolSpenderTerms(variables), message);
   }
+});
+
+test("a fee-pool feature keeps its funder's spender terms, which the pool cannot update", () => {
+  const before = { amountPerPeriod: '100', period: '10', idleTimeout: '5', activeUntil: '4102444800', reserve: '0' };
+  requireSameFeePoolSpenderTerms(before, { ...before, minFundableBalance: '7' }, 'fea-fee-pool-v6');
+  for (const name of Object.keys(before))
+    assert.throws(
+      () => requireSameFeePoolSpenderTerms(before, { ...before, [name]: '1' }, 'fea-fee-pool-v6'),
+      new RegExp(`fea-fee-pool-v6 cannot change ${name}`),
+    );
 });
 
 test('every checked-in feature seed parses and sets only variables its module or root consumes', () => {

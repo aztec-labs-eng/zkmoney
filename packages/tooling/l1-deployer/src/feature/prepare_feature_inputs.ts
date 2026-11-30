@@ -16,6 +16,7 @@ import {
   parseMigrationSubsidyConfig,
   readFeatureSeedFile,
   requireFeePoolSpenderTerms,
+  requireSameFeePoolSpenderTerms,
   withFeatureBridges,
 } from './feature_seed.js';
 
@@ -57,6 +58,7 @@ export function featureInputs(
       JSON.stringify(before.seed.bridges) === JSON.stringify(seed.bridges),
       `bridges are fixed for feature ${id}`,
     );
+    if (seed.project === 'fee-pool') requireSameFeePoolSpenderTerms(before.seed.variables, seed.variables, id);
   }
   const configure = seed.project === 'migration' ? parseMigrationSubsidyConfig(seed.variables) : {};
   if (seed.project === 'fee-pool') requireFeePoolSpenderTerms(seed.variables);

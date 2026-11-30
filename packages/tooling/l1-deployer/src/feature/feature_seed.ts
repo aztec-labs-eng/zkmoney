@@ -213,6 +213,19 @@ export function withFeatureBridges(file: FeatureSeedFile, bridges: Record<string
   return parseFeatureSeed({ ...file, bridges: Object.fromEntries(ids) });
 }
 
+// FeePool cannot update a listed spender, so a later revision that changed these would record terms the pool lacks.
+export function requireSameFeePoolSpenderTerms(
+  before: FeatureSeed['variables'],
+  after: FeatureSeed['variables'],
+  id: string,
+): void {
+  for (const name of ['amountPerPeriod', 'period', 'idleTimeout', 'activeUntil', 'reserve'])
+    requireValue(
+      before[name] === after[name],
+      `feature ${id} cannot change ${name}: the pool keeps the funder's first terms; a renewal needs a new funder`,
+    );
+}
+
 function requireUintDecimal(variables: FeatureSeed['variables'], name: string, bits: number): bigint {
   const raw = variables[name];
   requireValue(
