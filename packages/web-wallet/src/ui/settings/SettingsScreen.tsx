@@ -106,8 +106,7 @@ export function SettingsScreen() {
   const session = useSession()
   const nonContact = useNonContactInbox()
   // The bell's move entry opens Account history through the router; closing it consumes the link.
-  const routed = !!(useLocation().state as { openAccountHistory?: string } | null)
-    ?.openAccountHistory
+  const routed = !!(useLocation().state as { openAccountHistory?: true } | null)?.openAccountHistory
   const closeHistory = () => {
     setModal(undefined)
     if (routed) navigate(".", { replace: true, state: null })

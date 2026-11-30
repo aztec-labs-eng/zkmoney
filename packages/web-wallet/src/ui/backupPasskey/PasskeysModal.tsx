@@ -13,7 +13,7 @@ import { backupPasskeySettingsEnabled } from "../../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { AccountProtection } from "./AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "./BackupPasskeyHost/BackupPasskeyHost"
-import { useAccountKeys } from "./useAccountKeys"
+import { useAccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
 import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
@@ -147,7 +147,7 @@ export function PasskeysModal({
 }) {
   const session = useSession()
   const { database, device } = session
-  const entry = useAccountKeys()
+  const entry = useAccountKeys(session)
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
   // The state a read the user asked for waits to see replaced.

@@ -20,6 +20,22 @@ describe("nodeRefusal", () => {
   })
 
   it.each([
+    ["Existing nullifier", true],
+    ["Block header not found", true],
+    ["Invalid expiration timestamp", true],
+    ["Insufficient fee per gas (fee 1 < floor 2)", true],
+    ["Existing nullifier, Block header not found", true],
+    ["Invalid proof", false],
+    ["Incorrect L1 chain id", false],
+    ["Insufficient fee payer balance", false],
+    ["Existing nullifier, Invalid proof", false],
+  ])("reads %j as retryable: %s", (reasons, retryable) => {
+    const refused = nodeRefusal(new Error(`Invalid tx: ${reasons}`), HASH)
+    expect(refused?.reasons).toEqual(reasons.split(", "))
+    expect(refused?.retryable).toBe(retryable)
+  })
+
+  it.each([
     ["a transport failure", new Error("Error fetching from host http://node: ECONNREFUSED")],
     [
       "a refusal to accept any tx",

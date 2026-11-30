@@ -18,3 +18,6 @@ export class SessionChangedError extends Error {
     this.name = "SessionChangedError"
   }
 }
+
+/** The session errors as wallet-features' flows raise them. */
+export const SESSION_ERRORS = { sessionChanged: () => new SessionChangedError() }

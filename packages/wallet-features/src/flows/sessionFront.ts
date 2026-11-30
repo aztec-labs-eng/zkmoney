@@ -10,6 +10,7 @@ import {
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
+  oneKeyBalances,
   bridgeInTracker,
   createCatchUp,
   createRequests,
@@ -110,6 +111,7 @@ import {
   type RegistrationSeedStores,
   type TokenServices,
   type WithdrawalSpeedupEstimator,
+  STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -126,6 +128,7 @@ import {
 } from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
+import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
@@ -754,8 +757,8 @@ export function sessionFront(
                 {
                   savedRotations: (session) => savedRotations(rotationView(session).get()),
                   stillCommitted: (session) => page.platform.session.stillCommitted(session),
-                  saveIdentity: (at, identity, stillOwns, stage) =>
-                    page.platform.session.saveIdentity(at, identity, stillOwns, stage),
+                  saveIdentity: (at, identity, stage, stillOwns) =>
+                    page.platform.session.saveIdentity(at, identity, stage, stillOwns),
                   ...catchUp,
                 },
               ),
@@ -985,7 +988,7 @@ export function sessionFront(
       const { storageId, msk } = page.device.get()
       return storageId === namespace.id && msk !== null
     },
-    save: (identity) => page.platform.session.saveIdentity(page, identity),
+    save: (identity) => page.platform.session.saveIdentity(page, identity, STAGE_NOTHING),
     now: page.now,
   })
   const recovery = registrationRecovery(askRules, registrationBroadcasts)
@@ -1195,6 +1198,10 @@ export function sessionFront(
       railPending,
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
+      /** A backup add's one-key account balances, read while Home counts them. */
+      oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
+        readOneKeyAccount({ wallet, contractService, chain: page.chain }, account, signal),
+      ),
       /** How the account's L1 metadata record names it; null for a visitor. */
       metadataRecordState,
       /** The account's SIPA keys; null for a visitor. */

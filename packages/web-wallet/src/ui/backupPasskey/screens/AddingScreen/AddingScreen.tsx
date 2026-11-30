@@ -1,13 +1,8 @@
 import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import {
-  AddTracker,
-  closeAction,
-  minutes,
-  retryAction,
-  type StepLine,
-} from "../AddTracker/AddTracker"
+import { AddTracker, closeAction, retryAction } from "../AddTracker/AddTracker"
+import { minutes, type StepLine } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
 
