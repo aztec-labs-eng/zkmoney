@@ -91,7 +91,7 @@ export function WithdrawScreen({ engine, onBack, onSend }: Props) {
                 <View>
                   <Text variant="label">{shortAddress(address)}</Text>
                   <Text variant="caption" tone="secondary">
-                    {copy.wallet}
+                    {copy.l1Wallet}
                   </Text>
                 </View>
               </View>
