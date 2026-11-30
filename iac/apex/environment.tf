@@ -69,11 +69,22 @@ module "apex_tier" {
   # The mobile app build that opens the tier's short links: the store build on prod, the staging
   # build on staging.
   ios_link_apps = [var.environment == "prod" ? "YL5MS3Z639.money.zk.mobile" : "YL5MS3Z639.money.zk.mobile.staging"]
-  # The staging build on Android, with the team's staging key that signs it. The store build joins
-  # on prod once Google Play's app signing key is known. The keyboard prototype's Android app is
-  # here for its passkeys: Google Play services refused them with get_login_creds alone (see
-  # iac/docs/web-wallet-hosting.md). It declares no link intent filters, so it opens no links.
-  android_link_apps = var.environment == "staging" ? [
+  # The same build on Android, with the keys that sign it: Google Play's three app signing keys for
+  # the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and
+  # later check; never the upload key), the team's staging key for the staging build. The keyboard
+  # prototype's Android app is here for its passkeys: Google Play services refused them with
+  # get_login_creds alone (see iac/docs/web-wallet-hosting.md). It declares no link intent filters,
+  # so it opens no links.
+  android_link_apps = var.environment == "prod" ? [
+    {
+      package_name = "money.zk.mobile"
+      sha256_cert_fingerprints = [
+        "1C:B8:1F:17:BA:0D:0E:F2:1A:A3:9C:C4:FD:26:F2:88:6A:CA:0A:DB:86:D0:74:77:79:0D:4C:39:18:77:E4:FA",
+        "7F:46:6C:AB:2F:C3:FC:B6:0B:86:49:E2:D6:DC:9E:62:EB:7F:FE:2A:E9:D0:CE:A0:2B:52:57:A6:4D:78:A0:3D",
+        "4F:E5:AC:52:ED:29:7A:65:4E:70:7D:70:2A:BE:D5:A4:22:4D:F7:AC:EB:42:DE:45:F7:B2:E3:AF:E7:59:B5:9F",
+      ]
+    },
+    ] : var.environment == "staging" ? [
     {
       package_name             = "money.zk.mobile.staging"
       sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"]

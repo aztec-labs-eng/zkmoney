@@ -12,5 +12,10 @@ export const copy = {
   hide: "Hide balance",
   show: "Show balance",
   receive: "Receive",
+  /**
+   * Under $0 until the first money: Paper's O1 for a guest and O4 for a new account. Paper says
+   * "saving and getting paid"; the app has no Savings, and the Content System's word is receiving.
+   */
+  start: "Add money to start sending and receiving, privately.",
   send: "Send",
 }
