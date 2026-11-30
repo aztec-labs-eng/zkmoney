@@ -36,8 +36,12 @@ import {
   sponsoredRail,
   stageIdentity,
   syncCatchUp,
+  tokenMetadata,
+  trackerRails,
   UpgradeActivity,
+  withdrawalReads,
   withFeePayer,
+  type AddressScreener,
   type BalanceEntry,
   type Claims,
   type DepositTokensConfig,
@@ -67,6 +71,7 @@ import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broad
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { readOneKeyAccount } from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import {
@@ -86,12 +91,16 @@ import {
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import {
+  rescanWithdrawals,
+  withdrawalRescan,
+  type WithdrawAuth,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { PreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import type {
   PaylinkSession,
   PendingDepositsDevice,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
   normalizePubkeyHex,
   type AlphaAuthProvider,
@@ -159,12 +168,14 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * `deposits` names and orders the tokens a deposit address takes, as the profile lists them, and
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
+ * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
  */
 export function mobilePage(
   page: Page,
   deposits: Pick<DepositTokensConfig, "assets" | "portals">,
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
+  screener: AddressScreener,
 ) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
@@ -179,11 +190,12 @@ export function mobilePage(
     },
     page.chain,
   )
-  // The page makes no withdrawals, so the tracker has none to read.
-  const noRails = keyedService<[], TrackerRails | null>(
+  // The page makes no bridge-out, so the tracker follows no bridge.
+  const rails = keyedService<[], TrackerRails | null>(
     "withdrawalRails",
     { retry: "manual" },
-    async () => null,
+    async (_args, _inputs, signal) =>
+      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
   )
   const speedupEstimator = pageSpeedupEstimator(wallet, config)
   const mobile = {
@@ -198,16 +210,18 @@ export function mobilePage(
     },
     chain: {
       ...page.chain,
-      // The page withdraws nothing to Ethereum, and a paylink's claim stays on the rollup.
-      withdrawalExecutorAt: refuse("withdrawal executor"),
-      teeSignerOfToken: refuse("withdrawal TEE signer"),
+      // The page bridges nothing to another chain.
       acrossEscrowFactory: refuse("bridge-out escrow"),
       holdings: reads.holdings,
       savingsPrices: reads.savingsPrices,
-      withdrawalRails: () => noRails(),
+      withdrawalRails: () => rails(),
+      ...withdrawalReads(page.chain.l1Client, query),
       // Read only to price a paylink ticket, which the app redeems none of.
       activeWithdrawalExecutor: absent<QueryEntry<WithdrawalExecutor>>("withdrawal executor"),
+      // Only a withdrawal's finalize by hand or a swap's recovery reads it, and the page runs neither.
+      teeSignerOfToken: refuse("token co-signer"),
     },
+    screener,
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
     highFees: highFees(
       query,
@@ -455,10 +469,23 @@ const mobileFront =
       txState: broadcastState,
       now: page.now,
     })
+    // A sign-out deletes the page's records, so each Session rebuilds the account's withdrawals.
+    const rescan = rescanWithdrawals({
+      store: core.withdrawals,
+      deployment: () => page.chain.oxideTuple.read(),
+      l1Symbol: async (address) => (await tokenMetadata(page, address)).symbol,
+      wake: () => void core.wake(core.withdrawalTracker),
+      readExecutor: page.chain.withdrawalExecutorAt,
+      chain: page.chain,
+      // The page bridges no withdrawal to another chain.
+      chainName: () => undefined,
+    })
     const stops: (() => void)[] = []
     return {
       tasks: [
         scan.task,
+        // The page holds no Savings, so Main is the only token to read.
+        withdrawalRescan({ wallet: core.wallet, account, token }, rescan, async () => []),
         deposits.check,
         deposits.scan,
         deposits.claim,
@@ -515,6 +542,7 @@ const mobileFront =
             signal,
           ),
         ),
+        backupChainReads: backupChainReads(page.query, { ...core, page, auth }),
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
 import {
   type PasskeyAssertResult,
@@ -614,22 +615,22 @@ export async function runBackupPasskeyCreation(
  */
 function forgetCredential(rpId: string, credentialId: string): void {
   // The lookup is inside the guard too: an accessor-shaped API could throw on the read itself,
-  // and nothing here may replace the refusal the caller is about to see.
-  try {
-    const api = (
-      globalThis as {
-        PublicKeyCredential?: {
-          signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>
+  // and nothing here may replace the refusal the caller is about to see. The ask goes out at once:
+  // the async wrapper only turns a throw into a logged rejection.
+  void bestEffort(
+    "unknown",
+    (async () => {
+      const api = (
+        globalThis as {
+          PublicKeyCredential?: {
+            signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>
+          }
         }
-      }
-    ).PublicKeyCredential
-    if (typeof api?.signalUnknownCredential !== "function") return
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Nothing to do: the refusal stands on its own.
-  }
+      ).PublicKeyCredential
+      if (typeof api?.signalUnknownCredential !== "function") return
+      await api.signalUnknownCredential({ rpId, credentialId })
+    })(),
+  )
 }
 
 /**

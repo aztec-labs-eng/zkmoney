@@ -5,6 +5,7 @@
  * fake and Playwright exercises the real one.
  */
 
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
@@ -295,14 +296,9 @@ export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean 
 }
 
 function announce(slot: TabSlot, active: boolean, kept = false): void {
-  for (const listener of slot.listeners ?? []) {
-    try {
-      listener(active, kept)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A listener never fails a ceremony.
-    }
-  }
+  // A listener never fails a ceremony.
+  for (const listener of slot.listeners ?? [])
+    bestEffortSync("unknown", () => listener(active, kept), undefined)
 }
 
 const PENDING_REQUEST_RE = /request is already pending/i
@@ -678,13 +674,8 @@ function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEviden
 /** Hands a signal to the hook. Nothing the hook or the evidence read does reaches the ceremony. */
 function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyRequestSignal): void {
   if (!hook) return
-  try {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    void Promise.resolve(hook(signal())).catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Telemetry never fails a ceremony.
-  }
+  // The hook runs at once: the async wrapper only turns its throw into a logged rejection.
+  void bestEffort("unknown", (async () => hook(signal()))())
 }
 
 /**

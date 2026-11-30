@@ -3,6 +3,7 @@ import type {
   EngineAccount,
   EngineActivity,
   EngineFailure,
+  EngineL1Wallet,
   OperationView,
   PaymentRun,
   PaymentRunningStep,
@@ -14,6 +15,7 @@ import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
+import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 
 /** How long Wallet says a send went before the notice goes. */
@@ -31,12 +33,14 @@ export const INCLUDED_WAIT_MS = 5 * 60_000
  * leaves no payment.
  */
 export type EnginePayment = {
-  /** The request that pays: a send to a name, or a paylink. */
+  /** The request that pays: a send to a name, a withdrawal, or a paylink. */
   kind: BusyWork
   /** Decimal text in whole tokens, as the request gave it. */
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
   /** A paylink's address, once its flow names it. */
   url?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
@@ -92,6 +96,7 @@ export function paymentOf(
     kind: run.kind,
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
+    ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
     ...(operation && { operationId: operation.operationId }),
   }
@@ -314,9 +319,28 @@ const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
 export interface PaymentAbout {
   /** `$25.00`. */
   amount: string
-  /** The payee's tag, without its @. Absent for a paylink. */
+  /** The payee's tag, without its @. Absent for a withdrawal and a paylink. */
   tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
 }
+
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
+
+/**
+ * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
+ * nothing for a paylink.
+ */
+export const payeeOf = (
+  { tag, address }: Pick<Payee, "tag" | "address">,
+  l1Wallets?: readonly EngineL1Wallet[],
+) => (tag ? `@${tag}` : address && (l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)))
+
+const aboutOf = (payment: Payee): PaymentAbout => ({
+  amount: shownAmount(payment.amount),
+  ...(payment.tag && { tag: payment.tag }),
+  ...(payment.address && { address: payment.address }),
+})
 
 /** What Wallet's notice says of the payment it carries, under Receive and Send. */
 export type PaymentNotice = PaymentAbout &
@@ -344,14 +368,14 @@ export function paymentNotice(
   now: number,
 ): PaymentNotice | undefined {
   if (!payment || payment.kind === "claimPaylink" || !onWallet(payment)) return undefined
-  const about = { amount: shownAmount(payment.amount), ...(payment.tag && { tag: payment.tag }) }
+  const about = aboutOf(payment)
   switch (payment.step) {
     case "proving":
     case "sending":
       return { ...about, kind: "running", beat: payment.step, paused }
     case "sent":
       // A paylink's sheet said it was ready.
-      return payment.kind === "send" && now - payment.since < SENT_NOTE_MS
+      return payment.kind !== "createPaylink" && now - payment.since < SENT_NOTE_MS
         ? { ...about, kind: "sent" }
         : undefined
     case "settled":
@@ -366,8 +390,12 @@ export function paymentNotice(
 }
 
 /** Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount. */
-export const retryOf = ({ amount, tag }: { amount: string; tag?: string }) =>
-  tag ? ({ kind: "tag", tag, amount } as const) : ({ kind: "link", amount } as const)
+export const retryOf = ({ amount, tag, address }: Payee) =>
+  tag
+    ? ({ kind: "tag", tag, amount } as const)
+    : address
+    ? ({ kind: "address", address, amount } as const)
+    : ({ kind: "link", amount } as const)
 
 /**
  * Wallet's notice on a payment the person queued behind the last one, which a restart of the page
@@ -375,11 +403,7 @@ export const retryOf = ({ amount, tag }: { amount: string; tag?: string }) =>
  */
 export function droppedNotice(dropped: EngineAccount["dropped"]): PaymentNotice | undefined {
   if (!dropped) return undefined
-  return {
-    amount: shownAmount(dropped.amount),
-    ...(dropped.tag && { tag: dropped.tag }),
-    kind: "dropped",
-  }
+  return { ...aboutOf(dropped), kind: "dropped" }
 }
 
 /** The payment's row as Wallet's activity draws it. */

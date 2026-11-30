@@ -21,7 +21,7 @@ const ADA = `0x${"ad".repeat(32)}`
 const BOB = `0x${"b0".repeat(32)}`
 const ada: EngineContact = { tag: "ada", name: "Ada", address: ADA }
 const bob: EngineContact = { tag: "bob", name: "bob", address: BOB, autoAdded: true }
-const book = { all: [ada, bob], recent: ["bob", "gone", "ada"], complete: true }
+const book = { all: [ada, bob], l1Wallets: [], recent: ["bob", "gone", "ada"], complete: true }
 
 test("search matches a contact's name or tag, as typed", () => {
   assert.deepEqual(filterContacts(book.all, " @AD"), [ada])

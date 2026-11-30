@@ -1,10 +1,16 @@
-import type { EngineAccount, EngineActivity, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineAccount,
+  EngineActivity,
+  EngineFailure,
+  EngineL1Wallet,
+} from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer } from "react"
 import { AccessibilityInfo } from "react-native"
 import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   droppedNotice,
+  payeeOf,
   paymentNotice,
   retryOf,
   SENT_NOTE_MS,
@@ -23,6 +29,8 @@ interface Props {
   /** A payment the person queued, which a restart dropped before it went. */
   dropped?: EngineAccount["dropped"]
   activity?: EngineActivity
+  /** The saved wallets, whose names the words use for a withdrawal. */
+  l1Wallets?: readonly EngineL1Wallet[]
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
   /** The failures the person reported, for Report under a payment that failed. */
@@ -36,17 +44,31 @@ interface Props {
  * proves and sends, and a few seconds of "Sent" once the node has it. Below it, one on a queued
  * payment a restart dropped.
  */
-export function PaymentNotice({ payment, dropped, activity, paused, reports, onRetry }: Props) {
+export function PaymentNotice({
+  payment,
+  dropped,
+  activity,
+  l1Wallets,
+  paused,
+  reports,
+  onRetry,
+}: Props) {
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
   return (
     <>
       <Tile
         notice={paymentNotice(payment, activity, paused, now)}
         retry={payment && retryOf(payment)}
+        l1Wallets={l1Wallets}
         report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
         onRetry={onRetry}
       />
-      <Tile notice={droppedNotice(dropped)} retry={dropped && retryOf(dropped)} onRetry={onRetry} />
+      <Tile
+        notice={droppedNotice(dropped)}
+        retry={dropped && retryOf(dropped)}
+        l1Wallets={l1Wallets}
+        onRetry={onRetry}
+      />
     </>
   )
 }
@@ -55,13 +77,14 @@ interface TileProps {
   notice: Said | undefined
   /** Where Try again opens the pay sheet, for the payment the notice is on. */
   retry: PayTo | undefined
+  l1Wallets: readonly EngineL1Wallet[] | undefined
   /** The failure Report sends, for a payment that failed in the page. */
   report?: { failure: EngineFailure; reports: Reports }
   onRetry(to: PayTo): void
 }
 
-function Tile({ notice, retry, report, onRetry }: TileProps) {
-  const words = notice && wordsOf(notice)
+function Tile({ notice, retry, l1Wallets, report, onRetry }: TileProps) {
+  const words = notice && wordsOf(notice, l1Wallets)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
     words && (notice.kind === "sent" || notice.kind === "failed" || notice.kind === "dropped")
@@ -95,9 +118,13 @@ function Tile({ notice, retry, report, onRetry }: TileProps) {
   }
 }
 
-function wordsOf(notice: Said): { title: string; body?: string } {
-  const values = { amount: notice.amount, tag: `@${notice.tag ?? ""}` }
-  const link = notice.tag === undefined
+function wordsOf(
+  notice: Said,
+  l1Wallets: readonly EngineL1Wallet[] | undefined,
+): { title: string; body?: string } {
+  const payee = payeeOf(notice, l1Wallets)
+  const values = { amount: notice.amount, tag: payee ?? "" }
+  const link = payee === undefined
   switch (notice.kind) {
     case "running":
       return {
