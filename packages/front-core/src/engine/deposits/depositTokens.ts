@@ -1,6 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import { formatUnits, getAddress, type Address } from "viem"
-import { depositPayoutTokenFor } from "@oxide/l1-contracts"
+import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   bridgeByToken,

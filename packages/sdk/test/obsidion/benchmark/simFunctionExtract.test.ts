@@ -47,9 +47,7 @@ const EXPECTED_ALLOWLIST = [
   "PaylinkDirect:claim",
   "PaylinkDirect:refund",
   "PaylinkDirect:deposit",
-  "PaylinkEmail:claim",
   "PaylinkEmail:refund",
-  "PaylinkEmail:deposit",
   // Fee-paying contracts
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",

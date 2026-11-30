@@ -1,13 +1,17 @@
+// @vitest-environment node
 /**
  * The account on a rollup a cutover left is opened once per node from the session's key pair: a
  * session signing with another key re-signs it, a failed re-sign keeps the account as it was, and
  * an account that is not the session's opens nothing. Its PXE stops before the page leaves.
  */
+import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { sandboxConfig } from "../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
   sessionKeys: vi.fn(),
+  accountRecord: vi.fn(),
+  providerFor: vi.fn(),
   create: vi.fn(),
   createObsidionAccount: vi.fn(),
   stop: vi.fn(async () => {}),
@@ -28,9 +32,18 @@ const { openSourceRollupWallet } = await import("../../src/platform/sourceRollup
 const { SessionChangedError } = await import("../../src/platform/auth/sessionErrors")
 const { leavePage } = await import("../../src/platform/storage/walletStorage")
 
-const session = () => ({ secretKey: {}, authProvider: {} })
-const accountOn = (authProvider: unknown) => ({ getAuthProvider: () => authProvider } as never)
-const auth = { sessionKeys: h.sessionKeys }
+const A = "a1".repeat(64)
+const signerOf = (key: string) => ({
+  getPubkeys: async () => [Buffer.from(key.slice(0, 64), "hex"), Buffer.from(key.slice(64), "hex")],
+})
+const session = (key = A) => ({ secretKey: {}, authProvider: signerOf(key) })
+const accountOn = (authProvider: unknown) =>
+  ({ getAuthProvider: () => authProvider, getAddress: () => "0xtwokey" } as never)
+const auth = {
+  sessionKeys: h.sessionKeys,
+  accountRecord: h.accountRecord,
+  providerFor: h.providerFor,
+} as never
 /** The session's wallet: the source rollup's reads its token immutables from it. */
 const active = { tokenImmutables: {} }
 const open = (node: string, account: never) =>
@@ -38,6 +51,9 @@ const open = (node: string, account: never) =>
 
 let nodes = 0
 function setup(keys: ReturnType<typeof session>) {
+  h.accountRecord.mockReset()
+  h.accountRecord.mockResolvedValue(undefined)
+  h.providerFor.mockReset()
   h.sessionKeys.mockReset()
   h.sessionKeys.mockResolvedValue(keys)
   h.createObsidionAccount.mockReset()
@@ -74,7 +90,7 @@ describe("the source rollup wallet", () => {
     const node = setup(alice)
     const first = await open(node, accountOn(alice.authProvider))
     h.sessionKeys.mockResolvedValueOnce(undefined)
-    await expect(open(node, accountOn({}))).rejects.toThrow(/Unlock/)
+    await expect(open(node, accountOn({}))).rejects.toMatchObject({ code: "account.locked" })
     expect(await open(node, accountOn(alice.authProvider))).toBe(first)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
   })
@@ -114,5 +130,60 @@ describe("the source rollup wallet", () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe("the source rollup wallet of a rotated account", () => {
+  // Coordinates inside the field, so the signer's key set can hash them.
+  const ROOT = "11".repeat(64)
+  const BACKUP = "22".repeat(64)
+  const rotated = (pubkey: string, isMskRoot: boolean) => ({
+    credentialId: `${pubkey.slice(0, 4)}-credential`,
+    l2Address: "0xtwokey",
+    pubkey,
+    isMskRoot,
+    passkeySet: [ROOT, BACKUP],
+  })
+  /** The auth service's signer for one key, which signs as that key over `passkeys`. */
+  const signerFor = ({ pubkeyHex, passkeys }: { pubkeyHex: string; passkeys: string[] }) => {
+    const bytes = Buffer.from(pubkeyHex, "hex")
+    return new WebAuthnAlphaAuthProvider(
+      bytes.subarray(0, 32),
+      bytes.subarray(32, 64),
+      async () => bytes as never,
+      passkeys,
+    )
+  }
+  /** The source account's signer, as the wallet made it. */
+  const signerOn = (source: { account: { getAuthProvider(): unknown } }) =>
+    source.account.getAuthProvider() as WebAuthnAlphaAuthProvider
+  const keySet = async (provider: WebAuthnAlphaAuthProvider) =>
+    (await provider.getPasskeySet()).keys
+
+  it("signs as the root alone under the root passkey", async () => {
+    const root = session(ROOT)
+    const node = setup(root)
+    h.accountRecord.mockResolvedValue(rotated(ROOT, true))
+    h.providerFor.mockImplementation(signerFor)
+    const source = await open(node, accountOn(root.authProvider))
+    const signer = signerOn(source)
+    expect(h.createObsidionAccount).toHaveBeenLastCalledWith(root.secretKey, signer)
+    expect(signer).not.toBe(root.authProvider)
+    expect(await keySet(signer)).toEqual([ROOT])
+    expect(await signer.signChallenge(Buffer.alloc(32))).toEqual(Buffer.from(ROOT, "hex"))
+  })
+
+  it("names the root alone under the backup passkey, and refuses to sign as it", async () => {
+    const backup = session(BACKUP)
+    const node = setup(backup)
+    h.accountRecord.mockResolvedValue(rotated(BACKUP, false))
+    const source = await open(node, accountOn(backup.authProvider))
+    const signer = signerOn(source)
+    expect(h.providerFor).not.toHaveBeenCalled()
+    expect(h.createObsidionAccount).toHaveBeenLastCalledWith(backup.secretKey, signer)
+    expect(await keySet(signer)).toEqual([ROOT])
+    await expect(signer.signChallenge(Buffer.alloc(32))).rejects.toMatchObject({
+      code: "backupPasskey.firstPasskeyRequired",
+    })
   })
 })

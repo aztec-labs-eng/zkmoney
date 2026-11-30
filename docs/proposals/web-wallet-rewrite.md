@@ -242,7 +242,7 @@ Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests tr
   - Contents: storage kernel, store primitive, task runtime, error codes, generation registry, session, and every domain pipeline.
   - It runs and is tested in plain node.
   - It is consumed by `wallet-features`, `web-wallet`, `cli/xmtp-bot` and the CI graph node.
-- **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, hooks, copy files and the tasks that only that feature relies on, which the web wallet and the mobile app share. It is `.ts` only and is tested in plain node too.
+- **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, hooks, copy files and tasks, which the web wallet and the mobile app share: whatever combines the engine's building blocks, however many features use it. It is `.ts` only and is tested in plain node too.
 - **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client) and React views. Nothing else.
 
 This turns the layer rule from "shared front-end library" (which nothing shares) into "engine, features and views". That split is what lets ~90% of tests run without jsdom.
@@ -293,7 +293,7 @@ Where the v6 branch stands against this model:
 |---|---|---|
 | Holds | One driver; funds through the deposit pipeline; artifacts by class id and sha256; pinned bundle; per-pass verification; generations passed in (sdk, front-core) | `advanceMetadataMigration`, `directMigrationDeposits`, `generation-v5` |
 | Cheap | Worker around the typed bundle session; one transition kind for both flows; registry grown from `WalletSourceRollup`; web-wallet globals into a session object; migrate-at-open for run records | seams exist |
-| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); freeze from the registry, not `FREEZE_AT`; `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into one `db.write` | future slices |
+| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into one `db.write` | future slices |
 
 ### 4.3 Persistence
 

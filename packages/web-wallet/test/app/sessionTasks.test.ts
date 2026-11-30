@@ -113,6 +113,7 @@ describe("an account session's tasks", () => {
       "sipaScan",
       "sipaClaim",
       "sipaPool",
+      "receiveCode",
       "reorg",
       "operationsSettle",
       "interruptedSweep",
@@ -137,6 +138,7 @@ describe("an account session's tasks", () => {
       "backupReports",
       "notificationStamps",
       "claimReversalReports",
+      "backupAddEndingReports",
       "payerApprovals",
       "ensContactNames",
     ])

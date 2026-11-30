@@ -5,11 +5,11 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   StablecoinWithdrawalRoute,
   decodeStablecoinWithdrawalPayload,
-} from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
+} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, type Address, type Hex } from "viem"
@@ -30,8 +30,9 @@ import {
   decodeWithdrawalMemo,
   encodeWithdrawalMemo,
 } from "../../../src/services/withdrawal/withdrawalMemo.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
-import { MAINNET_DAI } from "@oxide/l1-contracts/deposit_tokens.js"
+import { buildFinalizationRequestCall } from "@obsidion/app-client/withdrawal_finalization_request.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   EXECUTOR,
   MULTI_STEP,
@@ -301,8 +302,18 @@ describe("planPayout of a stablecoin payout", () => {
 
     const { operation } = await planWithdrawal(wallet, service, token, burn, options())
     expect(operation.executor).toEqual(EthAddress.fromString(STABLECOIN))
-    expect(operation.finalizationRequestBroadcastParams?.target).toEqual(
-      EthAddress.fromString(SUBSIDY),
+    const finalizationData = {
+      executor: operation.executor,
+      amount,
+      proverTip: 0n,
+      randomness: Fr.ZERO,
+      withdrawalSignature: { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO },
+      userPayload: operation.userPayload,
+    }
+    // The broadcast's arguments: the request's target, payout token, calldata and condition.
+    const args = (call: object) => Reflect.get(call, "args")
+    expect(args(operation.buildFinalizationRequestCall!(finalizationData))).toEqual(
+      args(buildFinalizationRequestCall(payout.finalizationRequest, finalizationData)),
     )
   })
 

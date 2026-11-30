@@ -1,0 +1,10 @@
+{
+  // Typecheck, lint and editor config: workspace dependencies resolve to their source, and the tests are checked too.
+  // `build` emits from tsconfig.build.json, which resolves their dist.
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "customConditions": ["source"],
+    "noEmit": true
+  },
+  "exclude": ["node_modules", "dist"]
+}

@@ -37,6 +37,16 @@ export type ErrorCode =
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
+  /**
+   * A connect link or code that is malformed, tampered, or of an unknown version or kind, or one
+   * whose contact add failed.
+   */
+  | "connect.invalid"
+  /**
+   * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
+   * tag the registry doesn't know is not a mismatch.
+   */
+  | "connect.tagMismatch"
   | "request.undelivered"
   | "messaging.anotherTab"
   | "messaging.unsupported"
@@ -147,6 +157,12 @@ export type ErrorCode =
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
   | "backupPasskey.changeMismatch"
+  /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
+  | "backupPasskey.upgradeUnfinished"
+  /** Only the account's first passkey signs on an older network, and the session's is a backup. */
+  | "backupPasskey.firstPasskeyRequired"
+  /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
+  | "backupPasskey.coverSpent"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

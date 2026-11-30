@@ -12,11 +12,6 @@ export enum Network {
   MAINNET = "mainnet",
 }
 
-/** True when a registry value is keyed by network rather than holding one flat value. */
-export function isNetworkScoped(value: object): boolean {
-  return Object.values(Network).some((network) => network in value)
-}
-
 // ── Contracts catalog ─────────────────────────────────────────────────
 
 // The deployment slot: the deploy salt's preimage and every ContractService's local version
@@ -54,33 +49,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.passwordFPC,
   DEFAULT_CONTRACTS.linkLocator,
 ] as const
-
-// ── Fee payment ──────────────────────────────────────────────────────
-
-/**
- * FPC Payment Types - specifies which FPC contract to use for fee payments
- */
-export enum FPCPaymentType {
-  SPONSOR_FPC = "sponsorFPC",
-  PASSWORD_FPC = "passwordFPC",
-}
-
-// Type-only import: erased at runtime; does not pull anything heavy.
-import type { ContractName } from "../types/index.js"
-
-/**
- * Maps FPC payment type to the corresponding contract name
- */
-export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
-  switch (paymentType) {
-    case FPCPaymentType.SPONSOR_FPC:
-      return DEFAULT_CONTRACTS.sponsorFPC
-    case FPCPaymentType.PASSWORD_FPC:
-      return DEFAULT_CONTRACTS.passwordFPC
-    default:
-      throw new Error(`Unknown FPC payment type: ${paymentType}`)
-  }
-}
 
 // ── Auth ─────────────────────────────────────────────────────────────
 
@@ -280,27 +248,6 @@ export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
 export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 
-/**
- * Prefix of the timestamped preimage the wallet personal-signs to prove bootstrap-key possession to
- * the campaign's admission check.
- */
-export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
-
-/**
- * Prefix of the timestamped preimage the wallet personal-signs to tell the campaign a reserved tag
- * was claimed (the reminder-email stop signal).
- */
-export const CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:TAG_CLAIMED:"
-
-/** The bytes the wallet signs and the campaign's `POST /api/registration/claimed` verifies. */
-export function campaignTagClaimedPreimage(
-  address: string,
-  handle: string,
-  timestamp: number,
-): string {
-  return `${CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX}${address.toLowerCase()}:${handle.toLowerCase()}:${timestamp}`
-}
-
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
@@ -319,12 +266,6 @@ export enum PaylinkActionEnum {
   CLAIM_BACK = "Claim Back",
   REFUNDED = "Refunded",
   CLAIMED = "Claimed",
-}
-
-export enum TransactionStatusEnum {
-  PENDING = "pending",
-  SUCCESS = "success",
-  FAILED = "failed",
 }
 
 export enum QueueStatus {
@@ -353,16 +294,6 @@ export enum TransactionProgress {
   MINING = 80,
   SUCCESS = 100,
   FAILED = 100,
-}
-
-export enum OtherActionEnum {
-  FAUCET = "faucet",
-  CONTRACT_CALL = "contract_call",
-}
-
-export enum Visibility {
-  PUBLIC = "public",
-  PRIVATE = "private",
 }
 
 // ── Numeric constants ────────────────────────────────────────────────
@@ -496,9 +427,6 @@ export function displayTokenSymbol(symbol: string): string {
   return symbol.replace(/^ox(?=[a-z])/i, "")
 }
 
-/** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
-export const WALLET_DISPLAY_CURRENCY = "USD"
-
 /**
  * The published per-operation limit, in whole US dollars. A deposit counts the value sent and a
  * withdrawal the amount taken from the balance, fees included in both. It is product policy, kept
@@ -567,6 +495,9 @@ export const ELIGIBILITY_ROOT = "0x1593dd7edddda73cac8f9442017e6ad99bccca8bd1f66
 // is asked for, and the floor rule relating them. Every consumer reads it from there.
 export * from "./registration.js"
 
+// The protocol constants that only zk.money's code reads, mirrored in Solidity and Noir.
+export * from "./zkMoneyConstants.js"
+
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
  * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the
@@ -584,9 +515,6 @@ export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
  * when gas may be higher; a tip that does not clear its floor then is deferred, not lost.
  */
 export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
-
-/** A frozen refund's proof commits its tip long before the send, so gas has longer to rise. */
-export const FROZEN_REFUND_TIP_MARGIN_BPS = 15_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -648,8 +576,8 @@ export const L1_RPC_URL = {
 // Preserve eager `process.env || fallback` evaluation timing so consumers
 // that write to process.env at module-load time keep working. Do not memoize; do not lazy-getter; do not consolidate.
 //
-// The `typeof process` guard makes pure-enum imports (Visibility,
-// TransactionStatusEnum, etc.) safe in browser/worker contexts that lack a
+// The `typeof process` guard makes pure-enum imports (QueueStatus,
+// TransactionProgress, etc.) safe in browser/worker contexts that lack a
 // `process` polyfill — without it, importing any symbol from this module
 // would throw `ReferenceError: process is not defined` at module evaluation.
 // `_env(name)` returns undefined when no process global exists, which falls

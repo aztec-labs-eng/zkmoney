@@ -86,16 +86,12 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
         <NextSteps
           title={copy.next}
           steps={[
-            { label: copy.steps.save, detail: picker ? copy.steps.saveWhere : copy.steps.saveHere },
-            { label: copy.steps.approve, detail: copy.steps.approveDetail },
+            { label: copy.steps.save },
+            { label: copy.steps.approve },
+            { label: copy.steps.move },
             {
-              label: copy.steps.wait,
-              detail:
-                minutes !== undefined
-                  ? fmt(copy.steps.waitFor, { minutes })
-                  : copy.steps.waitDetail,
+              label: minutes === undefined ? copy.steps.done : fmt(copy.steps.doneIn, { minutes }),
             },
-            { label: copy.steps.finish, detail: copy.steps.finishDetail },
           ]}
         />
       </SheetShell>

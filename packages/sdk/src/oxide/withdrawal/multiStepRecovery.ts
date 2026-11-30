@@ -1,11 +1,11 @@
 // A vault move's way back when its route cannot run: `MultiStepExecutor.recover` releases the
 // withdrawal itself and pays all of it but the prover tip to the recipient the recovery account
 // signs for.
-import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   encodeMultiStepRecover,
   multiStepRecoveryDigest,
-} from "@oxide/l1-contracts/multi_step/index.js"
+} from "@obsidion/l1-contracts/multi_step/index.js"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import type { Address, Hash, Hex, PublicClient } from "viem"
 

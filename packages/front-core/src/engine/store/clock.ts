@@ -34,3 +34,14 @@ export function createClock(
   })
   return { get: () => (ticking ? ticks.get() : at()), subscribe: ticks.subscribe }
 }
+
+/** A stopwatch over `now`: each call returns the milliseconds since the last, or since it started. */
+export function lapTimer(now: () => number): () => number {
+  let last = now()
+  return () => {
+    const at = now()
+    const ms = Math.round(at - last)
+    last = at
+    return ms
+  }
+}

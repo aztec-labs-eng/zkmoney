@@ -60,7 +60,7 @@ The public root `package.json` is generated from the private root manifest by `p
 
 ## Workflow rule: bootstrap a fresh worktree with `pnpm bootstrap`
 
-A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` requires Oxide's pinned refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). Do not copy artifacts from a sibling worktree; they may come from other sources.
+A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The web deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` requires Oxide's pinned refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). The Oxide periphery workflows do not: they install the deployer's scope and run `pnpm build:l1-deployer`. Do not copy artifacts from a sibling worktree; they may come from other sources.
 
 ## Workflow rule: run the narrow tests first and the full suite once
 
@@ -85,10 +85,7 @@ forms. The wallet's rendered copy is already US; the docs were the drift. ("canc
 l's is the one accepted exception, because the codebase's identifiers and analytics event names
 are built on it.)
 
-**"Funds", not "money", for anything the product acts on.** Buttons, sheet titles and status copy
-say "Deposit funds", "Request funds", "Send or request funds". "Money" is reserved for the brand
-`zk.money` and for marketing voice, where it is the warmer word — the marketing site's "Your money,
-private by default" is deliberate and stays.
+**User-facing copy follows the zk.money Content System.** Its word list wins over any older rule in this repo: copy says "money", never "funds", and "paylink", never "payment link", so buttons, sheet titles and status copy read "Add money", "Moving your money" and "1 paylink". The US spelling rule above still holds, and "cancelled" stays its one accepted exception.
 
 Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the
 editor handles soft-wrap. Preserve that style on edits.
@@ -155,7 +152,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
 cd packages/backend/config-service && pnpm start    # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal, or through the stablecoin withdrawal subsidy to the portal — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs and keeps its own state DB, since it records each skipped send as executed. NOT a pnpm workspace member — see its run.sh.
+cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for the relayer (@obsidion/oxide-relayer in packages/backend; run `pnpm build:backend` first). Production runs the Oxide periphery's relayers (packages/tooling/l1-deployer). Executes broadcast L1 operations (`l1-operations` mode) — SIPA deposit sweeps AND L2->L1 withdrawal releases through the portal, or through the stablecoin withdrawal subsidy to the portal — under --allow-unprofitable (relayer EOA absorbs the gas; the relayer reads the pinned entry's deposit/withdrawal subsidy contracts itself — all unfunded). Reads OXIDE_ENV_REGISTRY_URL and OXIDE_PORTAL from .env.sandbox (no defaults; fails loudly without them); `pnpm start:dry` never signs and keeps its own state DB, since it records each skipped send as executed. Not a pnpm workspace member: it holds the sandbox's relayer configuration and state.
 ```
 
 ### Sandbox
@@ -185,18 +182,20 @@ packages/
   config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
-  passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
+  passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers. Depends on core and @noble/curves only. Taken by web-wallet and the mobile app's engine; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
-  wallet-features/   — The features, written once for the web wallet and the mobile app (@obsidion/wallet-features): each feature's screen flows and their state, view Selectors, React hooks, copy, the Tasks that only that feature relies on, and the composition of each Session. No views, JSX, DOM or browser globals; takes front-core only through `./headless`, and a hook also through `./react`. Only its hook files (`use*.ts`) import React. Its README holds the `src/flows/` split and why it exists.
+  wallet-features/   — The features, written once for the web wallet and the mobile app (@obsidion/wallet-features): each feature's screen flows and their state, view Selectors, React hooks, copy and Tasks, and the composition of each Session: whatever combines front-core's building blocks, however many features use it. No views, JSX, DOM or browser globals; takes front-core only through `./headless`, and a hook also through `./react`. Only its hook files (`use*.ts`) import React. Its README holds the `src/flows/` split and why it exists.
   front-core/        — Shared front-end library (published as @obsidion/front-core). Its `./opfs` entry opens the PXE store and the wallet database over OPFS for the browser fronts; `./headless` never reaches it.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
-  backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
-    account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
+  backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipes (Dockerfile.service, Dockerfile.oxide-periphery, images.json)
+    account-service/  — NameClaim and SignedTerms signer: name claims on Oxide's Registry, the registration fee and minimum deposit
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
-    oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
+    l1-observer/      — Oxide periphery L1 observer: a scheduled Lambda that publishes protocol metrics
+    oxide-relayer/    — Oxide periphery relayer: submits broadcast L1 operations, funds FPCs and submits early epoch proofs
+    resolver-service/ — Oxide periphery SIPA resolver: the CCIP-read gateway, which proves each resolution with @obsidion/resolver-proof
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
     l1-sim/          — @obsidion/l1-sim: an in-process Ethereum L1 for tests, behind an EIP-1193 provider or a local JSON-RPC URL
@@ -208,7 +207,6 @@ packages/
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
   lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests.
-  web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
@@ -253,17 +251,17 @@ interaction, or deploys contracts. **Calling an Aztec NODE (`createAztecNodeClie
 The distinction is: do you call a contract method, or do you query the node RPC? Only the former
 earns you sdk. Depends on contracts (and therefore core).
 
-**4. `@obsidion/front-core`** — The wallet engine: persistence, HTTP services (relayer, gateway),
-domain services, and the logic that the engine or more than one feature relies on, but no copy or
-display formatting. Depends on sdk for on-chain types and a few utility entry points; never
-originates a contract method call of its own. Its engine, the **Stores** whose values outlive a
-screen and their **Transitions**, the **Services**, **Queries** and **Coordinators**, the
-**Runtime**, and the **Tasks** that the engine or more than one feature relies on, follows the
-[wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine). Its `./opfs` entry
+**4. `@obsidion/front-core`** — The wallet engine: persistence, HTTP services (relayer, gateway)
+and domain services, but no copy or display formatting. Depends on sdk for on-chain types and a few
+utility entry points; never originates a contract method call of its own. Its engine defines the
+building blocks, the **Stores** whose values outlive a screen and their **Transitions**, the
+**Services**, **Queries** and **Coordinators**, and the **Runtime**, and follows the
+[wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine). Whatever combines them
+belongs in wallet-features, however many features use it. Its `./opfs` entry
 holds the browser-only code the browser fronts share, the openers of the PXE store and the wallet
 database over OPFS; `./headless` never reaches it, so a node front loads no OPFS code.
 
-**5. `@obsidion/wallet-features`** — The features, which the web wallet and the mobile app share: each feature's screen flows and their state, its view **Selectors**, the React hooks its views call, its copy, the **Tasks** that only that feature relies on, and the composition of each **Session**. It sits on front-core, through `./headless` and, in a hook, `./react`, and on sdk. `src/<x>/` holds one feature each, `src/session/` composes each **Session**'s **Tasks** and parts above every feature, and presentation code that several features share, such as `fmt`, sits at the root of `src/`. It is not a second engine: it holds no value that outlives a screen, and the **Stores** whose values outlive a screen, the **Services**, the **Queries** and the **Tasks** that more than one feature relies on stay in front-core's `engine/<x>/`. Only its hook files, named `use*.ts`, import `react` and front-core's `./react`; a flow or a **Task** can't. A hook takes the part of the **Session** it reads as its first argument, which the view gets through its own front's `useSession` and passes in, and a hook's rule is a **Selector** it calls. What differs per front reaches the engine through front-core's `WalletPlatform`. It has no views, JSX, DOM or browser globals and no barrels, and a feature's copy file imports nothing. Its features keep web-wallet's feature ranking, and nothing in it imports web-wallet. Each feature moves in from `web-wallet/src/ui/<x>/`. Its flows, their **Tasks** and its hooks sit in `src/flows/`, which the Hermes check skips because the mobile app runs them in its hidden web view: [its README](./packages/wallet-features/README.md) holds that split.
+**5. `@obsidion/wallet-features`** — The features, which the web wallet and the mobile app share: each feature's screen flows and their state, its view **Selectors**, the React hooks its views call, its copy, its **Tasks**, and the composition of each **Session**: whatever combines front-core's building blocks, however many features use it. It sits on front-core, through `./headless` and, in a hook, `./react`, and on sdk. `src/<x>/` holds one feature each, `src/session/` composes each **Session**'s **Tasks** and parts above every feature, and presentation code that several features share, such as `fmt`, sits at the root of `src/`. It is not a second engine: it holds no value that outlives a screen, and the building blocks, the **Stores** whose values outlive a screen and their **Transitions**, the **Services**, **Queries** and **Coordinators**, and the **Runtime**, stay in front-core's `engine/<x>/`. Only its hook files, named `use*.ts`, import `react` and front-core's `./react`; a flow or a **Task** can't. A hook takes the part of the **Session** it reads as its first argument, which the view gets through its own front's `useSession` and passes in, and a hook's rule is a **Selector** it calls. What differs per front reaches the engine through front-core's `WalletPlatform`. It has no views, JSX, DOM or browser globals and no barrels, and a feature's copy file imports nothing. Its features keep web-wallet's feature ranking, and nothing in it imports web-wallet. Each feature moves in from `web-wallet/src/ui/<x>/`. Its flows, their **Tasks** and its hooks sit in `src/flows/`, which the Hermes check skips because the mobile app runs them in its hidden web view: [its README](./packages/wallet-features/README.md) holds that split.
 
 **6. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
 Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
@@ -281,23 +279,12 @@ This is **not** precedent for putting general HTTP clients outside `front-core`.
 
 ### Where the passkey-web leaf sits
 
-`@obsidion/passkey-web` is the second leaf beside the chain: it sits on `core` (the salt, the
-provider ids, the field modulus, `PrfSlot`) plus `@noble/curves`, and nothing in the chain imports
-it. It holds the browser passkey policy the web wallet runs — device posture, the route and slot
-rules, the backup, PRF and provider gates, the typed refusals and their copy, the two ceremony
-drivers, the WebAuthn wrapper, and an Aztec-free MSK derivation pinned to sdk's `Fr` derivation by
-shared vectors. It became a leaf for the launch campaign, a web front without the Aztec stack that
-could not take sdk (sdk compiles the contract artifacts into whatever builds it) or `front-core`,
-which sits above sdk. The campaign has closed, so only `web-wallet` composes it now.
+`@obsidion/passkey-web` is the second leaf beside the chain: it sits on `core` (the salt, the provider ids, `PrfSlot`) plus `@noble/curves`, and nothing in the chain imports it. It holds the browser passkey policy the web wallet runs — device posture, the route and slot rules, the backup, PRF and provider gates, the typed refusals and their copy, the two ceremony drivers and the WebAuthn wrapper. It became a leaf for the launch campaign, a web front without the Aztec stack that could not take sdk (sdk compiles the contract artifacts into whatever builds it) or `front-core`, which sits above sdk. The campaign has closed. `web-wallet` and the mobile app's engine (`packages/mobile-engine`, which lives on the mobile app's branches) both take it now.
 
-Its end state is the web wallet's `platform/`. AZT-366, a slice after S1, folds the package in, turns
-its refusals into error codes, and moves their words to `wallet-features` with every other error
-code's words. Until then, new passkey code still goes to passkey-web.
+Moving its platform-neutral rules into `front-core` is deferred (Gregorio, 26 Nov). Until then, new passkey code still goes to passkey-web.
 
-**May import it:** `web-wallet`.
-**Must not import it:** sdk and front-core, until the fold. The wallet keeps its anchors, identity
-map, key cache and screens; only the rules and the ceremony live in the leaf. A change that relaxes
-a rule there reaches the funded wallet.
+**May import it:** `web-wallet` and the mobile app's engine.
+**Must not import it:** sdk and front-core. The wallet keeps its anchors, identity map, key cache and screens; only the rules and the ceremony live in the leaf. A change that relaxes a rule there reaches the funded wallet.
 
 ### Where the tooling packages sit
 
@@ -310,16 +297,17 @@ new code is a shared type/constant, or a dependency-free,
   platform-neutral primitive cohesive with a core subpath  → core
 new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
-browser passkey policy or a WebAuthn ceremony, until
-  AZT-366 folds it into web-wallet's platform/              → passkey-web
+browser passkey policy or a WebAuthn ceremony               → passkey-web
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
-persists state, talks to an HTTP backend, or is logic
-  the engine or several features rely on, but not copy
-  or display formatting                                     → front-core
-a feature's view Selector, screen flow, copy, display
-  formatting, or a Task only that feature relies on         → wallet-features
+an engine building block, such as one that persists
+  state or talks to an HTTP backend: a Store and its
+  Transitions, a Service, Query or Coordinator, or the
+  Runtime; no copy or display formatting                    → front-core
+combines the engine's building blocks, however many
+  features use it (a view Selector, screen flow or Task),
+  or is copy or display formatting                          → wallet-features
 a feature's React hook, in a `use*.ts` file                 → wallet-features
 opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet
@@ -358,12 +346,6 @@ never the reverse.
 **Belongs in `front-core`:**
 
 - `createSipaDeposits` — the session's SIPA deposit records on the `Database`, each changed only through `sipaDepositTransition`. No contract calls.
-- `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
-  watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
-  the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
-- `selectFeed` — merges the transfer rows, own operations, links, requests, SIPA deposits, withdrawals, upgrades
-  and Savings moves into one keyed list of typed items, every exclusion applied in one place. A
-  pure selector over records, node-tested.
 - `createPxeStore` and `openWalletDatabase` — the OPFS-sqlite PXE store and wallet database, behind
   `./opfs`. Browser-only by runtime, but every browser front opens them the same way.
 

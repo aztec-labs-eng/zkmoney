@@ -115,7 +115,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       senderAccount,
       sandbox.tokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
 
@@ -157,7 +156,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       claimerAccount,
       claimerTokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
   }, 600_000)

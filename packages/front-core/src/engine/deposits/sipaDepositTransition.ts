@@ -595,3 +595,8 @@ export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
     !record.inboxIndex
   )
 }
+
+/** The phase a deposit shows: an address nobody has sent to yet awaits funds, whatever its phase. */
+export function shownSipaPhase(record: SipaDeposit): SIPADepositPhase {
+  return isUnfundedSipaDeposit(record) ? "resolved" : record.phase
+}

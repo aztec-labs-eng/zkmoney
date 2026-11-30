@@ -121,13 +121,3 @@ export function swapFloorAtomic(state: WithdrawalQuoteState): bigint {
 export function withdrawalFeeDisplay(state: WithdrawalQuoteState): string | undefined {
   return state.fee ? formatUnits(state.fee.floorAtomic, DEFAULT_DECIMALS) : undefined
 }
-
-/** True when the relayer tip would eat more than a fifth of the amount. */
-export function swapTipIsHigh(state: WithdrawalQuoteState, amountAtomic?: bigint): boolean {
-  return (
-    state.fee !== undefined &&
-    amountAtomic !== undefined &&
-    amountAtomic > 0n &&
-    state.fee.swapRelayerTip * 5n > amountAtomic
-  )
-}

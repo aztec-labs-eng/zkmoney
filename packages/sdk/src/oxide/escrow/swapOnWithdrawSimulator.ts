@@ -13,7 +13,7 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import {
   decodeAbiParameters,
   decodeFunctionResult,

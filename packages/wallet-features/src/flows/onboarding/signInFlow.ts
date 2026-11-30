@@ -25,6 +25,7 @@ import {
   type WalletPlatform,
   WalletError,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
@@ -191,7 +192,6 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   })
   const dispatch = (event: SignInEvent) => state.set(signInTransition(state.get(), event))
   const s = () => state.get()
-  const failureCode = (error: unknown) => platform.telemetry.failureCode(error)
 
   /** The running action: starting another aborts it, as do the user's cancel and leaving. */
   let op: AbortController | undefined
@@ -849,6 +849,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       closeRow()
       const tag = normalizeTag(value)
       if (!tag) return
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
       pause = setTimeout(() => resolve(tag), RESOLVE_DEBOUNCE_MS)
     },
     // A blur runs a pending read at once, and reads a tag nothing has answered yet — never one that

@@ -237,6 +237,8 @@ interface RouterState {
   openRequestId?: string
   /** A bridge-in's origin hash. */
   openBridgeIn?: string
+  /** A backup add's notification: the Passkeys sheet, at the add's screen. */
+  openPasskeys?: string
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
@@ -298,6 +300,7 @@ export function ActivityDetailHost({
     openUpgradeRun,
     openRequestId,
     openBridgeIn,
+    openPasskeys,
     notice: routedText,
     noticeStaleOn: routedStale,
   } = (useLocation().state as RouterState | null) ?? {}
@@ -397,6 +400,10 @@ export function ActivityDetailHost({
       setSheet({ detail: target, notice: withNotice })
       navigate(".", { replace: true, state: null })
     }
+    if (openPasskeys) {
+      setSheet({ passkeys: {} })
+      return void navigate(".", { replace: true, state: null })
+    }
     if (openTxHash || openPaylink) {
       const item = feed.items.find(
         (i): i is RowItem =>
@@ -425,6 +432,7 @@ export function ActivityDetailHost({
     openUpgradeRun,
     openRequestId,
     openBridgeIn,
+    openPasskeys,
     routedText,
     routedStale,
     feed,

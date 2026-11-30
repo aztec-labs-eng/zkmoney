@@ -179,8 +179,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_add",
   "backup_passkey_sign_in",
   "backup_rotation_unreadable",
-  "backup_nudge_shown",
-  "backup_nudge_exit",
   "backup_sheet_opened",
   "backup_add_tapped",
   "backup_intro_answered",
@@ -1825,7 +1823,7 @@ order by active_devices desc, region`,
         name: "Deposits and sends by country",
         formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from web wallets and app installs that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
@@ -1848,7 +1846,7 @@ order by swept_deposit_devices desc, country`,
       {
         name: "Wallet events with a country, weekly",
         description:
-          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+          "Share of the web wallet's events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -3158,31 +3156,12 @@ from (
   {
     name: "Backup passkey",
     description:
-      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the card, the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
+      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
     insights: [
-      {
-        name: "Backup prompt to protected",
-        description:
-          "From a backup card shown to the account protected, within 30 days, by the card's kind: the card opened, Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
-        query: funnel(
-          [
-            ev("backup_nudge_shown", { label: "Card shown" }),
-            ev("backup_nudge_exit", { label: "Card opened", filters: [where("control", "open")] }),
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
-            ev("backup_passkey_add", {
-              label: "Passkey added",
-              filters: [where("outcome", "succeeded")],
-            }),
-            ev("backup_pay_submitted", { label: "Paid" }),
-            ev("backup_rotation_phase", { label: "Protected", filters: [where("phase", "done")] }),
-          ],
-          { breakdown: "kind", windowDays: 30 },
-        ),
-      },
       {
         name: "Backup sheet to protected",
         description:
-          "The same from the Passkeys sheet opening on its keys screen, card or not, within 30 days: Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
+          "From the Passkeys sheet opening on its keys screen to the account protected, within 30 days: Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
         query: funnel(
           [
             ev("backup_sheet_opened", {
@@ -3245,18 +3224,6 @@ from (
             }),
           ],
           { breakdown: "block", windowDays: 7 },
-        ),
-      },
-      {
-        name: "Backup card performance",
-        description:
-          "Backup cards shown and tapped, by kind (one_key, one_device, resume, adding, finish, move_funds) and the control tapped (open or not_now). Filter surface for Home or Settings.",
-        query: trends(
-          [
-            ev("backup_nudge_shown", { label: "Cards shown" }),
-            ev("backup_nudge_exit", { label: "Card taps" }),
-          ],
-          { breakdown: ["kind", "control"] },
         ),
       },
       {

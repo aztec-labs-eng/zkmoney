@@ -29,6 +29,8 @@ export default {
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
+  "connect.invalid": "Invalid QR code",
+  "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
@@ -187,5 +189,8 @@ export default {
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",
+  // Proposed copy, pending review.
+  "backupPasskey.firstPasskeyRequired":
+    "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>

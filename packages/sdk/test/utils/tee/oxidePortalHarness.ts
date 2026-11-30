@@ -6,35 +6,41 @@ import type { Buffer32 } from "@aztec-labs/foundation/buffer"
 import {
   deployNamePortal,
   deployNameRegistryStack,
-  updateDomainOwner,
-  updateRegistrationController,
-  deployFrozenDepositsRefundVerifier,
-  deployFrozenNotesRefundVerifier,
-  deployNitroValidator,
   deployPlainWithdrawalExecutor,
-  deployPortalFactory,
   deployStablecoinWithdrawalExecutor,
-  deployTeeRegistry,
-  ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  SipaIntent,
   blessSIPAImplementation,
-  deployAddPasskeySIPA,
   deployForwardingTable,
   deploySIPAImplementations,
   deployRegistrationController,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import {
+  updateDomainOwner,
+  updateRegistrationController,
+} from "@obsidion/l1-contracts/name_registry.js"
+import {
+  deployFrozenDepositsRefundVerifier,
+  deployFrozenNotesRefundVerifier,
+  deployNitroValidator,
+  deployPortalFactory,
+  deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
+} from "@oxide/l1-contracts/deploy/index.js"
+import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { deployAddPasskeySIPA } from "@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js"
+import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
   MintableTokenAbi,
   MintableTokenBytecode,
-  type OxidePortalContract,
-  type PortalFactoryContract,
-  type TeeRegistryContract,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/artifacts.js"
+import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import type { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
+import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"

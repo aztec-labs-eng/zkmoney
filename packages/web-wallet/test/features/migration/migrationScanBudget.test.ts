@@ -14,10 +14,17 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { composeWireNameHash, memoryStore, registrationCommitments } from "@obsidion/front-core"
+import {
+  composeWireNameHash,
+  createRotationMarks,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  registrationCommitments,
+} from "@obsidion/front-core"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
 import type { ProbeSteps } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import { answered } from "../../support/query"
@@ -205,6 +212,7 @@ const session = {
   withdrawals: { ready: Promise.resolve(), all: async () => [] },
   notifications: {},
   auth: { getSecretKey: async () => "0x01" },
+  rotationMarks: createRotationMarks({ db: openDatabase(memoryBackend()) }),
 } as never
 /** The probe's front-core parts: its scans' derivations and no pending paylink records. */
 const steps: ProbeSteps = {

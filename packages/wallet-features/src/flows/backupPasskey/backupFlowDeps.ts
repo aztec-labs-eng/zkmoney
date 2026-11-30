@@ -1,4 +1,8 @@
+import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
@@ -7,22 +11,28 @@ import {
   deriveStealthKey,
   FUNDING_STATUS,
   fundingFits,
+  isPaylinkAlreadySpentRevert,
   loadRecords,
   observeSipas,
   operationIndex,
+  payApprovals,
+  planPreauthorizedMoves,
+  preauthorizedTransfers,
   pubkeyToR1KeyArg,
   RootPasskeyRequiredError,
   signAccountUserOp,
+  signatureOf,
   stampWithdrawal,
   unreadDeposits,
-  withNotes,
   withOperation,
   type BackupRotationRecord,
   type KeyedSession,
+  type MovePreauth,
   type Page,
   type PaylinkRecord,
   type ReadonlyStore,
   type RotationFlowDeps,
+  type SendAuth,
   type SignInput,
   type Session,
   tokenMetadata,
@@ -47,6 +57,7 @@ import {
   assertBackupSweepProfitable,
   backupSweepRefused,
   buildBackupSweep,
+  chainInfoFields,
   fundingAmount,
   isWithdrawalSpent,
   nextOperationId,
@@ -59,6 +70,7 @@ import {
   readTokenBalanceAt,
   rotationUserOpHash,
   settledBlockNumber,
+  signIntents,
   verifyPersistedRotation,
   type AlphaAuthProvider,
   type BackupPasskeyAdd,
@@ -68,6 +80,8 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
+  PreauthorizationMismatchError,
+  type PreauthorizedIntents,
   type RecoveryMetadata,
   type RotationIntent,
 } from "@obsidion/sdk"
@@ -85,6 +99,7 @@ import { flowCancelled } from "../../operations/flowCancelled"
 import {
   creatorLinkFor,
   linkRefundable,
+  recoverLinkIntent,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
   type LinkPage,
@@ -102,7 +117,6 @@ import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
 import {
   backupMoveTokens,
   moveCap,
-  moveCount,
   readMoveBalances,
   spendShapes,
   type MoveReads,
@@ -116,6 +130,25 @@ import {
   seedRotationDeposit,
   type RotationDepositInput,
 } from "./rotationPublish"
+
+/** What a covered move's send takes in place of a prompt. */
+const covering = (auth: SendAuth) => ({
+  authwitNonce: Fr.fromHexString(auth.nonce),
+  preauthorized: {
+    intents: auth.intents.map((i) => Fr.fromHexString(i)),
+    ...(auth.witness && { witness: AuthWitness.fromString(auth.witness) }),
+  },
+})
+
+/**
+ * A covered send's failure, under `backupPasskey.coverSpent` when the node or the sdk refuses the
+ * cover itself: the send's intent is not one the signature covers, or its nullifier is already
+ * spent. Any other failure is the send's own.
+ */
+const coverFailure = (err: unknown) =>
+  err instanceof PreauthorizationMismatchError || isPaylinkAlreadySpentRevert(err)
+    ? new WalletError("backupPasskey.coverSpent", toFailure(err).detail, { cause: err })
+    : err
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -315,7 +348,14 @@ export function rerootDeps(input: {
     moveIdentity: async (account) => {
       const address = account.getAddress().toString()
       const identity = session.identity.get().value
-      if (identity) await page.platform.session.saveIdentity(page, { ...identity, address })
+      if (identity) {
+        const { rotationMarks } = session
+        await rotationMarks.ready
+        // What the old address settled stays: its mark commits with the identity row.
+        await page.platform.session.saveIdentity(page, { ...identity, address }, undefined, (w) =>
+          rotationMarks.moved(identity.address, address, w),
+        )
+      }
       // New on this version: nothing older to upgrade.
       markCreatedHere(page, address)
     },
@@ -477,8 +517,9 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
   const fragmentOf = (link: PaylinkRecord) =>
     link.paylink ? front.linkFragmentOf(link.paylink) : null
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
-  const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
-    const account = await oneKeyAccount((await signedChange()).source)
+  const linkDeps = async (): Promise<SponsoredPaylinkDeps> =>
+    linkDepsOf(await oneKeyAccount((await signedChange()).source))
+  const linkDepsOf = async (account: ObsidionAccount): Promise<SponsoredPaylinkDeps> => {
     const [tokenService, teeSigner] = await Promise.all([
       l2TokenService(session.page, account, l2Token),
       chain.teeSignerOfToken(l2Token),
@@ -491,6 +532,39 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       rollupAddress: wallet.networkId,
       session,
     }
+  }
+  /**
+   * The moves the pay of `amount` leaves to make, each with the nonce and intent it is sent under
+   * through `fpc`: the open links' refunds, then the balances' transfers to `destination`.
+   */
+  const coverableMoves = async (destination: string, amount: bigint, fpc: AztecAddress) => {
+    const user = keys.account.getAddress()
+    const [holdings, { open }] = await Promise.all([
+      readMoveBalances(
+        chain,
+        spendShapes(wallet, user, (token) => reads.getOxideToken(wallet, contractService, token)),
+      ),
+      linksOf(user.toString()),
+    ])
+    const links = open.flatMap((row) => {
+      const link = fragmentOf(row)
+      return link ? [{ link, token: l2Token, amount: row.amountAtomic }] : []
+    })
+    const sends = planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
+    const paylinks = links.length > 0 ? await linkDepsOf(keys.account) : undefined
+    const to = AztecAddress.fromStringUnsafe(destination)
+    return Promise.all(
+      sends.map(async (send) => {
+        const nonce = Fr.random()
+        const intent =
+          "link" in send
+            ? await recoverLinkIntent(paylinks!, send.link, fpc, nonce)
+            : await (
+                await sponsoredTokenService(session.page, keys.account, send.token)
+              ).sponsoredTransferIntent(user, to, send.amount, { fpcAddress: fpc }, nonce)
+        return { send, nonce, intent }
+      }),
+    )
   }
   /** Reads pinned to one block, for the portal's release check at the settled block. */
   const clientAt = (blockNumber: number) =>
@@ -651,7 +725,13 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])
       const { rotation } = prepared
-      const refunds = links.map((row) => row.amountAtomic)
+      // Counted as signing plans them: over what the pay leaves, with the refunds landed in Main
+      // Account's token.
+      const moves = preauthorizedTransfers({
+        pay: { token: l2Token, amount: funding.amount },
+        holdings: balances,
+        refunds: links.map((row) => ({ token: l2Token, amount: row.amountAtomic })),
+      }).length
       return {
         prepared: {
           owner,
@@ -670,18 +750,17 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           fundingAmount: funding.amount.toString(),
           deposited: depositedAmount(funding, funding.amount).toString(),
           credited: funding.credited.toString(),
-          approvals: 1,
+          // The pay's prompt, and one more per further batch of the moves it authorizes.
+          approvals: payApprovals(links.length + moves),
           refunds: links.length,
-          // Main Account's token comes first, and the refunds land in it.
-          moves: moveCount(
-            balances.map((b, i) => (i === 0 ? { ...b, shape: withNotes(b.shape, refunds) } : b)),
-          ),
+          moves,
           takesMs,
         },
         fromBlock: Number(head),
       }
     },
     fundable: () =>
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
       withTimeout(
         Promise.all([
           reads
@@ -744,6 +823,49 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         currentDeployment(envTuple, "plain"),
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
+      // A move that cannot be planned now is left to ask for its own approval later.
+      const moves =
+        (await bestEffort(
+          "balance.unread",
+          coverableMoves(plan.address, amount, sponsor.fpcAddress),
+        )) ?? []
+      let preauth: Omit<MovePreauth, "funding"> | undefined
+      const onAuthorized = async (first: PreauthorizedIntents & { witness: AuthWitness }) => {
+        const batches = [first]
+        const user = keys.account.getAddress()
+        const chainInfo = await chainInfoFields(wallet)
+        // Each further signature is one more prompt now; a closed one leaves its moves and the rest to ask later.
+        for (let at = 3; at < moves.length; at += 4) {
+          const intents = moves.slice(at, at + 4).map((m) => m.intent)
+          const witness = await bestEffort(
+            "unknown",
+            signIntents(keys.account.getAuthProvider(), user, chainInfo, intents),
+          )
+          if (!witness) break
+          batches.push({ intents, witness })
+        }
+        const sends = moves.flatMap(({ send, nonce }, i) =>
+          signatureOf(i) < batches.length
+            ? [
+                {
+                  ...("link" in send
+                    ? { link: send.link }
+                    : { token: send.token, amount: send.amount.toString() }),
+                  nonce: nonce.toString(),
+                  batch: signatureOf(i),
+                },
+              ]
+            : [],
+        )
+        preauth = {
+          batches: batches.map((b) => ({
+            intents: b.intents.map((i) => i.toString()),
+            witness: b.witness.toString(),
+          })),
+          sends,
+          ...(sends.length > 0 && sends.length === moves.length && { complete: true as const }),
+        }
+      }
       const { result } = await runOperation(
         session,
         flowCancelled(session.page.platform),
@@ -784,7 +906,10 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
                   withdrawal: withdrawalOptions(chain.l1Client(), envTuple),
                   proverTip,
                   operationId: op.operationId,
-                  onTxHash,
+                  onTxHash: (hash, meta) =>
+                    onTxHash(hash, meta, preauth?.sends.length ? preauth : undefined),
+                  alsoAuthorize: moves.slice(0, 3).map((m) => m.intent),
+                  onAuthorized,
                 },
               ),
             reportContext: "backup:fund",
@@ -821,7 +946,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
-      send: async (token, amount, onTxHash, signal) => {
+      send: async (token, amount, onTxHash, signal, auth) => {
         sending = signal
         try {
           const { source, destination } = await signedChange()
@@ -837,8 +962,11 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             userAccount: acting,
             useRawAmount: true,
             onTxHash,
+            ...(auth && covering(auth)),
           })
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+        } catch (err) {
+          throw auth ? coverFailure(err) : err
         } finally {
           sending = undefined
         }
@@ -864,10 +992,18 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           await creatorLinkFor(session, fragment),
           fragment,
         ),
-      refund: async (fragment, onTxHash, signal) => {
+      refund: async (fragment, onTxHash, signal, auth) => {
         sending = signal
         try {
-          await recoverSponsoredLink(await linkDeps(), fragment, undefined, onTxHash)
+          await recoverSponsoredLink(
+            await linkDeps(),
+            fragment,
+            undefined,
+            onTxHash,
+            auth && covering(auth),
+          )
+        } catch (err) {
+          throw auth ? coverFailure(err) : err
         } finally {
           sending = undefined
         }

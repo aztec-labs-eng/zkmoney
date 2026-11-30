@@ -4,7 +4,7 @@
  * the forwarding-table row and the portal's cap, and nothing for the deposit-token list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SipaIntent } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
 import type { Address, Hex } from "viem"
 import {
   createPortalCapacityRegistry,

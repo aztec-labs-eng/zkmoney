@@ -9,7 +9,7 @@ import {
   RootPasskeyRequiredError,
   type Session,
 } from "@obsidion/front-core"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { encodeUserHandle, runBackupPasskeyCreation } from "@obsidion/passkey-web"
 import { RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
@@ -268,7 +268,12 @@ describe("buildBackupAddDeps", () => {
 
     const rotations = testRotations()
     const session = sessionWith(rotations, wallet)
-    const picked = await buildBackupAddDeps({ session, owner: OWNER, choice: "phone" })
+    const picked = await buildBackupAddDeps({
+      session,
+      owner: OWNER,
+      choice: "phone",
+      upgrade: "none",
+    })
     expect(picked.owner).toBe(OWNER)
     expect(picked.store).toBe(rotations)
     expect(picked.passkey).toBe(session.page.platform.passkey)
@@ -287,6 +292,7 @@ describe("buildBackupAddDeps", () => {
     const unpicked = await buildBackupAddDeps({
       session: sessionWith(rotations, wallet),
       owner: OWNER,
+      upgrade: "none",
     })
     await unpicked.create(save)
     expect(seen[1]).toEqual({

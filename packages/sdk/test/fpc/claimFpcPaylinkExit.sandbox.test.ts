@@ -15,13 +15,15 @@ import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import {
   SipaIntent,
+  predictSIPA,
+  type SipaDeployArgs,
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  predictSIPA,
   type RegistrationIntent,
-  type SipaDeployArgs,
-} from "@oxide/l1-contracts"
-import { extractL1Operations } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/intent.js"
+import { extractL1Operations } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { keccak256, toBytes, toHex, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {
@@ -179,14 +181,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     })
 
     const userTokenService = await TokenService.create(wallet, user, tokenAddress, teeSigner)
-    paylinkService = new PaylinkService(
-      wallet,
-      user,
-      userTokenService,
-      contractService,
-      undefined,
-      teeSigner,
-    )
+    paylinkService = new PaylinkService(wallet, user, userTokenService, contractService, teeSigner)
   }, TIMEOUT * 2)
 
   /** The creator's sponsored create, with or without the voucher riding it. */
@@ -340,7 +335,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         fresh,
         freshTokens,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
       // What a registration SIPA needs: the sweep fee plus the relayer tip the executor pays.
@@ -498,7 +492,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         fresh,
         freshTokens,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
 
@@ -753,7 +746,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         fresh,
         freshTokens,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
       expect(await usesOf(holder, params)).toBe(1)

@@ -6,6 +6,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   deriveBootstrapKey,
+  loadRecords,
   memoryStore,
   startRuntime,
   type BackupRotationRecord,
@@ -16,7 +17,7 @@ import {
   savedRotations,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush, later, sessions, table } from "../../../front-core/test/engine/taskTable"
@@ -27,9 +28,14 @@ import {
 } from "@obsidion/wallet-features/flows/identity/movedAccountCatchUp"
 import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { isCommittedFailure } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
+import {
+  markNewAccountHere,
+  retiredSourceSettled,
+} from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import { signInDeps } from "../../src/app/signInDeps"
 import { signedInAccount } from "../../src/session/session"
+import { saveIdentity } from "../../src/session/account"
 import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"
 import { signedRecord, storedRotation } from "../support/backupAdd"
@@ -112,6 +118,7 @@ type WebCatchUpSession = Pick<
   | "identity"
   | "backupRotations"
   | "accountRecord"
+  | "rotationMarks"
   | "sessionLock"
 >
 
@@ -311,9 +318,24 @@ describe("catchUpMovedAccount", () => {
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
       expect.any(Function),
+      expect.any(Function),
     )
     expect(stash.get(MARK)).toBe(NEW)
     expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
+  })
+
+  it("leaves the old networks settled for the two-key account when the one-key one was made here", async () => {
+    const { page, rotationMarks } = session
+    const source = `0x${"05".repeat(20)}`
+    markNewAccountHere(page, OLD)
+    h.saveIdentity.mockImplementationOnce(saveIdentity)
+
+    await run()
+
+    expect(await loadRecords(rotationMarks.view)).toEqual([
+      { to: NEW.toLowerCase(), from: OLD.toLowerCase() },
+    ])
+    expect(retiredSourceSettled({ page, rotationMarks }, NEW, source)).toBe(true)
   })
 
   it("an identity write that failed is finished by a later run, with no second commit", async () => {
@@ -333,6 +355,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.saveIdentity).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
       expect.any(Function),
     )
     expect(stash.get(MARK)).toBeUndefined()
@@ -357,6 +380,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.saveIdentity).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
       expect.any(Function),
     )
     expect(stash.get(MARK)).toBeUndefined()
@@ -392,6 +416,7 @@ describe("catchUpMovedAccount", () => {
     expect(h.saveIdentity).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
       expect.any(Function),
     )
     expect(stash.get(MARK)).toBe(NEW)

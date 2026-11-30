@@ -8,7 +8,7 @@ import { aztecMajorOf, type NodeGenerations } from "@obsidion/front-core"
 import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./barretenberg"
-import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
+import { rootSigner, type RootSignerAuth } from "./rootSigner"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */
 const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.js" }
@@ -81,26 +81,20 @@ export function withSourceSigner<T>(
   return run
 }
 
-type SecretKey = Pick<WebAlphaAuthService, "getSecretKey">
-
-/** The unlocked account's keys, in the plain form a source generation takes. */
+/** The identity's keys on an older network, in the plain form a source generation takes. */
 export async function sourceAccountKeys(
   account: ObsidionAccount,
-  keys: SecretKey,
+  auth: RootSignerAuth,
 ): Promise<SourceAccountKeys> {
-  const secretKey = await keys.getSecretKey()
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!secretKey) throw new Error("Unlock the wallet to read the old network")
-  const auth = account.getAuthProvider()
-  if (!(auth instanceof WebAuthnAlphaAuthProvider))
+  const { secretKey, root, provider } = await rootSigner(account, auth)
+  if (!(provider instanceof WebAuthnAlphaAuthProvider))
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("The old network is read with the account's passkey")
-  const [x, y] = await auth.getPubkeys()
-  const sign: SourceSign = (challenge) => auth.signChallenge(Buffer.from(challenge))
+  const sign: SourceSign = (challenge) => provider.signChallenge(Buffer.from(challenge))
   return {
     secretKey: secretKey.toString(),
     passkey: {
-      publicKey: { x: `0x${x.toString("hex")}`, y: `0x${y.toString("hex")}` },
+      publicKey: { x: `0x${root.slice(0, 64)}`, y: `0x${root.slice(64)}` },
       sign: (challenge) => (signThrough?.(sign) ?? sign)(challenge),
     },
   }
@@ -109,17 +103,24 @@ export async function sourceAccountKeys(
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const sessions = new Map<string, Promise<SourceGenerationSession>>()
 
-/** The account on another generation's rollup: one session per node for the page's lifetime. */
-export function openSourceGenerationSession(
+/**
+ * The account on another generation's rollup: one session per node and root key for the page's
+ * lifetime. Its account derives from the root key, not this generation's address, which a backup
+ * add moves; a second session would find the rollup's PXE store held by the first.
+ */
+export async function openSourceGenerationSession(
   page: SourcePage,
   nodeUrl: string,
   account: ObsidionAccount,
-  auth: SecretKey,
+  auth: RootSignerAuth,
+  load = loadSourceGeneration,
 ): Promise<SourceGenerationSession> {
-  const key = `${nodeUrl}\n${account.getAddress()}`
+  const keys = await sourceAccountKeys(account, auth)
+  const { x, y } = keys.passkey.publicKey
+  const key = `${nodeUrl}\n${x}${y}`
   let session = sessions.get(key)
   if (!session) {
-    session = open(page, nodeUrl, account, auth)
+    session = open(page, nodeUrl, keys, load)
     sessions.set(key, session)
     session.catch(() => sessions.delete(key))
   }
@@ -135,15 +136,15 @@ export type SourcePage = {
 async function open(
   { config, chain }: SourcePage,
   nodeUrl: string,
-  account: ObsidionAccount,
-  auth: SecretKey,
+  account: SourceAccountKeys,
+  load: typeof loadSourceGeneration,
 ) {
   const rollup = config.sourceRollups?.find((r) => r.nodeUrl === nodeUrl)
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!rollup) throw new Error(`No profile version names the node ${nodeUrl}`)
-  const module = await loadSourceGeneration(await chain.nodeGenerations.major(nodeUrl))
+  const module = await load(await chain.nodeGenerations.major(nodeUrl))
   return module.open({
-    account: await sourceAccountKeys(account, auth),
+    account,
     nodeUrl,
     nodeApiKey: config.sourceRollupApiKey,
     l1RpcUrl: config.l1RpcUrl,

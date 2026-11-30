@@ -37,11 +37,6 @@ const h = vi.hoisted(() => ({
   assign: vi.fn(),
 }))
 
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: () => "err",
-}))
-
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
@@ -425,7 +420,7 @@ describe("UnlockGate", () => {
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
-      code: "err",
+      code: "backup_envelope_failed",
     })
     expect(h.retryUnlock).not.toHaveBeenCalled()
   })

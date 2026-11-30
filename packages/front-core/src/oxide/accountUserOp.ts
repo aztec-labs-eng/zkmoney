@@ -16,16 +16,15 @@ import {
   type BackupPasskeyAdd,
   type RotationIntent,
 } from "@obsidion/sdk"
+import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
 import {
-  CANONICAL_ENTRY_POINT_V08,
   encodeR1UserOpSignature,
-  getAccountNonce,
   getAuthKeys,
-  type AddPasskeyIntent,
   type R1PublicKeyArg,
-  type UserRecordArg,
   type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/account.js"
+import type { AddPasskeyIntent } from "@obsidion/l1-contracts/add_passkey_intent.js"
+import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { toHex, type Address, type Hex, type PublicClient } from "viem"
 import { WalletError } from "../engine/errors"
 import type { AccountPasskey } from "./accountSignature"

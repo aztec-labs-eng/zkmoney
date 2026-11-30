@@ -19,7 +19,6 @@ import {
   createAccount,
   currentRegistration as latestOpenRegistration,
   drawTag,
-  type EmailClaimOwner,
   feeField,
   isTicketSignupCreating,
   latestRegistration,
@@ -30,7 +29,6 @@ import {
   memoryStore,
   type Navigate,
   normalizeTag,
-  obtainEmailClaimProof,
   type OnboardingKeys,
   type PasskeyAttempt,
   type PasskeyAttemptContext,
@@ -60,11 +58,13 @@ import {
   WalletError,
   type WalletPlatform,
   within,
+  lapTimer,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
-import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import { AUTH_TYPE } from "@obsidion/sdk"
 import { afterGate, type SpeedDecision } from "../../paylink/registrationSpeed"
 import {
   expectsEarned,
@@ -115,7 +115,7 @@ import {
 } from "./signupTransition"
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
-const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/
+const PASSKEY_STEP_CODE = /^passkey_/
 const CREATE_PASSKEY: PasskeyAttemptContext = { ceremony: "create", flow: "onboarding" }
 const REUSE_PASSKEY: PasskeyAttemptContext = { ceremony: "sign_in", flow: "onboarding" }
 /** How long an earned-price replacement waits on the old address's broadcast. */
@@ -154,7 +154,7 @@ export type SignupPage = SignInPage &
   }
 
 /**
- * What a signup reads of its session beyond a sign-in's, a sponsored link's and an email claim's:
+ * What a signup reads of its session beyond a sign-in's and a sponsored link's:
  * the device's keys, an auth that also takes the creation sheet's snapshot, the tab's signup, its
  * past user and the link claims running, and the registration's identity task.
  */
@@ -178,7 +178,7 @@ interface SignupParts {
 }
 
 /** The session a signup runs in: its parts first, so a read of the device sees every key it reads. */
-export type SignupSession = SignupParts & SignInSession & PaylinkSession & EmailClaimOwner
+export type SignupSession = SignupParts & SignInSession & PaylinkSession
 
 /**
  * What the front hands the signup that no platform member answers: the build's asks, a sign-in
@@ -545,7 +545,7 @@ export function openSignupFlow<P extends CreateTypes>(
       await fn()
     } catch (e) {
       io.report(e, context)
-      io.fire("action_failed", { action, code: platform.telemetry.failureCode(e) })
+      io.fire("action_failed", { action, code: failureCode(e) })
     } finally {
       dispatch({ type: "busy", delta: -1 })
     }
@@ -556,6 +556,7 @@ export function openSignupFlow<P extends CreateTypes>(
     op = restart(op)
     const { signal } = op
     dispatch({ type: "claiming" })
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const timer = setTimeout(() => {
       dispatch({ type: "opEnded" })
       enterWallet()
@@ -601,7 +602,7 @@ export function openSignupFlow<P extends CreateTypes>(
       if (signal.aborted) return
       io.fire("action_failed", {
         action: "unlock_access",
-        code: platform.telemetry.failureCode(err),
+        code: failureCode(err),
       })
       dispatch({ type: "inviteFailed", note: { kind: "unverified", error: err } })
     }
@@ -653,7 +654,7 @@ export function openSignupFlow<P extends CreateTypes>(
       latest().navigate("/")
     } catch (err) {
       if (signal.aborted) return
-      const code = platform.telemetry.failureCode(err)
+      const code = failureCode(err)
       io.fire("action_failed", { action: "draw_tag", code })
       io.fireOnboarding("onboarding_failed", { step: "draw", code })
       return dispatch({ type: "inviteFailed", note: { kind: "drawFailed" } })
@@ -675,7 +676,7 @@ export function openSignupFlow<P extends CreateTypes>(
       signup.setChosenTag(undefined)
       dispatch({ type: "settled", route: s().route, handle: s().handle })
     } catch (err) {
-      io.fire("action_failed", { action: "draw_tag", code: platform.telemetry.failureCode(err) })
+      io.fire("action_failed", { action: "draw_tag", code: failureCode(err) })
     }
   }
 
@@ -760,7 +761,7 @@ export function openSignupFlow<P extends CreateTypes>(
     // A pick the screen's own sheet took carries its warning in; every other run starts clean.
     dispatch({ type: "creating", keepWarning: unheld !== undefined })
     try {
-      const elapsed = platform.telemetry.lapTimer()
+      const elapsed = lapTimer(session.page.now)
       const keys = await acquire(signal)
       const address = keys.account.getAddress().toString()
       dispatch({ type: "keys", keys, address, recovered: s().recovered })
@@ -801,7 +802,7 @@ export function openSignupFlow<P extends CreateTypes>(
           () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
           undefined,
         )
-      const code = platform.telemetry.failureCode(err)
+      const code = failureCode(err)
       if (s().keys) return claimFailed(err)
       io.fire("action_failed", { action: "create_account", code })
       if (!PASSKEY_STEP_CODE.test(code))
@@ -832,7 +833,7 @@ export function openSignupFlow<P extends CreateTypes>(
 
   /** A claim that failed after the keys: a refused name steers back, anything else can retry. */
   const claimFailed = (err: unknown, current = true) => {
-    const code = platform.telemetry.failureCode(err)
+    const code = failureCode(err)
     io.fire("action_failed", { action: "claim_tag", code })
     io.fireOnboarding("onboarding_failed", { step: "claim", code })
     if (current && !steerAfterNameRefusal(err)) dispatch({ type: "claimFailed", error: err })
@@ -1025,8 +1026,8 @@ export function openSignupFlow<P extends CreateTypes>(
     if (!wallet) throw new WalletError("wallet.notReady")
     if (fromPaylink) await commitTicketSpeed(tapped)
     const ticketMarker = fromPaylink ? peekTicketSignup(platform.storage.tabStash) : null
-    const elapsed = platform.telemetry.lapTimer()
-    const lap = platform.telemetry.lapTimer()
+    const elapsed = lapTimer(session.page.now)
+    const lap = lapTimer(session.page.now)
     dispatch({ type: "stage" })
     // Every key this screen holds was handed to the session it claims in.
     handOff(keys)
@@ -1089,22 +1090,25 @@ export function openSignupFlow<P extends CreateTypes>(
   }
 
   /**
-   * Saves the identity, then enters. A `live` signup reports its completion once. A failed save
-   * keeps the screen, and only its retry enters.
+   * Saves the identity, then enters. A `live` signup reports its completion once, resumed unless
+   * this screen's own ceremony created the account. A failed save keeps the screen, and only its
+   * retry enters.
    */
   const enter = async (tag: string, live: boolean): Promise<void> => {
-    const { oxideAccount, address: keysAddress } = s()
+    const { oxideAccount, address: keysAddress, created } = s()
     const pinned = oxideAccount
       ? latestRegistration(loadedRegistrations(session.registrations), oxideAccount)
       : null
     const rec = live ? pinned : record()
     const address = (live ? keysAddress : undefined) ?? record()?.l2Address
     if (!address) return
+    const createdHere = created === address
     if (live && !completed) {
       completed = true
       io.fireOnboarding("onboarding_completed", {
         total_duration_ms: Math.round(session.page.now() - startedAt),
         named: !!tag,
+        resumed: !createdHere,
       })
     }
     const confirmed = rec?.phase === "confirmed"
@@ -1125,7 +1129,7 @@ export function openSignupFlow<P extends CreateTypes>(
     }
     dispatch({ type: "entry", failed: false })
     // An account created here is new on this version: nothing older to upgrade.
-    if (s().created === address) markNewAccountHere(deps.session.page, address)
+    if (createdHere) markNewAccountHere(deps.session.page, address)
     if (confirmed) signup.clearGrant(tag)
     // A deposit cannot recreate missing passkey metadata: the account is recovered on /enter.
     if (
@@ -1304,7 +1308,7 @@ export function openSignupFlow<P extends CreateTypes>(
               if (!platform.passkey.isRefusal(err)) throw err
               io.fire("action_failed", {
                 action: "pending_retry",
-                code: platform.telemetry.failureCode(err),
+                code: failureCode(err),
               })
               return dispatch({
                 type: "pendingRefusal",
@@ -1337,16 +1341,8 @@ export function openSignupFlow<P extends CreateTypes>(
     // once the wizard has gone.
     claims.start(fragment)
     try {
-      const link = await io.viewLink({ ...paying, ...(await chainOf(session)) }, fragment)
-      const zkProof =
-        link.flavor === "email"
-          ? await obtainEmailClaimProof(session, signer.getAddress(), {
-              paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-              commitment: link.commitment,
-              email: link.email,
-            })
-          : undefined
-      await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
+      await io.viewLink({ ...paying, ...(await chainOf(session)) }, fragment)
+      await io.claimLink(paying, fragment, undefined, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
       if (err instanceof TxInFlightError) clearClaimStash(platform.storage.tabStash, fragment)
