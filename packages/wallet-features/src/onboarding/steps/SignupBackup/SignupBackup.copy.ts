@@ -31,6 +31,9 @@ export default {
     refusedTitle: "Your backup landed in {manager}",
     refusedTitleUnnamed: "Your backup landed in the same place",
     refusedBody: "That's where your sign-up passkey already is. Pick somewhere else.",
+    // Settings' words for a credential id longer than a backup key carries, moved verbatim.
+    tooLong:
+      "This passkey can't be a backup: its credential id is longer than the account can store. Cancel and use another passkey.",
     anotherKey: "Another security key",
     add: "Add backup passkey",
     skip: "Skip for now",
