@@ -73,6 +73,7 @@ import {
   hasDepositAdmission,
   type AdmissionRules,
 } from "../../registration/admission"
+import { pastUserPickFree } from "../../registration/pastUser"
 import { wireTermsFundTicket, type AskRules } from "../../registration/registrationAsk"
 import copy from "../../onboarding/OnboardingScreen/OnboardingScreen.copy"
 import { isGateCancelled, type CeremonyGate } from "../identity/ceremonyGate"
@@ -799,12 +800,12 @@ export function openSignupFlow<P extends CreateTypes>(
 
   /**
    * The visitor's own tag: free for a past user, else paid. A past user's proof earns its grant only
-   * at the claim, so every pick before it stays free.
+   * at the claim, so every pick before it stays free, and after it only the tag it was spent on.
    */
   const pickOwnTag = async (name: string) => {
     const verified = pastUser.state.get().verified
-    const free = verified !== undefined
-    if (free) {
+    const free = pastUserPickFree(verified, signup.state.get().grant?.handle, name)
+    if (verified && free) {
       pastUser.setVerified({ ...verified, tag: name })
       // The pick is what a reload resumes.
       signup.setDrawnOffer(name)

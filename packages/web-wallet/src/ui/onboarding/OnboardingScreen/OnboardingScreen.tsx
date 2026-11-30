@@ -99,6 +99,7 @@ import {
   signedWithoutSchedule,
   termsUnpriced,
 } from "@obsidion/wallet-features/registration/registrationAsk"
+import { pastUserPickFree } from "@obsidion/wallet-features/registration/pastUser"
 import { admissionRules, askedTotal, askRules } from "../../../app/askRules"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
@@ -282,6 +283,7 @@ export function OnboardingScreen({
   const boundGrant = (tag: string) =>
     flow.enterGo(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)
   const pastUserVerified = useStore(pastUser.state, (p) => p.verified)
+  const grantHandle = useStore(rendered.signup.state, (g) => g.grant?.handle)
   const verifying = useStore(pastUser.state, (p) => p.open)
   // Embedded, the pill is in the host page's frame, out of reach of a prop.
   useHoldEndpoints(rendered.page.endpointHolds, s.inviteBusy)
@@ -1293,7 +1295,7 @@ export function OnboardingScreen({
       )}
       {s.pickingName && !verifying && (
         <OwnTagSheet
-          free={pastUserVerified !== undefined}
+          free={pastUserPickFree(pastUserVerified, grantHandle)}
           submitLabel={copy.continue}
           onVerify={() => pastUser.setOpen(true)}
           onClose={() => flow.picking(false)}

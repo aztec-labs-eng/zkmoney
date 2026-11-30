@@ -37,6 +37,7 @@ import {
   formatDepositSeen,
 } from "@obsidion/wallet-features/registration/depositAmounts"
 import { askedTotal, askRules } from "../../../app/askRules"
+import { pastUserPickFree } from "@obsidion/wallet-features/registration/pastUser"
 import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import {
@@ -414,7 +415,7 @@ export function ActivationDraft(props: {
   /** Drops the drawn tag and returns to the landing. */
   onBack: () => void
 }) {
-  const { pastUser, device, page } = useSession()
+  const { pastUser, device, page, signup } = useSession()
   const tag = props.chosen ?? props.drawn
   const saved = selectAccountPasskeys(useStore(device), page.config.rpId, tag)
   const root = saved.root ?? props.madePasskey
@@ -422,9 +423,11 @@ export function ActivationDraft(props: {
   const verifying = useStore(pastUser.state, (s) => s.open)
   // A past user's proof is spent only at the claim, so every pick before it is free.
   const verified = useStore(pastUser.state, (s) => s.verified)
-  const free = verified !== undefined
+  const grantHandle = useStore(signup.state, (g) => g.grant?.handle)
+  const free = pastUserPickFree(verified, grantHandle)
   // A chosen name is paid unless it is the drawn one kept, or a past user's.
-  const earned = free || props.chosen === props.drawn
+  const earned =
+    pastUserPickFree(verified, grantHandle, props.chosen) || props.chosen === props.drawn
   const steps = activationSteps({ account: root !== undefined, deposited: false })
   const deposit = depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT)
   const pick = () => {

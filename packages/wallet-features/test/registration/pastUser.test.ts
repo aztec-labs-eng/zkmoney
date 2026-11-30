@@ -1,9 +1,11 @@
 /** The past-user check's transition: each step moves only from the one before it. */
 import { describe, expect, it } from "vitest"
 import {
+  pastUserPickFree,
   pastUserReducer,
   type PastUserEvent,
   type PastUserState,
+  type PastUserVerified,
 } from "../../src/registration/pastUser"
 
 const OLD = `0x3f${"00".repeat(17)}a91c` as const
@@ -28,5 +30,24 @@ describe("past-user check", () => {
       step: "sign",
       account: OLD,
     })
+  })
+})
+
+describe("a past user's free pick", () => {
+  const verified = (tag?: string): PastUserVerified => ({
+    account: OLD,
+    proof: "0x01",
+    publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+    tag,
+  })
+  it.each([
+    ["no check passed", undefined, undefined, "mine", false],
+    ["a pick before any grant", verified("first"), undefined, "second", true],
+    ["a grant held for a drawn tag", verified("first"), "drawn", "second", true],
+    ["the tag its grant spent the proof on", verified("first"), "first", "first", true],
+    ["another tag after the grant", verified("first"), "first", "second", false],
+    ["a new pick after the grant", verified("first"), "first", undefined, false],
+  ] as const)("%s", (_, check, grantHandle, name, free) => {
+    expect(pastUserPickFree(check, grantHandle, name)).toBe(free)
   })
 })

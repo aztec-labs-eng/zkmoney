@@ -55,6 +55,20 @@ export interface PastUserVerified extends PastUserProof {
 }
 
 /**
+ * Whether a past user's pick of `name` is free, or without one whether a new pick is. The claim's
+ * grant spends the proof on its tag, so once the tab holds that grant only that tag stays free.
+ */
+export function pastUserPickFree(
+  verified: PastUserVerified | undefined,
+  grantHandle: string | undefined,
+  name?: string,
+): boolean {
+  if (!verified) return false
+  const spent = verified.tag !== undefined && grantHandle === verified.tag
+  return !spent || name === verified.tag
+}
+
+/**
  * The page's past-user check: one at a time, so closing its modal leaves it running and its result
  * reopens the modal. A passed check is kept for the tab, per account; before one, the owner-less
  * proof waits for a tag.
