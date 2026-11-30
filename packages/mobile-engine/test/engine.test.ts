@@ -132,6 +132,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
   registering: memoryStore(false).readonly,
+  unregistered: memoryStore(false).readonly,
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
@@ -1260,6 +1261,16 @@ describe("engine payments", () => {
     expect(page.states.at(-1)?.account?.registering).toBe(true)
     registering.set(false)
     expect(page.states.at(-1)?.account).not.toHaveProperty("registering")
+  })
+
+  it("says the account's @tag never registered once nothing holds Log out", async () => {
+    const unregistered = memoryStore(true)
+    const page = (open = running(holding(account({ unregistered: unregistered.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.unregistered).toBe(true)
+    unregistered.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("unregistered")
   })
 
   it("says the queued payment a restart dropped until the app asks for a payment", async () => {

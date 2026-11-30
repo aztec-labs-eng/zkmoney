@@ -68,6 +68,11 @@ export interface OpenedAccount extends Payments {
   /** The account's @tag is still registering: until it has, only a phone that holds the account's data finds it. */
   registering: ReadonlyStore<boolean>
   /**
+   * The account's @tag never registered and nothing holds Log out any more: each of its
+   * registrations stopped, after its retries or its 48 hours, or failed. Logging out loses it.
+   */
+  unregistered: ReadonlyStore<boolean>
+  /**
    * Reads the balance again and wakes the link sweep; settles once the read lands, or at once while
    * the page is hidden, when the scan reads it once the page shows.
    */
@@ -272,6 +277,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const dropped = memoryStore<QueuedPayment | undefined>(undefined)
   /** The open account's @tag is still registering, as `balance` follows its own. */
   const registering = memoryStore(false)
+  /** The open account's @tag never registered and nothing holds Log out, as `registering` follows its own. */
+  const unregistered = memoryStore(false)
   /** When this page began: an Operation begun before it is an earlier page's. */
   const pageStart = deps.now()
   /** The links the app handed the page, which hold a paylink's fragment for the page's life. */
@@ -296,10 +303,11 @@ export function createEngine(deps: EngineDeps): Engine {
       balance,
       dropped,
       registering,
+      unregistered,
       deps.lifecycle.busy,
       prefs,
     ],
-    (booted, held, at, entering, joining, figure, lost, owes, busy, set): EngineState => ({
+    (booted, held, at, entering, joining, figure, lost, owes, lapsed, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -322,6 +330,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(figure && { balance: figure }),
           ...(lost && { dropped: lost }),
           ...(owes && { registering: true as const }),
+          ...(lapsed && { unregistered: true as const }),
         },
       }),
       ...(busy && { busy }),
@@ -445,6 +454,7 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopBalance = () => {}
   let stopDropped = () => {}
   let stopRegistering = () => {}
+  let stopUnregistered = () => {}
   /**
    * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
    * turned that off. A phone with neither set up keeps none, and the account stays open either way.
@@ -467,6 +477,8 @@ export function createEngine(deps: EngineDeps): Engine {
     stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
     registering.set(held.registering.get())
     stopRegistering = held.registering.subscribe(() => registering.set(held.registering.get()))
+    unregistered.set(held.unregistered.get())
+    stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
     opened.set(held)
     stopEndings = followEndings(held)
     await keepFor(held)
@@ -722,6 +734,7 @@ export function createEngine(deps: EngineDeps): Engine {
       stopBalance()
       stopDropped()
       stopRegistering()
+      stopUnregistered()
       opened.get()?.close()
       joined.held?.close()
       wallet.close()

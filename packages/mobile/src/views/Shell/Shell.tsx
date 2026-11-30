@@ -171,17 +171,21 @@ export function Shell({
       ])
       return
     }
-    Alert.alert(copy.logOutConfirm.title, undefined, [
-      { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
-      {
-        text: copy.logOut,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          onSignOut()
+    Alert.alert(
+      account?.unregistered ? copy.logOutLost.title : copy.logOutConfirm.title,
+      account?.unregistered ? copy.logOutLost.body(account.tag) : undefined,
+      [
+        { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
+        {
+          text: copy.logOut,
+          style: "destructive",
+          onPress: () => {
+            answered()
+            onSignOut()
+          },
         },
-      },
-    ])
+      ],
+    )
   }
   const topBar = (
     scrolled: boolean,
