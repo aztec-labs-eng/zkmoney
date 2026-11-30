@@ -176,3 +176,5 @@ iac/
 - The `dev.zk.money` NS delegation is not in `accounts/prod/dns.tf`; it is managed outside Terraform.
 - No workflow runs an HTTP health check after a deploy. Check `/health` by hand ([Operations](docs/operations.md#check-a-tier-is-healthy)).
 - Alarms notify only on prod. Dev and staging alarms evaluate but have no action.
+
+<!-- Plan check after the zkmoney rename. Do not merge. -->
