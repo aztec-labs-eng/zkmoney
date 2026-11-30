@@ -126,6 +126,21 @@ const deriveFor =
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+/** Holds the next assertion at the ceremony: `reached` settles once it is asked for. */
+const holdNextAssert = (ceremony: FakePasskeyCeremony) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let reach!: () => void
+  const reached = new Promise<void>((resolve) => (reach = resolve))
+  const assert = ceremony.assert.bind(ceremony)
+  vi.spyOn(ceremony, "assert").mockImplementationOnce(async (request) => {
+    reach()
+    await held
+    return assert(request)
+  })
+  return { reached, release }
+}
+
 type Passkey = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
 /** The L1 account a tag read names; the envelopes below are bound to it. */
 const ACCOUNT = `0x${"11".repeat(20)}` as const
@@ -1837,18 +1852,13 @@ describe("WebAlphaAuthService.unlock", () => {
       await record(service, a, "0xa")
       await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
       service.clear()
-      const assert = ceremony.assert.bind(ceremony)
-      let release!: () => void
-      vi.spyOn(ceremony, "assert").mockImplementationOnce(async (request) => {
-        await new Promise<void>((resolve) => (release = resolve))
-        return assert(request)
-      })
+      const prompt = holdNextAssert(ceremony)
       const pending = service.unlock(deriveFor(a, "0xa"), {})
-      await flush()
+      await prompt.reached
       const b = await service.createPasskey("@bob")
       await record(service, b, "0xb")
       await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-      release()
+      prompt.release()
       await expect(pending).rejects.toMatchObject({ name: "SessionChangedError" })
       expect((await service.getSecretKey())?.toString()).toBe(b.secretKey.toString())
       expect(cachedMsk(testCore().device.get())?.credentialId).toBe(b.credentialId)
@@ -1908,7 +1918,10 @@ describe("WebAlphaAuthService.unlock", () => {
 describe("WebAlphaAuthService key/session management", () => {
   it("getDerivedKey: unknown domain throws pre-unlock; known domain derives 32 bytes post-commit", async () => {
     const { service } = laptop()
-    await expect(service.getDerivedKey("nope")).rejects.toThrow(/Unknown derived-key domain/)
+    await expect(service.getDerivedKey("nope")).rejects.toMatchObject({
+      code: "invariant",
+      detail: expect.stringMatching(/Unknown derived-key domain/),
+    })
     await expect(service.getDerivedKey("pending-store")).rejects.toThrow(/MSK is not available/)
     const created = await service.createPasskey("@alice")
     await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
@@ -4005,9 +4018,9 @@ describe("WebAlphaAuthService laptop recovery", () => {
     })
     expect(recovered.expectedAddress).toBeUndefined()
     expect(recovered.authenticatorType).toBe("platform")
-    await expect(selectRecoveredMsk(recovered, async () => "0xabc")).rejects.toThrow(
-      /no stored account address/,
-    )
+    await expect(selectRecoveredMsk(recovered, async () => "0xabc")).rejects.toMatchObject({
+      code: "account.recoveryUnsynced",
+    })
   })
 })
 
@@ -4118,21 +4131,16 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
       })
       service.clear()
 
-      const assert = ceremony.assert.bind(ceremony)
-      let releaseA!: () => void
-      vi.spyOn(ceremony, "assert").mockImplementationOnce(async (request) => {
-        await new Promise<void>((resolve) => (releaseA = resolve))
-        return assert(request)
-      })
+      const promptA = holdNextAssert(ceremony)
       const ctrlA = new AbortController()
       const a = service
         .unlock(deriveFor(created, "0xacct"), { signal: ctrlA.signal })
         .catch((e) => e)
-      await flush()
+      await promptA.reached
       ctrlA.abort()
       await service.unlock(deriveFor(created, "0xacct"))
       expect(service.isUnlocked()).toBe(true)
-      releaseA()
+      promptA.release()
       expect(await a).toBeInstanceOf(Error)
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
     } finally {

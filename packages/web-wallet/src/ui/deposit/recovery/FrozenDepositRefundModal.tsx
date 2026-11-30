@@ -44,7 +44,7 @@ export function FrozenDepositRefundModal({
     : typed || bridgeMode || l1.wrongChain
     ? null
     : l1.account
-  const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
+  const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const units = (amount: bigint) =>
     fmt(copy.units, { amount: formatUnits(amount, frozen.decimals), symbol: frozen.symbol })
 
@@ -65,6 +65,7 @@ export function FrozenDepositRefundModal({
           />
           {target && !cleared && (
             <ScreeningNotice
+              flow="deposit-exit"
               verdict={verdict}
               checkingCopy={copy.screening.checking}
               blockedFallback={copy.screening.blocked}

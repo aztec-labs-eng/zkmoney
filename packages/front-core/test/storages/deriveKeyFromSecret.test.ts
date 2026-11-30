@@ -85,9 +85,10 @@ describe("deriveKeyFromSecret", () => {
   })
 
   it("rejects an unknown domain before hashing", async () => {
-    await expect(deriveKeyFromSecret(new Fr(1n), "not-a-real-domain")).rejects.toThrow(
-      "Unknown derived-key domain: not-a-real-domain",
-    )
+    await expect(deriveKeyFromSecret(new Fr(1n), "not-a-real-domain")).rejects.toMatchObject({
+      code: "invariant",
+      detail: "Unknown derived-key domain: not-a-real-domain",
+    })
     expect(poseidon2HashWithSeparator).not.toHaveBeenCalled()
   })
 
@@ -95,6 +96,9 @@ describe("deriveKeyFromSecret", () => {
     vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(
       async () => ({ toBuffer: () => Buffer.alloc(31) } as never),
     )
-    await expect(deriveKeyFromSecret(new Fr(1n), "xmtp-store")).rejects.toThrow(/must be 32 bytes/)
+    await expect(deriveKeyFromSecret(new Fr(1n), "xmtp-store")).rejects.toMatchObject({
+      code: "invariant",
+      detail: expect.stringMatching(/must be 32 bytes/),
+    })
   })
 })

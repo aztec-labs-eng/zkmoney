@@ -8,7 +8,7 @@ import { executorMoveBurns, executorRoutes } from "../../../src/core/services/mo
 import type { MoveDirection } from "../../../src/engine/moves/moveTransition"
 import { DAI, FEED, fakeL1, RECOVERY_KEYS, releaseArgsOf, VAULT, VAULT_HOLDING } from "./fixtures"
 import type { FakeL1 } from "./fixtures"
-import { moveRoutesContract, NONCE } from "./moveRoutesContract"
+import { moveRoutesContract, NONCE, sides } from "./moveRoutesContract"
 
 const AMOUNT = 1_000n * 10n ** 18n
 const OTHER_COMMITMENT = `0x00${"6d".repeat(31)}` as Hex
@@ -43,28 +43,127 @@ describe("executorRoutes", () => {
     const args = { direction, amount: AMOUNT, from, nonce: NONCE, recipientCommitment }
     const built = routes.build(route, { ...args, recovery: RECOVERY_KEYS }, quote)
     const move = { ...built, direction, recipientCommitment, withdrawalId: WITHDRAWAL }
-    return { l1, routes, route, move }
+    const source = sides(route, direction).source.portal
+    /** `move` once `withdrawalId`'s release, found in `tx`'s block, is its release. */
+    const releasedIn = async (tx: { blockNumber: bigint }, withdrawalId = WITHDRAWAL) => {
+      const at = { from: tx.blockNumber, to: tx.blockNumber }
+      const release = await routes.release(route, direction, withdrawalId, at)
+      if (!release) throw new Error(`no release of ${withdrawalId} in block ${tx.blockNumber}`)
+      return { ...move, release }
+    }
+    const record = {
+      ...move,
+      id: "move-1",
+      holdingId: VAULT_HOLDING.id,
+      amount: AMOUNT,
+      nonce: NONCE,
+      scanFrom: 0n,
+      phase: "burned" as const,
+      startTime: 0,
+    }
+    /**
+     * The call that recovers `withdrawalId` to `RECIPIENT`, as `move`'s recovery account signs it.
+     */
+    const recover = (withdrawalId = WITHDRAWAL) => {
+      if (!routes.recover) throw new Error("the executor rail recovers")
+      return routes.recover(
+        route,
+        record,
+        RECOVERY_KEYS,
+        RECIPIENT,
+        async (executor, tipRecipient) =>
+          releaseArgsOf({ executor, amount: AMOUNT, withdrawalId, tipRecipient }),
+      )
+    }
+    return { l1, routes, route, move, source, releasedIn, recover }
   }
 
+  // The portal logs the release after the executor ran the route, so the route's logs come first.
   it.each(["in", "out"] as const)(
-    "reads a move %s's run from the vault's last event before its deposit, in that tx only",
+    "reads a move %s's run from its release's tx: the vault's last event before its deposit there",
     async (direction) => {
-      const { l1, routes, route, move } = await moveOn(direction)
+      const { l1, routes, route, move, source, releasedIn } = await moveOn(direction)
       const other = await l1.executorRun(direction, OTHER_COMMITMENT, {
         assets: [3n],
         deposited: 3n,
+        release: { portal: source, withdrawalId: OTHER_WITHDRAWAL },
       })
       const atOther = { from: other.blockNumber, to: other.blockNumber }
-      expect(await routes.outcome(route, move, atOther)).toBeUndefined()
+      const otherReleased = await releasedIn(other, OTHER_WITHDRAWAL)
+      expect(await routes.outcome(route, { ...move, ...otherReleased }, atOther)).toBeUndefined()
       const ran = await l1.executorRun(direction, move.recipientCommitment, {
         assets: [5n, 7n],
         deposited: 9n,
         trailing: [11n],
+        release: { portal: source, withdrawalId: WITHDRAWAL },
       })
       const at = { from: ran.blockNumber, to: ran.blockNumber }
-      expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: 7n })
-      const before = { from: 0n, to: ran.blockNumber - 1n }
-      expect(await routes.outcome(route, move, before)).toBeUndefined()
+      expect(await routes.outcome(route, await releasedIn(ran), at)).toEqual({
+        kind: "ran",
+        assets: 7n,
+        deposit: { deposit: ran.deposit, txHash: ran.txHash, blockNumber: ran.blockNumber },
+      })
+    },
+  )
+
+  // Anyone can deposit to the move's commitment on its destination portal (ZKM-1969).
+  it("reads the deposit its release's route made, not one another tx made to the commitment", async () => {
+    const { l1, routes, route, move, source, releasedIn } = await moveOn("in")
+    await l1.deposit(move.destination, move.recipientCommitment, 9n)
+    const ran = await l1.executorRun("in", move.recipientCommitment, {
+      assets: [5n],
+      deposited: 4n,
+      release: { portal: source, withdrawalId: WITHDRAWAL },
+    })
+    await l1.deposit(move.destination, move.recipientCommitment, 8n)
+    const all = { from: 0n, to: l1.head() }
+    expect(await routes.outcome(route, await releasedIn(ran), all)).toMatchObject({
+      kind: "ran",
+      assets: 5n,
+      deposit: { txHash: ran.txHash, deposit: { amount: 4n } },
+    })
+  })
+
+  // Anyone can submit the release, in a tx of their own that logs a vault event and deposits to the
+  // move's commitment before the portal's call, and deposits again after its release.
+  it.each(["in", "out"] as const)(
+    "reads a move %s's run from its route's logs when another account wraps its release in its own",
+    async (direction) => {
+      const { l1, routes, route, move, source, releasedIn } = await moveOn(direction)
+      const ran = await l1.executorRun(direction, move.recipientCommitment, {
+        assets: [5n],
+        deposited: 9n,
+        release: { portal: source, withdrawalId: WITHDRAWAL },
+        ahead: 2n,
+        behind: 3n,
+      })
+      const at = { from: ran.blockNumber, to: ran.blockNumber }
+      expect(await routes.outcome(route, await releasedIn(ran), at)).toEqual({
+        kind: "ran",
+        assets: 5n,
+        deposit: { deposit: ran.deposit, txHash: ran.txHash, blockNumber: ran.blockNumber },
+      })
+    },
+  )
+
+  // `recover` takes any portal, so anyone can log `Recovered` for the move's withdrawal, even right
+  // after its release in the tx that submits it.
+  it.each(["in", "out"] as const)(
+    "reads a move %s's run, not a recovery another account forges right after its release",
+    async (direction) => {
+      const { l1, routes, route, move, source, releasedIn } = await moveOn(direction)
+      const ran = await l1.executorRun(direction, move.recipientCommitment, {
+        assets: [5n],
+        deposited: 9n,
+        release: { portal: source, withdrawalId: WITHDRAWAL },
+        forged: RECIPIENT,
+      })
+      const at = { from: ran.blockNumber, to: ran.blockNumber }
+      expect(await routes.outcome(route, await releasedIn(ran), at)).toMatchObject({
+        kind: "ran",
+        assets: 5n,
+        deposit: { txHash: ran.txHash, deposit: { amount: 9n } },
+      })
     },
   )
 
@@ -74,30 +173,16 @@ describe("executorRoutes", () => {
   ] as const)(
     "recovers a move %s's withdrawal to an address in its source token, once, which its outcome reads",
     async (direction, token) => {
-      const { l1, routes, route, move } = await moveOn(direction)
-      if (!routes.recover) throw new Error("the executor rail recovers")
-      const record = {
-        ...move,
-        id: "move-1",
-        holdingId: VAULT_HOLDING.id,
-        amount: AMOUNT,
-        nonce: NONCE,
-        scanFrom: 0n,
-        phase: "burned" as const,
-        startTime: 0,
-      }
-      const recover = (withdrawalId: Hex) =>
-        routes.recover!(route, record, RECOVERY_KEYS, RECIPIENT, async (executor, tipRecipient) =>
-          releaseArgsOf({ executor, amount: AMOUNT, withdrawalId, tipRecipient }),
-        )
+      const { l1, routes, route, move, releasedIn, recover } = await moveOn(direction)
       const other = await l1.send(await recover(OTHER_WITHDRAWAL))
       const atOther = { from: other.blockNumber, to: other.blockNumber }
-      expect(await routes.outcome(route, move, atOther)).toBeUndefined()
+      const otherReleased = await releasedIn(other, OTHER_WITHDRAWAL)
+      expect(await routes.outcome(route, { ...move, ...otherReleased }, atOther)).toBeUndefined()
 
-      const call = await recover(WITHDRAWAL)
+      const call = await recover()
       const sent = await l1.send(call)
       const at = { from: sent.blockNumber, to: sent.blockNumber }
-      expect(await routes.outcome(route, move, at)).toEqual({
+      expect(await routes.outcome(route, await releasedIn(sent), at)).toEqual({
         kind: "recovered",
         txHash: sent.txHash,
         to: RECIPIENT,
@@ -106,16 +191,35 @@ describe("executorRoutes", () => {
       })
       expect(await routes.withdrawalSpent(route, direction, WITHDRAWAL)).toBe(true)
       await expect(l1.send(call)).rejects.toThrow()
-      const before = { from: 0n, to: sent.blockNumber - 1n }
-      expect(await routes.outcome(route, move, before)).toBeUndefined()
     },
   )
 
-  it("refuses as unread a deposit to the move's commitment that no vault event precedes", async () => {
-    const { l1, routes, route, move } = await moveOn("in")
-    const made = await l1.deposit(move.destination, move.recipientCommitment, 9n)
-    const at = { from: made.blockNumber, to: made.blockNumber }
-    await expect(routes.outcome(route, move, at)).rejects.toMatchObject({
+  // A signed recovery is anyone's to submit, in a tx that first deposits to the move's commitment.
+  it("reads a recovery another account submits after a deposit of its own to the commitment", async () => {
+    const { l1, routes, route, move, releasedIn, recover } = await moveOn("in")
+    const ahead = {
+      portal: move.destination,
+      recipientCommitment: move.recipientCommitment,
+      amount: 2n,
+    }
+    const sent = await l1.recoverAhead(await recover(), ahead)
+    const at = { from: sent.blockNumber, to: sent.blockNumber }
+    expect(await routes.outcome(route, await releasedIn(sent), at)).toMatchObject({
+      kind: "recovered",
+      txHash: sent.txHash,
+      to: RECIPIENT,
+    })
+  })
+
+  it("refuses as unread a deposit its release's tx made that no vault event precedes", async () => {
+    const { l1, routes, route, move, source, releasedIn } = await moveOn("in")
+    const ran = await l1.executorRun("in", move.recipientCommitment, {
+      assets: [],
+      deposited: 9n,
+      release: { portal: source, withdrawalId: WITHDRAWAL },
+    })
+    const at = { from: ran.blockNumber, to: ran.blockNumber }
+    await expect(routes.outcome(route, await releasedIn(ran), at)).rejects.toMatchObject({
       code: "move.routeUnread",
     })
   })

@@ -138,7 +138,7 @@ describe("importHistoricContacts", () => {
         contacts,
         ownsStorage: () => false,
       }),
-    ).rejects.toThrow("the account changed")
+    ).rejects.toMatchObject({ code: "account.changed" })
     expect(await entries(contacts)).toEqual([])
     expect(await storage.getItem(HISTORIC_CONTACTS_IMPORTED_KEY)).toBeNull()
   })

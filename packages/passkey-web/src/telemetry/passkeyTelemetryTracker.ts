@@ -248,7 +248,7 @@ const listed = <T extends string>(values: readonly T[], value: unknown): value i
 
 /** Tracker work never reaches a ceremony: a throw is logged and yields nothing. */
 function quiet<T>(action: () => T): T | undefined {
-  return bestEffortSync(action, undefined)
+  return bestEffortSync("unknown", action, undefined)
 }
 
 const defaultNow = () => (typeof performance === "undefined" ? Date.now() : performance.now())

@@ -4,7 +4,8 @@
 // The manifest names the bridges. The terms (each intent's sweep tip and beneficiary fee, the portal's cap) live on
 // L1; sdk's `readDeploymentTable` reads them into an {@link OxideDeploymentTable}.
 
-import type { OxideEnvTuple, OxideFeature } from "../types/index.js"
+import type { OxideEnvTuple, OxideFeature, SipaGeneration } from "../types/index.js"
+import { sipaGenerations } from "./sipaGenerations.js"
 
 export type { OxideFeature }
 
@@ -40,6 +41,8 @@ export interface OxideDeployment {
   rollupVersion: string
   /** The table every SIPA of the deployment commits to; absent on a bridge-only deployment. */
   forwardingTable?: string
+  /** The SIPA contracts new addresses are derived under; absent on a bridge-only deployment. */
+  sipaGeneration?: SipaGeneration
   /** The token registrations, metadata updates and passkey additions settle in. */
   feeToken?: string
   /** In manifest order. */
@@ -98,11 +101,13 @@ export function deploymentOfTuples(
   tuples: readonly [OxideEnvTuple, ...OxideEnvTuple[]],
 ): OxideDeployment {
   const [first] = tuples
+  const [sipaGeneration] = sipaGenerations(first)
   return {
     label: first.version,
     ...(first.chainId ? { chainId: first.chainId } : {}),
     rollupVersion: first.rollupVersion,
     ...(first.forwardingTable ? { forwardingTable: first.forwardingTable } : {}),
+    ...(sipaGeneration ? { sipaGeneration } : {}),
     ...(first.feeToken ? { feeToken: first.feeToken } : {}),
     bridges: tuples.map(bridgeOfTuple),
     ...(first.features?.length ? { features: first.features } : {}),

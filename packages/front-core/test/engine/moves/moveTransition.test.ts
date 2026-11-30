@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { Hash, Hex } from "viem"
-import { moveTransition } from "../../../src/engine/moves/moveTransition"
+import { moveTransition, unboundMove } from "../../../src/engine/moves/moveTransition"
 import type {
   BuiltMove,
   MoveEvent,
@@ -38,12 +38,13 @@ const built: BuiltMove = {
   startTime: 1_000,
 }
 const record = (phase: MovePhase): MoveRecord => ({ ...built, phase })
+const RELEASED_IN = { txHash: TX, blockNumber: 9n, logIndex: 2 }
 
-type Changing = Exclude<MoveEvent["type"], "built" | "replayed" | "migrated">
+type Changing = Exclude<MoveEvent["type"], "built" | "replayed" | "migrated" | "rebound">
 const EVENTS: Record<Changing, MoveEvent> = {
   burnMined: { type: "burnMined" },
   released: { type: "released", txHash: TX },
-  releaseSeen: { type: "releaseSeen", txHash: TX, at: NOW },
+  releaseSeen: { type: "releaseSeen", ...RELEASED_IN, at: NOW },
   scanned: { type: "scanned", to: 9n },
   depositSeen: { type: "depositSeen", txHash: TX, deposit: DEPOSIT },
   claimed: { type: "claimed", at: NOW },
@@ -112,8 +113,14 @@ describe("moveTransition", () => {
 
   it("times a release once, before the route runs, and keeps its tx when the run names none", () => {
     const seen = moveTransition(record("burned"), EVENTS.releaseSeen)
-    expect(seen).toMatchObject({ phase: "burned", releasedAt: NOW, l1: { releaseTx: TX } })
-    expect(moveTransition(seen, { type: "releaseSeen", txHash: TX, at: NOW + 1 })).toBeUndefined()
+    expect(seen).toMatchObject({
+      phase: "burned",
+      releasedAt: NOW,
+      releasedIn: RELEASED_IN,
+      l1: { releaseTx: TX },
+    })
+    const later: MoveEvent = { type: "releaseSeen", ...RELEASED_IN, at: NOW + 1 }
+    expect(moveTransition(seen, later)).toBeUndefined()
     expect(moveTransition(record("released"), EVENTS.releaseSeen)).toBeUndefined()
     expect(moveTransition(seen, { type: "released" })?.l1?.releaseTx).toBe(TX)
   })
@@ -183,5 +190,73 @@ describe("moveTransition", () => {
     const created = moveTransition(undefined, event)
     expect({ phase: created?.phase, endTime: created?.endTime }).toEqual(expected)
     expect(moveTransition(record("burning"), event)).toBeUndefined()
+  })
+})
+
+// An older build closed a move on the first run and deposit L1 showed (ZKM-2143, ZKM-1969).
+describe("moveTransition: a move to rebind", () => {
+  const RAN = `0x${"ab".repeat(32)}` as Hash
+  const OWN = { ...DEPOSIT, inboxIndex: 7n, amount: 90n }
+  const flagged: MoveRecord = {
+    ...record("claimed"),
+    rebind: true,
+    assets: 1n,
+    deposit: DEPOSIT,
+    releasedAt: 2_000,
+    l1: { releaseTx: TX, depositTx: TX },
+    scannedTo: 12n,
+    endTime: 4_000,
+  }
+  const { rebind: _rebind, ...held } = flagged
+  const released: MoveEvent = { type: "releaseSeen", ...RELEASED_IN, at: 2_500 }
+  const ran = (deposit = OWN): MoveEvent[] => [
+    released,
+    { type: "released", txHash: TX, assets: 97n },
+    { type: "depositSeen", txHash: RAN, deposit },
+  ]
+  const rebound = (events: MoveEvent[], move: MoveRecord = flagged) =>
+    moveTransition(move, { type: "rebound", events })
+
+  it("becomes what L1 shows once the read reaches its release and shows another deposit", () => {
+    const read = rebound(ran())
+    expect(read).toMatchObject({
+      phase: "depositSeen",
+      assets: 97n,
+      deposit: OWN,
+      releasedAt: 2_500,
+      releasedIn: RELEASED_IN,
+      l1: { releaseTx: TX, depositTx: RAN },
+    })
+    for (const gone of ["rebind", "endTime", "scannedTo"]) expect(read).not.toHaveProperty(gone)
+  })
+
+  it("keeps what it held, its end included, when the read shows the deposit it holds", () => {
+    expect(rebound(ran(DEPOSIT))).toEqual(held)
+  })
+
+  it("stays flagged, as it was, when the read never reached its release", () => {
+    expect(rebound([{ type: "scanned", to: 50n }])).toBeUndefined()
+    expect(rebound([])).toBeUndefined()
+  })
+
+  it("opens again, burned past its release, when its route has not run since", () => {
+    const read = rebound([released, { type: "scanned", to: 50n }])
+    expect(read).toEqual({
+      ...unboundMove(flagged),
+      releasedAt: 2_500,
+      releasedIn: RELEASED_IN,
+      l1: { releaseTx: TX },
+      scannedTo: 50n,
+    })
+  })
+
+  it("ends recovered when its recovery came first after the release", () => {
+    const recovered: MoveEvent = { type: "recovered", txHash: RAN, to: TO, at: NOW }
+    expect(rebound([released, recovered])).toMatchObject({ phase: "recovered", endTime: NOW })
+  })
+
+  it("rebinds once, and only a move flagged to", () => {
+    expect(rebound(ran(), rebound(ran()))).toBeUndefined()
+    expect(rebound(ran(), held)).toBeUndefined()
   })
 })

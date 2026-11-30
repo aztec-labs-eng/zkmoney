@@ -96,7 +96,7 @@ export function tipsExceedAmount(amount: bigint, tips: bigint): WalletError {
 
 export type QuoteClient = Pick<
   PublicClient,
-  "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+  "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
 >
 
 /**

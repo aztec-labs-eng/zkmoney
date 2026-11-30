@@ -104,7 +104,7 @@ async function connectGeometry(page) {
 test("actual app scanner transitions, payload routes, guards and dev module worker", { timeout: 360_000 }, async () => {
   const output = await mkdtemp(path.join(tmpdir(), "ult-785-scanner-app-"))
   const report = { evidence: "actual App, shell, Modal, Share, classifier and worker; local demo identity/services and controlled media; no device or deployed claims", cases: [], screenshots: [], workerRequests: [], sourceHashes: {} }
-  for (const file of ["src/App.tsx", "src/ui/shell/AppShell/AppShell.tsx", "src/ui/parts/Modal.tsx", "src/ui/shell/shell.css", "src/ui/parts/PhoneIcon.tsx", "src/ui/contacts/ContactsScreen/ContactsScreen.tsx", "src/ui/scan/ScannerModal.tsx", "scripts/ui-capture/camera.mjs", "scripts/ui-capture/fixtures/scanner.ts", "src/ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx", "src/ui/scan/useScanShare.ts", "src/ui/scan/ScanNavigation.tsx", "src/ui/scan/scanner.css", "src/platform/scan/decodeQrImage.ts", "vite.config.ts"]) {
+  for (const file of ["src/App.tsx", "src/ui/shell/AppShell/AppShell.tsx", "src/ui/parts/Modal.tsx", "src/ui/shell/shell.css", "src/ui/parts/PhoneIcon.tsx", "src/ui/contacts/ContactsScreen/ContactsScreen.tsx", "src/ui/scan/ScannerModal/ScannerModal.tsx", "scripts/ui-capture/camera.mjs", "scripts/ui-capture/fixtures/scanner.ts", "src/ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx", "src/ui/scan/useScanShare.ts", "src/ui/scan/ScanNavigation.tsx", "src/ui/scan/ScannerModal/ScannerModal.module.css", "src/platform/scan/decodeQrImage.ts", "vite.config.ts"]) {
     report.sourceHashes[file] = createHash("sha256").update(await readFile(path.join(walletDir, file))).digest("hex")
   }
   const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785))
@@ -157,7 +157,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
       try {
         const start = await page.evaluate(() => ({ url: location.href, length: history.length }))
         await openScan(page)
-        const box = await page.locator(".ww-scan").boundingBox()
+        const box = await scanner(page).locator(".ww-modal").boundingBox()
         assert(Math.abs(box.height - viewport.height) < 1, "scanner occupies the full viewport")
         await focusWithin(page, scanner(page))
         await shot(page, `${name}-scan`)

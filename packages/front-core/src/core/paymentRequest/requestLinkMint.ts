@@ -52,22 +52,25 @@ export function sipaLinkPreimage(origin: SipaOrigin): SipaLinkPreimage {
   }
 }
 
-/** 4 bytes naming the deployment a SIPA was derived under, so a payer can tell a code's address is current. */
+/**
+ * 4 bytes naming the deployment a SIPA was derived under, so a payer can tell a code's address is
+ * current. A per-type factory's SIPA commits to no rollup version.
+ */
 export function sipaDeploymentTag(deployment: {
   sipaFactory: string
   implementation: string
-  rollupVersion: string | bigint
+  rollupVersion?: string | bigint
 }): string {
-  return keccak256(
-    encodePacked(
-      ["address", "address", "uint256"],
-      [
-        deployment.sipaFactory as Address,
-        deployment.implementation as Address,
-        BigInt(deployment.rollupVersion),
-      ],
-    ),
-  ).slice(0, 10)
+  const factory = deployment.sipaFactory as Address
+  const implementation = deployment.implementation as Address
+  const packed =
+    deployment.rollupVersion === undefined
+      ? encodePacked(["address", "address"], [factory, implementation])
+      : encodePacked(
+          ["address", "address", "uint256"],
+          [factory, implementation, BigInt(deployment.rollupVersion)],
+        )
+  return keccak256(packed).slice(0, 10)
 }
 
 export interface MintedRequestLink {

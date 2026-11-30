@@ -27,12 +27,12 @@ import { useTagPresentationPending } from "@obsidion/wallet-features/flows/regis
 import { useOpenSession, useSession } from "../../../session/session"
 import { getDesktopL1Bridge } from "../../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../../platform/storage/theme"
-import { ScannerModal } from "../../scan/ScannerModal"
+import { ScannerModal } from "../../scan/ScannerModal/ScannerModal"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"
 import { BrandLockup } from "../../parts/BrandLockup"
-import { BootSplash } from "../PxeBoot"
+import { BootSplash } from "../PxeBoot/PxeBoot"
 import { MobileMenu } from "../MobileMenu/MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
@@ -248,7 +248,7 @@ export function SidebarLayout({
       const opener = captureOpener(event?.currentTarget)
       setOpen(false)
       setNotificationsOpen(false)
-      openScanShare("scan", opener)
+      openScanShare(opener)
     },
     [scannerAvailable, setNotificationsOpen, openScanShare],
   )
@@ -529,7 +529,7 @@ export function SidebarLayout({
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
-        {scanShare.session?.surface === "scan" && (
+        {scanShare.session && (
           <ScannerModal
             key={scanShare.session.id}
             onClose={() => scanShare.close(scanShare.session!.id)}

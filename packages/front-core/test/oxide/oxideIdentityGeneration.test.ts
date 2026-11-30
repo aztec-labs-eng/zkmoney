@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 import { getContractAddress, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import {
-  AmbiguousOxideIdentityError,
-  OxideIdentityUnavailableError,
   requireVerifiedIdentity,
   resolveOxideIdentity,
   type IdentityGeneration,
@@ -151,7 +149,9 @@ describe("resolveOxideIdentity", () => {
         [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2 },
       },
     }
-    await expect(resolve(chain, [CURRENT, OLD])).rejects.toThrow(AmbiguousOxideIdentityError)
+    await expect(resolve(chain, [CURRENT, OLD])).rejects.toMatchObject({
+      code: "identity.ambiguous",
+    })
   })
 
   it("separates an empty catalog from a catalog whose accounts hold no name", async () => {
@@ -408,7 +408,9 @@ describe("resolveOxideIdentity", () => {
       // The account sits under OLD, which only the missing source would have listed.
       const outcome = await partial(registeredUnderOld, [CURRENT])
       expect(outcome.kind).toBe("inconclusive")
-      expect(() => requireVerifiedIdentity(outcome)).toThrow(OxideIdentityUnavailableError)
+      expect(() => requireVerifiedIdentity(outcome)).toThrow(
+        expect.objectContaining({ code: "identity.unavailable" }),
+      )
     })
 
     it("still names no account, so a new user can claim, when the catalog is complete", async () => {

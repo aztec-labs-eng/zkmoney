@@ -213,7 +213,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
 
   /** A hook that throws is ignored, as the browser ceremony ignores it. */
   private notify(signal: PasskeyRequestSignal): void {
-    bestEffortSync(() => this.opts.onRequest?.(signal), undefined)
+    bestEffortSync("unknown", () => this.opts.onRequest?.(signal), undefined)
   }
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {

@@ -52,7 +52,6 @@ import {
   paylinkPh,
   type PaylinkRecord,
   type PaylinkRecovery,
-  PaylinkWindowClosedError,
   paylinkWindows,
   type PendingRegistrationRecord,
   quoteExpired,
@@ -1814,7 +1813,7 @@ async function recoverSponsoredLinkFlow(
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
-    throw new PaylinkWindowClosedError()
+    throw new WalletError("paylink.windowClosed", "paylink window closed")
   }
   const decimals = tokenDecimalsForNetwork(liveDeps.session.page.config.network)
   // The link carries no amount; the create row does.
@@ -1928,22 +1927,26 @@ export function emitLinkOpened(
   fragment: string,
 ): void {
   // A malformed fragment: the screen shows its own error card.
-  bestEffortSync(() => {
-    const params = decodePaylinkInline(fragment)
-    const flavor: LinkFlavor =
-      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    void bestEffort(
-      "unknown",
-      paylinkPh({ rollupAddress, secret: params.secret }).then((ph) =>
-        telemetry.paylinkEvent({
-          stage: "link_opened",
-          flavor,
-          amount_bucket: "unknown",
-          paylink_ph: ph,
-        }),
-      ),
-    )
-  }, undefined)
+  bestEffortSync(
+    "unknown",
+    () => {
+      const params = decodePaylinkInline(fragment)
+      const flavor: LinkFlavor =
+        params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+      void bestEffort(
+        "unknown",
+        paylinkPh({ rollupAddress, secret: params.secret }).then((ph) =>
+          telemetry.paylinkEvent({
+            stage: "link_opened",
+            flavor,
+            amount_bucket: "unknown",
+            paylink_ph: ph,
+          }),
+        ),
+      )
+    },
+    undefined,
+  )
 }
 
 /**

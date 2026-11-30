@@ -5,7 +5,7 @@
  * resolution and commit never persists a stale record.
  */
 
-import { TagValidationError, type PageChainCore } from "@obsidion/front-core/headless"
+import { WalletError, type PageChainCore } from "@obsidion/front-core/headless"
 
 /** What a resolution reads: the page's chain. */
 type RegistryPage = { chain: Pick<PageChainCore, "resolveTag"> }
@@ -43,7 +43,7 @@ export async function verifyTag(
     if (r.status !== "resolved") return null
     return { l2Address: r.l2Address, xmtpAddress: r.xmtpAddress ?? undefined }
   } catch (e) {
-    if (e instanceof TagValidationError) return null
+    if (e instanceof WalletError && e.code === "name.invalid") return null
     throw e
   }
 }

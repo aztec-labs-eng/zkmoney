@@ -39,9 +39,9 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../parts/detailRows"
 import { useCopy } from "../../parts/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
-import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
 import { PasskeyRefusal } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
+import { openCeremonyGate } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
@@ -129,7 +129,9 @@ export function DepositExitModal({
     : registrationRecordForSipa(session.registrations, record.sipaAddress)
 
   const [destination, setDestination] = useState("")
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(session)
+  const ceremony = useScreenFlow(session, (latest) => openCeremonyGate(latest))
+  const { gate, cancel: cancelGate } = ceremony
+  const gateState = useStore(ceremony.state)
   const [nudged, setNudged] = useState(false)
   const {
     state: processingState,
@@ -143,7 +145,7 @@ export function DepositExitModal({
   const target = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
   // The paid address — the connected account or the typed destination — is screened like the
   // deposit source and withdrawal recipient are.
-  const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
+  const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   const flow = useScreenFlow(
     {
@@ -347,6 +349,7 @@ export function DepositExitModal({
 
           {target && !cleared && (
             <ScreeningNotice
+              flow="deposit-exit"
               verdict={verdict}
               checkingCopy={copy.screening.checking}
               blockedFallback={copy.screening.blocked}

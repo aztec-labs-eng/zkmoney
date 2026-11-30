@@ -1,7 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
   fundingLanding,
-  RootPasskeyRequiredError,
   RotationFlowError,
   type BackupPasskeyRefusal,
   type BackupRotationRecord,
@@ -137,8 +136,9 @@ function kindOf(error: unknown, passkey: FailurePasskey): BackupFailureKind {
   if (error instanceof AccountRecordMismatchError || error instanceof BackupSetConflictError)
     return "changed"
   if (
-    error instanceof RootPasskeyRequiredError ||
-    (error instanceof WalletError && error.code === "backupPasskey.firstPasskeyRequired")
+    error instanceof WalletError &&
+    (error.code === "account.firstPasskeyRequired" ||
+      error.code === "backupPasskey.firstPasskeyRequired")
   )
     return "first-passkey"
   if (error instanceof WalletError && error.code === "backupPasskey.upgradeUnfinished")

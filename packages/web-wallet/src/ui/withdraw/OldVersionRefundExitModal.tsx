@@ -10,9 +10,9 @@ import { selfRefundOldVersion } from "@obsidion/wallet-features/flows/withdraw/o
 import { useSession } from "../../session/session"
 import { refundedMoves } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
-
-const EXPLAINER =
-  "No relayer has sent this withdrawal from the old version. You can send it yourself instead of waiting for one to pick it up."
+import { fmt } from "../../lib/fmt"
+import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
+import copy from "@obsidion/wallet-features/withdraw/OldVersionRefundExitModal.copy"
 
 export function OldVersionRefundExitModal({
   record,
@@ -31,27 +31,30 @@ export function OldVersionRefundExitModal({
   const recipient = shortL1Addr(record.to)
   return (
     <ManualExitSheet
-      label="Withdrawal recovery"
-      title="Withdrawal taking too long"
-      doneTitle="Withdrawal released"
-      explainer={EXPLAINER}
+      label={recovery.label}
+      title={recovery.title}
+      doneTitle={recovery.doneTitle}
+      explainer={copy.explainer}
       facts={
         <>
-          <ConfirmationSheetDetailRow label="Amount" value={amount} />
-          <ConfirmationSheetDetailRow label="Recipient" value={recipient} />
-          <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
+          <ConfirmationSheetDetailRow label={recovery.amount} value={amount} />
+          <ConfirmationSheetDetailRow label={recovery.recipient} value={recipient} />
+          <ConfirmationSheetDetailRow
+            label={recovery.network}
+            value={l1ChainFor(config.l1ChainId).name}
+          />
         </>
       }
-      buttonTitle="Process manually"
+      buttonTitle={copy.button}
       run={(opts) => selfRefundOldVersion(page, refundedMoves(session), record, refund, opts)}
       onError={(e) => {
         analytics.fireEvent("action_failed", {
           action: "withdraw:old-version-self-refund",
           code: failureCode(e),
         })
-        showReportableError(e, "withdraw:old-version-self-refund", { title: "Withdrawal failed" })
+        showReportableError(e, "withdraw:old-version-self-refund", { title: copy.failed })
       }}
-      done={`${amount} released to ${recipient}.`}
+      done={fmt(recovery.released, { amount, recipient })}
       onClose={onClose}
     />
   )

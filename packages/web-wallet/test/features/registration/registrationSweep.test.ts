@@ -163,6 +163,7 @@ const deps = (): RegistrationSweepDeps => ({
       verification: 50_000n,
       callBase: 85_000n,
       callPerWord: 30_000n,
+      batchCall: 20_000n,
     }),
     // The account has no code yet, so consent signs with the bootstrap key.
     getCode: async () => undefined,
@@ -255,15 +256,17 @@ describe("runRegistrationSweep", () => {
     expect(viewedSipaDeposit(SIPA)).toMatchObject({ sweepTxHash: TX })
   })
 
-  it("stops before signing when the claim derives another address, and sweeps from the seeded salt", async () => {
+  it("retires the address before signing when the claim derives another, and sweeps once the seeded salt lands it", async () => {
     // The wallet's key now derives another address; only the seeded salt lands on this one.
     derive.mockImplementation(async ({ sharedSecretSalt }: { sharedSecretSalt?: Hex }) =>
       sharedSecretSalt === SALT ? DERIVATION : { ...DERIVATION, sipaAddress: OWNER },
     )
-    await expect(sweep()).rejects.toMatchObject({ code: "registration.sweepAddressMismatch" })
+    await expect(sweep()).rejects.toMatchObject({ code: "registration.addressRetired" })
     signedNothing()
+    expect((await storedRegistration(SIPA))?.retiredAt).toBeDefined()
     await seedRail({ phase: "resolved", amount: "5", messageSecret: SALT })
     await expect(sweep()).resolves.toBe(TX)
+    expect((await storedRegistration(SIPA))?.retiredAt).toBeUndefined()
   })
 
   it("refuses an address that holds nothing", async () => {

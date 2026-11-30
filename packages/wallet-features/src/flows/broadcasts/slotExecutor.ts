@@ -8,7 +8,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
-import { sipaGenerationOf } from "@obsidion/core/oxide"
+import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
@@ -18,8 +18,10 @@ import {
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   fetchSipaEvents,
+  isIntentDeployArgs,
   OxideSipaIntent,
   readSipaBroadcastTxHashes,
+  sipaFactoryOf,
   type ClaimSponsorContext,
   type ObsidionWallet,
   type SipaIntent,
@@ -99,9 +101,11 @@ export function publishInputsFromRecord(
  * sets.
  */
 export function isKnownSipaSet(candidate: SipaRecoverCandidate, tuple: OxideEnvTuple): boolean {
-  if (candidate.sipaFactory.toLowerCase() === tuple.sipaFactory?.toLowerCase()) return true
-  const forwardingTable =
-    "forwardingTable" in candidate.args ? candidate.args.forwardingTable : undefined
+  const current = sipaFactoryFor(tuple, "deposit")
+  if (candidate.sipaFactory.toLowerCase() === current?.toLowerCase()) return true
+  const forwardingTable = isIntentDeployArgs(candidate.args)
+    ? candidate.args.forwardingTable
+    : undefined
   return !!sipaGenerationOf(tuple, {
     sipaFactory: candidate.sipaFactory,
     forwardingTable,
@@ -191,7 +195,7 @@ async function broadcastSipa(
       ? {
           ...derived,
           messageSecret: derived.resolution.messageSecret,
-          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.Deposit),
         }
       : await recordedPublishInputs(publicClient, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")

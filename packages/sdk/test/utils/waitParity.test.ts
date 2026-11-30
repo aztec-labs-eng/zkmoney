@@ -2,7 +2,8 @@
  * The sdk's copies of aztec.js's receipt and message waits (docs/conventions/dependency-patches.md)
  * against the installed aztec.js: each case runs both over the same scripted node and fake clock,
  * and each must read at the same times and end the same way. A failure here means the pinned
- * aztec.js changed its waits: port the change into the copy, or drop the copy.
+ * aztec.js changed its waits: port the change into the copy, or drop the copy. The last suite covers
+ * what the copies add: a wait that a world's wake ends.
  */
 import { DefaultWaitOpts, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -17,7 +18,7 @@ import {
   TxStatus,
   type TxReceipt,
 } from "@aztec-labs/stdlib/tx"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace, type Pace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { waitForRegistrationMessage } from "../../src/services/name/registrationMessage"
 import { waitForTx } from "../../src/utils/waitForTx"
@@ -146,5 +147,51 @@ describe("the sdk's waits match aztec.js's", () => {
     )
     expect(upstream.end).not.toBe("never ended")
     expect(copy).toEqual(upstream)
+  })
+})
+
+describe("the sdk's waits in a world that wakes them", () => {
+  it.each([
+    [
+      "waitForTx",
+      (moved: () => boolean, pace: Pace) =>
+        waitForTx(
+          { getTxReceipt: async () => (moved() ? mined(TxStatus.CHECKPOINTED) : pending()) },
+          HASH,
+          undefined,
+          pace,
+        ),
+    ],
+    [
+      "waitForRegistrationMessage",
+      (moved: () => boolean, pace: Pace) =>
+        waitForRegistrationMessage(
+          {
+            getL1ToL2MessageIndex: async () => (moved() ? 0n : undefined),
+            getBlockData: async () => ({
+              header: { state: { l1ToL2MessageTree: { nextAvailableLeafIndex: 1 } } },
+            }),
+          } as never,
+          { toString: () => "0x01" } as Fr,
+          { timeoutSeconds: 30 },
+          pace,
+        ),
+    ],
+  ])("%s reads again after a wake that came while it read", async (_, wait) => {
+    const pace = createPace({ signalled: true })
+    // The chain moves and the world wakes its polls while the first read is in flight.
+    let state: "before" | "moved" = "before"
+    const moved = () => {
+      const answer = state === "moved"
+      if (!answer) {
+        state = "moved"
+        pace.wake()
+      }
+      return answer
+    }
+    let ended = false
+    void wait(moved, pace).then(() => (ended = true))
+    await new Promise((turn) => setTimeout(turn))
+    expect(ended).toBe(true)
   })
 })
