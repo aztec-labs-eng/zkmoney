@@ -418,7 +418,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const { spec, resources } = await rootResources(vars);
   const contracts = (module: string, key = 'main') => {
     const instance = spec.modules!.instances.find(
-      item => item.path[0] === module && (item.path[1] as { key: string }).key === key,
+      item => item.path.length === 2 && item.path[0] === module && (item.path[1] as { key: string }).key === key,
     )!;
     return Object.fromEntries(
       Object.entries(instance.resources.contract ?? {}).flatMap(([name, id]) => {
