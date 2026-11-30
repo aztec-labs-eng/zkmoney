@@ -560,7 +560,7 @@ export function Root({
                           payment={payment}
                           dropped={account?.dropped}
                           activity={account?.activity}
-                          wallets={account?.contacts?.wallets}
+                          l1Wallets={account?.contacts?.l1Wallets}
                           paused={paused}
                           reports={engine.reports}
                           onRetry={pay}

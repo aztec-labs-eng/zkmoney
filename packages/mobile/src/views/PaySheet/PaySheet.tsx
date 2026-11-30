@@ -54,7 +54,7 @@ import {
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useWithdrawQuote } from "../WithdrawScreen/WithdrawScreen"
-import { shortAddress, walletAt } from "../../logic/withdraw/withdraw"
+import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
@@ -283,7 +283,7 @@ export function PaySheet({
     )
   }
 
-  const payee = payeeOf({ tag: toTag ? to.tag : undefined, address }, account.contacts?.wallets)
+  const payee = payeeOf({ tag: toTag ? to.tag : undefined, address }, account.contacts?.l1Wallets)
   const { title, subtitle } =
     to.kind === "tag"
       ? {
@@ -294,7 +294,7 @@ export function PaySheet({
       ? {
           title: fill(copy.address.title, { address: payee ?? "" }),
           // A named wallet still shows where the funds go.
-          subtitle: walletAt(account.contacts?.wallets, to.address)?.name
+          subtitle: l1WalletAt(account.contacts?.l1Wallets, to.address)?.name
             ? shortAddress(to.address)
             : copy.address.subtitle,
         }

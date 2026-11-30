@@ -19,10 +19,13 @@ export const l1WalletAt = (l1Wallets: readonly EngineL1Wallet[] | undefined, add
 const folded = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
 
 /** The named wallets whose name holds the typed letters: the one it spells out, then those it starts. */
-export function walletsNamed(wallets: readonly EngineWallet[], typed: string): EngineWallet[] {
+export function l1WalletsNamed(
+  l1Wallets: readonly EngineL1Wallet[],
+  typed: string,
+): EngineL1Wallet[] {
   const q = folded(typed)
   if (!q) return []
-  const named = wallets.flatMap((w) => (w.name ? [{ w, key: folded(w.name) }] : []))
+  const named = l1Wallets.flatMap((w) => (w.name ? [{ w, key: folded(w.name) }] : []))
   const rank = (key: string) => (key === q ? 0 : key.startsWith(q) ? 1 : 2)
   return named
     .filter(({ key }) => key.includes(q))
@@ -35,20 +38,20 @@ export function walletsNamed(wallets: readonly EngineWallet[], typed: string): E
  * Meta Test" offers Meta Test as "send 25 to metatest" does. A name no saved wallet holds stays as
  * typed.
  */
-export function walletNameAsWord(query: string, wallets: readonly EngineWallet[]): string {
+export function l1WalletNameAsWord(query: string, l1Wallets: readonly EngineL1Wallet[]): string {
   const typed = /^(.*?\sto\s+)(\S+(?:\s+\S+)+)\s*$/i.exec(query)
-  if (!typed || walletsNamed(wallets, typed[2]!).length === 0) return query
+  if (!typed || l1WalletsNamed(l1Wallets, typed[2]!).length === 0) return query
   return typed[1] + folded(typed[2]!)
 }
 
 /** The one wallet a typed name spells out, as Enter takes it: never a prefix or a tie. */
-export function walletSpelled(
-  wallets: readonly EngineWallet[],
+export function l1WalletSpelled(
+  l1Wallets: readonly EngineL1Wallet[],
   typed: string,
-): EngineWallet | undefined {
+): EngineL1Wallet | undefined {
   const q = folded(typed)
   if (!q) return undefined
-  const exact = wallets.filter((w) => w.name && folded(w.name) === q)
+  const exact = l1Wallets.filter((w) => w.name && folded(w.name) === q)
   return exact.length === 1 ? exact[0] : undefined
 }
 
