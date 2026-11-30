@@ -12,12 +12,12 @@
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
 #   deps ─┬─ oxide-build ─┬─ web-deps ─┬─ unit-tests (also waits for desktop-deps)
-#         │               │            └─ app-builds
+#         │               │            ├─ app-builds
+#         │               │            └─ v5-deps (its runner fetch imports the workspace packages' dists)
 #         ├─ contracts ───┴─ e2e-runtime ─┬─ chain-tests (also waits for web-deps)
-#         │               │               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
-#         │               │               ├─ app-deps ── app-tests (full only; also waits for web-deps and v5-deps)
-#         │               │               └─ v5-tests (full only; also waits for web-deps and v5-deps)
-#         │               └─ v5-deps (its runner fetch imports @obsidion/migration-lib)
+#         │                               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
+#         │                               ├─ app-deps ── app-tests (full only; also waits for web-deps and v5-deps)
+#         │                               └─ v5-tests (full only; also waits for web-deps and v5-deps)
 #         └─ desktop-deps
 #
 #   toolchain (beside deps) ── contracts, oxide-build
@@ -114,7 +114,8 @@ wallet-dist: e2e-world
 	$(call build,$@,wallet_dist)
 
 # The v5 migration suite's v5 bundle and Oxide's pinned v5 source runner, fetched with the tokens its container lacks.
-v5-deps: oxide-build
+# Its runner fetch runs under plain tsx, which reads @obsidion/migration-lib and @obsidion/l1-contracts from dist.
+v5-deps: web-deps
 	$(call build,$@,v5_deps)
 
 # The app e2e suites' anvil (the Aztec toolchain's) and Oxide's bridge e2e harness, which reads @oxide/noir-contracts.js.
