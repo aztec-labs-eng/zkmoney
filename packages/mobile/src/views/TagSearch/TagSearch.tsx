@@ -1,7 +1,7 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
 import { Keyboard, StyleSheet } from "react-native"
-import { Announced, Disc, GradientSpinner, ListRow, SearchField, size } from "@obsidion/mobile-ds"
+import { Disc, GradientSpinner, ListRow, SearchField, size } from "@obsidion/mobile-ds"
 import {
   asksRegistry,
   filterContacts,
@@ -10,11 +10,11 @@ import {
   type Person,
 } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { afterFindTag, type TagCheck } from "../../logic/pay/pay"
+import type { Reports } from "../../logic/report/report"
 import { ContactItem } from "../ContactItem/ContactItem"
-import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./TagSearch.copy"
 
 /** A tag is looked up once the user stops typing. */
@@ -95,7 +95,7 @@ export function TagSearch({ engine, contacts, ownTag, onOpen }: Props) {
                 onPress={() => open({ tag: contact.tag })}
               />
             ))}
-            <LookupRow lookup={lookup} onOpen={open} />
+            <LookupRow lookup={lookup} reports={engine.reports} onOpen={open} />
           </>
         )
       }
@@ -103,7 +103,15 @@ export function TagSearch({ engine, contacts, ownTag, onOpen }: Props) {
   )
 }
 
-export function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: Person): void }) {
+export function LookupRow({
+  lookup,
+  reports,
+  onOpen,
+}: {
+  lookup: Lookup
+  reports: Reports
+  onOpen(person: Person): void
+}) {
   switch (lookup.kind) {
     case "none":
       return null
@@ -145,9 +153,7 @@ export function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: P
     case "failed":
       return (
         <ListRow size="large">
-          <Announced tone="bad" style={styles.failure}>
-            {failureWords(lookup.failure, failureCopy)}
-          </Announced>
+          <FailureMessage failure={lookup.failure} reports={reports} style={styles.failure} />
         </ListRow>
       )
     case "looking-up":

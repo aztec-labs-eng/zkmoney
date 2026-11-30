@@ -4,14 +4,25 @@ import { Appearance } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
+import WalletLinks from "./modules/wallet-engine/links"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
+import { createLinks } from "./src/logic/links/links"
+import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
+
+// The paylink the claim sheet shows, by the page's id. A link the phone opened the app with comes in
+// through `links.claim`, as a scanned one does (src/logic/links/links.ts).
+const links = createLinks((id) => void engine.request("closeLink", { id }))
+
+// The links the phone opens the app with. Native code hands each one to the page, and JavaScript
+// hears the page's reply alone (src/logic/links/opened.ts).
+const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
@@ -41,16 +52,23 @@ function App() {
         // Each switch starts Root afresh, on the demo or on the wallet page.
         key={demo ? "demo" : "wallet"}
         engine={demo?.engine ?? engine}
+        links={links}
+        openedLinks={openedLinks}
         appearance={demo?.appearance ?? appearance}
         app={app}
         testPasskey={testPasskey}
         askEarly={!left}
         demo={{
-          open: () => setDemo(startDemo(appearance.get(), show)),
+          open: () => {
+            // The demo serves no link: one the phone opens the app with waits for the wallet.
+            openedLinks.hold(true)
+            setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod))
+          },
           leave: () => {
             show(appearance.get())
             setDemo(undefined)
             setLeft(true)
+            openedLinks.hold(false)
           },
         }}
       />

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.core.os.bundleOf
+import androidx.fragment.app.FragmentActivity
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -26,18 +27,21 @@ class WalletEngineModule : Module() {
 
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
     private val creating = setOf("createPasskey")
-    /** The page's requests that take a recorded passkey answer, which a release build refuses. */
-    private val recorded = setOf("signIn", "createPasskeyFromRecord")
+    /**
+     * The page's requests that take a recorded passkey answer, or the key the phone kept, which a
+     * release build refuses from JavaScript.
+     */
+    private val recorded = setOf("signIn", "createPasskeyFromRecord", "reopen")
 
     /** A debug build: one a person can attach a debugger to, which no store build is. */
     internal fun debuggable(context: Context): Boolean =
       (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     /** Whether the page's reply, an `EngineReply`, says the request went through. */
-    private fun accepted(reply: String): Boolean =
+    internal fun accepted(reply: String): Boolean =
       runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
 
-    private fun started(): EngineHost =
+    internal fun started(): EngineHost =
       host ?: throw EngineException("WalletEngineNotStarted", "The wallet page has not started.")
   }
 
@@ -66,8 +70,9 @@ class WalletEngineModule : Module() {
 
     AsyncFunction("request") Coroutine { method: String, params: String ->
       withContext(Dispatchers.Main) {
-        // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
-        // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
+        // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
+        // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
+        // passkey's answer or the key the phone kept.
         if (method in recorded && !debuggable(context)) {
           throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer reaches $method.")
         }
@@ -125,8 +130,60 @@ class WalletEngineModule : Module() {
       RememberedAccount.read(context)?.json()
     }
 
+    /** Forgets the account the phone remembers, and the key it kept of it: the next launch asks for
+     * a passkey and greets no one. */
     Function("forgetRememberedAccount") {
       RememberedAccount.write(context, null)
+      runCatching { KeptAccount.shared(context).forget() }
+    }
+
+    /** Whether the phone keeps an account that opens with a fingerprint or face. Read at once, so the
+     * launch knows whether to show the passkey sheet. */
+    Function("keepsAccount") {
+      KeptAccount.shared(context).keeps()
+    }
+
+    /** How this phone checks its owner, `{ kind, ready }`, or null with no fingerprint or face sensor. */
+    Function("unlockMethod") {
+      UnlockMethod.current(context)
+    }
+
+    /** Asks for a fingerprint or face once the app is in front, then hands the account the phone kept
+     * to the page's `reopen`, once the page has loaded: the account opens without its passkey, and
+     * its passkey signs its payments. `{ outcome, reply }`: `opened` with the page's reply, or
+     * `none`, `cancelled`, `fallback` or `invalidated`. The kept key goes from the Keystore to the
+     * page, never to JavaScript. */
+    AsyncFunction("openKeptAccount") Coroutine { ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        val window = activity() as? FragmentActivity ?: throw EngineException(
+          "WalletEngineNoWindow", "The app has no window to show the fingerprint sheet in.")
+        val tag = RememberedAccount.read(context)?.tag
+        val prompt = UnlockPrompt(window)
+        // The Keystore may sit in StrongBox, whose calls are slow for the main thread; the sheet
+        // needs it.
+        val opening = withContext(Dispatchers.IO) {
+          KeptAccount.shared(context).open { cipher ->
+            withContext(Dispatchers.Main) { prompt.check(cipher, tag) }
+          }
+        }
+        val record = when (opening) {
+          is KeptOpening.Record -> opening.record
+          KeptOpening.None -> return@withContext mapOf("outcome" to "none")
+          KeptOpening.Cancelled -> return@withContext mapOf("outcome" to "cancelled")
+          KeptOpening.Fallback -> return@withContext mapOf("outcome" to "fallback")
+          KeptOpening.Invalidated -> return@withContext mapOf("outcome" to "invalidated")
+        }
+        host.untilLoaded()
+        val reply = host.request("reopen", record)
+        val id = KeptAccount.credential(record)
+        val credential = id?.let { runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull() }
+        if (accepted(reply) && id != null && credential != null) {
+          host.signer.credential = credential
+          remember(reply, id)
+        }
+        mapOf("outcome" to "opened", "reply" to reply)
+      }
     }
 
     /** The look the app's Settings picked, as the app wrote it in JSON, or null. Read at once, so the
@@ -146,8 +203,7 @@ class WalletEngineModule : Module() {
 
     /** The app's version and build number, from its package. */
     Function("appVersion") {
-      val info = context.packageManager.getPackageInfo(context.packageName, 0)
-      mapOf("version" to (info.versionName ?: ""), "build" to info.longVersionCode.toString())
+      AppVersion.of(context).fields
     }
 
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user

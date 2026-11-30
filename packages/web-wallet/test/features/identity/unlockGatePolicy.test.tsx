@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage, committed, seedDeviceKeys } from "../../support/page"
-import catalogCopy from "../../../src/errors/catalog.copy"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -35,11 +35,6 @@ const h = vi.hoisted(() => ({
   unlockError: "locked",
   wallet: undefined as unknown,
   assign: vi.fn(),
-}))
-
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: () => "err",
 }))
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -425,7 +420,7 @@ describe("UnlockGate", () => {
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
-      code: "err",
+      code: "backup_envelope_failed",
     })
     expect(h.retryUnlock).not.toHaveBeenCalled()
   })

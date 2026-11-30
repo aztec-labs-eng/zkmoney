@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -133,6 +134,7 @@ internal class EngineHost(activity: Activity) {
   private val debug = WalletEngineModule.debuggable(activity)
   private val page = EnginePage(activity.assets)
   private val storeKey = StoreKey(activity.applicationContext)
+  private val kept = KeptAccount.shared(activity.applicationContext)
   private val prover = ChonkProver.available
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   /** The app's requests the page has not answered yet, by id. */
@@ -280,9 +282,23 @@ internal class EngineHost(activity: Activity) {
       kind == "storeKey" -> runCatching { storeKey.read() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be read") }
+      kind == "app" -> runCatching { AppVersion.of(activity.applicationContext).json() }
+        .onSuccess { answer(it, null) }
+        .onFailure { answer(null, it.message ?: "the app's version could not be read") }
       kind == "forgetStoreKey" -> runCatching { storeKey.forget() }
         .onSuccess { answer(null, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
+      // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
+      kind == "keepAccount" && text != null -> scope.launch {
+        runCatching { withContext(Dispatchers.IO) { kept.keep(text) } }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the account could not be kept") }
+      }
+      kind == "forgetAccount" -> scope.launch {
+        runCatching { withContext(Dispatchers.IO) { kept.forget() } }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
+      }
       else -> answer(null, "unknown message")
     }
   }

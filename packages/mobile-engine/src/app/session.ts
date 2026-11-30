@@ -9,11 +9,15 @@ import {
   balanceScope,
   bestEffort,
   broadcastState,
+  chainClock,
+  createClaims,
   derived,
   fixed,
   keyedService,
+  linkStatuses,
   memoryStore,
   mergedRows,
+  oneKeyBalances,
   openSession,
   openSipaDiscovery,
   openSipaKeys,
@@ -32,8 +36,11 @@ import {
   syncCatchUp,
   task,
   UpgradeActivity,
+  withFeePayer,
   type BalanceEntry,
+  type Claims,
   type DepositTokensConfig,
+  type FeePayerEntry,
   type Page,
   type ReadonlyStore,
   type Requests,
@@ -47,26 +54,42 @@ import {
   type TrackerRails,
   type Transaction,
 } from "@obsidion/front-core/headless"
-import { refuse } from "../platform/mobilePlatform"
+import { absent, refuse } from "../platform/mobilePlatform"
+import { markWalletOpened } from "../platform/walletStore"
+import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { readOneKeyAccount } from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 import {
   activityReads,
   contactActivity,
   feedBase,
   feedSources,
 } from "@obsidion/wallet-features/flows/feedSources"
+import { slotGrids } from "@obsidion/wallet-features/flows/pageChain"
+import {
+  readLinkStatus,
+  type LinkStatus,
+  type LinkStatuses,
+} from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
-import type { PendingDepositsDevice } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type {
-  ObsidionAccount,
-  ObsidionWallet,
-  RecoveredPaylinkParams,
-  TokenService,
+  PaylinkSession,
+  PendingDepositsDevice,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import type { WithdrawAuth } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import {
+  normalizePubkeyHex,
+  type AlphaAuthProvider,
+  type createNode,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type RecoveredPaylinkParams,
+  type RecoveryMetadata,
+  type TokenService,
 } from "@obsidion/sdk"
 import type { EngineBalance } from "../protocol"
 
@@ -81,6 +104,15 @@ declare module "@obsidion/front-core/headless" {
     device: ReadonlyStore<PendingDepositsDevice>
     accountSync: AccountSync
     requests: Requests
+    /** The page's claims of paylinks, which a claim flow reads (`src/app/linkClaim.ts`). */
+    claims: Claims
+    /** The page's reads of each paylink's status, which a claim flow follows. */
+    linkStatus: LinkStatuses
+    // A paylink's claim names these for a claim that funds a registration, which the page never makes.
+    signup: PaylinkSession["signup"]
+    registrationPayloads: PaylinkSession["registrationPayloads"]
+    holdBroadcast: PaylinkSession["holdBroadcast"]
+    registrationFront: PaylinkSession["registrationFront"]
   }
 }
 
@@ -108,9 +140,16 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
- * `deposits` names and orders the tokens a deposit address takes, as the profile lists them.
+ * `deposits` names and orders the tokens a deposit address takes, as the profile lists them, and
+ * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
+ * `node` is the page's node client, which reads the rollup's slot grid.
  */
-export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "assets" | "portals">) {
+export function mobilePage(
+  page: Page,
+  deposits: Pick<DepositTokensConfig, "assets" | "portals">,
+  profileRollupVersion: string,
+  node: ReturnType<typeof createNode>,
+) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
     {},
@@ -131,12 +170,22 @@ export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "asse
     async () => null,
   )
   const speedupEstimator = pageSpeedupEstimator(wallet, config)
-  return {
+  const mobile = {
     ...page,
     // The page holds no Savings and reads no retired rollup.
-    config: { ...config, ...deposits, holdings: undefined, sourceRollups: undefined },
+    config: {
+      ...config,
+      ...deposits,
+      holdings: undefined,
+      sourceRollups: undefined,
+      profileRollupVersion,
+    },
     chain: {
       ...page.chain,
+      // The page withdraws nothing to Ethereum, and a paylink's claim stays on the rollup.
+      withdrawalExecutorAt: refuse("withdrawal executor"),
+      teeSignerOfToken: refuse("withdrawal TEE signer"),
+      acrossEscrowFactory: refuse("bridge-out escrow"),
       holdings: reads.holdings,
       savingsPrices: reads.savingsPrices,
       withdrawalRails: () => noRails(),
@@ -144,11 +193,28 @@ export function mobilePage(page: Page, deposits: Pick<DepositTokensConfig, "asse
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
+    /** The chain's seconds, which place a paylink's claim window. */
+    chainClock: chainClock(query, wallet, now),
+    /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
+    slotGrid: slotGrids(query, () => node),
     fpcRefuel: pageFpcRefuel(wallet, {
       publicClient: page.chain.l1Client,
       threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
     }),
   }
+  /**
+   * Each paylink's status, read again while the claim sheet follows it. The page reads it on its own
+   * wallet, before a sign-in and in the account's Session alike.
+   */
+  const linkStatus: LinkStatuses = linkStatuses<LinkStatus>(query, (fragment, held, signal) =>
+    readLinkStatus(
+      { wallet, contractService: page.contractService, page: mobile },
+      fragment,
+      held,
+      signal,
+    ),
+  )
+  return { ...mobile, linkStatus }
 }
 
 /** The page keeps no deposit while a sweep processes it. */
@@ -350,6 +416,13 @@ const mobileFront =
         operations.settle,
         operations.interruptedSweep,
         fees.refuels,
+        walletOpenedReport({
+          account,
+          database: core.deps.database,
+          now: page.now,
+          telemetry: page.platform.telemetry,
+          markWalletOpened,
+        }),
       ],
       named: {
         registrationDetection: task("registrationDetection", {
@@ -364,6 +437,13 @@ const mobileFront =
         // Only the web's e2e funding parks deposits.
         device: memoryStore<PendingDepositsDevice>({ pendingDeposits: null }).readonly,
         requests,
+        claims: createClaims(),
+        linkStatus: page.linkStatus,
+        signup: absent("signup"),
+        // The page registers no name, so it signs no registration broadcast.
+        registrationPayloads: new Map(),
+        holdBroadcast: refuse("registration broadcast"),
+        registrationFront: absent("registration rebuild"),
         reads,
         feedBase: base,
         homeRows,
@@ -374,6 +454,13 @@ const mobileFront =
           requests,
           core.withdrawals,
           core.sipaDeposits,
+        ),
+        oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
+          readOneKeyAccount(
+            { wallet: core.wallet, contractService: core.contractService, chain: page.chain },
+            account,
+            signal,
+          ),
         ),
         sipaKeys,
         sipaDiscovery,
@@ -428,26 +515,100 @@ export interface AccountSessionDeps {
   /** The account's @tag, which the scan records as its side of a transfer. */
   tag: string
   sync: AccountSyncDeps
+  /** The passkey that signed in: its credential, its key, and every key the account lists. */
+  passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[] }
+  /** The signed-in passkey's signer for the account of `passkeys`. */
+  signerOver(passkeys: readonly string[]): AlphaAuthProvider
+}
+
+/** Where the Session keeps, under the account's prefix, which account pays on each ClaimFPC. */
+const FEE_PAYER = "feePayer"
+
+export interface MobileAuthDeps
+  extends Pick<AccountSessionDeps, "keys" | "passkey" | "signerOver"> {
+  database: Pick<MobilePage["database"], "get" | "write">
+  prefix: string
+  /** The signed-in account's address. */
+  address: string
+}
+
+/**
+ * The signed-in passkey's part of a Session. Its record lists every key the account has, so
+ * front-core's `sponsorAccounts` pays a rotated account's batches through the earlier one-key
+ * account that holds the ClaimFPC note, and records that account here. Only the passkey that signed
+ * in signs: the phone opens no account with a backup passkey.
+ */
+export function mobileAuth({
+  database,
+  prefix,
+  address,
+  keys,
+  passkey,
+  signerOver,
+}: MobileAuthDeps): MobileAuth {
+  const key = prefix + FEE_PAYER
+  const feePayers = async (reads: Pick<MobilePage["database"], "get">) => {
+    const raw = await reads.get(key)
+    return raw === undefined ? undefined : (JSON.parse(raw) as Record<string, FeePayerEntry>)
+  }
+  const signedIn = (credentialId: string) => {
+    if (credentialId !== passkey.credentialId)
+      throw new WalletError("invariant", "only the passkey that signed in acts on this device")
+  }
+  return {
+    accountRecord: async (l2Address): Promise<RecoveryMetadata | undefined> => {
+      if (l2Address.toLowerCase() !== address.toLowerCase()) return undefined
+      const feePayer = await feePayers(database)
+      return {
+        credentialId: passkey.credentialId,
+        l2Address: address,
+        pubkey: passkey.pubkeyHex,
+        // The phone signs in only with a passkey whose PRF derives the master key.
+        isMskRoot: true,
+        passkeySet: passkey.passkeys,
+        ...(feePayer && { feePayer }),
+      }
+    },
+    sessionKeys: async () => keys,
+    getSecretKey: async () => keys.secretKey,
+    providerFor: ({ credentialId, pubkeyHex, passkeys }) => {
+      signedIn(credentialId)
+      if (normalizePubkeyHex(pubkeyHex) !== normalizePubkeyHex(passkey.pubkeyHex))
+        throw new WalletError("invariant", "the passkey that signed in has another key")
+      return signerOver(passkeys)
+    },
+    recordFeePayer: async (credentialId, fpc, payer) => {
+      signedIn(credentialId)
+      await database.write(async (w) => {
+        const record = {
+          l2Address: address,
+          pubkey: passkey.pubkeyHex,
+          feePayer: await feePayers(w),
+        }
+        w.put(key, JSON.stringify(withFeePayer(record, fpc, payer)))
+      })
+    },
+  }
 }
 
 /** Opens the Session of the account at `address`, over the records the page keeps for it. */
 export async function openAccountSession(
   page: MobilePage,
-  { account, token, keys, teeSignerSource, tag, sync }: AccountSessionDeps,
+  { account, token, keys, teeSignerSource, tag, sync, passkey, signerOver }: AccountSessionDeps,
 ): Promise<Session> {
   const address = account.getAddress().toString()
   const prefix = `activity/${address}/`
   await page.database.write(async (w) =>
     stageIdentity(w, prefix, { address, handle: tag, claimedAt: page.now() }),
   )
-  const auth: MobileAuth = {
-    // No record names a payer: the account pays its own batches.
-    accountRecord: async () => undefined,
-    sessionKeys: async () => keys,
-    getSecretKey: async () => keys.secretKey,
-    providerFor: refuse("backup passkey"),
-    recordFeePayer: refuse("fee payer record"),
-  }
+  const auth = mobileAuth({
+    database: page.database,
+    prefix,
+    address,
+    keys,
+    passkey,
+    signerOver,
+  })
   return openSession({
     namespace: { id: address, prefix },
     database: page.database,

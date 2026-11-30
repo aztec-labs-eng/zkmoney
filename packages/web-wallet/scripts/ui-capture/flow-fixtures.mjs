@@ -35,6 +35,8 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/invite/useInvite.ts", "invite.ts"],
       ["../../wallet-features/src/flows/backupPasskey/backupScreen.ts", "backup-screen.ts"],
       ["../../wallet-features/src/flows/backupPasskey/accountKeys.ts", "account-keys.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/useAccountKeys.ts", "use-account-keys.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/accountHistory.ts", "account-history.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
@@ -47,7 +49,6 @@ export function flowFixturePlugin(walletDir) {
     [
       "ui/contacts/ContactPayScreen/ContactPayScreen.tsx",
       "ui/onboarding/OnboardingScreen/OnboardingScreen.tsx",
-      "../../wallet-features/src/flows/receive/useReceiveCode.ts",
       "../../wallet-features/src/flows/paylink/usePaylinkDeps.ts",
       "ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
       "ui/withdraw/WithdrawFlow/WithdrawFlow.tsx",
@@ -67,10 +68,7 @@ export function flowFixturePlugin(walletDir) {
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
-    [
-      "ui/backupPasskey/PasskeysModal.tsx",
-      "../../wallet-features/src/flows/backupPasskey/useBackupNudge.ts",
-    ].map((file) => path.join(walletDir, "src", file)),
+    ["ui/backupPasskey/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
   )
   return {
     name: "wallet-ui-flow-fixtures",
@@ -92,12 +90,13 @@ export function flowFixturePlugin(walletDir) {
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session's front prices a move and a swap through the savings fixture.
+      // The session's front prices a move and a swap through the savings fixture, and the bell reads
+      // the backup fixture's saved attempt through the account's rotation records.
       if (
         source === "@obsidion/front-core/headless" &&
         owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
       ) {
-        return path.join(fixtures, "savings-quotes.ts")
+        return path.join(fixtures, "session-front.ts")
       }
       // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
       // capacity fixture's reads too.

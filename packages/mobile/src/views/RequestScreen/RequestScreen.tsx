@@ -18,6 +18,7 @@ import { Debug } from "../FailureMessage/FailureMessage"
 import { FullScreenCode } from "../FullScreenCode/FullScreenCode"
 import { LinkReadyLine } from "../LinkReadyLine/LinkReadyLine"
 import { RequestReceived } from "../RequestReceived/RequestReceived"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { ShareTag } from "../ShareTag/ShareTag"
 import { debugText } from "../../logic/failure/failure"
 import { copy } from "./RequestScreen.copy"
@@ -127,7 +128,12 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
             action={link && !failure && <FullScreenCode value={current} label={copy.code} />}
             footer={<ShareTag tag={account.tag ?? ""} />}
           />
-          {failure && <Debug text={debugText(failure)} />}
+          {failure && (
+            <>
+              <Debug text={debugText(failure)} />
+              <ReportAction failure={failure} title={copy.notReady} reports={engine.reports} />
+            </>
+          )}
           <Field
             label={copy.amount}
             leading="$"

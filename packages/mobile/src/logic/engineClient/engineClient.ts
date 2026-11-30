@@ -8,6 +8,7 @@ import type {
   EngineReply,
   EngineRequests,
   EngineState,
+  PageStoreName,
   ProtocolVersion,
   SignedMethod,
   SignedParams,
@@ -15,9 +16,10 @@ import type {
   StoreValues,
 } from "@obsidion/mobile-engine/protocol"
 import { followPayment, type EnginePayment } from "../payment/payment.ts"
+import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 7
+export const PROTOCOL: ProtocolVersion = 8
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -33,6 +35,9 @@ export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccou
 /** The Stores the client folds into the account. */
 const FOLDED: readonly StoreName[] = ["activity", "contacts"]
 
+/** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
+const PAGE_STORES: readonly string[] = ["linkClaim"] satisfies readonly PageStoreName[]
+
 /**
  * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
  * (base64url). The native module writes it when the page answers a sign-in, and a sign-out keeps
@@ -42,6 +47,16 @@ export interface RememberedAccount {
   tag: string
   credentialId: string
 }
+
+/** How the phone checks its owner: Face ID or Touch ID on iOS, `biometrics` on Android. */
+export interface UnlockMethod {
+  kind: "faceID" | "touchID" | "biometrics"
+  /** One is set up, and the app may use it. */
+  ready: boolean
+}
+
+/** Why the account the phone kept didn't open, when the check ended before the page had its key. */
+export type KeptMiss = "none" | "cancelled" | "fallback" | "invalidated"
 
 /** What the client needs of the native module, so a test can stand in for it. */
 export interface EngineNative {
@@ -53,6 +68,9 @@ export interface EngineNative {
   rememberedAccount(): string | null
   forgetRememberedAccount(): void
   signInWithPasskey(credentialId: string | null): Promise<string | null>
+  keepsAccount(): boolean
+  unlockMethod(): UnlockMethod | null
+  openKeptAccount(): Promise<{ outcome: "opened"; reply: string } | { outcome: KeptMiss }>
   addListener(
     event: "onState",
     listener: (event: { state: string | null }) => void,
@@ -118,12 +136,29 @@ export interface EngineClient {
    */
   signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
   /**
-   * The signed-in account's Store named `name`. The page sends its value while something
-   * subscribes, and the same object comes back for the same name.
+   * Whether the phone keeps an account that opens with Face ID or a fingerprint. Asked of the phone
+   * each time: a sign-in, a sign-out, Settings and iOS or Android itself change it.
+   */
+  keepsAccount(): boolean
+  /** How the phone checks its owner, asked each time: the person may set one up while away. */
+  unlockMethod(): UnlockMethod | undefined
+  /**
+   * Asks for Face ID or a fingerprint and opens the account the phone kept, without its passkey.
+   * It starts the page, and the kept key goes from the phone to the page, never through here.
+   * Never rejects: a failure is a reply.
+   */
+  openKeptAccount(): Promise<
+    { outcome: "opened"; reply: EngineReply<"reopen"> } | { outcome: KeptMiss }
+  >
+  /**
+   * The signed-in account's Store named `name`, or the page's own, which needs no account. The page
+   * sends its value while something subscribes, and the same object comes back for the same name.
    */
   store<S extends StoreName>(name: S): EngineStore<BridgedStores[S]>
   /** The payment the account runs, or ran last, from `paymentRun` and `operations`. */
   payment: EngineStore<EnginePayment>
+  /** The failures the person reported with `sendReport`, each once. */
+  reports: Reports
   /** The demo's sample wallet, served from memory in place of the wallet page. */
   demo?: true
 }
@@ -187,20 +222,28 @@ export function createEngineClient(native: EngineNative): EngineClient {
     const reply = await ask("request", "storeSubscribe", { id: name, store: name })
     if (!reply.ok && stores.has(name)) failed.add(name)
   }
+  /** The page serves the Store `name` now: its own with any page, an account's once one opens. */
+  const serves = (name: string) => (PAGE_STORES.includes(name) ? !!state : !!state?.account)
   const take = (json: string | null) => {
     const before = state
     state = json === null ? undefined : (JSON.parse(json) as EngineState)
     stale = true
-    if (before?.account?.address !== state?.account?.address) {
-      // The values were the last account's. A new page, or a new account, holds no
-      // subscriptions: each Store subscribes again.
-      settle(
-        [...stores.values()].filter((held) => held.value !== undefined),
-        () => undefined,
-      )
-      failed.clear()
-      if (state?.account) for (const name of stores.keys()) void subscribeStore(name)
-    } else if (state?.account) for (const name of failed) void subscribeStore(name)
+    // The values were the last page's, or the last account's. A new page, or a new account, holds
+    // no subscriptions: each of those Stores subscribes again.
+    const gone = [...stores.values()].filter((held) =>
+      PAGE_STORES.includes(held.name)
+        ? !before || !state
+        : before?.account?.address !== state?.account?.address,
+    )
+    settle(
+      gone.filter((held) => held.value !== undefined),
+      () => undefined,
+    )
+    for (const held of gone) failed.add(held.name)
+    for (const name of [...failed]) {
+      if (!stores.has(name)) failed.delete(name)
+      else if (serves(name)) void subscribeStore(name)
+    }
     notify()
   }
   /** After a sign-in, which may have changed the account the phone remembers. */
@@ -249,7 +292,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
           if (!held) stores.set(name, (held = { name, value: undefined, listeners: new Set() }))
           held.listeners.add(listener)
           // A new account subscribes each Store again (`take`).
-          if (held.listeners.size === 1 && state?.account) void subscribeStore(name)
+          if (held.listeners.size === 1 && serves(name)) void subscribeStore(name)
           return () => {
             held.listeners.delete(listener)
             if (held.listeners.size > 0) return
@@ -303,6 +346,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
     passkeyDomain: native.passkeyDomain() ?? undefined,
     store,
     payment: followPayment(store("paymentRun"), store("operations")),
+    reports: createReports((params) => ask("request", "sendReport", params)),
     async signInWithPasskey(credentialId) {
       try {
         await start()
@@ -314,6 +358,22 @@ export function createEngineClient(native: EngineNative): EngineClient {
         // started. With one, iOS could not ask.
         const code = named ?? (state ? "account.unlockFailed" : "wallet.notReady")
         return { ok: false, failure: { code, detail: String(e) } }
+      } finally {
+        reread()
+      }
+    },
+    keepsAccount: () => native.keepsAccount(),
+    unlockMethod: () => native.unlockMethod() ?? undefined,
+    async openKeptAccount() {
+      try {
+        await start()
+        const opened = await native.openKeptAccount()
+        if (opened.outcome !== "opened") return { outcome: opened.outcome }
+        return { outcome: "opened", reply: JSON.parse(opened.reply) }
+      } catch (e) {
+        const code = SIGN_IN_FAILURES[String((e as { code?: unknown } | null)?.code)]
+        const failure = { code: code ?? "wallet.notReady", detail: String(e) }
+        return { outcome: "opened", reply: { ok: false, failure } }
       } finally {
         reread()
       }

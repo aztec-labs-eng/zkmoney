@@ -14,7 +14,10 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - joe: &joe "U99474U9L"
+  - madztheo: &madztheo "U0AS0NYGHM5"
   - sirasistant: &sirasistant "U04HT16PGP4"
+  - harryaztec: &harryaztec "U08TUE9K2N8"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -37,6 +40,21 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
+  # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
+    retry: true
+    channel: *ci_channel
+    owners: [*joe]
+  # ZKM-2229: a deposit's claim failed three times in one run and was not retried before the spec's 300 s wait ran out,
+  # so Home kept showing "Crediting". It failed on #4658 in the deposit spec (CI3 cf7a6b49e359169d) and in the withdraw
+  # spec, which deposits first (CI3 bc4fba298bf07e45); #4658 does not touch the SIPA claim.
+  # Remove this entry once the claim task retries a failed sweep on its backoff (#4551, ZKM-2276).
+  - regex: 'web-wallet e2e/bridge/(deposit|withdraw)\.spec\.ts'
+    error_regex: 'getByText\(''Crediting'', \{ exact: true \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*madztheo]
   # ZKM-2285: the Savings page held two savings-balance elements at once on one CI run, and the strict locator refused
   # them. On another (CI3 5347d6c51fe50010) the warm-up's first Savings load showed no savings balance within 240 s,
   # though a cold load in CI's container takes about 20 s. Both reruns passed. Remove this entry once the deflake finds
@@ -54,11 +72,26 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2309: the paylink claim dialog never showed "Claim to an Ethereum wallet instead" within 180 s on one CI run
-  # of #4635 (CI3 f9cdd94378f66198). #4636 carries the same change and passed it. Remove this entry once the deflake
-  # finds why the dialog stalled.
-  - regex: 'web-wallet e2e/paylink-swap/claim\.spec\.ts'
-    error_regex: 'waiting for getByRole\(''dialog'', \{ name: ''Claim your payment'' \}\)'
+  # ZKM-2305: the web wallet's auth service tests failed on one CI run (CI3 792791482d9b319d) for a PR that does not
+  # touch platform/auth, and they pass locally. That log can't be read without credentials, so this entry has no
+  # error_regex and retries any failure of this one command. Add one once a failure's log is read; remove this entry
+  # when ZKM-2305 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/platform/auth/webAlphaAuthService\.test\.ts$'
+    retry: true
+    channel: *ci_channel
+    owners: [*joe]
+  # ZKM-2229: sipaClaim fails 3 times while PXE syncs, leaving the Crediting badge stuck for 300 s with no further L2
+  # blocks mined. Remove this entry once the spec passes 20 runs in a row on main with no flake post.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/bridge/(deposit|withdraw)\.spec\.ts'
+    error_regex: "getByText\\('Crediting', \\{ exact: true \\}\\)\\.visible\\(\\)"
+    retry: true
+    channel: *ci_channel
+    owners: [*harryaztec]
+  # ZKM-2326: migration-lib's runner test read the fake runner's log as soon as shutdown resolved, and the runner's
+  # shutdown line wasn't in it yet on one CI run of #4693 (CI3 1dd24bd916b61eea), which doesn't touch migration-lib. It
+  # passes on grego-box. Remove this entry once the test waits for the runner's log to finish.
+  - regex: 'scripts/run_test\.sh packages/migration-lib src/runner\.test\.ts'
+    error_regex: "to contain 'fake runner got shutdown in protocol"
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]

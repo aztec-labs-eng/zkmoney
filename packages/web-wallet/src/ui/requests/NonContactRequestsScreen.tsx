@@ -23,6 +23,7 @@ import {
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
+import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 
 /** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {
@@ -32,7 +33,7 @@ export function useNonContactInbox() {
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
   className,
-  title = "Requests",
+  title = copy.title,
 }: {
   className?: string
   title?: string
@@ -85,7 +86,7 @@ function RequestRow({
       <span className="ww-noncontacts__who">
         <span className="ww-noncontacts__name">
           <span className="ww-noncontacts__tag">{requesterHandle(request.contactTag)}</span>
-          <span className="ww-noncontacts__pill">Not in your contacts</span>
+          <span className="ww-noncontacts__pill">{copy.notInContacts}</span>
         </span>
         <span className="ww-noncontacts__meta">
           {requestMeta(request, relativeTimeLabel(request.createdAt, now))}
@@ -98,14 +99,14 @@ function RequestRow({
           className="zkm-btn-reset zkm-pressable ww-noncontacts__action"
           onClick={onDecline}
         >
-          Decline
+          {copy.decline}
         </button>
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
           onClick={onView}
         >
-          View
+          {copy.view}
         </button>
       </span>
     </div>
@@ -156,7 +157,7 @@ export function NonContactRequestsScreen() {
   return (
     <div className="ww-panel ww-noncontacts">
       <div className="ww-noncontacts__head">
-        <GlassCircleButton ariaLabel="Back" onClick={back}>
+        <GlassCircleButton ariaLabel={copy.back} onClick={back}>
           <Icon
             name="chevron-right"
             size={16}
@@ -165,7 +166,7 @@ export function NonContactRequestsScreen() {
           />
         </GlassCircleButton>
         <GradientText size={18} weight={600} className="ww-noncontacts__title">
-          Requests
+          {copy.title}
         </GradientText>
         {requests.length > 0 && (
           <button
@@ -174,14 +175,14 @@ export function NonContactRequestsScreen() {
             disabled={decliningAll}
             onClick={() => void declineAll()}
           >
-            Decline all
+            {copy.declineAll}
           </button>
         )}
       </div>
       <div className="ww-panel__scroll">
         <p className="ww-noncontacts__explainer">
           <Icon name="information-line" size={16} />
-          These people are not in your contacts.
+          {copy.explainer}
         </p>
         {unavailable ? (
           <RequestsUnavailableNotice />
@@ -198,20 +199,14 @@ export function NonContactRequestsScreen() {
             ))}
           </div>
         ) : (
-          <p className="ww-noncontacts__empty">
-            {allowed
-              ? "No requests from people outside your contacts."
-              : "Requests from people outside your contacts are turned off."}
-          </p>
+          <p className="ww-noncontacts__empty">{allowed ? copy.empty : copy.turnedOff}</p>
         )}
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-noncontacts__settings"
           onClick={() => navigate("/settings")}
         >
-          {allowed
-            ? "Don't want these? Turn off requests from non-contacts in Settings"
-            : "Turn on requests from non-contacts in Settings"}
+          {allowed ? copy.turnOff : copy.turnOn}
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
         </button>
       </div>

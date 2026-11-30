@@ -20,12 +20,19 @@
 // copied below. The origin request policy adds every CloudFront viewer location header; only the
 // country and its first-level region leave, and only to the usage events route, as
 // `x-viewer-geo: CC` or `CC-RRR`. zkmoney-api decides which events keep it.
+//
+// The mobile app's hidden wallet page posts to the usage route from its own origin (a custom scheme
+// on iOS, the WebView asset loader on Android), as a text/plain request that never preflights. The
+// response names that origin, and only that one, so the page can read whether a report arrived.
+// Neither origin proves the caller is the app: the answers are uncredentialed and hold nothing private.
 import { SSMClient, GetParametersByPathCommand } from "@aws-sdk/client-ssm";
 
 const ssm = new SSMClient({});
 const BUNDLE_TTL_MS = 5 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const VIEWER_GEO_ROUTE = { name: "usage", path: "/events" };
+const APP_PAGE_ROUTE = "usage";
+const APP_PAGE_ORIGINS = new Set(["zkm-engine://app", "https://appassets.androidplatform.net"]);
 const COUNTRY = /^[A-Z]{2}$/;
 const REGION = /^[A-Z0-9]{1,3}$/;
 let bundle = null;
@@ -109,9 +116,17 @@ export const handler = async (event) => {
     body,
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
+  const responseHeaders = {
+    "content-type": upstream.headers.get("content-type") ?? "application/json",
+  };
+  const origin = event.headers?.origin;
+  if (name === APP_PAGE_ROUTE && APP_PAGE_ORIGINS.has(origin)) {
+    responseHeaders["access-control-allow-origin"] = origin;
+    responseHeaders.vary = "origin";
+  }
   return {
     statusCode: upstream.status,
-    headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
+    headers: responseHeaders,
     body: await upstream.text(),
   };
 };

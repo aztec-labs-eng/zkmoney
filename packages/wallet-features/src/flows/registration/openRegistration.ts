@@ -16,10 +16,11 @@ import {
   type RegistrationStage,
   type SipaDeposit,
   type Session,
-  openRegistrationRecord,
+  type WalletIdentity,
+  openRegistrationRecordOf,
   registrationAddressPublished,
 } from "@obsidion/front-core/headless"
-import { readRegistrationStage, stageOf, type StageReads } from "./registrationStage"
+import { readRegistrationStage, stageIn, stageOf, type StageReads } from "./registrationStage"
 
 /** What the open registration reads. */
 export type OpenRegistrationReads = StageReads & Pick<Session, "registrations" | "identity">
@@ -34,31 +35,57 @@ export type OpenRegistration =
     }
   | { failed: true; record?: undefined; stage?: undefined }
 
+/** What the open registration reads, as the **Session**'s **Stores** hold it. */
+interface OpenRegistrationValues {
+  identity: WalletIdentity | null
+  registrations: RecordSet<PendingRegistrationRecord>
+  deposits: RecordSet<SipaDeposit>
+  list: Loaded<FundingBurn>
+}
+
+const valuesOf = (own: OpenRegistrationReads): OpenRegistrationValues => ({
+  identity: own.identity.get().value,
+  registrations: own.registrations.view.get(),
+  deposits: own.sipaDeposits.view.get(),
+  list: own.withdrawals.list.get(),
+})
+
 /** The registration behind the tag the active wallet still presents as pending. */
 export function openRegistration(
   own: OpenRegistrationReads,
   burns?: readonly FundingBurn[],
 ): OpenRegistration | null {
-  if (own.identity.get().value && own.registrations.view.get().failed) return { failed: true }
-  const record = openRegistrationRecord(own)
+  return openRegistrationOf(valuesOf(own), burns)
+}
+
+function openRegistrationOf(
+  { identity, registrations, deposits, list }: OpenRegistrationValues,
+  burns?: readonly FundingBurn[],
+): OpenRegistration | null {
+  if (identity && registrations.failed) return { failed: true }
+  const record = openRegistrationRecordOf(registrations, identity)
   if (!record) return null
-  return {
-    record,
-    stage: burns ? readRegistrationStage(own, record, burns) : readRegistrationStage(own, record),
-  }
+  return { record, stage: stageIn(record, deposits, list, burns) }
 }
 
 /** Whether the active wallet owes its registration deposit: the gate that sends an action to the
  *  deposit screen instead. */
 export function registrationDepositOwed(own: OpenRegistrationReads): boolean {
-  const open = openRegistration(own)
+  return depositOwedOf(valuesOf(own))
+}
+
+function depositOwedOf(values: OpenRegistrationValues): boolean {
+  const open = openRegistrationOf(values)
   return open?.stage !== undefined && depositOwed(open.stage)
 }
 
-/** `registrationDepositOwed`, kept current. */
+/** `registrationDepositOwed`, kept current: false until the registrations load. */
 export const registrationOwed = (own: OpenRegistrationReads): ReadonlyStore<boolean> =>
-  derived([own.registrations.view, own.sipaDeposits.view, own.withdrawals.list, own.identity], () =>
-    registrationDepositOwed(own),
+  derived(
+    [own.identity, own.registrations.view, own.sipaDeposits.view, own.withdrawals.list],
+    ({ value: identity }, registrations, deposits, list) =>
+      (registrations.loaded || registrations.failed) &&
+      depositOwedOf({ identity, registrations, deposits, list }),
   )
 
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */

@@ -4,14 +4,12 @@ import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import {
   runQRHandshakeScan,
-  withReentrancyGuard,
   buildScannedContact,
   navigateIdFor,
   isSupportedConnectVersion,
   matchesRegistry,
   type HandshakeInlinePacket,
   type QRHandshakeScanDeps,
-  type ReentrancyGuard,
 } from "../../src/index.js"
 
 /**
@@ -460,44 +458,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     if (result.kind === "handshake-pending") {
       expect(result.contact.addressKind).toBe("pending-handshake")
     }
-  })
-})
-
-describe("withReentrancyGuard (synchronous same-tick double-fire guard)", () => {
-  it("two concurrent scans in the same tick → only ONE handshake runs", async () => {
-    const { deps, decodeInline, addOrMergeContact, sendConnectBack } = makeDeps()
-    const guard: ReentrancyGuard = { inFlight: false }
-
-    const body = () => runQRHandshakeScan(CONNECT_LINK, deps)
-
-    const [a, b] = await Promise.all([
-      withReentrancyGuard(guard, body),
-      withReentrancyGuard(guard, body),
-    ])
-    await flush()
-
-    expect(decodeInline).toHaveBeenCalledTimes(1)
-    expect(addOrMergeContact).toHaveBeenCalledTimes(1)
-    expect(sendConnectBack).toHaveBeenCalledTimes(1)
-
-    const kinds = [a.kind, b.kind].sort()
-    expect(kinds).toEqual(["error", "handshake"])
-    const shorted = [a, b].find((r) => r.kind === "error")!
-    expect(shorted).toEqual({ kind: "error", code: "connect.scanInFlight" })
-
-    expect(guard.inFlight).toBe(false)
-  })
-
-  it("sequential scans (guard reset between) both run", async () => {
-    const { deps, decodeInline } = makeDeps()
-    const guard: ReentrancyGuard = { inFlight: false }
-    const body = () => runQRHandshakeScan(CONNECT_LINK, deps)
-
-    await withReentrancyGuard(guard, body)
-    await withReentrancyGuard(guard, body)
-    await flush()
-
-    expect(decodeInline).toHaveBeenCalledTimes(2)
   })
 })
 

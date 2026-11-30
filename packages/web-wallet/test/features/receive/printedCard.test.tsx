@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it } from "vitest"
 
-const { PrintedCard } = await import("../../../src/ui/receive/PrintedCard")
+const { PrintedCard } = await import("../../../src/ui/receive/PrintedCard/PrintedCard")
 
 it("prints only the tag's pay link, never an address", () => {
   const host = document.createElement("div")
