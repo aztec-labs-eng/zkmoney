@@ -26,7 +26,7 @@ import {
   RecipientNotUpgradedError,
   requestFromContact,
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
-import { errorCopy } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "../ReceiveCodeFace"

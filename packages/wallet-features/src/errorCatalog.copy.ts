@@ -1,5 +1,3 @@
-import type { ErrorCode } from "@obsidion/front-core"
-
 export default {
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
   "account.creationCancelled": "Security-key wallet creation was cancelled",
@@ -12,6 +10,21 @@ export default {
   "account.noPasskeyCredential":
     "no passkey credential id for the current account — cannot install the r1 key on registration",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
+  "withdrawal.interrupted":
+    "This withdrawal was interrupted before it finished. The amount is still in your balance.",
+  "withdrawal.reorged": "Withdrawal transaction dropped in a reorg",
+  "withdrawal.dropped": "The withdrawal transaction was dropped or reverted. You can try again.",
+  // Proposed: the error this replaces named the tab's state after the colon.
+  "withdrawal.inactiveTab": "This tab is not the active zk.money tab.",
+  "withdrawal.failed": "Withdrawal failed",
+  "sponsorship.paused": "This transaction was not sent. Please try again later.",
+  "sponsorship.feesTooHigh":
+    "This transaction was not sent. Aztec network fees are too high for transactions to go " +
+    "through. Your funds are safe, and full functionality will be available when network fees " +
+    "stabilize.",
+  "sponsorship.allowanceExhausted":
+    "This transaction was not sent: the account has no sponsored transactions left right " +
+    "now. Settings > Sponsored transactions shows how the allowance renews.",
   "sponsorship.unconfirmed":
     "This transaction was not sent: zk.money could not confirm it is sponsored. Please try again " +
     "in a moment.",
@@ -193,4 +206,4 @@ export default {
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
   "unknown": "Something went wrong. Try again.",
-} as const satisfies Partial<Record<ErrorCode, string>>
+} as const
