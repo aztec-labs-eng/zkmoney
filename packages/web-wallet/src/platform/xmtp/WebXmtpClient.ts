@@ -31,6 +31,7 @@ import {
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   deriveBootstrapKey,
   type FieldLike,
@@ -155,10 +156,7 @@ async function warmStart(
 }
 
 function closeQuietly(client: NativeClient): void {
-  try {
-    client.close()
-    // eslint-disable-next-line no-empty, no-restricted-syntax -- ZKM-1671
-  } catch {}
+  bestEffortSync(() => client.close(), undefined)
 }
 
 /** Resolves after `ms`, or at once when `signal` fires. */
@@ -378,8 +376,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       onFail: () => onClose?.(),
     })
     return () => {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      void stream.end().catch(() => {})
+      void bestEffort("unknown", stream.end())
     }
   }
 

@@ -169,6 +169,61 @@ export async function authorizeSponsoredBatch(
 }
 
 /**
+ * Intents one earlier signature covers: the list it signed, which the batch's capsule carries, and
+ * the signature itself while no transaction has written that list's intents note yet.
+ */
+export interface PreauthorizedIntents {
+  intents: Fr[]
+  witness?: AuthWitness
+}
+
+/** The send's intent is not in the list an earlier signature covers. */
+export class PreauthorizationMismatchError extends Error {
+  constructor() {
+    super("the send's intent is not one the earlier signature authorized")
+    this.name = "PreauthorizationMismatchError"
+  }
+}
+
+/**
+ * One signature over `intents` for `user`'s `authorize_intents`, made now for a later batch to
+ * write or consume. It is a passkey prompt on the web.
+ */
+export async function signIntents(
+  authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
+  user: AztecAddress,
+  chainInfo: ChainInfo,
+  intents: Fr[],
+  signal?: AbortSignal,
+): Promise<AuthWitness> {
+  return authProvider.createAuthWit(await computeIntentsOnlyAuthWitHash(user, chainInfo, intents), {
+    signal,
+  })
+}
+
+/**
+ * The authorization of a batch whose intent `own` an earlier signature covers, with no prompt: the
+ * covered list for the capsule, and the account call with the stored signature while the list's
+ * note is still to be written.
+ */
+export async function preauthorizedBatch(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+  user: AztecAddress,
+  own: Fr,
+  pre: PreauthorizedIntents,
+): Promise<{
+  accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
+  intentHashes: Fr[]
+  combinedAuthWitness?: AuthWitness
+}> {
+  if (!pre.intents.some((intent) => intent.equals(own))) throw new PreauthorizationMismatchError()
+  if (!pre.witness) return { intentHashes: pre.intents }
+  const accountCall = await buildAccountBatchCall(wallet, contractService, user, pre.intents)
+  return { accountCall, intentHashes: pre.intents, combinedAuthWitness: pre.witness }
+}
+
+/**
  * The FPC's `gift_voucher` as a batch carries it: hand one use of `from`'s allowance on the batch's
  * rail to `recipient`, as a single-use note on `toRailId`. A `BY_SELF` call the TEE does not sign,
  * so it rides `teeUnsignedInteractions` and matches the rail's gift leaf. The send has to scope the

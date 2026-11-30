@@ -1,5 +1,5 @@
 import { useAnalytics } from "../../../lib/analytics"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -43,6 +43,7 @@ import {
   type BackupStep,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import {
+  reportAddChecked,
   reportCancelled,
   reportDelayed,
   reportRecoveryEmpty,
@@ -55,6 +56,7 @@ import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backup
 import { useBackupEntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
@@ -66,9 +68,11 @@ import {
   entryShows,
   pendingRecord,
   recoveryKey,
+  selectAddState,
   selectBackupScreen,
   timeShows,
   type BackupActions,
+  type BackupAddState,
   type BackupRead,
   type BackupScreen,
   type BackupScreenInput,
@@ -77,6 +81,7 @@ import {
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
+import { sessionAaguid } from "../useProtection"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
@@ -96,6 +101,17 @@ import { UnreadableScreen } from "../screens/UnreadableScreen/UnreadableScreen"
 
 const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** How long Add waits for the faster option's first quote before the intro opens at Standard. */
+const OFFER_WAIT_MS = 15_000
+
+/** The sheets a tap of A1's Add opens when something holds the add. */
+const HOLDS: ReadonlySet<BackupScreen["id"]> = new Set([
+  "blocked",
+  "lowBalance",
+  "unavailable",
+  "firstPasskey",
+])
+
 /** The steps whose passkey prompts sign for the attempt. */
 const SIGNING: ReadonlySet<BackupStep> = new Set(["approve", "fund", "move"])
 
@@ -107,20 +123,20 @@ const l2Token = (s: QueryState<OxideEnvTuple | null>) =>
 const readHoldings = (s: QueryState<DeploymentHoldings>) =>
   s.status === "ready" ? s.value : undefined
 
-/** The add's own reads, mounted only while a new add can show. */
+/** The add's own reads, mounted only while a new add can show; the chain's once `active`. */
 function EntryReads({
-  verified,
+  active,
   laptop,
   children,
 }: {
-  verified: boolean
+  active: boolean
   laptop: boolean
   children: (entry: EntryInput, refresh: () => void) => ReactNode
 }) {
   const session = useSession()
   const allowance = useSponsoredAllowance(session)
   const account = useStore(session.identity, (s) => s.value?.address)
-  const chain = useBackupEntryFacts(session, verified, {
+  const chain = useBackupEntryFacts(session, active, {
     holdings: useOldVersionHoldings(session, session.page.demo.active()),
     upgrade: useUpgradeLock(session, account, session.page.demo.active()).state,
   })
@@ -132,10 +148,13 @@ function EntryReads({
   const device = useStore(page.userAgent)
   const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
   const reach = reachRead.status === "ready" ? reachRead.value : undefined
-  // The page's own reads are taken once, when the probe settles.
+  const signUpAaguid = useStore(session.device, sessionAaguid)
   const place = useMemo(
-    () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),
-    [laptop, reach],
+    () =>
+      laptop && reach
+        ? backupAddSheetOptions({ reach, ...(signUpAaguid && { signUpAaguid }) })
+        : undefined,
+    [laptop, reach, signUpAaguid],
   )
   const entry: EntryInput = {
     allowance: allowance.snapshot,
@@ -176,6 +195,8 @@ interface HostProps {
   /** Reads the account's keys again: after a failed read, and once an attempt ends. */
   onReadKeys: () => void
   onClose?: () => void
+  /** Set to the screens' Done, for a close over a finished add to run. */
+  finish?: RefObject<(() => void) | undefined>
   /** What opened the sheet, which its first screen is reported with. */
   from?: SheetFrom
 }
@@ -214,6 +235,7 @@ export function BackupPasskeyScreens({
   onAction,
   onReadKeys,
   onClose,
+  finish,
   from,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
   const analytics = useAnalytics()
@@ -244,13 +266,24 @@ export function BackupPasskeyScreens({
   // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record))) setAsking(undefined)
   const funding = useFundingRow(session, record)
+  const addable = backupPasskeySettingsEnabled
   const release = useBackupAddRelease(
     session,
-    timeShows({ keys, saved, start }),
+    timeShows({ addable, keys, saved, ...(start && { start }) }),
     fundingBlock(funding),
   )
-  // The intro's figures are for the speed the pay step opens on, so it reads the same offer.
-  const { offer } = useFasterWithdrawal(session, { active: !record && start !== undefined })
+  // The add's figures are for the speed the pay step opens on, so they read the same offer.
+  const { offer, loading: offerLoading } = useFasterWithdrawal(session, {
+    active: entryShows({ addable, keys, saved }) && start !== undefined,
+    answerWithinMs: OFFER_WAIT_MS,
+  })
+  // A1's Add was tapped and what its reads found is not reported yet: once per tap.
+  const unchecked = useRef(false)
+  const reportChecked = (add: BackupAddState) => {
+    if (!unchecked.current) return
+    unchecked.current = false
+    reportAddChecked(telemetry, add)
+  }
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
   const [shown, setShown] = useState(attempt)
@@ -330,6 +363,7 @@ export function BackupPasskeyScreens({
           session,
           owner,
           attempt,
+          upgrade: upgradeStatusStore,
           ...(choice && { choice }),
         })
         await startBackupAdd(deps, open.current?.signal)
@@ -337,7 +371,10 @@ export function BackupPasskeyScreens({
       })
     },
     pick: setPicked,
-    start: setStart,
+    start: (to) => {
+      if (to === "intro" && start === undefined) unchecked.current = true
+      setStart(to)
+    },
     approve: () =>
       onRecord("approve", async (deps, record) =>
         signRotation(deps, record, await deps.prepare(record)),
@@ -387,6 +424,7 @@ export function BackupPasskeyScreens({
     ...(onAction && { act: onAction }),
     ...(onClose && { close: onClose }),
   }
+  if (finish) finish.current = actions.finish
   const input: BackupScreenInput = {
     keys,
     ...(refreshing && { keysRefreshing: true }),
@@ -395,10 +433,11 @@ export function BackupPasskeyScreens({
     ...(drive && { drive }),
     ...(mainToken && savingsTokens && { tokens: { main: mainToken, savings: savingsTokens } }),
     ...(funding && { funding }),
-    ...(release && { release }),
+    ...(release === "unreadable" ? { releaseFailed: true } : release && { release }),
     ...(offer && { offer }),
+    ...(offerLoading && { offerLoading: true }),
     passkey: session.page.platform.passkey,
-    addable: backupPasskeySettingsEnabled,
+    addable,
     laptop,
     ...(start && { start }),
     ...(picked && { picked }),
@@ -411,15 +450,27 @@ export function BackupPasskeyScreens({
   return (
     <>
       {walletBuilt && entryShows(input) ? (
-        <EntryReads verified={keys !== "unverified"} laptop={laptop}>
+        <EntryReads active={keys !== "unverified" && start !== undefined} laptop={laptop}>
           {(entry, refresh) => (
             <Screen
               screen={selectBackupScreen({ ...input, entry })}
               actions={{
                 ...actions,
-                retryRead: (read) => (read === "entry" ? refresh() : retryRead(read)),
+                retryRead: (read) => {
+                  if (read !== "entry") return retryRead(read)
+                  refresh()
+                  session.backupAddRelease(undefined).refresh()
+                },
+                addReady: () => reportChecked(selectAddState({ ...input, entry })),
               }}
-              onShown={onShown}
+              onShown={(screen) => {
+                onShown(screen)
+                // A sheet that holds the add reports the tap's check as it opens. A time read that
+                // failed holds it too, over an add whose own reads found it ready.
+                if (screen.id === "unreadable" && screen.read === "entry")
+                  reportChecked({ kind: "unreadable" })
+                else if (HOLDS.has(screen.id)) reportChecked(selectAddState({ ...input, entry }))
+              }}
             />
           )}
         </EntryReads>
