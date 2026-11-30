@@ -4,10 +4,10 @@ import { Button, ChatHeader } from "@obsidion/mobile-ds"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { shortAddress, walletAt, walletChat } from "../../logic/withdraw/withdraw"
+import { shortAddress, l1WalletAt, l1WalletChat } from "../../logic/withdraw/withdraw"
 import { ChatList } from "../ChatList/ChatList"
 import { RenameForm } from "../RenameForm/RenameForm"
-import { copy } from "./WalletScreen.copy"
+import { copy } from "./L1WalletScreen.copy"
 
 interface Props {
   engine: EngineClient
@@ -21,12 +21,12 @@ interface Props {
 }
 
 /** A saved Ethereum wallet, as a contact page: its name, the withdrawals to it, and Send. */
-export function WalletScreen({ engine, account, address, onBack, onSend, onOpen }: Props) {
-  const saved = walletAt(account.contacts?.wallets, address)
+export function L1WalletScreen({ engine, account, address, onBack, onSend, onOpen }: Props) {
+  const saved = l1WalletAt(account.contacts?.l1Wallets, address)
   const short = shortAddress(address)
   const name = saved?.name
   const me = { name: account.tag ?? contactsCopy.me }
-  const chat = walletChat(account.activity?.items ?? [], address, Date.now())
+  const chat = l1WalletChat(account.activity?.items ?? [], address, Date.now())
   /** The name being typed, while the rename form is open. */
   const [draft, setDraft] = useState<string>()
   const [renaming, setRenaming] = useState(false)
@@ -36,7 +36,7 @@ export function WalletScreen({ engine, account, address, onBack, onSend, onOpen 
     if (draft === undefined || renaming) return
     setRenaming(true)
     setProblem(undefined)
-    const reply = await engine.request("renameWallet", { address, name: draft })
+    const reply = await engine.request("renameL1Wallet", { address, name: draft })
     setRenaming(false)
     if (reply.ok) setDraft(undefined)
     else setProblem(reply.failure)
@@ -46,8 +46,8 @@ export function WalletScreen({ engine, account, address, onBack, onSend, onOpen 
     <>
       <ChatHeader
         title={name ?? short}
-        subtitle={name ? short : copy.wallet}
-        avatar={{ name: name ?? copy.wallet }}
+        subtitle={name ? short : copy.l1Wallet}
+        avatar={{ name: name ?? copy.l1Wallet }}
         backLabel={copy.back}
         onBack={onBack}
         rename={

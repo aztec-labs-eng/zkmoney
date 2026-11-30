@@ -1,4 +1,4 @@
-import type { EngineFailure, EngineWallet, WithdrawQuote } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, EngineL1Wallet, WithdrawQuote } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
@@ -18,23 +18,23 @@ import {
   TextButton,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { isEthAddress, shortAddress, walletAt } from "../../logic/withdraw/withdraw"
+import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./WithdrawScreen.copy"
 
 interface Props {
   engine: EngineClient
   /** The wallets the account used, the most recent first. */
-  wallets: readonly EngineWallet[]
+  l1Wallets: readonly EngineL1Wallet[]
   onBack(): void
   /** Opens the pay sheet to the address. */
   onSend(address: string): void
   /** Opens a saved wallet's page. */
-  onWallet(address: string): void
+  onL1Wallet(address: string): void
 }
 
 /** Send to yourself: the Ethereum address a withdrawal pays. */
-export function WithdrawScreen({ engine, wallets, onBack, onSend, onWallet }: Props) {
+export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
   const [text, setText] = useState("")
   /** The text came from Paste, so it is checked at once. */
   const [pasted, setPasted] = useState(false)
@@ -88,20 +88,20 @@ export function WithdrawScreen({ engine, wallets, onBack, onSend, onWallet }: Pr
           )
         }
       />
-      {!text && wallets.length > 0 && (
-        <View style={styles.wallets}>
+      {!text && l1Wallets.length > 0 && (
+        <View style={styles.l1Wallets}>
           <Text variant="section" accessibilityRole="header">
-            {copy.wallets}
+            {copy.l1Wallets}
           </Text>
           <View style={styles.row}>
-            {wallets.map(({ address, name }) => (
+            {l1Wallets.map(({ address, name }) => (
               <IconTile
                 key={address}
                 icon="wallet"
                 label={name ?? address}
                 accessibilityLabel={name ?? shortAddress(address)}
                 ellipsize={name ? "tail" : "middle"}
-                onPress={() => onWallet(address)}
+                onPress={() => onL1Wallet(address)}
               />
             ))}
           </View>
@@ -122,10 +122,10 @@ export function WithdrawScreen({ engine, wallets, onBack, onSend, onWallet }: Pr
                   <Disc icon="wallet" tone="control" size={size.rowMark} />
                   <View>
                     <Text variant="label">
-                      {walletAt(wallets, address)?.name ?? shortAddress(address)}
+                      {l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)}
                     </Text>
                     <Text variant="caption" tone="secondary">
-                      {copy.wallet}
+                      {copy.l1Wallet}
                     </Text>
                   </View>
                 </View>
@@ -182,7 +182,7 @@ export function useWithdrawQuote(
 
 const styles = StyleSheet.create({
   // The design sets the list 8 points further from the field than the page's gap.
-  wallets: { gap: space[12], marginTop: space[8] },
+  l1Wallets: { gap: space[12], marginTop: space[8] },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space[16] },
   about: { gap: space[12] },
   card: { gap: space[16] },

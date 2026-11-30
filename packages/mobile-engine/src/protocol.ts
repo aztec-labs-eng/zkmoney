@@ -50,7 +50,7 @@ export type * from "./protocol/withdraw"
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
  * Version 9 adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 10 adds the account's
- * Ethereum wallets, `contacts.wallets`, and `renameWallet`.
+ * Ethereum wallets, `contacts.l1Wallets`, and `renameL1Wallet`.
  */
 export type ProtocolVersion = 10
 

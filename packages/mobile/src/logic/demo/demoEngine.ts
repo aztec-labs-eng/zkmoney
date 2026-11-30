@@ -2,7 +2,7 @@ import type {
   ActivityItem,
   BusyWork,
   EngineContact,
-  EngineWallet,
+  EngineL1Wallet,
   EngineFailure,
   EngineMethod,
   EngineReply,
@@ -146,10 +146,10 @@ export function createDemoEngineClient(
         contacts: { ...current.contacts, all, recent: recentTags(current.activity.items, all) },
       }
     })
-  const setWallets = (change: (wallets: readonly EngineWallet[]) => EngineWallet[]) =>
+  const setL1Wallets = (change: (l1Wallets: readonly EngineL1Wallet[]) => EngineL1Wallet[]) =>
     setAccount((current) => ({
       ...current,
-      contacts: { ...current.contacts, wallets: change(current.contacts.wallets) },
+      contacts: { ...current.contacts, l1Wallets: change(current.contacts.l1Wallets) },
     }))
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const file = (tag: string, address: string) =>
@@ -286,7 +286,7 @@ export function createDemoEngineClient(
         direction: "out",
         pending: false,
         title:
-          account().contacts.wallets.find((w) => same(w.address, address))?.name ??
+          account().contacts.l1Wallets.find((w) => same(w.address, address))?.name ??
           shortAddress(address),
         amount: figureOf(amount, "-"),
         kind: "withdrawal",
@@ -294,9 +294,9 @@ export function createDemoEngineClient(
         address,
       }))
       // The last used first, as the page lists them.
-      setWallets((wallets) => [
-        wallets.find((w) => same(w.address, address)) ?? { address },
-        ...wallets.filter((w) => !same(w.address, address)),
+      setL1Wallets((l1Wallets) => [
+        l1Wallets.find((w) => same(w.address, address)) ?? { address },
+        ...l1Wallets.filter((w) => !same(w.address, address)),
       ])
       return { txHash }
     },
@@ -314,14 +314,14 @@ export function createDemoEngineClient(
       setContacts((all) => all.map((c) => (c.tag === tag ? { ...c, name: name.trim() || tag } : c)))
       return null
     },
-    async renameWallet({ address, name }) {
+    async renameL1Wallet({ address, name }) {
       const label = name.trim()
       const named = (at: string) => ({ address: at, ...(label && { name: label }) })
-      setWallets((wallets) =>
+      setL1Wallets((l1Wallets) =>
         // As the page's, a wallet known only from its activity is saved by its first rename.
-        wallets.some((w) => same(w.address, address))
-          ? wallets.map((w) => (same(w.address, address) ? named(w.address) : w))
-          : [named(address), ...wallets],
+        l1Wallets.some((w) => same(w.address, address))
+          ? l1Wallets.map((w) => (same(w.address, address) ? named(w.address) : w))
+          : [named(address), ...l1Wallets],
       )
       setAccount((current) => ({
         ...current,
