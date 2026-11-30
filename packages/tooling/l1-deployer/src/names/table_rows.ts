@@ -184,10 +184,13 @@ type RowWrite = {
 
 // The writes that bring the table to `rows`. The table is append-only: a listed row keeps its Portal and a listed
 // factory keeps its fees, so a target that differs from either needs a new forwarding table.
+// A table that the same run deploys has no code yet, so each of its rows is a new row.
 export async function planRowWrites(client: PublicClient, table: Address, rows: Record<string, RowTarget>): Promise<RowWrite[]> {
+  const code = await client.getCode({ address: table });
+  const deployed = code !== undefined && code !== '0x';
   const writes: RowWrite[] = [];
   for (const [key, row] of Object.entries(rows)) {
-    const live = await readLiveRow(client, table, row);
+    const live = deployed ? await readLiveRow(client, table, row) : { portal: zeroAddress, factories: {} };
     const listed = live.portal !== zeroAddress;
     requireValue(
       !listed || live.portal === row.portal.toLowerCase(),
