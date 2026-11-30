@@ -26,6 +26,7 @@ import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   AMR,
   BACKUP,
+  BACKUP_CREDENTIAL,
   CLAIM,
   CREDENTIAL_ID,
   DERIVATION,
@@ -284,6 +285,28 @@ describe("startOxideRegistrationSession", () => {
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
     expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
+  it("installs the saved passkeys when the backup's session re-enters", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const first = await startOxideRegistrationSession(deps)
+    if (first.status !== "awaiting_deposit") throw new Error("unreachable")
+    Object.assign(deps, { r1Key: BACKUP.pubkey, credentialId: BACKUP_CREDENTIAL })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install).toEqual(first.payload.r1Install)
+  })
+
+  it("starts no registration from the backup's session, writing nothing", async () => {
+    const { deps, at } = sessionDeps({
+      backup: BACKUP,
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(await at(SIPA)).toBeNull()
   })
 
   it("installs the backup with the envelope a backup opens the wallet with", async () => {

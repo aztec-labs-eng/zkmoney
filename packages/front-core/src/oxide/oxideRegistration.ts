@@ -48,6 +48,7 @@ import {
 import {
   currentRegistration,
   latestRegistration,
+  registrationAt,
   type RegistrationEvent,
   type RegistrationStore,
 } from "../engine/registration/registrations"
@@ -247,6 +248,17 @@ export type RegistrationBroadcaster = (
 export type OxideRegistrationStage = "derive" | "claim" | "broadcast"
 
 const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+/** The passkey a record pins for its install, whichever passkey's session signs it. */
+function pinnedPasskey(record: PendingRegistrationRecord): {
+  r1Key: R1PublicKeyArg
+  credentialId: string
+} {
+  if (!record.r1Key || !record.credentialId)
+    throw new WalletError("invariant", "pending registration record lacks the passkey to install")
+  return { r1Key: record.r1Key, credentialId: record.credentialId }
+}
+
 const ZERO_HASH_RE = /^0x0+$/
 
 /** Back off for at least the server's Retry-After (429/503) but never below our own floor. */
@@ -647,11 +659,19 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // cannot identify a registration deposit, so this local seed is what credits the funds.
   await deps.seedSipaDeposit?.(seed)
 
+  // The backup's own session would pin the backup as the first passkey too, and install it twice.
+  const held = registrationAt(await loadRecords(registrations.view), derivation.sipaAddress)
+  const opens = !held || isTerminalRegistrationPhase(held.phase)
+  const backupKey = deps.backup?.pubkey
+  const backupSigns =
+    backupKey && eqAddr(backupKey.qx, deps.r1Key.qx) && eqAddr(backupKey.qy, deps.r1Key.qy)
+  if (opens && backupSigns) throw new WalletError("account.firstPasskeyRequired")
+
   // Durable checkpoint BEFORE the consent: a crash in the signing leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record at the same address is a re-entry: it keeps its
   // deposit bookmarks and takes the renewed terms. The account's other open records close as
-  // replaced, and stay recoverable. The install signs the record's backup, as the rebuild and the
-  // sweep do, so a re-entry that brings another backup cannot sign keys the record doesn't hold.
+  // replaced, and stay recoverable. The install signs the record's passkeys, as the rebuild and the
+  // sweep do, so a re-entry from another passkey's session cannot sign keys the record doesn't hold.
   const started = await registrations.start({
     type: "started",
     record: {
@@ -672,6 +692,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     ...(deps.termsOf ? { terms: deps.termsOf(claim) } : {}),
     ...(deps.route ? { route: deps.route } : {}),
   })
+  const pinned = pinnedPasskey(started)
   // Re-derivable, so a failed write does not stop the registration.
   if (deps.persistStealthScalar)
     await bestEffort("unknown", deps.persistStealthScalar(derivation.stealthScalar))
@@ -689,8 +710,8 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     oxideAccount,
     env,
     l1,
-    deps.r1Key,
-    deps.credentialId,
+    pinned.r1Key,
+    pinned.credentialId,
     derivation.sipaArgs.implementation,
     started.backup,
   )
@@ -1035,6 +1056,7 @@ async function rebuildBody(
   // The renewed claim is all a spent rail gets: nothing to publish.
   if (record.replaced?.broadcastSpent === true) return { kind: "spent" }
 
+  const pinned = pinnedPasskey(record)
   const consentSig = await consentFor(
     signDeps.masterSecret,
     account,
@@ -1048,8 +1070,8 @@ async function rebuildBody(
     account,
     env,
     signDeps.l1,
-    signDeps.r1Key,
-    signDeps.credentialId,
+    pinned.r1Key,
+    pinned.credentialId,
     derivation.sipaArgs.implementation,
     record.backup,
   )
