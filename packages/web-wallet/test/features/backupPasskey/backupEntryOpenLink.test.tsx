@@ -28,18 +28,24 @@ const DAI = 10n ** 18n
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
 /** What each balance the add moves holds on chain. */
 let held = 3n * DAI
+/** The balances' read waits for this, and fails while `readFails` is set. */
+let reading: Promise<void> = Promise.resolve()
+let readFails = false
 vi.mock(
   "../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens",
   async (importOriginal) => ({
     ...(await importOriginal<
       typeof import("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens")
     >()),
-    readMoveBalances: async () =>
-      moving.map(({ token, cap }) => ({
+    readMoveBalances: async () => {
+      await reading
+      if (readFails) throw new Error("rpc down")
+      return moving.map(({ token, cap }) => ({
         token,
         cap,
         shape: { notes: [held], depositTotal: 0n, balance: held },
-      })),
+      }))
+    },
   }),
 )
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -55,6 +61,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { useBackupEntryFacts } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
+)
+const { backupChainReads } = await import(
+  "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 )
 const { activeNamespace, switchSession, useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
@@ -79,12 +88,16 @@ const rebuilt: PaylinkTransaction = {
 
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
+/** Whether a tap of Add has the entry read, and the facts each render showed. */
+let active = true
+const renders: (typeof facts)[] = []
 function Probe() {
-  entry = useBackupEntryFacts(useSession(), true, {
+  entry = useBackupEntryFacts(useSession(), active, {
     holdings: { pending: false, total: 0n, recordedMain: 0n, recordedSavings: 0n },
     upgrade: "released",
   })
   facts = entry.facts
+  renders.push(facts)
   return null
 }
 
@@ -148,7 +161,14 @@ beforeEach(async () => {
       records: memoryStore({ hydrated: true, entries: [] }).readonly,
     },
   })
+  // The session's own read sees its own services, not the ones given here.
+  Object.defineProperty(open, "backupChainReads", {
+    configurable: true,
+    value: backupChainReads(open.page.query, open),
+  })
   facts = undefined
+  active = true
+  renders.length = 0
   container = document.createElement("div")
   document.body.appendChild(container)
   root = pageRoot(container)
@@ -161,11 +181,14 @@ afterEach(async () => {
   closeTestSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
   held = 3n * DAI
+  reading = Promise.resolve()
+  readFails = false
   mainBalance.set(MAIN)
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const links = () => (typeof facts === "object" ? facts.links : facts)
+const balanceRead = () => (typeof facts === "object" ? facts.balance : facts)
 const sync = () =>
   act(async () => {
     openTestSession().milestones.mark("firstBalance")
@@ -224,6 +247,61 @@ describe("the backup entry's chain read", () => {
     await act(async () => mainBalance.set({ ...MAIN, main: { atomic: held } }))
     await settle()
     expect(balance()).toBe(100n * DAI)
+  })
+
+  it("reads unreadable while its read fails, and checking while a retry reads again", async () => {
+    readFails = true
+    await sync()
+    await act(async () => markPaylinksRescanned(true))
+    await settle()
+    expect(facts).toBe("unreadable")
+
+    readFails = false
+    let release!: () => void
+    reading = new Promise((resolve) => (release = resolve))
+    await act(async () => entry!.refresh())
+    await settle()
+    expect(facts).toBe("checking")
+    await act(async () => release())
+    await settle()
+    expect(balanceRead()).toBe(3n * DAI)
+
+    readFails = true
+    await act(async () => entry!.refresh())
+    await settle()
+    expect(facts).toBe("unreadable")
+  })
+
+  it("reads the chain again each time the entry shows", async () => {
+    await sync()
+    await act(async () => markPaylinksRescanned(true))
+    await settle()
+    expect(balanceRead()).toBe(3n * DAI)
+
+    held = 100n * DAI
+    await act(async () => root.render(null))
+    await act(async () => root.render(<Probe />))
+    await settle()
+    expect(balanceRead()).toBe(100n * DAI)
+  })
+
+  it("shows checking while inactive and on a second tap's first render, then that tap's read", async () => {
+    await sync()
+    await act(async () => markPaylinksRescanned(true))
+    await settle()
+    expect(balanceRead()).toBe(3n * DAI)
+
+    active = false
+    await act(async () => root.render(<Probe />))
+    expect(facts).toBe("checking")
+
+    held = 100n * DAI
+    renders.length = 0
+    active = true
+    await act(async () => root.render(<Probe />))
+    expect(renders[0]).toBe("checking")
+    await settle()
+    expect(balanceRead()).toBe(100n * DAI)
   })
 
   it("counts the sends that move Savings' shares beside Main Account's", async () => {

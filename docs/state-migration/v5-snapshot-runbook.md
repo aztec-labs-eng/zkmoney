@@ -53,7 +53,7 @@ Record each value before you change it, for rollback.
 1. Set the secret for the tier and redeploy the web wallet:
 
    ```sh
-   gh secret set WEB_WALLET_V5_ARCHIVE_NODE_URL --env <dev|staging|production> --repo aztec-labs-eng/obsidion-wallet
+   gh secret set WEB_WALLET_V5_ARCHIVE_NODE_URL --env <dev|staging|production> --repo aztec-labs-eng/zkmoney
    gh workflow run deploy-new-version.yml --ref main -f target=<dev|staging|prod> \
      -f infra=false -f contracts=false -f backend=false -f web_wallet=true
    ```

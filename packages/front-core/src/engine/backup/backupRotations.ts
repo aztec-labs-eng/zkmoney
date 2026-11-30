@@ -1079,7 +1079,7 @@ export function createBackupRotations({
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
     // A hook that throws must not replace the damaged-row error the read fails with.
-    bestEffortSync(() => onUnreadable?.(unreadableRow(value)), undefined)
+    bestEffortSync("unknown", () => onUnreadable?.(unreadableRow(value)), undefined)
     throw damaged(key)
   }
   const records = strictRecords(db, {

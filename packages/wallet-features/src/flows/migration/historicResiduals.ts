@@ -256,25 +256,29 @@ export async function probeHistoricResiduals(
       const paylinkCandidates: PaylinkTransaction[] = []
       const frozenLinks: PaylinkTransaction[] = []
       // A throw under-reports; next boot retries.
-      bestEffortSync(() => {
-        for (const row of deps.rows) {
-          const p = row as PaylinkTransaction
-          if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
-          // A portal whose state is unknown may be frozen, so its rows start no reclaim either.
-          if (frozen || frozenUnknown) {
-            frozenLinks.push(p)
-            continue
+      bestEffortSync(
+        "unknown",
+        () => {
+          for (const row of deps.rows) {
+            const p = row as PaylinkTransaction
+            if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
+            // A portal whose state is unknown may be frozen, so its rows start no reclaim either.
+            if (frozen || frozenUnknown) {
+              frozenLinks.push(p)
+              continue
+            }
+            // Still escrowed: every rejection except the window itself means the escrow is gone.
+            const atZero = paylinkRefundEligibility(p, 0)
+            if (!atZero.eligible && atZero.reason !== "within-window") continue
+            paylinkCandidates.push(p)
+            if (nowSec === null) continue
+            const { eligible, reason } = paylinkRefundEligibility(p, nowSec)
+            if (eligible) paylinkEscrows++
+            else if (reason === "within-window") lockedPaylinks.push(p)
           }
-          // Still escrowed: every rejection except the window itself means the escrow is gone.
-          const atZero = paylinkRefundEligibility(p, 0)
-          if (!atZero.eligible && atZero.reason !== "within-window") continue
-          paylinkCandidates.push(p)
-          if (nowSec === null) continue
-          const { eligible, reason } = paylinkRefundEligibility(p, nowSec)
-          if (eligible) paylinkEscrows++
-          else if (reason === "within-window") lockedPaylinks.push(p)
-        }
-      }, undefined)
+        },
+        undefined,
+      )
 
       console.info(
         `[migration] probe ${tuple.l2Token.slice(

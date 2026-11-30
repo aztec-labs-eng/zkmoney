@@ -116,7 +116,7 @@ Link each image through the commit, not the branch, and add `?raw=true`:
 ```markdown
 | Before (402x879) | After (402x879) |
 |---|---|
-| ![Before: the text touches the border](https://github.com/aztec-labs-eng/obsidion-wallet/blob/<commit>/before-402x879.png?raw=true) | ![After: space between the border and the text](https://github.com/aztec-labs-eng/obsidion-wallet/blob/<commit>/after-402x879.png?raw=true) |
+| ![Before: the text touches the border](https://github.com/aztec-labs-eng/zkmoney/blob/<commit>/before-402x879.png?raw=true) | ![After: space between the border and the text](https://github.com/aztec-labs-eng/zkmoney/blob/<commit>/after-402x879.png?raw=true) |
 ```
 
 Write each alt text as the difference that a person sees. The repository is internal, so a request without a GitHub login gets `404`. Do not delete the `-pr-assets` branch: the PR loads its images from that commit.

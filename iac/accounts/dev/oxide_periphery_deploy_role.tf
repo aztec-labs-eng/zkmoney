@@ -4,9 +4,10 @@ module "oxide_periphery_deploy" {
   source   = "../../modules/lib/github-oidc-role"
   for_each = toset(["dev", "devnext"])
 
-  env       = "oxide-periphery-${each.key}"
-  role_name = "github-actions-oxide-periphery-${each.key}"
-  repo      = var.github_repo
+  env              = "oxide-periphery-${each.key}"
+  role_name        = "github-actions-oxide-periphery-${each.key}"
+  repo             = var.github_repo
+  sub_claim_prefix = var.github_sub_claim_prefix
 
   allowed_refs = ["environment:oxide-periphery-${each.key}"]
 
