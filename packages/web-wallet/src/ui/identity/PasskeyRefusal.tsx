@@ -192,7 +192,7 @@ function reportableCause(error: RouteRefusal): Error {
 }
 
 /** A phone can take over a creation that this computer's route refused. */
-const phoneInReach = (error: RouteRefusal): boolean =>
+export const phoneInReach = (error: RouteRefusal): boolean =>
   error.route === "this-device" && error.reach !== "no-hybrid"
 
 /**
