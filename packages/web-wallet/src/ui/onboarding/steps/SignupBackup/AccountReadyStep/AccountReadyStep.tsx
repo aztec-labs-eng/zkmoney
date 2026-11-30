@@ -1,10 +1,14 @@
-import { KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
-import { OnboardingCard } from "../../../OnboardingCard"
+import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
+import { KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
+import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
+import { protectionSentence } from "@obsidion/wallet-features/identity/protectionSentence"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
+import { OnboardingCard } from "../../../OnboardingCard"
+import styles from "../passkeyList.module.css"
 import { signupPasskeyRow } from "../signupPasskeyRow"
 
-/** A4: the account opens with either passkey, both listed. */
+/** A4: the account opens with either passkey: its protection, then both passkeys, as one list. */
 export function AccountReadyStep({
   root,
   backup,
@@ -21,8 +25,10 @@ export function AccountReadyStep({
   onContinue: () => void
   onClose?: () => void
 }) {
+  const passkeys = 2
+  const level = protectionLevel({ passkeys, deviceBound: root.deviceBound })
   return (
-    <OnboardingCard onClose={onClose}>
+    <OnboardingCard className="ww-modal--create" onClose={onClose}>
       <SheetShell
         hero="protected"
         title={copy.accountReady.title}
@@ -34,18 +40,30 @@ export function AccountReadyStep({
           testId: "signup-account-ready-continue",
         }}
       >
-        <SheetCard label={copy.accountReady.onAccount}>
+        <div className={styles.list}>
+          <ProtectionCard
+            level={level}
+            title={copy.protection}
+            levelLabel={levels[level]}
+            pill
+            flush
+          >
+            {protectionSentence({ level, passkeys, securityKey: root.securityKey })}
+          </ProtectionCard>
+          <hr className={styles.divider} />
           <KeyStatusRow
             name={copy.accountReady.signup}
             detail={signupPasskeyRow(root).name}
+            icon={root.securityKey ? "security-key" : "passkey"}
             status="added"
           />
           <KeyStatusRow
             name={copy.accountReady.backup}
             detail={signupPasskeyRow(backup).name}
+            icon={backup.securityKey ? "security-key" : "passkey"}
             status="added"
           />
-        </SheetCard>
+        </div>
       </SheetShell>
     </OnboardingCard>
   )

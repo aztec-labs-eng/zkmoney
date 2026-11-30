@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -6,17 +6,18 @@ import {
   currentDevicePosture,
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
-import { ChoiceCard, Icon, InfoBox, SheetShell } from "@obsidion/web-ds"
-import { fmt } from "../../../../../lib/fmt"
-import { useSession } from "../../../../../session/session"
-import { backupAddSheetOptions } from "../../../../../platform/auth/backupAddOptions"
-import { OnboardingCard } from "../../../OnboardingCard"
+import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import type {
   SignupBackupRefusal,
   SignupPasskey,
 } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
-import styles from "./BackupPickStep.module.css"
+import { fmt } from "../../../../../lib/fmt"
+import { useSession } from "../../../../../session/session"
+import { backupAddSheetOptions } from "../../../../../platform/auth/backupAddOptions"
+import { BackupPlaceChoices } from "../../../../identity/BackupPlaceChoices/BackupPlaceChoices"
+import { PasskeyRefusal, type RouteRefusal } from "../../../../identity/PasskeyRefusal"
+import { OnboardingCard } from "../../../OnboardingCard"
 import { signupPasskeyManager } from "../signupPasskeyRow"
 
 function lead(root: SignupPasskey, manager: string | undefined): string {
@@ -25,31 +26,36 @@ function lead(root: SignupPasskey, manager: string | undefined): string {
   return copy.backup.leadDevice
 }
 
-function created(root: SignupPasskey, manager: string | undefined): string {
-  if (root.securityKey) return copy.backup.createdOnKey
-  return manager ? fmt(copy.backup.createdIn, { manager }) : copy.backup.created
-}
-
 /**
- * A3: where the backup lives, before the account derives. A laptop picks another device; a phone
- * goes straight to its own prompt. A backup in the sign-up passkey's own manager, or one whose
- * credential id no backup key can carry, comes back here, refused.
+ * A3: where the backup lives, before the account derives. A laptop picks another device; a phone,
+ * with nothing to pick, names the tag and goes on to its own prompt. A backup in the sign-up
+ * passkey's own manager, or one whose credential id no backup key can carry, comes back here,
+ * refused; any other refused backup shows the refusal card, whose one way on is the picker again.
+ * Any other failed add shows its `error` here, and Add tries again.
  */
 export function BackupPickStep({
   root,
+  tag,
   refused,
+  refusal,
+  error,
   busy,
   onAdd,
-  onSkip,
   onBack,
+  onChooseAgain,
   onClose,
 }: {
   root: SignupPasskey
+  /** Bare tag the backup is for, named on a phone's sheet. */
+  tag: string
   refused: SignupBackupRefusal | undefined
+  refusal?: RouteRefusal
+  /** Why the last add failed, as words. */
+  error?: string
   busy: boolean
   onAdd: (choice?: BackupAddChoice) => void
-  onSkip: () => void
   onBack: () => void
+  onChooseAgain: () => void
   onClose?: () => void
 }) {
   const { page } = useSession()
@@ -65,25 +71,46 @@ export function BackupPickStep({
     [reach, manager],
   )
   const [picked, setPicked] = useState<BackupAddChoice>()
-  const group = useId()
   const selected = picked ?? place?.selected
+  if (refusal)
+    return (
+      <OnboardingCard className="ww-modal--create" onBack={onChooseAgain} onClose={onClose}>
+        <PasskeyRefusal
+          error={refusal}
+          primary={{
+            title: copy.backup.chooseAnother,
+            onClick: onChooseAgain,
+            testId: "signup-backup-choose-again",
+          }}
+          reportContext="onboarding"
+          testId="signup-backup-refusal"
+        />
+      </OnboardingCard>
+    )
   return (
-    <OnboardingCard onBack={busy ? undefined : onBack} onClose={onClose}>
+    <OnboardingCard
+      className="ww-modal--create"
+      onBack={busy ? undefined : onBack}
+      onClose={onClose}
+    >
       <SheetShell
         hero="key"
-        title={copy.backup.title}
-        lead={lead(root, manager)}
+        title={laptop ? BACKUP_ADD_SHEET_COPY.pickerLabel : copy.backup.createTitle}
+        lead={
+          laptop ? (
+            lead(root, manager)
+          ) : (
+            <span className="ww-tag-pill ww-tag-pill--sm">
+              <strong>@{tag}</strong>
+              <span>{copy.backup.domain}</span>
+            </span>
+          )
+        }
         primary={{
           label: copy.backup.add,
           onClick: () => onAdd(selected),
           loading: busy,
           testId: "signup-backup-add",
-        }}
-        secondary={{
-          label: copy.backup.skip,
-          onClick: onSkip,
-          disabled: busy,
-          testId: "signup-backup-skip",
         }}
       >
         {refused === "credential-too-long" ? (
@@ -99,30 +126,25 @@ export function BackupPickStep({
           >
             <span data-testid="signup-backup-refused">{copy.backup.refusedBody}</span>
           </InfoBox>
-        ) : (
-          <p className={`zkm-type-body-sm ${styles.done}`}>
-            <Icon name="check-circle-fill" size={14} />
-            {created(root, manager)}
-          </p>
+        ) : null}
+        {error && (
+          <InfoBox tone="alert">
+            <span role="alert" data-testid="signup-backup-error">
+              {error}
+            </span>
+          </InfoBox>
         )}
         {place && selected && (
-          <div role="radiogroup" aria-label={copy.backup.title} className={styles.choices}>
-            {place.options.map((o) => (
-              <ChoiceCard
-                key={o.id}
-                name={group}
-                value={o.id}
-                checked={o.id === selected}
-                onChange={() => setPicked(o.id)}
-                label={o.id === "key" && root.securityKey ? copy.backup.anotherKey : o.label}
-                description={o.description}
-                {...(o.badge && { badge: BACKUP_ADD_SHEET_COPY[o.badge] })}
-                disabled={busy}
-              />
-            ))}
-          </div>
+          <BackupPlaceChoices
+            options={place.options}
+            selected={selected}
+            onPick={setPicked}
+            disabled={busy}
+            labelOf={(o) =>
+              o.id === "key" && root.securityKey ? copy.backup.anotherKey : undefined
+            }
+          />
         )}
-        <p className={`zkm-type-caption ${styles.later}`}>{copy.backup.later}</p>
       </SheetShell>
     </OnboardingCard>
   )

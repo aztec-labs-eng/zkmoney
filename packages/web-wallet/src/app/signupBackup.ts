@@ -1,9 +1,76 @@
-import { base64UrlToBytes, BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import {
+  BackupPasskeyRefusedError,
+  base64UrlToBytes,
+  bytesToBase64Url,
+  decodeUserHandle,
+} from "@obsidion/passkey-web"
+import { hexToBytes } from "viem"
 import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
-import { addSignupBackup } from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
-import type { SignupBackupFront } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
+import {
+  addSignupBackup,
+  makeSignupBackup,
+  saveSignupBackup,
+} from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
+import type {
+  MadeSignupBackup,
+  SignupBackupFront,
+} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
+import {
+  accountBackupFor,
+  backupRecordFor,
+  recordAddress,
+  type BackupRecord,
+} from "../platform/auth/WebPasskeyIdentityMap"
+import type { DeviceState } from "../platform/storage/deviceKeys"
 import { backupCreate } from "./backupPasskeyRuntime"
+
+const passkeyOf = (record: BackupRecord | undefined): SignupPasskey => ({
+  ...(record?.prfAaguid && { aaguid: record.prfAaguid }),
+  securityKey: record?.securityKey === true,
+  deviceBound: recordProtection(record ?? {}).deviceBound,
+})
+
+/**
+ * The session account's passkeys as this browser recorded them: none before the first is made.
+ * `staleFor` names the tag the backup's user handle carries when it is not `tag`: a new device
+ * reads that name to find the wallet, so the backup must be made again under the claimed tag.
+ */
+export function selectAccountPasskeys(
+  { credentialId, passkeyMap }: DeviceState,
+  rpId: string,
+  tag?: string,
+): { root?: SignupPasskey; backup?: SignupPasskey; staleFor?: string } {
+  const record = credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined
+  if (!credentialId || !record) return {}
+  const address = recordAddress(passkeyMap, rpId, credentialId)
+  const backup = address ? accountBackupFor(passkeyMap, rpId, address) : undefined
+  const named = backup?.userHandle
+    ? decodeUserHandle(base64UrlToBytes(backup.userHandle))
+    : undefined
+  return {
+    root: passkeyOf(record),
+    ...(backup && {
+      backup: passkeyOf(
+        backupRecordFor(passkeyMap, bytesToBase64Url(hexToBytes(backup.credentialId))),
+      ),
+    }),
+    ...(tag && named && named !== tag && { staleFor: named }),
+  }
+}
+
+/** The facts the sign-up's cards show for a backup the browser just created. */
+const createdPasskey = ({
+  created,
+  securityKey,
+}: {
+  created: { aaguid?: string; backupEligible?: boolean }
+  securityKey: boolean
+}): SignupPasskey => ({
+  ...(created.aaguid && { aaguid: created.aaguid }),
+  securityKey,
+  deviceBound: !created.backupEligible,
+})
 
 /**
  * The sign-up's backup passkey on this page: the browser's passkey ceremony creates it, and the
@@ -12,11 +79,35 @@ import { backupCreate } from "./backupPasskeyRuntime"
 export const signupBackup: SignupBackupFront = {
   passkeyOf(session) {
     const { credentialId, passkeyMap } = session.device.get()
-    const record = credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined
+    return passkeyOf(credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined)
+  },
+
+  madePasskeyOf(session, made) {
+    const { securityKey, backupEligible } = session.auth.createdFacts(made.credentialId)
     return {
-      ...(record?.prfAaguid && { aaguid: record.prfAaguid }),
-      securityKey: record?.securityKey === true,
-      deviceBound: recordProtection(record ?? {}).deviceBound,
+      ...(made.prfAaguid && { aaguid: made.prfAaguid }),
+      securityKey,
+      deviceBound: recordProtection({ securityKey, backupEligible }).deviceBound,
+    }
+  },
+
+  async make({ session, made, tag, attempt, choice, signal }): Promise<MadeSignupBackup> {
+    const sealed = await makeSignupBackup({
+      session,
+      secretKey: made.secretKey,
+      signal,
+      create: backupCreate(session, {
+        userName: tag,
+        attempt,
+        ...(choice && { choice }),
+        ...(made.prfAaguid && { signUpAaguid: made.prfAaguid }),
+      }),
+      credentialIdBytes: base64UrlToBytes,
+    })
+    return {
+      credentialId: sealed.backup.credentialId,
+      passkey: createdPasskey(sealed.creation),
+      save: (input) => saveSignupBackup({ ...input, made: sealed }),
     }
   },
 
@@ -38,18 +129,24 @@ export const signupBackup: SignupBackupFront = {
       }),
       credentialIdBytes: base64UrlToBytes,
     })
-    const { created, securityKey } = added.creation
     return {
       account: added.account,
       session: added.session,
-      passkey: {
-        ...(created.aaguid && { aaguid: created.aaguid }),
-        securityKey,
-        deviceBound: !created.backupEligible,
-      },
+      passkey: createdPasskey(added.creation),
     }
   },
 
   sameManager: (error) =>
     error instanceof BackupPasskeyRefusedError && error.kind === "same-manager",
+
+  refusal(error) {
+    if (!(error instanceof BackupPasskeyRefusedError) || error.kind === "same-manager") return
+    const provider = error.kind === "provider"
+    return {
+      name: provider ? "UnsupportedProviderError" : error.name,
+      message: provider
+        ? [error.copy.fix, error.copy.cleanup].filter(Boolean).join(" ")
+        : error.message,
+    }
+  },
 }

@@ -1,5 +1,5 @@
-// The passkey-ready card's ways on: a synced passkey goes on with a quiet backup row, and one
-// on a single device leads with the backup.
+// The passkey-ready card's ways on: every level goes on to the wallet, and the backup row's Add
+// starts the backup.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -21,13 +21,12 @@ afterEach(() => {
 
 const SYNCED = { securityKey: false, deviceBound: false }
 const ON_KEY = { securityKey: true, deviceBound: true }
-const has = (id: string) => host.querySelector(`[data-testid="${id}"]`) !== null
 
 describe("PasskeyReadyStep", () => {
   it.each([
-    ["synced", SYNCED, "good", "signup-ready-continue", true, "continue"],
-    ["on a key", ON_KEY, "poor", "signup-ready-backup", false, "add"],
-  ] as const)("%s", (_, passkey, level, primary, addRow, clicked) => {
+    ["synced", SYNCED, "good"],
+    ["on a key", ON_KEY, "poor"],
+  ] as const)("%s", (_, passkey, level) => {
     const onAdd = vi.fn()
     const onContinue = vi.fn()
     act(() =>
@@ -44,10 +43,9 @@ describe("PasskeyReadyStep", () => {
     expect(
       host.querySelector("[data-testid=signup-passkey-ready]")?.getAttribute("data-level"),
     ).toBe(level)
-    expect(has("signup-ready-add")).toBe(addRow)
-    expect(has("signup-ready-continue")).toBe(true)
-    act(() => host.querySelector<HTMLButtonElement>(`[data-testid=${primary}]`)!.click())
-    expect(onAdd).toHaveBeenCalledTimes(clicked === "add" ? 1 : 0)
-    expect(onContinue).toHaveBeenCalledTimes(clicked === "continue" ? 1 : 0)
+    act(() => host.querySelector<HTMLButtonElement>("[data-testid=signup-ready-continue]")!.click())
+    expect(onContinue).toHaveBeenCalledTimes(1)
+    act(() => host.querySelector<HTMLButtonElement>("[data-testid=signup-ready-backup]")!.click())
+    expect(onAdd).toHaveBeenCalledTimes(1)
   })
 })

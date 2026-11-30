@@ -127,9 +127,8 @@ export async function onboard(
     } else await continuePastPhoneSteps(page)
   }
   await (opts?.afterPasskey ?? passReadyCard)(page)
-  // Home's activation card opens the deposit screen, which keeps the claimed tag and broadcasts the
-  // registration address.
-  await page.getByTestId("activation-deposit").click({ timeout: 180_000 })
+  // Home's deposit screen keeps the claimed tag and broadcasts the registration address.
+  await openActivationDeposit(page)
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect
@@ -175,6 +174,17 @@ export async function onboard(
   // The dialog closes once the answer is stored; a reload before that loses it.
   await expect(consent).toBeHidden()
   return address
+}
+
+/**
+ * Home's deposit screen, from its activation card. A signup hands Home its deposit sheet already
+ * open, which covers the card; the card's button opens it only when no sheet is up.
+ */
+export async function openActivationDeposit(page: Page, timeout = 180_000): Promise<void> {
+  const deposit = page.getByTestId("activation-deposit")
+  await deposit.waitFor({ timeout })
+  if ((await page.locator("dialog[open]").count()) > 0) return
+  await deposit.click({ timeout })
 }
 
 /** The passkey-ready card a new passkey opens on: carry on without a backup, as most people do. */

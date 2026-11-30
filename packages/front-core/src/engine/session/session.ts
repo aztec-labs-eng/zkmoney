@@ -37,7 +37,7 @@ import { createMoveStore } from "../moves/moves"
 import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
 import { createNotifications } from "../notifications/notifications"
 import { createOperations } from "../operations/operations"
-import type { Page } from "../page/page"
+import type { Leaving, Page } from "../page/page"
 import { createPaylinks } from "../paylinks/paylinks"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import type { RegistrationChange } from "../registration/registrationTransition"
@@ -92,7 +92,7 @@ export interface SessionDeps {
   namespace: Namespace
   /** The page's, as are `leaving` and `visible`. */
   database: Database
-  leaving: Store<boolean>
+  leaving: Store<Leaving>
   /** The page's: it outlives every session. */
   wallet: Service<ObsidionWallet>
   /** The page's, over `wallet`. */

@@ -1,5 +1,5 @@
 import { isLogoutBlockedByRegistration, type Session } from "@obsidion/front-core/headless"
-import { logout, stopPageWallet } from "../identity/logout"
+import { logout } from "../identity/logout"
 
 /** What the pill's menu signs out with: held behind its own ask while a registration lands. */
 export interface CutoverLogout {
@@ -16,9 +16,7 @@ export interface CutoverAccount {
 
 /** What the pill reads: the tag, the registrations a logout waits for, and the page it signs out of. */
 type CutoverSession = Pick<Session, "identity" | "registrations"> & {
-  page: Pick<Session["page"], "now"> &
-    Parameters<typeof logout>[0] &
-    Parameters<typeof stopPageWallet>[0]
+  page: Pick<Session["page"], "now"> & Parameters<typeof logout>[0]
 }
 
 /** The tag pill's account, with its menu's logout; none for an account without a tag. */
@@ -29,7 +27,7 @@ export function cutoverAccount(session: CutoverSession): CutoverAccount | undefi
         tag,
         logout: {
           blocked: () => isLogoutBlockedByRegistration(session),
-          run: () => logout(session.page, () => stopPageWallet(session.page)),
+          run: () => logout(session.page),
         },
       }
     : undefined

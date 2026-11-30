@@ -130,7 +130,7 @@ export function accountBackupFor(
   map: string | null,
   rpId: string,
   l2Address: string,
-): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined {
+): { pubkeyHex: string; credentialId: Hex; envelope: Hex; userHandle?: string } | undefined {
   const wanted = l2Address.toLowerCase()
   const entry = Object.values(entriesOf(map)).find(
     (e): e is StoredEntry & { backup: NonNullable<StoredEntry["backup"]> } =>
@@ -141,6 +141,7 @@ export function accountBackupFor(
     pubkeyHex: entry.pubkey,
     credentialId: bytesToHex(base64UrlToBytes(entry.credentialId)),
     envelope: entry.backup.envelope as Hex,
+    ...(entry.userHandle && { userHandle: entry.userHandle }),
   }
 }
 

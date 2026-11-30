@@ -2,6 +2,7 @@ import type {
   ChosenTag,
   OnboardingKeys,
   PasskeyRefusalState,
+  RouteRefusal,
   TicketSignupAttempt,
 } from "@obsidion/front-core/headless"
 import type { NameClaimResponse } from "@obsidion/core/types"
@@ -87,6 +88,8 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   backupBusy?: boolean
   /** Why the backup the user just made was refused; the picker shows it. */
   backupRefused?: SignupBackupRefusal
+  /** The backup the user just made was refused for anything else: the refusal card shows. */
+  backupRefusal?: RouteRefusal
 }
 
 /**
@@ -132,6 +135,9 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "backupRefused"; refusal: SignupBackupRefusal }
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
+  | { type: "backupRefusal"; refusal: RouteRefusal }
+  /** `step` is where the screen goes next, so a sheet that stays up never closes between. */
+  | { type: "accountDropped"; step?: Step }
 
 const OP_ENDED = { modalBusy: false, busyPhase: "passkey" } as const
 
@@ -157,7 +163,14 @@ export function signupTransition<P extends CreateTypes>(
     case "inviteSettled":
       return { ...s, inviteBusy: false }
     case "settled":
-      return { ...s, route: e.route, handle: e.handle, chosenTag: e.chosen, pickingName: false }
+      return {
+        ...s,
+        route: e.route,
+        handle: e.handle,
+        chosenTag: e.chosen,
+        pickingName: false,
+        inviteNote: undefined,
+      }
     case "picking":
       return { ...s, pickingName: e.open }
     case "creating":
@@ -242,18 +255,44 @@ export function signupTransition<P extends CreateTypes>(
     case "passkeyReady":
       return { ...s, ...OP_ENDED, step: "ready", rootPasskey: e.passkey }
     case "backupPick":
-      return { ...s, step: "backup", backupRefused: undefined, modalError: undefined }
+      return {
+        ...s,
+        step: "backup",
+        backupRefused: undefined,
+        backupRefusal: undefined,
+        modalError: undefined,
+      }
     case "backupBusy":
       return {
         ...s,
         backupBusy: e.on,
-        ...(e.on ? { backupRefused: undefined, modalError: undefined } : {}),
+        ...(e.on
+          ? { backupRefused: undefined, backupRefusal: undefined, modalError: undefined }
+          : {}),
       }
     case "backupRefused":
       return { ...s, step: "backup", backupRefused: e.refusal }
+    case "backupRefusal":
+      return { ...s, step: "backup", backupRefusal: e.refusal }
     case "backupAdded":
       return { ...s, step: "accountReady", backupPasskey: e.passkey }
     case "backupFailed":
       return { ...s, modalError: { kind: "passkey", error: e.error } }
+    case "accountDropped":
+      return {
+        ...s,
+        ...OP_ENDED,
+        step: e.step ?? "invite",
+        keys: undefined,
+        address: undefined,
+        created: undefined,
+        recovered: false,
+        rootPasskey: undefined,
+        backupPasskey: undefined,
+        backupRefused: undefined,
+        backupRefusal: undefined,
+        modalError: undefined,
+        modalRefusal: undefined,
+      }
   }
 }

@@ -1,16 +1,26 @@
 import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
-import { Icon, KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
+import { KeyStatusRow, ProtectionCard, SheetShell } from "@obsidion/web-ds"
 import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { protectionSentence } from "@obsidion/wallet-features/identity/protectionSentence"
-import { OnboardingCard } from "../../../OnboardingCard"
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
-import styles from "./PasskeyReadyStep.module.css"
+import { fmt } from "../../../../../lib/fmt"
+import { OnboardingCard } from "../../../OnboardingCard"
+import styles from "../passkeyList.module.css"
 import { signupPasskeyManager, signupPasskeyRow } from "../signupPasskeyRow"
 
+function sentence(passkey: SignupPasskey, level: ReturnType<typeof protectionLevel>): string {
+  const manager = signupPasskeyManager(passkey)
+  if (level === "poor" && passkey.securityKey) return copy.ready.poorKey
+  if (level === "good")
+    return manager ? fmt(copy.ready.goodBackup, { manager }) : copy.ready.goodBackupUnknown
+  return protectionSentence({ level, passkeys: 1, manager, securityKey: passkey.securityKey })
+}
+
 /**
- * A3s: the passkey the signup just made and how well it protects the account. A synced one goes
- * on to the wallet, with a quiet backup row; one on a single device leads with the backup.
+ * A3s: the passkey the signup just made and how well it protects the account, as one list: the
+ * protection, the sign-up passkey, then the backup slot the registration can still fill for free.
+ * Every level goes on to the wallet; a poor one opens its protection to say why a backup matters.
  */
 export function PasskeyReadyStep({
   passkey,
@@ -18,6 +28,7 @@ export function PasskeyReadyStep({
   continueLabel,
   onAdd,
   onContinue,
+  onBack,
   onClose,
 }: {
   passkey: SignupPasskey
@@ -26,65 +37,57 @@ export function PasskeyReadyStep({
   continueLabel: string
   onAdd: () => void
   onContinue: () => void
+  /** Gives the passkey up for another. */
+  onBack?: () => void
   onClose?: () => void
 }) {
   const level = protectionLevel({ passkeys: 1, deviceBound: passkey.deviceBound })
-  const leadsWithBackup = level === "poor"
-  const row = signupPasskeyRow(passkey)
-  const next = { label: continueLabel, onClick: onContinue, loading: busy }
   return (
-    <OnboardingCard onClose={onClose}>
+    <OnboardingCard
+      className="ww-modal--create"
+      onBack={busy ? undefined : onBack}
+      onClose={onClose}
+    >
       <SheetShell
         hero="ready"
         title={copy.ready.title}
-        primary={
-          leadsWithBackup
-            ? { label: copy.ready.addBackup, onClick: onAdd, testId: "signup-ready-backup" }
-            : { ...next, testId: "signup-ready-continue" }
-        }
-        {...(leadsWithBackup && {
-          secondary: {
-            label: copy.ready.withoutBackup,
-            onClick: onContinue,
-            loading: busy,
-            testId: "signup-ready-continue",
-          },
-        })}
+        primary={{
+          label: continueLabel,
+          onClick: onContinue,
+          loading: busy,
+          testId: "signup-ready-continue",
+        }}
       >
-        <div className={styles.card} data-testid="signup-passkey-ready" data-level={level}>
-          <div className={styles.passkey}>
-            <KeyStatusRow name={row.name} detail={row.detail} />
-          </div>
-          <div>
-            <ProtectionCard
-              level={level}
-              title={copy.ready.protection}
-              levelLabel={levels[level]}
-              defaultOpen={level === "poor"}
-              pill
-              flush
-              testId="signup-protection"
-            >
-              {protectionSentence({
-                level,
-                passkeys: 1,
-                manager: signupPasskeyManager(passkey),
-                securityKey: passkey.securityKey,
-              })}
-            </ProtectionCard>
-          </div>
-          {!leadsWithBackup && (
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-type-body-semi ${styles.add}`}
-              onClick={onAdd}
-              disabled={busy}
-              data-testid="signup-ready-add"
-            >
-              <Icon name="plus" size={16} />
-              {copy.ready.addBackup}
-            </button>
-          )}
+        <div className={styles.list} data-testid="signup-passkey-ready" data-level={level}>
+          <ProtectionCard
+            level={level}
+            title={copy.protection}
+            levelLabel={levels[level]}
+            defaultOpen={level === "poor"}
+            pill
+            flush
+            testId="signup-protection"
+          >
+            {sentence(passkey, level)}
+          </ProtectionCard>
+          <hr className={styles.divider} />
+          <KeyStatusRow
+            name={copy.ready.signup}
+            detail={signupPasskeyRow(passkey).name}
+            icon={passkey.securityKey ? "security-key" : "passkey"}
+            status="added"
+          />
+          <KeyStatusRow
+            name={copy.ready.backup}
+            detail={copy.ready.backupFree}
+            status="empty"
+            action={{
+              label: copy.ready.add,
+              onClick: onAdd,
+              disabled: busy,
+              testId: "signup-ready-backup",
+            }}
+          />
         </div>
       </SheetShell>
     </OnboardingCard>
