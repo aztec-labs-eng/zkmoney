@@ -1,7 +1,7 @@
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { ETH_USD_FEED_DECIMALS, priceFeedForChainId, readUsdPerEth } from '@obsidion/app-client/eth_usd_price_feed.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { ETH_USD_FEED_DECIMALS, priceFeedForChainId, readUsdPerEth } from '../eth_usd_price_feed.js';
+import { addressKey } from './address_key.js';
 
 import type { PublicClient } from 'viem';
 
