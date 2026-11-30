@@ -192,7 +192,7 @@ export default [
     files: ["src/platform/pastUser/pastUserProof.worker.ts"],
     rules: { "local/wall-clock": "off" },
   },
-  // noEventWait waits on browser resources that send no event when they change, so its wait stays a
-  // timer. The file says why beside it, and every caller says what it waits for.
+  // noEventWait waits for what the wallet cannot wait on, such as kv-store's OPFS pool, whose lock
+  // name kv-store keeps private, so its wait stays a timer. Every caller says what it waits for.
   { files: ["src/platform/noEventWait.ts"], rules: { "local/timer-in-view": "off" } },
 ]

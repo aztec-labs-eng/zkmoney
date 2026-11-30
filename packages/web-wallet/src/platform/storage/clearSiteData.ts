@@ -36,8 +36,9 @@ const browserDeps: ClearSiteDataDeps = {
   sessionStorage: () => sessionStorage,
 }
 
-// A page that just closed releases its OPFS handles and pool lock a moment later, and nothing marks
-// the release: kv-store takes the pool lock only if it is available and exposes no wait on it.
+// A page that just closed releases its OPFS handles and pool lock a moment later. The pool lock
+// is a Web Lock a wipe could wait on, but kv-store keeps its name private and the repository may
+// not copy it, and nothing marks a handle's release at all.
 const TRANSIENT: ReadonlySet<string> = new Set([
   "SqlitePoolBusyError",
   "NoModificationAllowedError",

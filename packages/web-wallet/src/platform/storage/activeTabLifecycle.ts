@@ -194,10 +194,10 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   }
 
   /**
-   * The databases offer no way to check whether another tab still holds them, nor to wait until
-   * they are free: kv-store takes its OPFS pool lock only if it is available and exposes no wait on
-   * it. So this tries to open them and, while one is busy, waits and tries again. Any other error
-   * ends the attempt.
+   * The databases offer no way to check whether another tab still holds them. kv-store's OPFS pool
+   * lock is a Web Lock that `deviceLocks.hold` could wait on, but kv-store keeps the lock's name
+   * private and the repository may not copy it. So this tries to open them and, while one is busy,
+   * waits and tries again. Any other error ends the attempt.
    */
   private async openWhenFree(attempt: Attempt<T>): Promise<T | undefined> {
     while (attempt.live) {
