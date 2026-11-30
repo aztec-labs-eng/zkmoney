@@ -70,6 +70,8 @@ export const errorCatalog = {
   "passkey.unasked": { words: copy["passkey.unasked"] },
   "passkey.responseMalformed": {},
   "passkey.cryptoUnavailable": {},
+  "passkey.capabilitiesUnread": {},
+  "passkey.clientHintsUnread": {},
   "deposit.registrationMoved": { words: copy["deposit.registrationMoved"] },
   "migration.nameClaimMissing": {},
   "migration.allowanceSpent": {},

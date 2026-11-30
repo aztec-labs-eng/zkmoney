@@ -89,6 +89,10 @@ export type ErrorCode =
   | "passkey.responseMalformed"
   /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
   | "passkey.cryptoUnavailable"
+  /** The browser's `getClientCapabilities` probe failed, so the phone-reach check reads none. */
+  | "passkey.capabilitiesUnread"
+  /** Client Hints refused the platform version and architecture, so the UA string answers alone. */
+  | "passkey.clientHintsUnread"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"

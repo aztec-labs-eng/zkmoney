@@ -30,9 +30,9 @@ export function captureInboundInvite(
 }
 
 export function inboundInvite(stash: Pick<DeviceStash, "get">, now: number): string | undefined {
+  const raw = bestEffortSync("storage.unavailable", () => stash.get(STORAGE_KEY), null)
+  if (!raw) return undefined
   try {
-    const raw = stash.get(STORAGE_KEY)
-    if (!raw) return undefined
     const { code, at } = JSON.parse(raw) as { code: string; at: number }
     return now - at < INBOUND_INVITE_TTL_MS && INVITE_CODE.test(code) ? code : undefined
   } catch {
