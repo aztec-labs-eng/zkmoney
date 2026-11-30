@@ -21,6 +21,8 @@ import {
 } from "@obsidion/wallet-features/flows/contacts/contactPayFlow"
 import {
   contactPayBlocked,
+  contactPayChecking,
+  contactPayNotFound,
   contactPaySavesPayee,
   contactPayTarget,
   contactPayUpgraded,
@@ -104,8 +106,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
 
   if ((entry === undefined && !request && !lookupFailure) || upgraded === false) return null
 
-  const notFound = entry === null && !request
-  const checking = upgraded === undefined
+  const notFound = contactPayNotFound(s, flow.route)
+  const checking = contactPayChecking(s, flow.route)
   const blocked = contactPayBlocked(s, flow.route)
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
   // Paying a request or a pay page.

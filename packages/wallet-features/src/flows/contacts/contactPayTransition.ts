@@ -118,16 +118,20 @@ export function contactPayUpgraded(
   return tag ? s.upgrades.get(tag) : true
 }
 
+/** Whether the route's person wasn't found. A request names who it pays, so nobody is no miss. */
+export const contactPayNotFound = (s: ContactPayState, route: ContactPayRoute) =>
+  s.entry === null && !route.request
+
+/** Whether the target's upgrade is still being read. */
+export const contactPayChecking = (s: ContactPayState, route: ContactPayRoute) =>
+  contactPayUpgraded(s, route) === undefined
+
 /**
  * Whether the form is blocked: nobody was found or the person couldn't be looked up, the target's
- * upgrade is still being read, or a send found the recipient on a retired rollup. A request names
- * who it pays, so finding nobody for it blocks nothing.
+ * upgrade is still being read, or a send found the recipient on a retired rollup.
  */
 export const contactPayBlocked = (s: ContactPayState, route: ContactPayRoute) =>
-  (s.entry === null && !route.request) ||
-  !!s.lookupFailure ||
-  contactPayUpgraded(s, route) === undefined ||
-  s.refused
+  contactPayNotFound(s, route) || !!s.lookupFailure || contactPayChecking(s, route) || s.refused
 
 /**
  * Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved

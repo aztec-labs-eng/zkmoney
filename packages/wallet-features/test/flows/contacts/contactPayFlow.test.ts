@@ -15,6 +15,8 @@ import {
 } from "../../../src/flows/contacts/contactPayFlow"
 import {
   contactPayBlocked,
+  contactPayChecking,
+  contactPayNotFound,
   contactPaySavesPayee,
   contactPayStart,
   contactPayUpgraded,
@@ -199,38 +201,70 @@ describe("who the screen pays", () => {
     name: string
     route: Partial<ContactPayRoute>
     state: Partial<ContactPayState>
+    notFound: boolean
+    checking: boolean
     blocked: boolean
   }>([
     {
       name: "the book can't be read",
       route: {},
       state: { lookupFailure: "contact.unavailable" },
+      notFound: false,
+      checking: false,
       blocked: true,
     },
     {
       name: "a request's payee isn't in the book",
       route: { request: REQUEST },
       state: { entry: null, upgrades: UPGRADED },
+      notFound: false,
+      checking: false,
       blocked: false,
     },
-    { name: "nobody has the tag", route: {}, state: { entry: null }, blocked: true },
-    { name: "the upgrade is still read", route: {}, state: { entry: ALICE }, blocked: true },
+    {
+      name: "nobody has the tag",
+      route: {},
+      state: { entry: null },
+      notFound: true,
+      checking: false,
+      blocked: true,
+    },
+    {
+      name: "the upgrade is still read",
+      route: {},
+      state: { entry: ALICE },
+      notFound: false,
+      checking: true,
+      blocked: true,
+    },
     {
       name: "the send was refused",
       route: {},
       state: { entry: ALICE, upgrades: UPGRADED, refused: true },
+      notFound: false,
+      checking: false,
       blocked: true,
     },
     {
       name: "an upgraded person is found",
       route: {},
       state: { entry: ALICE, upgrades: UPGRADED },
+      notFound: false,
+      checking: false,
       blocked: false,
     },
-  ])("blocks the form when $name: $blocked", ({ route, state, blocked }) => {
-    const full = { mode: "send" as const, idOrTag: "alice", ...route }
-    expect(contactPayBlocked({ ...contactPayStart(full), ...state }, full)).toBe(blocked)
-  })
+  ])(
+    "reads the form when $name: blocked $blocked",
+    ({ route, state, notFound, checking, blocked }) => {
+      const full = { mode: "send" as const, idOrTag: "alice", ...route }
+      const s = { ...contactPayStart(full), ...state }
+      expect({
+        notFound: contactPayNotFound(s, full),
+        checking: contactPayChecking(s, full),
+        blocked: contactPayBlocked(s, full),
+      }).toEqual({ notFound, checking, blocked })
+    },
+  )
 })
 
 describe("a submit", () => {
