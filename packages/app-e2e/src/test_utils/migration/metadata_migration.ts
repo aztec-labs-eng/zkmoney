@@ -71,7 +71,11 @@ import {
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
 import { readMetadataStateHash, setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
+import {
+  DEFAULT_FLASHBOTS_BLOCK_RANGE,
+  LogCursorSources,
+  type SqliteStateStore,
+} from '@obsidion/oxide-relayer/index.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import {
   type Address,
@@ -532,7 +536,7 @@ export class MetadataMigrationHarness {
     fixture: Pick<RecordMigrationFixture, 'source' | 'destination' | 'destinationRegistry' | 'executor'>,
   ): Promise<RelayerHarness> {
     const { source, destination, destinationRegistry, executor } = fixture;
-    return await RelayerHarness.start({
+    const relayer = await RelayerHarness.start({
       rollupSetup: this.setup,
       tempDirPrefix: 'oxide-metadata-migration-',
       relayerPrivateKey: RELAYER_KEY,
@@ -557,6 +561,21 @@ export class MetadataMigrationHarness {
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
+    // A new relayer starts to read broadcasts after the proven tip. The light node proves each block at once, so a
+    // broadcast before the relayer's first read would be behind its cursor and never run.
+    const cursorKey = { source: LogCursorSources.l1OperationBroadcaster, address: this.broadcaster.address };
+    try {
+      await retryUntil(
+        async () => (await relayer.store.getL2Cursor(cursorKey)) !== undefined,
+        "the relayer's first read of broadcasts",
+        30,
+        0.1,
+      );
+    } catch (err) {
+      await relayer.stop();
+      throw err;
+    }
+    return relayer;
   }
 
   /** The NamePortal notifications for the fixture's owner. */

@@ -97,25 +97,32 @@ export class LightRollupSetup implements AppRollupRoot {
     ownsWorld: boolean,
   ): Promise<LightRollupSetup> {
     const pxeDirectory = await mkdtemp(join(tmpdir(), 'app-e2e-light-pxe-'));
-    const wallet = await TestWallet.create(aztecNode, { dataDirectory: pxeDirectory });
-    await createFundedPasskeyTestAccounts(wallet, funded);
-    const [l1ContractAddresses, { rollupVersion }] = await Promise.all([
-      aztecNode.getL1ContractAddresses(),
-      aztecNode.getNodeInfo(),
-    ]);
-    const l1Client = createExtendedL1Client([world.l1Url], getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX), foundry);
-    const deployL1ContractsValues = { l1Client, l1ContractAddresses, rollupVersion };
-    const periphery = await deployRollupPeriphery(deployL1ContractsValues);
-    const context: RollupRootContext = {
-      wallet,
-      accounts: funded.map(account => account.address),
-      aztecNode,
-      logger: getLogger(),
-      deployL1ContractsValues,
-      cheatCodes: { eth: new EthCheatCodes([world.l1Url], new DateProvider()) },
-      config: { l1RpcUrls: [world.l1Url] },
-    };
-    return new LightRollupSetup(context, funded, periphery, world, ownsWorld, pxeDirectory);
+    let wallet: TestWallet | undefined;
+    try {
+      wallet = await TestWallet.create(aztecNode, { dataDirectory: pxeDirectory });
+      await createFundedPasskeyTestAccounts(wallet, funded);
+      const [l1ContractAddresses, { rollupVersion }] = await Promise.all([
+        aztecNode.getL1ContractAddresses(),
+        aztecNode.getNodeInfo(),
+      ]);
+      const l1Client = createExtendedL1Client([world.l1Url], getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX), foundry);
+      const deployL1ContractsValues = { l1Client, l1ContractAddresses, rollupVersion };
+      const periphery = await deployRollupPeriphery(deployL1ContractsValues);
+      const context: RollupRootContext = {
+        wallet,
+        accounts: funded.map(account => account.address),
+        aztecNode,
+        logger: getLogger(),
+        deployL1ContractsValues,
+        cheatCodes: { eth: new EthCheatCodes([world.l1Url], new DateProvider()) },
+        config: { l1RpcUrls: [world.l1Url] },
+      };
+      return new LightRollupSetup(context, funded, periphery, world, ownsWorld, pxeDirectory);
+    } catch (err) {
+      await wallet?.stop();
+      await rm(pxeDirectory, { recursive: true, force: true });
+      throw err;
+    }
   }
 
   /** Waits until a block at the latest tip has inserted each message. The node takes them in when it is asked. */
