@@ -1,13 +1,22 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
-import { addressParts, depositView, funded, onItsWay, searchTokens, unfunded } from "./receive.ts"
+import {
+  addressParts,
+  depositView,
+  funded,
+  onItsWay,
+  paidRequest,
+  searchTokens,
+  unfunded,
+} from "./receive.ts"
 
 const transfer = { kind: "transfer", pending: false }
 const arriving = { kind: "deposit", pending: true }
 const landed = { kind: "deposit", pending: false }
-const unpaidRequest = { kind: "request", pending: true, paid: false }
-const paidRequest = { kind: "request", pending: false, paid: true }
+const unpaidLink = { kind: "request", pending: true, paid: false }
+const paidLink = { kind: "request", pending: false, paid: true }
 
 const account = (atomic: string, items: object[], complete = true, balanceComplete = complete) =>
   ({
@@ -46,13 +55,13 @@ test("a deposit on its way is no money yet", () => {
 })
 
 test("a request no one has paid is no money: the account stays unfunded and isn't funded", () => {
-  assert.equal(unfunded(account("0", [unpaidRequest])), true)
-  assert.equal(unfunded(account("0", [unpaidRequest], true, false)), false)
-  assert.equal(unfunded(account("0", [unpaidRequest, arriving], true, false)), true)
-  assert.equal(funded(account("0", [unpaidRequest])), false)
-  assert.equal(funded(account("0", [unpaidRequest, arriving])), false)
-  assert.equal(unfunded(account("0", [paidRequest])), false)
-  assert.equal(funded(account("0", [paidRequest])), true)
+  assert.equal(unfunded(account("0", [unpaidLink])), true)
+  assert.equal(unfunded(account("0", [unpaidLink], true, false)), false)
+  assert.equal(unfunded(account("0", [unpaidLink, arriving], true, false)), true)
+  assert.equal(funded(account("0", [unpaidLink])), false)
+  assert.equal(funded(account("0", [unpaidLink, arriving])), false)
+  assert.equal(unfunded(account("0", [paidLink])), false)
+  assert.equal(funded(account("0", [paidLink])), true)
 })
 
 test("follows a deposit on its way until the balance holds it, and none still waiting", () => {
@@ -99,4 +108,24 @@ test("picks out an address's first 7 and last 5 characters", () => {
     tail: "96045",
   })
   assert.deepEqual(addressParts("0x1234"), { head: "0x1234", middle: "", tail: "" })
+})
+
+test("a request link is paid once its paying transfer succeeds, or its request is paid", () => {
+  const base = { ts: 0, direction: "in", pending: false, title: "", amount: "+$25.00" } as const
+  const open: ActivityItem = { ...base, id: "r1", kind: "request", paid: false }
+  const paid: ActivityItem = { ...open, paid: true }
+  const transfer: ActivityItem = {
+    ...base,
+    id: "r1",
+    kind: "transfer",
+    state: "success",
+    counterparty: {},
+  }
+  assert.equal(paidRequest([open], "r1"), undefined)
+  assert.equal(paidRequest([paid], "r1"), paid)
+  assert.equal(paidRequest([transfer], "r1"), transfer)
+  assert.equal(paidRequest([transfer], "r2"), undefined)
+  assert.equal(paidRequest([transfer], undefined), undefined)
+  assert.equal(paidRequest([{ ...transfer, state: "pending" }], "r1"), undefined)
+  assert.equal(paidRequest([{ ...transfer, state: "failed" }], "r1"), undefined)
 })

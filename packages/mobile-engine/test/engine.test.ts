@@ -85,7 +85,7 @@ const REOPEN = JSON.stringify(KEPT)
 
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
-const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
