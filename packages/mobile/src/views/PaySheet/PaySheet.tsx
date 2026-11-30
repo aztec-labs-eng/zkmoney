@@ -53,7 +53,7 @@ import {
   type SheetBeat,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
-import { useWithdrawQuote } from "../WithdrawScreen/WithdrawScreen"
+import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
 import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
