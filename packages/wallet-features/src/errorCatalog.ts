@@ -40,7 +40,7 @@ export const errorCatalog = {
   "account.assertionUnverified": { words: copy["account.assertionUnverified"] },
   "account.firstPasskeyRequired": { words: copy["account.firstPasskeyRequired"] },
   "account.noPasskeySession": {},
-  "account.sessionChanged": {},
+  "account.sessionChanged": { words: copy["account.sessionChanged"] },
   "accountService.refused": {},
   "accountService.malformed": {},
   "identity.ambiguous": {},

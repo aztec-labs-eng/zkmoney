@@ -17,6 +17,7 @@ export default {
   "account.passkeyLocked": "Unlock the installed account passkey to sign",
   "account.assertionUnverified": "The passkey's assertion did not verify",
   "account.firstPasskeyRequired": "Use your first passkey to approve this change",
+  "account.sessionChanged": "the session changed while the passkey prompt was open",
   "passkey.signerKeyMismatch":
     "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
