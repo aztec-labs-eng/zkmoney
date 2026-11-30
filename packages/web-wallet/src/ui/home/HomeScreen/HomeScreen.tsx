@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useState, useRef } from "react"
 import {
   Icon,
   LiquidGlassPill,
@@ -8,7 +8,6 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import {
-  earnedInputsNote,
   moveInLine,
   peekClaimStash,
   type SavingsAccount,
@@ -362,15 +361,6 @@ function Home() {
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
     estimate.value !== undefined && earned === undefined && selectEarnedPending(savings)
-  // Nothing in the slot: the console says why, with every input, once per change.
-  const hidden =
-    onSavings && !hideBal && earned === undefined && !calculating
-      ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
-      : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
-  }, [hidden])
   const totalText = hideBal
     ? HIDDEN_BALANCE
     : totalValue === undefined
