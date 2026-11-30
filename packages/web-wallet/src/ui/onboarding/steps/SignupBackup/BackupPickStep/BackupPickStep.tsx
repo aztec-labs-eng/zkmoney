@@ -7,7 +7,6 @@ import {
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
 import { InfoBox, SheetShell } from "@obsidion/web-ds"
-import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   SignupBackupRefusal,
   SignupPasskey,
@@ -116,7 +115,7 @@ export function BackupPickStep({
       >
         {refused === "credential-too-long" ? (
           <InfoBox tone="alert">
-            <span data-testid="signup-backup-too-long">{panelCopy.credentialIdTooLong}</span>
+            <span data-testid="signup-backup-too-long">{copy.backup.tooLong}</span>
           </InfoBox>
         ) : refused === "same-manager" ? (
           <InfoBox

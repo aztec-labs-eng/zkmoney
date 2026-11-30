@@ -1,6 +1,7 @@
 // A signup's passkey made before the claim: held until Activate, given up for a new tag, and its
 // saved account kept for the next claim.
 import { describe, expect, it, vi } from "vitest"
+import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { signupBackup } from "../../../src/app/signupBackup"
 import { testCore } from "../../support/page"
@@ -105,6 +106,31 @@ describe("a passkey made before the claim", () => {
       expect(front.discardPasskey).toHaveBeenCalledWith("made")
       expect(flow.state.get()).toMatchObject({ step: "invite", keys: undefined })
     }
+  })
+
+  it("goes back to the picker, refused, when its backup's credential id is longer than a backup key carries", async () => {
+    const { flow, io, front } = await open(undefined, "drawn", {}, true)
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    Object.assign(front, {
+      signupBackup: {
+        ...signupBackup,
+        // What the make throws for a 129-byte credential id, before anything is written.
+        make: async () => {
+          throw new BackupCredentialIdLengthError(129)
+        },
+      },
+    })
+    flow.createChosenAccount()
+    await flush()
+    expect(flow.state.get().step).toBe("ready")
+    flow.pickBackup()
+    flow.addBackup()
+    await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
+    expect(flow.state.get()).toMatchObject({
+      step: "backup",
+      backupRefused: "credential-too-long",
+      modalError: undefined,
+    })
   })
 
   it("is never one an earlier visit made, even after this visit adds its backup", async () => {
