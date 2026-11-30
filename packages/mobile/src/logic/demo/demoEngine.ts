@@ -285,7 +285,9 @@ export function createDemoEngineClient(
         ts,
         direction: "out",
         pending: false,
-        title: shortAddress(address),
+        title:
+          account().contacts.wallets.find((w) => same(w.address, address))?.name ??
+          shortAddress(address),
         amount: figureOf(amount, "-"),
         kind: "withdrawal",
         state: "success",
@@ -321,6 +323,17 @@ export function createDemoEngineClient(
           ? wallets.map((w) => (same(w.address, address) ? named(w.address) : w))
           : [named(address), ...wallets],
       )
+      setAccount((current) => ({
+        ...current,
+        activity: {
+          ...current.activity,
+          items: current.activity.items.map((item) =>
+            item.kind === "withdrawal" && same(item.address, address)
+              ? { ...item, title: label || shortAddress(item.address) }
+              : item,
+          ),
+        },
+      }))
       return null
     },
     async removeContact({ tag }) {
