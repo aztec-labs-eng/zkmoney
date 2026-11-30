@@ -25,7 +25,7 @@ export default {
   // new device can't find the wallet by it; before the claim, Add backup makes it again.
   backupStale: "Made for @{old}. Add it again for @{tag}.",
   // Proposed copy, pending review: the same, once the account claims its tag.
-  backupStaleClaimed: "Made for @{old}, so it can't find @{tag} on a new device.",
+  backupStaleClaimed: "This backup was made for @{old}, so it can't open @{tag} on a new device.",
   pastUser: {
     verifiedTitle: "Verified as past zk.money user",
     title: "Used zk.money before?",
