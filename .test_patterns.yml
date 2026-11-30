@@ -46,15 +46,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*joe]
-  # ZKM-2285: the Savings page held two savings-balance elements at once on one CI run, and the strict locator refused
-  # them. On another (CI3 5347d6c51fe50010) the warm-up's first Savings load showed no savings balance within 240 s,
-  # though a cold load in CI's container takes about 20 s. Both reruns passed. Remove this entry once the deflake finds
-  # why two Home trees were in the DOM and why the warm-up load stalled.
-  - regex: 'web-wallet test/browser/sheetScrollLock\.browser\.mjs'
-    error_regex: 'strict mode violation: getByTestId\(''savings-balance''\) resolved to 2 elements|waiting for getByTestId\(''savings-balance''\) to be visible'
-    retry: true
-    channel: *ci_channel
-    owners: [*sirasistant]
   # ZKM-2295: the demo Home never showed under the shell header within 60 s on one CI run of #4600 (CI3 e37b9a0edb1f9ffb)
   # and one of #4610 (CI3 8ac135a225dc2b53). Both changes passed it on other runs or locally. #4600 adds this same entry;
   # keep one copy. Remove it once the deflake finds why Home stalled.
