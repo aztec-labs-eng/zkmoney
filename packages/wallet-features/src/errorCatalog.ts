@@ -57,6 +57,8 @@ export const errorCatalog = {
   "contact.duplicate": {},
   "contact.nameTaken": {},
   "contact.unsaved": { words: copy["contact.unsaved"] },
+  "contact.changed": { words: copy["contact.changed"] },
+  "contact.unverified": { words: copy["contact.unverified"] },
   "connect.invalid": { words: copy["connect.invalid"] },
   "connect.tagMismatch": { words: copy["connect.tagMismatch"] },
   "request.undelivered": { words: copy["request.undelivered"] },

@@ -63,6 +63,10 @@ export type ErrorCode =
   | "contact.nameTaken"
   /** The contact book refused to save a scanned contact, so nothing was added. */
   | "contact.unsaved"
+  /** The Registry moved on since the search showed the tag, so its save added nothing. */
+  | "contact.changed"
+  /** The save's fresh Registry read failed, so nothing was added. */
+  | "contact.unverified"
   /** A connect link or code that is malformed, tampered, or of an unknown version or kind. */
   | "connect.invalid"
   /**

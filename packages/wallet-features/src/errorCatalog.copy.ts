@@ -51,6 +51,8 @@ export default {
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
   "contact.unsaved": "This contact wasn't saved. Try again.",
+  "contact.changed": "Contact details changed. Check the result and try again.",
+  "contact.unverified": "Couldn't verify this contact. Try adding it again.",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",

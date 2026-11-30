@@ -73,9 +73,9 @@ describe("the contact search's save", () => {
   })
 
   it.each([
-    ["changed", { resolveFresh: async () => resolved("0xrotated") }, "changed"],
+    ["contact.changed", { resolveFresh: async () => resolved("0xrotated") }, "changed"],
     [
-      "unverified",
+      "contact.unverified",
       {
         resolveFresh: async () => {
           throw new Error("offline")

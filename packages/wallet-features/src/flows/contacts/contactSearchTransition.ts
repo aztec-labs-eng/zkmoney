@@ -1,10 +1,14 @@
 /** The contact search's save: whether one runs, and the failure its field shows. */
+import type { ErrorCode } from "@obsidion/core/errors"
 
 /**
  * Why a save added nothing: the Registry moved on since the search showed the tag, the fresh read
- * failed, or the contact book refused the add (`contact.unsaved`).
+ * failed, or the contact book refused the add.
  */
-export type ContactSaveFailure = "changed" | "unverified" | "contact.unsaved"
+export type ContactSaveFailure = Extract<
+  ErrorCode,
+  "contact.changed" | "contact.unverified" | "contact.unsaved"
+>
 
 export interface ContactSearchState {
   /** Bumped by each dismiss: a save from before one adds nothing. */

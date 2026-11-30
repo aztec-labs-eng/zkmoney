@@ -13,6 +13,7 @@ import {
   reservedAnswer,
   selectRecipientUpgraded,
 } from "../../src/contacts/contactsView"
+import { errorCatalog } from "../../src/errorCatalog"
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
@@ -108,7 +109,7 @@ describe("inlinePanelState", () => {
 })
 
 describe("contactSaveError", () => {
-  const failed = { code: "changed", query: "alice", generation: 1 } as const
+  const failed = { code: "contact.changed", query: "alice", generation: 1 } as const
   it.each([
     ["no failure", { generation: 1, saving: false }, "alice", false],
     ["its own query", { generation: 1, saving: false, failure: failed }, "alice", true],
@@ -117,6 +118,14 @@ describe("contactSaveError", () => {
   ] as const)("shows a failure for %s: %s", (_, s, query, shown) => {
     expect(contactSaveError(s, query) !== "").toBe(shown)
   })
+
+  it.each(["contact.changed", "contact.unverified", "contact.unsaved"] as const)(
+    "words a %s failure as its code's catalog entry",
+    (code) => {
+      const s = { generation: 1, saving: false, failure: { code, query: "alice", generation: 1 } }
+      expect(contactSaveError(s, "alice")).toBe(errorCatalog[code].words)
+    },
+  )
 })
 
 describe("selectRecipientUpgraded", () => {

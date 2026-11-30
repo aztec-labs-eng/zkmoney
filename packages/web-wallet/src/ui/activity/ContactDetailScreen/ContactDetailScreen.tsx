@@ -214,8 +214,7 @@ function ContactDetail() {
     try {
       const result = await saveUnsavedContact(session, accountContacts(session), entry)
       if (result === "changed") setAddError(copy.errors.changed)
-    } catch (e) {
-      console.warn(e)
+    } catch {
       setAddError(errorMessage(new WalletError("contact.unsaved")))
     } finally {
       setAdding(false)

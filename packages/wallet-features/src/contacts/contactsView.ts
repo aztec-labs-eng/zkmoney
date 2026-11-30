@@ -146,8 +146,7 @@ export function selectRecipientUpgraded(
 export function contactSaveError(s: ContactSearchState, query: string): string {
   const failure = s.failure
   if (!failure || failure.generation !== s.generation || failure.query !== query) return ""
-  if (failure.code === "contact.unsaved") return errorCatalog[failure.code].words
-  return copy.saveFailures[failure.code]
+  return errorCatalog[failure.code].words
 }
 
 /** Resolve a detail-route param (directory row id, tag, or address) to its stored entry. */
