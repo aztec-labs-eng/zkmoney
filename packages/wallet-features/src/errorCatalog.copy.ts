@@ -146,6 +146,9 @@ export default {
   "registration.claimInflight":
     "A name claim for this device is still going through. Try the sweep again in a moment.",
   "registration.claimUnrefreshed": "Couldn't refresh the reservation for this name: {reason}",
+  // Proposed copy, pending review.
+  "registration.quoteUnrenewed":
+    "Couldn't refresh the reservation for this name. No money moved. Try again in a moment.",
   "registration.earnedUnconfirmed":
     "Your earned tag price has not been confirmed yet. Wait a few minutes, then try again.",
   "registration.nameLocked":

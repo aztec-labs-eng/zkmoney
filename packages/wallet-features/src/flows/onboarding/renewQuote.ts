@@ -1,6 +1,9 @@
+import { WalletError } from "@obsidion/core/errors"
 import {
   buildRetrySignDeps,
-  closeRegistration,
+  claimRecord,
+  loadedRegistrations,
+  quoteExpired,
   type OnboardingKeys,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core/headless"
@@ -8,11 +11,11 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { runDetectionTick } from "../registration/registrationDetection"
 import type { SignupFront, SignupSession } from "./signupFlow"
-import { getClaimStatus } from "./tagClaim"
 
 /**
- * Re-signs a lapsed quote. A name that is now someone else's closes the record instead, and
- * `taken` says so.
+ * Re-signs a lapsed quote in a forced detection tick. The tick reads the Registry first: a name
+ * this account now holds needs no quote, and a name someone else holds closes the record, which
+ * `taken` says. Any other outcome that leaves the quote lapsed throws, so Activate can try again.
  */
 export async function renewRegistrationQuote(
   session: SignupSession,
@@ -20,11 +23,8 @@ export async function renewRegistrationQuote(
   rec: PendingRegistrationRecord,
   { keys, wallet }: { keys: OnboardingKeys; wallet: ObsidionWallet },
 ): Promise<{ taken: boolean }> {
-  if ((await getClaimStatus(session.page, rec.tag)) === "claimed") {
-    await closeRegistration(session, rec, { type: "closed", outcome: "taken" })
-    return { taken: true }
-  }
   await session.registrations.apply(rec.sipaAddress, { type: "broadcastReset" })
+  const saves: Promise<unknown>[] = []
   const detection = await front.detectionDeps(session, {
     getSignDeps: async () => {
       const signDeps = await buildRetrySignDeps(
@@ -42,16 +42,24 @@ export async function renewRegistrationQuote(
         accountService: {
           signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
             const claim = await accountService.signDomain(...args)
-            rememberReissuedClaim(front.askRules, session.registrations, rec, claim)
+            saves.push(
+              rememberReissuedClaim(front.askRules, session.registrations, rec, claim).saved,
+            )
             return claim
           },
         },
       }
     },
   })
-  await runDetectionTick(detection, {
+  const { outcome } = await runDetectionTick(detection, {
     force: true,
     expectedRecord: { account: rec.account, nameHash: rec.nameHash },
   })
+  if (outcome === "taken") return { taken: true }
+  if (outcome === "confirmed") return { taken: false }
+  await Promise.all(saves)
+  const terms = claimRecord(loadedRegistrations(session.registrations), rec.account, rec.tag)?.terms
+  if (!terms || quoteExpired(terms, session.page.now()))
+    throw new WalletError("registration.quoteUnrenewed", outcome)
   return { taken: false }
 }
