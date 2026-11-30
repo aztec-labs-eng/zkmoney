@@ -14,13 +14,20 @@ resource "aws_security_group" "relayer" {
       cidr_blocks = ["0.0.0.0/0"]
     }
   }
+  egress {
+    from_port       = 4318
+    to_port         = 4318
+    protocol        = "tcp"
+    security_groups = [var.otel_collector.security_group_id]
+  }
   tags = { Name = "${local.name}-host" }
 }
 
-resource "aws_vpc_security_group_egress_rule" "relayer_to_otel_collector" {
-  security_group_id            = aws_security_group.relayer.id
-  referenced_security_group_id = var.otel_collector.security_group_id
-  ip_protocol                  = "tcp"
-  from_port                    = 4318
-  to_port                      = 4318
+# The collector rule was a separate resource, which an inline egress list removes on every apply. The inline rule above
+# now holds it, so the old resource leaves the state without revoking the rule.
+removed {
+  from = aws_vpc_security_group_egress_rule.relayer_to_otel_collector
+  lifecycle {
+    destroy = false
+  }
 }
