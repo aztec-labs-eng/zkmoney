@@ -18,6 +18,7 @@ import {
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { phoneInReach } from "@obsidion/wallet-features/flows/onboarding/createFailure"
 import { useStore } from "@obsidion/front-core/react"
 import {
   STORED_ADDRESS_MISMATCH,
@@ -190,10 +191,6 @@ function reportableCause(error: RouteRefusal): Error {
   if (typeof stack === "string") reported.stack = stack
   return reported
 }
-
-/** A phone can take over a creation that this computer's route refused. */
-export const phoneInReach = (error: RouteRefusal): boolean =>
-  error.route === "this-device" && error.reach !== "no-hybrid"
 
 /**
  * Apple Passwords was the pick, so another manager on this computer is the less likely way on: the

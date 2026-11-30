@@ -32,12 +32,7 @@ import {
   openCreationProbe,
 } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
-import {
-  PasskeyRefusal,
-  leadsWithPhone,
-  phoneInReach,
-  refusalFor,
-} from "../../identity/PasskeyRefusal"
+import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
 import { phoneLinkFor } from "../../identity/PhoneLink/phoneLinkFor"
 import { inboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
@@ -111,7 +106,10 @@ import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import styles from "./OnboardingScreen.module.css"
-import { retryChoiceFor } from "@obsidion/wallet-features/flows/onboarding/createFailure"
+import {
+  reopenChoiceFor,
+  retryChoiceFor,
+} from "@obsidion/wallet-features/flows/onboarding/createFailure"
 import {
   openSignupFlow,
   type SignupInputs,
@@ -620,18 +618,8 @@ export function OnboardingScreen({
   // A payment link's sheet keeps its own picker or button under the card: that is the one way on.
   const refusalOverSheet =
     step === "create" && !!modalRefusal && fromPaylink && !inAppRefusal && refusalKeepsActions
-  // The picker opens where the refusal points: 1Password where its extension can answer, else the
-  // phone where one can take over from this computer, which stays a pick away.
   const chooseAgain = () =>
-    flow.backFromRefusal(
-      !modalRefusal
-        ? undefined
-        : modalRefusal.extensionAdvice === "use"
-        ? retryChoiceFor(modalRefusal)
-        : phoneInReach(modalRefusal)
-        ? "phone"
-        : undefined,
-    )
+    flow.backFromRefusal(modalRefusal ? reopenChoiceFor(modalRefusal) : undefined)
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
