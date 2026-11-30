@@ -1,7 +1,11 @@
-import { useCallback, useEffect } from "react"
+import { useCallback } from "react"
 import type { ScreeningReason } from "@obsidion/front-core"
 import { useLookup, useScreener, useScreenings } from "@obsidion/front-core/react"
 import { useAnalytics } from "../../lib/analytics"
+import { Opened } from "./useScreenFlow"
+
+/** The flow a blocked verdict reports to analytics. */
+export type ScreeningFlow = "deposit" | "withdraw" | "deposit-exit"
 
 /** `error` means the verdict is unknown: gate flows on "compliant", never on "not blocked". */
 export type ScreeningVerdict = {
@@ -15,15 +19,12 @@ export type ScreeningVerdict = {
 /**
  * Screen one address (the current field or account value) on the chain it sends from, the L1 when
  * `chainId` is unset, and hold the verdict only while it still matches — a stale verdict must never
- * clear a new address. A blocked verdict reports the flow to analytics (never the address). `late`
- * once `waitMs` passes with no verdict.
+ * clear a new address. `late` once `waitMs` passes with no verdict.
  */
 export function useScreenedAddress(
   address: string | null,
-  flow: "deposit" | "withdraw" | "deposit-exit",
   opts: { debounceMs?: number; waitMs?: number; chainId?: number } = {},
 ) {
-  const analytics = useAnalytics()
   const screener = useScreener()
   const screenings = useScreenings()
   const { chainId } = opts
@@ -40,10 +41,6 @@ export function useScreenedAddress(
       ? { address: asked, status: "compliant" }
       : { address: asked, status: "blocked", reason: lookup.value.reason }
     : { address: asked, status: lookup.status === "failed" ? "error" : "screening" }
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (verdict?.status === "blocked") analytics.fireEvent("screening_blocked", { flow })
-  }, [verdict?.status, verdict?.address, flow, analytics])
 
   return {
     screener,
@@ -54,8 +51,24 @@ export function useScreenedAddress(
   }
 }
 
-/** The three-branch screening caption (checking / blocked / verify-failed with Retry). */
+/** Reports a blocked verdict's flow to analytics, never the address, once per address it shows for. */
+export function ScreeningBlockedReport({
+  address,
+  flow,
+}: {
+  address: string
+  flow: ScreeningFlow
+}) {
+  const analytics = useAnalytics()
+  return <Opened key={address} fire={() => analytics.fireEvent("screening_blocked", { flow })} />
+}
+
+/**
+ * The three-branch screening caption (checking / blocked / verify-failed with Retry). Showing a
+ * blocked verdict reports it.
+ */
 export function ScreeningNotice({
+  flow,
   verdict,
   checkingCopy,
   blockedFallback,
@@ -63,6 +76,7 @@ export function ScreeningNotice({
   onRetry,
   style,
 }: {
+  flow: ScreeningFlow
   verdict: ScreeningVerdict | null
   checkingCopy: string
   blockedFallback: string
@@ -77,6 +91,7 @@ export function ScreeningNotice({
       )}
       {verdict?.status === "blocked" && (
         <span style={{ color: "var(--accent-red, #e66)" }}>
+          <ScreeningBlockedReport address={verdict.address} flow={flow} />
           {verdict.reason?.message ?? blockedFallback}
         </span>
       )}

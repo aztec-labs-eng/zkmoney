@@ -233,9 +233,9 @@ describe("recoverSwapWithdrawal", () => {
   it("refuses an account still on its bootstrap key before any transaction", async () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
     h.getCode.mockResolvedValue("0x")
-    await expect(recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS)).rejects.toThrow(
-      /Finish setting up your account's passkey/,
-    )
+    await expect(
+      recoverSwapWithdrawal(record(), { session, from: WALLET }, RAILS),
+    ).rejects.toMatchObject({ code: "account.passkeyUnset" })
     expect(h.sign).not.toHaveBeenCalled()
     expect(h.sendTransaction).not.toHaveBeenCalled()
   })

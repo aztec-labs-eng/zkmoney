@@ -22,6 +22,7 @@ function ScreeningLine({ screening }: { screening: Screening }) {
   if (screening.cleared) return null
   return (
     <ScreeningNotice
+      flow="withdraw"
       verdict={screening.verdict}
       checkingCopy="Checking address…"
       blockedFallback="This address can't be used here. Use a different one."

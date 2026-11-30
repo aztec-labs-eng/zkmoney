@@ -38,7 +38,7 @@ const seeded = (entries: Record<string, string>) => {
 
 describe("createMoveStore: versions", () => {
   it("refuses a version it does not know, leaving its records as they are", async () => {
-    const saved = { "acct/meta/moves": "3", "acct/moves/wdraw_new": "{}" }
+    const saved = { "acct/meta/moves": "4", "acct/moves/wdraw_new": "{}" }
     const { backend, db } = seeded(saved)
     await expect(createMoveStore(db).ready).rejects.toMatchObject({ code: "invariant" })
     expect(Object.fromEntries(backend.entries)).toEqual(saved)
@@ -64,14 +64,55 @@ describe("createMoveStore: versions", () => {
     expect(await moves.open()).toEqual([])
   })
 
-  it("opens a version 1 store at version 2 without rewriting its records", async () => {
+  it("opens a version 1 store at version 3 without rewriting a burning move's record", async () => {
     const raw = encodeRecord(moveTransition(undefined, BUILT))
     const { backend, db } = seeded({ "acct/meta/moves": "1", "acct/moves/wdraw_a": raw })
     const moves = createMoveStore(db)
     expect(await moves.get(built.id)).toMatchObject({ phase: "burning", amount: built.amount })
     expect(backend.entries.get("acct/moves/wdraw_a")).toBe(raw)
-    expect(backend.entries.get("acct/meta/moves")).toBe("2")
+    expect(backend.entries.get("acct/meta/moves")).toBe("3")
   })
+
+  // An older build read a move's run and deposit unbound to its release (ZKM-2143).
+  it.each(["1", "2"])(
+    "reads again from its burn a version %s move an older build searched for, and flags one it saw deposited",
+    async (version) => {
+      const tx = `0x${"0d".repeat(32)}` as Hex
+      const deposit = { inboxIndex: 3n, amount: 90n, messageKey: tx, at: 2_000 }
+      const searched = {
+        ...built,
+        phase: "burned",
+        releasedAt: 1_500,
+        l1: { releaseTx: tx },
+        scannedTo: 40n,
+      }
+      const released = { ...searched, phase: "released", assets: 1n }
+      const seen = { ...released, phase: "depositSeen", deposit, l1: { depositTx: tx } }
+      const claimed = { ...seen, phase: "claimed", endTime: 3_000 }
+      const { messageKey: _key, ...keyless } = deposit
+      const retired = { ...claimed, deposit: keyless }
+      const recovered = { ...searched, phase: "recovered", endTime: 3_000 }
+      const records = { searched, released, seen, claimed, retired, recovered }
+      const { backend, db } = seeded({
+        "acct/meta/moves": version,
+        ...Object.fromEntries(
+          Object.entries(records).map(([id, r]) => [
+            `acct/moves/${id}`,
+            encodeRecord({ ...r, id }),
+          ]),
+        ),
+      })
+      const moves = createMoveStore(db)
+      const unbound = { ...built, phase: "burned" }
+      expect(await moves.get("searched")).toEqual({ ...unbound, id: "searched" })
+      expect(await moves.get("released")).toEqual({ ...unbound, id: "released" })
+      expect(await moves.get("seen")).toEqual({ ...seen, id: "seen", rebind: true })
+      expect(await moves.get("claimed")).toEqual({ ...claimed, id: "claimed", rebind: true })
+      for (const id of ["retired", "recovered"] as const)
+        expect(backend.entries.get(`acct/moves/${id}`)).toBe(encodeRecord({ ...records[id], id }))
+      expect(backend.entries.get("acct/meta/moves")).toBe("3")
+    },
+  )
 })
 
 describe("createMoveStore", () => {
@@ -81,7 +122,7 @@ describe("createMoveStore", () => {
     expect((await moves.apply(built.id, BUILT))?.phase).toBe("burning")
     expect((await moves.apply(built.id, { type: "burnMined" }))?.phase).toBe("burned")
     expect(backend.entries.get("acct/moves/wdraw_a")).toContain(`"${built.amount}"`)
-    expect(backend.entries.get("acct/meta/moves")).toBe("2")
+    expect(backend.entries.get("acct/meta/moves")).toBe("3")
 
     const reopened = createMoveStore(openDatabase(backend))
     expect(await reopened.get(built.id)).toMatchObject({

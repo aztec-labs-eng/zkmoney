@@ -144,7 +144,6 @@ export function ClaimToL1Modal({
   // A bridge's recipient is screened on the chain it lands on.
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
-    "withdraw",
     { chainId: route.kind === "bridge" ? route.chainId : undefined, debounceMs: 300 },
   )
 
@@ -630,6 +629,7 @@ export function ClaimToL1Modal({
             )}
             {valid && !cleared && (
               <ScreeningNotice
+                flow="withdraw"
                 verdict={verdict}
                 checkingCopy={claimCopy.checkingAddress}
                 blockedFallback={claimCopy.addressBlocked}

@@ -511,7 +511,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: anchorsOther,
         hints: hint(a),
       }),
-    ).rejects.toMatchObject({ name: "UnverifiedOxideIdentityError" })
+    ).rejects.toMatchObject({ code: "identity.unverified" })
     nothingAdopted(wallet)
   })
 

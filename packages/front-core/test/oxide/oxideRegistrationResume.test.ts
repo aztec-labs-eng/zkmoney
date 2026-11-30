@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 
-import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import { WalletError } from "../../src/engine/errors"
 import {
   rebuildRegistrationBroadcast,
   resumeOxideRegistration,
@@ -255,7 +255,13 @@ describe("rebuildRegistrationBroadcast", () => {
   ])("closes the record when %s", async (_, body, status, outcome, phase) => {
     const { deps, at, record } = resumeDeps({ broadcast: false })
     const sign = signDeps(
-      vi.fn(async () => Promise.reject(new AccountServiceError(status, "no", body))),
+      vi.fn(async () =>
+        Promise.reject(
+          new WalletError("accountService.refused", "no", {
+            data: { status: String(status), ...body },
+          }),
+        ),
+      ),
     )
     expect(await rebuildRegistrationBroadcast(deps, record, sign)).toEqual({
       kind: "closed",

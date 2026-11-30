@@ -2,10 +2,10 @@
 // How a sign-in on /enter ends when it does not enter: the card, its retry, and the cancels.
 import { describe, expect, it } from "vitest"
 import {
-  AccountServiceTimeoutError,
   saveTicketSignupAccount,
   stashClaimLink,
   StoredAddressMismatchError,
+  WalletError,
 } from "@obsidion/front-core"
 import { DeviceBoundPasskeyError, PhoneRequiredError } from "@obsidion/passkey-web"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
@@ -89,9 +89,7 @@ describe("a refusal or a failed read", () => {
 
   it("an account-service timeout on the chooser is the network card with a retry, not a closed prompt", async () => {
     const { flow, io, navigate, failures } = await toScreen()
-    io.enterWithPasskey.mockRejectedValueOnce(
-      new AccountServiceTimeoutError("/domain/reservation", 15_000),
-    )
+    io.enterWithPasskey.mockRejectedValueOnce(new WalletError("timeout", "/domain/reservation"))
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()

@@ -1,5 +1,5 @@
 /* Only the scanner's direct shared-Modal child opts into a full phone viewport. */
-.ww-modal-overlay:has(> .ww-scan) {
+:global(.ww-modal-overlay):has(> .scan) {
   padding: 0;
   align-items: stretch;
   justify-content: stretch;
@@ -11,7 +11,7 @@
   overflow: hidden;
 }
 
-.ww-modal-overlay:has(> .ww-scan) > .ww-modal.ww-modal.ww-scan {
+:global(.ww-modal-overlay):has(> .scan) > :global(.ww-modal.ww-modal).scan {
   color-scheme: dark;
   position: relative;
   display: flex;
@@ -36,22 +36,22 @@
   scroll-padding-bottom: calc(24px + var(--ww-safe-area-bottom));
 }
 
-.ww-scan button, .ww-scan input, .ww-scan select {
+.scan button, .scan input, .scan select {
   font: inherit;
 }
-.ww-scan button {
+.scan button {
   cursor: pointer;
   color: inherit;
 }
-.ww-scan button:disabled {
+.scan button:disabled {
   cursor: default;
   opacity: 0.45;
 }
-.ww-scan button:focus-visible, .ww-scan input:focus-visible, .ww-scan select:focus-visible {
+.scan button:focus-visible, .scan input:focus-visible, .scan select:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 3px;
 }
-.ww-scan__toolbar {
+.toolbar {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -62,7 +62,7 @@
   min-height: 44px;
 }
 /* Cover scrolled content above the sticky exit controls, including the top inset. */
-.ww-scan__toolbar::before {
+.toolbar::before {
   content: "";
   position: absolute;
   bottom: 100%;
@@ -71,7 +71,7 @@
   height: calc(16px + var(--ww-safe-area-top));
   background: var(--surface-dark);
 }
-.ww-scan__icon-button {
+.iconButton {
   display: grid;
   place-items: center;
   width: 44px;
@@ -81,10 +81,10 @@
   border-radius: var(--radius-full);
   background: var(--surface-sheet);
 }
-.ww-scan__icon-button[aria-pressed="true"] {
+.iconButton[aria-pressed="true"] {
   background: var(--purple-500);
 }
-.ww-scan__preview {
+.preview {
   position: relative;
   display: grid;
   place-items: center;
@@ -93,14 +93,14 @@
   overflow: hidden;
   border-radius: var(--radius-16);
 }
-.ww-scan__video {
+.video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.ww-scan__frame {
+.frame {
   position: absolute;
   aspect-ratio: 1;
   max-width: calc(100% - 8px);
@@ -109,7 +109,7 @@
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.65);
   pointer-events: none;
 }
-.ww-scan__frame i {
+.frame i {
   position: absolute;
   width: 27px;
   height: 27px;
@@ -119,11 +119,11 @@
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
 }
-.ww-scan__frame i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; border-radius: 12px 0 0 0; }
-.ww-scan__frame i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; border-radius: 0 12px 0 0; }
-.ww-scan__frame i:nth-child(3) { bottom: 0; right: 0; border-left: 0; border-top: 0; border-radius: 0 0 12px 0; }
-.ww-scan__frame i:nth-child(4) { bottom: 0; left: 0; border-right: 0; border-top: 0; border-radius: 0 0 0 12px; }
-.ww-scan__state {
+.frame i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; border-radius: 12px 0 0 0; }
+.frame i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; border-radius: 0 12px 0 0; }
+.frame i:nth-child(3) { bottom: 0; right: 0; border-left: 0; border-top: 0; border-radius: 0 0 12px 0; }
+.frame i:nth-child(4) { bottom: 0; left: 0; border-right: 0; border-top: 0; border-radius: 0 0 0 12px; }
+.state {
   position: relative;
   width: min(260px, calc(100% - 32px));
   padding: 20px 16px;
@@ -134,8 +134,8 @@
   font-size: 14px;
   line-height: 1.5;
 }
-.ww-scan__state p { margin: 0; }
-.ww-scan__retry {
+.state p { margin: 0; }
+.retry {
   min-height: 44px;
   margin-top: 12px;
   padding: 8px 16px;
@@ -143,7 +143,7 @@
   border-radius: var(--radius-full);
   background: var(--surface-sheet);
 }
-.ww-scan__hint {
+.hint {
   flex: none;
   margin: 0;
   color: var(--text-secondary);
@@ -151,13 +151,13 @@
   line-height: 1.4;
   text-align: center;
 }
-.ww-scan__camera {
+.camera {
   display: flex;
   align-items: center;
   gap: var(--space-12);
   font-size: 14px;
 }
-.ww-scan__camera select {
+.camera select {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -166,10 +166,10 @@
   border-radius: 8px;
   background: var(--surface-sheet);
 }
-.ww-scan__actions { display: flex; flex: none; flex-direction: column; gap: 20px; }
-.ww-scan__share { display: flex; flex-direction: column; gap: var(--space-12); align-items: center; }
-.ww-scan__share > span { color: var(--text-secondary); font-size: 14px; }
-.ww-scan .ww-scan__share-button {
+.actions { display: flex; flex: none; flex-direction: column; gap: 20px; }
+.share { display: flex; flex-direction: column; gap: var(--space-12); align-items: center; }
+.share > span { color: var(--text-secondary); font-size: 14px; }
+.scan .shareButton {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -182,9 +182,9 @@
   background: var(--surface-sheet);
   font-weight: 600;
 }
-.ww-scan__paste { display: flex; flex-direction: column; gap: var(--space-8); font-size: 14px; }
-.ww-scan__paste-row { display: flex; gap: var(--space-8); }
-.ww-scan__paste input {
+.paste { display: flex; flex-direction: column; gap: var(--space-8); font-size: 14px; }
+.pasteRow { display: flex; gap: var(--space-8); }
+.paste input {
   flex: 1;
   width: 0;
   min-width: 0;
@@ -197,19 +197,20 @@
   color: var(--text-primary);
   font-size: 16px;
 }
-.ww-scan__paste input::placeholder { color: var(--text-secondary); opacity: 1; }
-.ww-scan .ww-scan__continue {
+.paste input::placeholder { color: var(--text-secondary); opacity: 1; }
+.scan .continue {
   min-height: 48px;
   padding: 10px 16px;
   border: 0;
   border-radius: var(--radius-full);
   /* Darken the brand gradient to keep small white action text readable. */
   background: linear-gradient(rgb(0 0 0 / 24%), rgb(0 0 0 / 24%)), var(--gradient-brand);
+  color: var(--text-primary);
   font-weight: 600;
 }
 @media (max-height: 700px) {
-  .ww-modal-overlay:has(> .ww-scan) > .ww-modal.ww-modal.ww-scan { gap: var(--space-12); }
-  .ww-scan__actions { gap: var(--space-16); }
-  .ww-scan__share { gap: var(--space-8); }
-  .ww-scan__preview { min-height: 180px; }
+  :global(.ww-modal-overlay):has(> .scan) > :global(.ww-modal.ww-modal).scan { gap: var(--space-12); }
+  .actions { gap: var(--space-16); }
+  .share { gap: var(--space-8); }
+  .preview { min-height: 180px; }
 }

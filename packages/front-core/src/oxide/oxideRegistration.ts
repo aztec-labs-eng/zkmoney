@@ -53,7 +53,7 @@ import { loadRecords } from "../engine/store/persistentStore"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
 import {
-  AccountServiceError,
+  accountServiceRefusal,
   isClaimAttemptsExhausted,
   isNameBlocked,
   isNameReserved,
@@ -249,9 +249,8 @@ const ZERO_HASH_RE = /^0x0+$/
 
 /** Back off for at least the server's Retry-After (429/503) but never below our own floor. */
 function retryDelayMs(err: unknown, floorMs: number): number {
-  return err instanceof AccountServiceError && err.retryAfterSec !== undefined
-    ? Math.max(floorMs, err.retryAfterSec * 1000)
-    : floorMs
+  const asked = accountServiceRefusal(err)?.retryAfterSec
+  return asked === undefined ? floorMs : Math.max(floorMs, Number(asked) * 1000)
 }
 
 // Detection cadences. Confirmation (registry read) opens the in-app gate, so ticks run seconds

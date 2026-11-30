@@ -181,8 +181,6 @@ folder ui/savings/EarningsCalculator.tsx no-folder  # ZKM-1668
 folder ui/savings/SavingsArt.tsx no-css  # ZKM-1668
 folder ui/savings/SavingsArt.tsx no-folder  # ZKM-1668
 folder ui/scan/ScanNavigation.tsx no-folder  # ZKM-1668
-folder ui/scan/ScannerModal.tsx no-css  # ZKM-1668
-folder ui/scan/ScannerModal.tsx no-folder  # ZKM-1668
 folder ui/withdraw/ExitWalletRow.tsx no-folder  # ZKM-1668
 folder ui/withdraw/ManualExitSheet.tsx no-folder  # ZKM-1668
 folder ui/withdraw/OldVersionRefundExitModal.tsx no-folder  # ZKM-1668
