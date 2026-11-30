@@ -5,7 +5,7 @@
  * L1 client over the web's transport.
  */
 import type { Address, PublicClient } from "viem"
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import {
   decodeRequestInline,
   loadDepositTokens,
@@ -217,8 +217,7 @@ async function resolvePanel({
         }),
       )
     const early = standing ? resolve() : undefined
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    early?.catch(() => {})
+    if (early) void bestEffort("unknown", early)
     const [rollup, tuple, payeeProblem] = await Promise.all([
       rollupAddress(),
       tupleRead,

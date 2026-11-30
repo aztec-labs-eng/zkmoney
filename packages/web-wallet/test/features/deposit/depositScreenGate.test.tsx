@@ -1,4 +1,5 @@
 /** Guards: no address while the claim is unsettled; one per open; no early spot; the right QR. */
+import { WalletError } from "@obsidion/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -18,7 +19,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 /** The pool reads empty (the open's limit-0 read refuses), and the coin row derives. */
 const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
   if ((args[1] as { publishingLimit?: number } | undefined)?.publishingLimit === 0) {
-    throw new AddressesPublishingError()
+    throw new WalletError("deposit.addressesPublishing")
   }
   return { address: "0xdeadbeef", name: "alice.oxide.eth" }
 }
@@ -61,9 +62,6 @@ const { backToMethod, openDepositSheet } = await import("../../support/depositFl
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
-const { AddressesPublishingError } = await import(
-  "@obsidion/wallet-features/deposit/addressesPublishing"
-)
 const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
