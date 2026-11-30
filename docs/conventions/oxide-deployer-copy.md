@@ -12,7 +12,7 @@ AGENTS.md forbids copying `@oxide/*` code to work around a repository boundary, 
 
 - **Rationale:** after the split, Oxide's deployer no longer holds the app, and zk.money deploys the app on its own release cycle.
 - **Upstream issue:** none applies today. The way back is for Oxide to publish its generic deployer code as a package.
-- **Parity check:** the reuse proof (ZKM-2272) shows that the copy deploys exactly what Oxide's code deployed. Locally, `src/test/test_root_reuse.ts` loads Oxide's root at c6806ecc and zk.money's root beside Oxide's bridges-only root, and checks that every one of Oxide's resources keeps its logical ID, salt and constructor arguments.
+- **Parity check:** the reuse proof (ZKM-2272) shows that the copy deploys exactly what Oxide's code deployed. Locally, `src/test/test_root_reuse.ts` loads Oxide's root at c6806ecc and zk.money's root beside Oxide's bridges-only root, and checks that every one of Oxide's resources keeps its logical ID, salt and constructor arguments. It leaves out the `nameCore`, `nameRow` and `forwardingRow` modules, which now deploy and list one SIPA factory per SIPA type, as Oxide temp-main f7496754 does; those modules have no counterpart in Oxide's root at c6806ecc.
 - **Owner and removal condition:** zk.money's team owns the copy. It goes when Oxide publishes the generic code as a package.
 
 The rule asks for a test that fails when the copy and upstream drift apart. That fits badly here, because the copy is meant to diverge once zk.money owns it. Review decides whether the reuse proof is enough.
@@ -40,5 +40,5 @@ Known follow-up, carried over as is: the resolver gateway's log group is created
 
 ## Smaller copies
 
-- `packages/l1-contracts/solidity/test/core/OxidePortalBase.t.sol` is Oxide's c6806ecc test base whole. Oxide keeps its bridge half, and the moved tests need the app half that oxide#1678 cuts out. It can shrink to the app half on top of Oxide's kept base once someone checks that the deploy order and the default withdrawal executor still match.
+- `packages/l1-contracts/solidity/test/core/OxidePortalBase.t.sol` is Oxide's c6806ecc test base, with its app half moved to one SIPA factory per SIPA type, as Oxide temp-main f7496754 does. Oxide keeps its bridge half, and the moved tests need the app half that oxide#1678 cuts out. It can shrink to the app half on top of Oxide's kept base once someone checks that the deploy order and the default withdrawal executor still match.
 - The values of the constants only moved code reads: `ZkMoneyConstants.sol` (14 constants), the Noir crate `zk_money_constants` and `@obsidion/core/constants` (12 each). `packages/l1-contracts/scripts/check-constants.mjs` checks the Solidity copy against Oxide's `constants.nr`, and `packages/l1-contracts/src/zk_money_constants.test.ts` checks that the three copies agree.
