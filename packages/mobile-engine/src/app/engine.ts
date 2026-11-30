@@ -678,7 +678,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const before = prefs.get()
       const next = { ...before, ...changes }
       prefs.set(next)
-      bestEffortSync(() => deps.prefs.write(next), undefined)
+      bestEffortSync("storage.unavailable", () => deps.prefs.write(next), undefined)
       if (next.biometricUnlock !== before.biometricUnlock) await keepFor(opened.get())
       return null
     },
