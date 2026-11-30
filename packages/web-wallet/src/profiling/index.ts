@@ -75,14 +75,8 @@ function collectMethods(target: any): string[] {
   while (obj && obj !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(obj)) {
       if (SKIP.has(name) || name.startsWith("_")) continue
-      try {
-        if (typeof obj[name] === "function" && !seen.has(name)) {
-          seen.add(name)
-        }
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        // getter that throws — skip
-      }
+      // Read the descriptor, so no getter runs.
+      if (typeof Object.getOwnPropertyDescriptor(obj, name)?.value === "function") seen.add(name)
     }
     obj = Object.getPrototypeOf(obj)
   }

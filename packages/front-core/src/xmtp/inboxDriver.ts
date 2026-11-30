@@ -271,8 +271,7 @@ export class XmtpInboxReceiverDriver {
    * is guaranteed to see it.
    */
   async pollNow(): Promise<void> {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (this.currentRun) await this.currentRun.catch(() => {})
+    if (this.currentRun) await this.currentRun
     await this.pollOnce()
   }
 

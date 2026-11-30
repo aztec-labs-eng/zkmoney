@@ -244,8 +244,9 @@ describe("the backup entry's chain read", () => {
       markPaylinksRescanned(true)
     })
     await settle()
-    // 3 DAI held and 3 DAI refunded move in two sends under a 5 DAI cap.
-    expect(facts).toMatchObject({ links: 1, moves: 2 })
+    // The 2 DAI funding leaves 1 of the 3 DAI held, and with 3 DAI refunded, 4 DAI moves in one
+    // send under a 5 DAI cap.
+    expect(facts).toMatchObject({ links: 1, moves: 1 })
     expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
 
     await act(async () => {

@@ -40,14 +40,19 @@ import {
   e2ePaylinkGraceSeconds,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
-import { errorCopy, errorMessage } from "../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorMessage } from "../errors/catalog"
 import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../session/l1ExitChannels"
-import { backupRefusal, securityKeyWithoutPrf } from "../platform/auth/backupCreation"
+import {
+  backupRefusal,
+  sameManagerRefused,
+  securityKeyWithoutPrf,
+} from "../platform/auth/backupCreation"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -115,6 +120,7 @@ export function browserHost(
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
       securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
+      sameManagerRefused: (error) => sameManagerRefused(error),
       base64Url: (bytes) => bytesToBase64Url(bytes),
       rename: (rpId, userHandle, name) => renamePasskey(rpId, base64UrlToBytes(userHandle), name),
       providerName: (aaguid) => providerNameFor(aaguid),
@@ -146,7 +152,8 @@ export function browserHost(
       stillCommitted: (session) => stillCommitted(session),
       servesAnotherAccount: (device: Parameters<typeof servesAnotherAccount>[1]) =>
         servesAnotherAccount(current, device),
-      saveIdentity: (page, identity, stillOwns) => saveIdentity(page, identity, stillOwns),
+      saveIdentity: (page, identity, stage, stillOwns) =>
+        saveIdentity(page, identity, stage, stillOwns),
       enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },
