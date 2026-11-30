@@ -7,8 +7,8 @@ export type ScanReading =
   | { kind: "connect"; packet: string }
   /** A pay link or a tag's own host. `fragment` is a request it carries, such as an amount. */
   | { kind: "pay"; tag: string; fragment?: string }
-  /** A paylink to claim. */
-  | { kind: "paylink"; fragment: string }
+  /** A paylink to claim, which the page holds as `id`, as `openLink` does. */
+  | { kind: "paylink"; id: string }
   /** A request to pay. */
   | { kind: "request"; fragment: string }
   /** A saved contact, by the id the contact book gives it: its tag, else its address. */

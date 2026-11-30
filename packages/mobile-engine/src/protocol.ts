@@ -14,9 +14,11 @@ import type {
 import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
+import type { LinkRequests } from "./protocol/links"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ReportRequests } from "./protocol/reports"
 import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
 import type { WithdrawRequests } from "./protocol/withdraw"
@@ -27,9 +29,11 @@ export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
+export type * from "./protocol/links"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
+export type * from "./protocol/reports"
 export type * from "./protocol/scan"
 export type * from "./protocol/stores"
 export type * from "./protocol/withdraw"
@@ -43,9 +47,11 @@ export type * from "./protocol/withdraw"
  * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
  * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
  * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
- * the `deposits` Store. Version 8 adds the withdrawal: `withdraw` and `quoteWithdrawal`.
+ * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
+ * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
+ * Version 9 adds the withdrawal: `withdraw` and `quoteWithdrawal`.
  */
-export type ProtocolVersion = 8
+export type ProtocolVersion = 9
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -57,6 +63,11 @@ export interface EngineFailure {
   passkeyWritten?: true
   /** A request to the network got no answer: the phone is offline, or the network too slow. */
   unreachable?: true
+  /**
+   * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
+   * failure that is no fault to report: a closed sheet, a refusal, or a network out of reach.
+   */
+  report?: string
 }
 
 export interface EngineAccount extends SignedInAccount {
@@ -106,8 +117,10 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     DepositRequests,
+    LinkRequests,
     PasskeyCreationRequests,
     PrefsRequests,
+    ReportRequests,
     ScanRequests,
     StoreRequests,
     WithdrawRequests,

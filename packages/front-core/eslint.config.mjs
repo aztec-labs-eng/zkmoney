@@ -12,6 +12,17 @@ const lint = migrated({
     "src/core/services/holdings/*.ts",
     "src/core/services/moves/**/*.ts",
   ],
+  timerFree: ["src/engine/**/*.ts"],
+  // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
+  // engine's timers.
+  timerOwners: [
+    "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/query.ts",
+    "src/engine/runtime/service.ts",
+    "src/engine/runtime/milestones.ts",
+    "src/engine/runtime/lookup.ts",
+    "src/engine/store/clock.ts",
+  ],
   copyFreeTests: true,
   engine: [
     "src/engine/**/*.ts",

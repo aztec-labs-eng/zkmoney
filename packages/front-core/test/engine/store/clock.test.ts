@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createClock } from "../../../src/engine/store/clock"
+import { createClock, lapTimer } from "../../../src/engine/store/clock"
 import { legacyRecords } from "../../../src/engine/store/recordSource"
 import { memoryStore } from "../../../src/engine/store/store"
 
@@ -52,5 +52,16 @@ describe("legacyRecords", () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(store.get()).toEqual({ records: [1], hydrated: true })
+  })
+})
+
+describe("lapTimer", () => {
+  it("measures from creation to the first call, then between calls, on the clock it is given", () => {
+    let at = 1_000
+    const lap = lapTimer(() => at)
+    at = 1_250
+    expect(lap()).toBe(250)
+    at = 1_400
+    expect(lap()).toBe(150)
   })
 })

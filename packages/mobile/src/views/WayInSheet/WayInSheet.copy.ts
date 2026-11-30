@@ -1,8 +1,28 @@
+import type { UnlockMethod } from "../../logic/engineClient/engineClient"
+
 /** `{tag}` is a tag without its @. */
 export const copy = {
   welcomeBack: "Welcome back, @{tag}",
   logInLine: "With the passkey on this phone",
   logInAs: "Log in as @{tag}",
+  /** Welcome back's button that asks again, by how the phone checks its owner. */
+  unlock: {
+    faceID: "Unlock with Face ID",
+    touchID: "Unlock with Touch ID",
+    biometrics: "Unlock with fingerprint or face",
+  } satisfies Record<UnlockMethod["kind"], string>,
+  /** Welcome back's line after the person closed Face ID, or it didn't match them. */
+  unlockLine: {
+    faceID: "Unlock with Face ID, or log in with your passkey.",
+    touchID: "Unlock with Touch ID, or log in with your passkey.",
+    biometrics: "Unlock with fingerprint or face, or log in with your passkey.",
+  } satisfies Record<UnlockMethod["kind"], string>,
+  /** Welcome back's line after the phone's faces or fingers changed, which dropped its key. */
+  relearnLine: {
+    faceID: "Log in with your passkey once to unlock with Face ID again.",
+    touchID: "Log in with your passkey once to unlock with Touch ID again.",
+    biometrics: "Log in with your passkey once to unlock with fingerprint or face again.",
+  } satisfies Record<UnlockMethod["kind"], string>,
   /** Any passkey of the domain, on this phone or another device. */
   anotherPasskey: "Use another passkey",
   /** The remembered account isn't this person's: create one, or forget it. */

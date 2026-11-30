@@ -14,7 +14,7 @@
  *
  * Only `registerContractWithName` / `registerContractWithAddress` touch PXE + node.
  * Those paths are already exercised end-to-end by every downstream integration test
- * that uses ContractService — the oidc-jwk-cron, fpc_deployer, fee_juice_bridging,
+ * that uses ContractService — fpc_deployer, fee_juice_bridging,
  * alpha_account, paylink/*. If `registerContractWithName` ever regresses the
  * breakage is loud and immediate in those suites. We don't duplicate that here.
  *

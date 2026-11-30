@@ -1,4 +1,3 @@
-import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@obsidion/front-core"
@@ -18,15 +17,10 @@ import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/u
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
-import {
-  claimWaitSeconds,
-  closedLinkMessage,
-  withExpiry,
-} from "@obsidion/wallet-features/paylink/claimWindow"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
-import { planLinkClaimSwap } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   bindLinkDeposit,
   ticketSignupCommitted,
@@ -34,7 +28,7 @@ import {
   unfundedRegistration,
 } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
-import { claimLinkId, claimRefused } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
+import { useClaimOffer } from "@obsidion/wallet-features/flows/paylink/useClaimOffer"
 import {
   useLinkVoucher,
   usePaylinkDeps,
@@ -49,9 +43,9 @@ import {
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet
- * for the beats that need the user present (Google sign-in, the zkJWT prove, the passkey), and the
+ * for the beat that needs the user present (the passkey), and the
  * sheet closes as the passkey ends: the bell carries the claim from there. A failure before the
- * hand-off reopens the prompt behind an error sheet, the prompt being the retry. Either flavor can
+ * hand-off reopens the prompt behind an error sheet, the prompt being the retry. The link can
  * instead burn to Ethereum, which runs as a withdrawal with its own live row.
  *
  * A link that paid for this account's signup is claimed by Home's own task; its review opens when
@@ -89,13 +83,23 @@ export function ClaimLinkSheet({
   }
   const flow = useScreenFlow(inputs, (latest) => openClaimFlow(session, fragment, latest))
   const s = useStore(flow.state)
-  const link = s.link && withExpiry(s.link, chainNow)
+  const {
+    link,
+    loading,
+    claimWait,
+    offerRetry,
+    offeredWait,
+    tapOnly,
+    running,
+    failure,
+    tried,
+    windowStatus: windowState,
+  } = useClaimOffer(session, fragment, s, chainNow)
 
   // The signup this link paid for, while this account still owes it the claim's burn. Until the
   // burns load, a signup's own burn is missing and it reads as unfunded or funded elsewhere.
   const burnList = useStore(session.withdrawals.list)
   const registrationsRead = useStore(session.registrations.view, (v) => v.loaded || v.failed)
-  const claimState = useStore(session.claims.state)
   const burns = burnList.hydrated ? burnList.records : null
   const entered = useStore(session.identity, (i) => i.value?.address)
   const address = claimDeps && entered
@@ -107,28 +111,9 @@ export function ClaimLinkSheet({
     accountAddress && burns && continuation === null && !ticketSignupCommitted(session, fragment)
       ? unfundedRegistration(session, accountAddress, burns)
       : null
-  const running = claimState.running.has(fragment)
-  const failure = claimState.reasons.get(fragment)
-  const refused = useStore(session.operations.view, ({ records }) =>
-    claimRefused(records, claimLinkId(fragment)),
-  )
   const { sweepFee } = useRegistrationPricing(session, continuation !== null || !!unfunded)
 
-  const loading = !s.readSettled && link?.status === "unclaimed" && link.amount === undefined
-  // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
-  // the window is known to be open.
-  const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
   const countdown = useClaimCountdown(session, claimWait, chainNow)
-  const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
-  // Nothing is offered off this tab's earlier read alone, nor once the reads stopped without the
-  // note: only a read here supplies its token, email and commitment.
-  const offerRetry = s.readSettled && link?.status === "unclaimed" && s.noteMissed
-  const offeredWait = s.seedOnly || offerRetry ? undefined : claimWait
-  // The automatic claim cannot get past this on its own, so the review is where the tap is.
-  const tapOnly =
-    link?.flavor === "email" || unreadable || (link !== null && link.status !== "unclaimed")
-  // A claim of this link runs, failed for good, or was declined here: Home's own is not to come.
-  const tried = running || refused || claimState.declined.has(fragment)
   const autoDue =
     continuation?.activation.state === "ready" && link?.flavor === "direct" && !tapOnly && !tried
 
@@ -248,9 +233,9 @@ export function ClaimLinkSheet({
   // the claim sheet, unless the review was asked for.
   const reviewKept = continuation !== null && (requested || link?.flavor === "direct")
   const windowStatus =
-    offeredWait === undefined
+    windowState === "checking"
       ? copy.windowChecking
-      : offeredWait
+      : windowState === "notYet"
       ? claimWindowCopy.notClaimableYet
       : undefined
   // The tap commits the speed the review shows; the claim burns it once saved.
@@ -280,30 +265,10 @@ export function ClaimLinkSheet({
         onClose={() => flow.openL1(false)}
         onHandOff={onDone}
         onConfirm={flow.claimToL1}
-        planSwap={(recipient, receiveAsset, quote, amount, proverTip) =>
-          claimDeps
-            ? planLinkClaimSwap(
-                claimDeps.session,
-                fragment,
-                amount,
-                recipient,
-                receiveAsset,
-                quote,
-                proverTip,
-              )
-            : Promise.reject(new WalletError("invariant", copy.loading))
-        }
         offersSpeed
       />
     )
-  if (s.claiming && !reviewKept)
-    return (
-      <ClaimProvingModal
-        beat={s.beat}
-        onCancel={s.beat === "signing-in" ? flow.cancelSignIn : undefined}
-        onLeave={flow.handOff}
-      />
-    )
+  if (s.claiming && !reviewKept) return <ClaimProvingModal onLeave={flow.handOff} />
   if (continuation && !reviewing) return null
   if (continuation)
     return (

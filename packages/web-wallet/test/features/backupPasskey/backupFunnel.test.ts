@@ -23,7 +23,6 @@ const analytics = createAnalytics(captureLanding(), testDemo())
 const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
   currentSession(),
   analytics,
-  testDemo(),
 )
 const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded, reportNudgeShown } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")

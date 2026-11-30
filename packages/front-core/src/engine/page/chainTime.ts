@@ -1,5 +1,5 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { ReadonlyStore } from "../store/store"
+import { chainSeconds, type ChainClock } from "./chainClock"
 
 /**
  * Unix seconds at the L2 tip. Paylink `from_claimable` / `until_claimable` are chain timestamps;
@@ -15,12 +15,12 @@ export async function latestChainSeconds(node: AztecNode): Promise<number> {
 
 /** Calls `notify` with the clock's seconds once read, and with each change. */
 export function subscribeToChainSeconds(
-  clock: ReadonlyStore<number | undefined>,
+  clock: ChainClock,
   notify: (seconds: number) => void,
 ): () => void {
   const tell = () => {
-    const now = clock.get()
-    if (now !== undefined) notify(now)
+    const seconds = chainSeconds(clock.get())
+    if (seconds !== undefined) notify(seconds)
   }
   const off = clock.subscribe(tell)
   tell()

@@ -2,7 +2,7 @@ import { batch, memoryStore } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import type { Bridged } from "../src/app/storeBridge"
 import { storeBridge } from "../src/app/storeBridge"
-import type { OperationView, PaymentRun } from "../src/protocol"
+import type { LinkClaim, OperationView, PaymentRun } from "../src/protocol"
 
 const op = (operationId: string, state: OperationView["state"]): OperationView => ({
   operationId,
@@ -35,7 +35,8 @@ function session() {
     actions: {
       send: async () => ({ txHash: "0x1" }),
       createPaylink: async () => ({ txHash: "0x2", url: "https://wallet.test/link#a" }),
-      withdraw: async () => ({ txHash: "0x3" }),
+      claimPaylink: async () => ({ txHash: "0x3" }),
+      withdraw: async () => ({ txHash: "0x4" }),
     },
   }
   return { operations, paymentRun, bridged }
@@ -118,6 +119,24 @@ describe("storeBridge", () => {
         () => {},
       ).subscribe({ id: "o", store: "operations" }),
     ).toThrow(expect.objectContaining(refused))
+  })
+
+  it("serves the page's own Store with no account, beside the Session's once one signs in", async () => {
+    const { bridged } = session()
+    const claim: LinkClaim = { id: "l1", reading: true, status: "unclaimed", signedIn: false }
+    let current: Bridged | undefined
+    const posted: unknown[] = []
+    const bridge = storeBridge(
+      () => current,
+      (values) => posted.push(JSON.parse(values)),
+      { linkClaim: memoryStore<LinkClaim | undefined>(claim).readonly },
+    )
+    bridge.subscribe({ id: "l", store: "linkClaim" })
+    await settle()
+    current = bridged
+    bridge.subscribe({ id: "o", store: "operations" })
+    await settle()
+    expect(posted).toEqual([{ l: claim }, { o: records(op("a", "local")) }])
   })
 
   it("finds an action by name, and nothing for a name the Session does not list", async () => {

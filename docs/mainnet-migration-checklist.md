@@ -86,11 +86,11 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
   consumes no factory),
   `OXIDE_ACCOUNT_L1_RPC_URL` (the keyed-endpoint override), the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
-- oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
-  localhost
-- **Withdrawal-finalization relayer is oxide-hosted** (not wallet-operated). There is no in-tree
-  mainnet relayer; the only wallet-side item is the cutover check below. See
-  `packages/tooling/sandbox-env/oxide-relayer/.env.mainnet.example` (a note, not config).
+- **The wallet's Oxide periphery owns, runs and funds the relayers, mainnet included**
+  (`iac/modules/oxide-periphery/relayer`, released by
+  `.github/workflows/oxide-periphery-relayer.yml`). It runs them for dev, devnext and staging
+  today; prod has none yet (`iac/oxide-periphery/services.tf`), so standing it up is the cutover
+  item below. The in-tree `packages/tooling/sandbox-env/oxide-relayer` runner is sandbox-only.
 
 ### 2b. Runtime-fetched / data op — no rebuild
 
@@ -108,12 +108,14 @@ These mainnet L2 contract slots come only from the mainnet L2 deployment, all em
 | `passwordFPC`     | mainnet L2 contract deployment (oxide/deploy) |
 | `adminAccount`    | mainnet L2 contract deployment (oxide/deploy) |
 
-`initFPC()` skips `sponsorFPC` with a warning when it is absent, so its absence does not block
+The wallet never reads `sponsorFPC` at boot, so its absence does not block
 boot. (The manifest `accountFactory` is a separate onboarding blocker — oxide must ship it in
 their mainnet manifest, or onboarding fails closed; see the §1 gate.)
 
-- **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
-  wallet-side arm.
+- **Mainnet relayer stood up + funded in the Oxide periphery** — owner: **wallet**. Add prod as a
+  relayer target (`iac/oxide-periphery/services.tf` and
+  `.github/workflows/oxide-periphery-relayer.yml` run none for prod today), release a relayer for
+  the mainnet Portal, and fund its signer.
 
 ---
 
