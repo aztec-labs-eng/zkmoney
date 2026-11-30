@@ -1063,6 +1063,96 @@ describe("engine sign-up", () => {
     expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: DRAWN })
   })
 
+  /** The sign-up funnel's events the page posted, each with its props. */
+  const funnel = (sent: { path: string; body: Record<string, unknown> }[]) =>
+    sent
+      .filter(({ path }) => path === "/svc/usage/events")
+      .map(({ body }) => [body.event, body.props as Record<string, unknown> | undefined] as const)
+
+  it("reports each step on the web's sign-up funnel, whatever the consent answer", async () => {
+    const held = account({
+      tag: DRAWN,
+      claimTag: (_grant, onStage) => {
+        onStage("derive")
+        onStage("reserve")
+        onStage("claim")
+        return Promise.resolve()
+      },
+    })
+    const wallet = booted({ created: () => Promise.resolve(found(held)) })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+    ))
+    await page.settled()
+    expect(page.usage.enabled()).toBe(false)
+    expect(await page.request("signUpOffered")).toEqual({ ok: true, value: null })
+    expect(await page.request("signUpOffered")).toEqual({ ok: true, value: null })
+    expect(await page.request("signUp")).toMatchObject({ ok: true })
+    const ms = expect.any(Number) as number
+    expect(funnel(page.sent)).toEqual([
+      ["onboarding_started", { entry: "direct" }],
+      ["onboarding_create_attempted", { attempt: "1" }],
+      ["onboarding_tag_drawn", undefined],
+      ["onboarding_account_created", { mode: "create", route: "random", duration_ms: ms }],
+      ["onboarding_oxide_stage", { stage: "derive", prev_stage_ms: ms }],
+      ["onboarding_oxide_stage", { stage: "claim", prev_stage_ms: ms }],
+      ["onboarding_completed", { total_duration_ms: ms, named: true, resumed: false }],
+      ["wallet_entered", { entry: "direct" }],
+    ])
+    for (const { body } of page.sent) {
+      expect(body).toMatchObject({ platform: "ios", app_version: "1.0.0+202611271200" })
+      expect(body).not.toHaveProperty("session_id")
+    }
+  })
+
+  it("reports the step each try failed at, but not a closed passkey sheet", async () => {
+    const draws = [() => Promise.reject(new Error("draw failed"))]
+    const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+    const held = account({
+      tag: DRAWN,
+      claimTag: () => claims.shift()?.() ?? Promise.resolve(),
+    })
+    const wallet = booted({
+      drawTag: () => draws.shift()?.() ?? Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+      created: () => Promise.resolve(found(held)),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false })
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "registration.claimConflict" },
+    })
+    expect(await page.request("signUp")).toMatchObject({ ok: true })
+    expect(
+      funnel(page.sent).map(([event, props]) => [event, props?.step ?? props?.attempt]),
+    ).toEqual([
+      ["onboarding_create_attempted", "1"],
+      ["onboarding_failed", "draw"],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_tag_drawn", undefined],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_account_created", undefined],
+      ["onboarding_failed", "claim"],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_completed", undefined],
+      ["wallet_entered", undefined],
+    ])
+  })
+
   it("goes on from the claim after the claim failed, with the same tag and passkey", async () => {
     const names: string[] = []
     let draws = 0

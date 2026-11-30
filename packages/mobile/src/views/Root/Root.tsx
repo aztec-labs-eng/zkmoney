@@ -203,12 +203,17 @@ export function Root({
     missed && method && { kind: missed, method: method.kind },
     guest,
   )
+  /** The sign-up sheet, whose opening the page reports as the start of a sign-up. */
+  const offerSignUp = () => {
+    setSignUp(OFFERED)
+    void engine.request("signUpOffered", null)
+  }
   /**
    * Receive: who the money comes from. A guest signs up first, and an account with no money yet adds
    * its own, since its @tag takes payments only once the first deposit registers it.
    */
   const onReceive = () =>
-    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
+    page.guest ? offerSignUp() : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -535,7 +540,7 @@ export function Root({
         onUnlock={() => void onReopen()}
         onAnotherPasskey={() => void onSignIn()}
         onForget={() => engine.forgetRemembered()}
-        onCreate={() => setSignUp(OFFERED)}
+        onCreate={offerSignUp}
         onGuest={() => {
           setSignIn(IDLE)
           setGuest(true)
