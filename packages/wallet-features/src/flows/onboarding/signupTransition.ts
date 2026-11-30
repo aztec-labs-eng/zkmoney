@@ -5,6 +5,7 @@ import type {
   TicketSignupAttempt,
 } from "@obsidion/front-core/headless"
 import type { NameClaimResponse } from "@obsidion/core/types"
+import type { StoredInvite } from "../invite/inboundInvite"
 import type { TicketActivation } from "../paylink/ticketContinuation"
 import type { SignupStage } from "./tagClaim"
 import type { CreateRefusal, CreateTypes } from "./createFailure"
@@ -33,6 +34,8 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   pickingName: boolean
   inviteBusy: boolean
   inviteNote?: InviteNote
+  /** The invite link's code this device kept, read once when the screen opened. */
+  invite?: StoredInvite
   modalBusy: boolean
   busyPhase: "passkey" | "claim"
   signupStage?: SignupStage
