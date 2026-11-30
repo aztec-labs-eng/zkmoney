@@ -1915,7 +1915,10 @@ dialog.ww-modal-overlay[data-closing] {
      declared later in the file and would silently drop the home-indicator inset. They opt into
      their own base via --sheet-pad-bottom. */
   .ww-modal.ww-modal {
-    padding-bottom: calc(var(--sheet-pad-bottom, var(--space-24)) + var(--ww-safe-area-bottom));
+    --sheet-inset-bottom: calc(
+      var(--sheet-pad-bottom, var(--space-24)) + var(--ww-safe-area-bottom)
+    );
+    padding-bottom: var(--sheet-inset-bottom);
   }
   /* A sheet on the bottom edge rounds only its top corners, whatever radius its own class sets. */
   .ww-modal-overlay:not(.ww-modal-overlay--page)
@@ -2398,6 +2401,8 @@ dialog.ww-modal-overlay[data-closing] {
   --modal-pad-y: 40px;
   --modal-pad-x: 64px;
   --sheet-pad-bottom: var(--modal-pad-y);
+  /* What hangs under a control, such as a picker's menu, clears the bottom padding. */
+  --sheet-inset-bottom: var(--sheet-pad-bottom);
   width: min(500px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
   overflow-x: hidden;
