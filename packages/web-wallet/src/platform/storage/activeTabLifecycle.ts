@@ -12,6 +12,7 @@
  * the new tab could see the old one write.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 
 export const ACTIVE_TAB_LOCK = "webwallet.active-tab"
@@ -181,8 +182,10 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   private async openWhenFree(attempt: Attempt<T>): Promise<T | undefined> {
     while (attempt.live) {
       const opening = this.deps.open()
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-      attempt.opening = opening.catch(() => undefined)
+      // The catch below hears its failure.
+      attempt.opening = Promise.allSettled([opening]).then(([settled]) =>
+        settled.status === "fulfilled" ? settled.value : undefined,
+      )
       try {
         const opened = await opening
         attempt.blocked = false
@@ -239,13 +242,13 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
    * False when a database failed to close and may still hold its files.
    */
   private close(attempt: Attempt<T>): Promise<boolean> {
-    attempt.closing ??= (attempt.opening ?? Promise.resolve(undefined))
-      .then((opened) => opened?.close())
-      .then(
-        () => true,
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-        () => false,
-      )
+    attempt.closing ??= bestEffort(
+      "unknown",
+      (attempt.opening ?? Promise.resolve(undefined)).then(async (opened) => {
+        await opened?.close()
+        return true
+      }),
+    ).then((closed) => closed ?? false)
     return attempt.closing
   }
 
