@@ -11,8 +11,10 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { readSIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import { type SIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js';
+import {
+  readSIPAImplementations,
+  type SIPAImplementations,
+} from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
