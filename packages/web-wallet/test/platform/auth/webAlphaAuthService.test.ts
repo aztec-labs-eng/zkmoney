@@ -33,8 +33,9 @@ import {
   type SignUpChoice,
   type UserAgentInfo,
   parseUserAgent,
+  protectionLevel,
+  recordProtection,
 } from "@obsidion/passkey-web"
-import { backupNudge } from "@obsidion/wallet-features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -615,13 +616,11 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
       userAgent: on(userAgent),
     })
 
-  it("records the backup flag unset, so Home reminds it to add a backup", async () => {
+  it("records the backup flag unset, so the account reads as poorly protected", async () => {
     const { storage, created } = await signUp()
     const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
     expect(entry?.backupEligible).toBe(false)
-    expect(
-      backupNudge({ enabled: true, record: entry, noAddSaved: true, backupOnChain: false }),
-    ).toBe("oneDevice")
+    expect(entry && protectionLevel(recordProtection(entry))).toBe("poor")
   })
 
   it("signs back in with the same secret on Windows: on its record, by tag, and with no record", async () => {
@@ -705,8 +704,8 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
       posture: () => "laptop",
       userAgent: on(userAgent),
     })
-  const reminded = (record: BackupRecord | undefined) =>
-    backupNudge({ enabled: true, record, noAddSaved: true, backupOnChain: false }) === "oneDevice"
+  const poor = (record: BackupRecord | undefined) =>
+    record !== undefined && protectionLevel(recordProtection(record)) === "poor"
   /** The record a sign-in writes, as the app does: no provider id of its own. */
   const signedIn = (recovered: { credentialId: string; pubkey: string }) =>
     ({
@@ -724,7 +723,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     expect(ceremony.creates[0]).toMatchObject({ extensionAllowed: true, hints: ["client-device"] })
     const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
     expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
-    expect(reminded(entry)).toBe(false)
+    expect(poor(entry)).toBe(false)
   })
 
   it("signs back in with the same secret, and the record it rewrites keeps the provider id", async () => {
@@ -737,7 +736,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     await service.recordRecoveryMetadata(signedIn(recovered))
     const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
     expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
-    expect(reminded(entry)).toBe(false)
+    expect(poor(entry)).toBe(false)
   })
 
   it("opens on a fresh browser, whose record carries no provider id", async () => {
@@ -750,7 +749,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
     expect(entry).toMatchObject({ backupEligible: true })
     expect(entry?.prfAaguid).toBeUndefined()
-    expect(reminded(entry)).toBe(false)
+    expect(poor(entry)).toBe(false)
   })
 
   it("refuses its answer to any other pick, which sends no kept wrapper", async () => {

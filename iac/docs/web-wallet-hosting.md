@@ -205,10 +205,10 @@ A link opens the Android app instead of the browser only when the app's intent f
 
 | Host | Answered by | App |
 | --- | --- | --- |
-| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | staging: `money.zk.mobile.staging`; prod and dev: none yet |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
 | the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `android_link_apps`) | the same |
 
-Each entry carries the fingerprint of the key that signs the installed app: the team's staging key for the staging build. The store build, `money.zk.mobile`, joins on prod with Google Play's app signing key (not the upload key) once that key is known. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+Each entry carries the fingerprints of the keys that sign the installed app: Google Play's three app signing keys for the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and later check; never the upload key), the same three `auth.zk.money` lists, and the team's staging key for the staging build. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
 
 Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 

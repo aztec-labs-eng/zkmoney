@@ -7,6 +7,8 @@ import {
   type PasskeyPolicy,
   type Session,
 } from "@obsidion/front-core/headless"
+import { WalletError } from "@obsidion/core/errors"
+import type { UpgradeState } from "../../migration/upgradeState"
 import type { Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
@@ -26,6 +28,8 @@ export interface BackupAddDeps {
   /** Writes the passkey's handle as its record keeps it. */
   passkey: Pick<PasskeyPolicy, "base64Url">
   store: BackupRotations
+  /** An upgrade run has yet to finish: the add would move the account out from under it. */
+  upgradeUnfinished(): boolean
   seal?: typeof sealMasterKey
   /** Wall time, ms epoch. */
   now: () => number
@@ -40,6 +44,8 @@ export interface BackupPasskeyDeps {
     owner: Address
     choice?: BackupAddChoice
     attempt?: number
+    /** Where the account's upgrade stood when the add was tapped. */
+    upgrade: UpgradeState
   }): Promise<BackupAddDeps>
   /** The rotation flow's deps for the session and `owner`. */
   flow(input: Omit<BackupFlowInput, "front">): Promise<BackupFlowDeps>
@@ -55,14 +61,16 @@ const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
 /**
  * Create the backup passkey, seal the master key under its PRF and save the attempt. One attempt
- * per account: a record already saved refuses the new one. The attempt's report settles on the
- * saved record: a refusal, a seal error, an abort or a failed write ends the attempt with nothing
- * kept.
+ * per account: a record already saved refuses the new one, and so does an upgrade run that has yet
+ * to finish, before any prompt. The attempt's report settles on the saved record: a refusal, a seal
+ * error, an abort or a failed write ends the attempt with nothing kept.
  */
 export function startBackupAdd(
   deps: BackupAddDeps,
   signal?: AbortSignal,
 ): Promise<BackupRotationRecord> {
+  if (deps.upgradeUnfinished())
+    return Promise.reject(new WalletError("backupPasskey.upgradeUnfinished"))
   return deps.create(async (creation) => {
     try {
       return await saveCreated(deps, creation, signal)

@@ -5,7 +5,6 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
-  type BackupNudges,
   type AuthenticatorRecord,
   type BackupRotationRecord,
   type KeyedSession,
@@ -177,6 +176,5 @@ declare module "@obsidion/front-core/headless" {
     accountKeys: ReturnType<typeof accountKeys>
     backupAddRelease: ReturnType<typeof backupAddReleases>
     accountHistory: ReadonlyStore<AccountHistory>
-    backupNudges: BackupNudges | null
   }
 }

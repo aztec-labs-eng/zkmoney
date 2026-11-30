@@ -41,6 +41,12 @@ const ALL = feed({
 })
 const NOTICE = { notice: "n1", noticeStaleOn: "success" } as const
 
+/** The routed row's sheet: the Passkeys sheet has no row. */
+const rowSheet = (listed: Feed, state: RouterState | null) => {
+  const sheet = routedDetail(listed, state)
+  return sheet && "detail" in sheet ? sheet : undefined
+}
+
 describe("routedDetail", () => {
   it.each<[string, RouterState, unknown]>([
     ["a tx row by its hash", { openTxHash: "0xT1" }, { kind: "tx", item: tx }],
@@ -60,7 +66,7 @@ describe("routedDetail", () => {
     ["a listed request link", { openRequestId: "q1" }, { kind: "requestLink", id: "q1" }],
     ["a bridge-in", { openBridgeIn: "0xO1" }, { kind: "bridgeIn", id: "0xO1" }],
   ])("opens %s", (_, state, detail) => {
-    expect(routedDetail(ALL, state)?.detail).toEqual(detail)
+    expect(rowSheet(ALL, state)?.detail).toEqual(detail)
   })
 
   it.each<[string, RouterState]>([
@@ -75,15 +81,15 @@ describe("routedDetail", () => {
   })
 
   it("opens a bridge-in before its row is listed, and nothing without router state", () => {
-    expect(routedDetail(feed({}), { openBridgeIn: "0xO1" })?.detail.kind).toBe("bridgeIn")
+    expect(rowSheet(feed({}), { openBridgeIn: "0xO1" })?.detail.kind).toBe("bridgeIn")
     expect(routedDetail(ALL, null)).toBeUndefined()
   })
 
   it("keeps the notice and when it goes stale, but an upgrade run's notice is its text alone", () => {
     const text = { text: NOTICE.notice, staleOn: "success" }
-    expect(routedDetail(ALL, { openTxHash: "0xT1", ...NOTICE })?.notice).toEqual(text)
-    expect(routedDetail(ALL, { openWithdrawalId: "w1", ...NOTICE })?.notice).toEqual(text)
-    expect(routedDetail(ALL, { openUpgradeRun: "r1", ...NOTICE })?.notice).toEqual({
+    expect(rowSheet(ALL, { openTxHash: "0xT1", ...NOTICE })?.notice).toEqual(text)
+    expect(rowSheet(ALL, { openWithdrawalId: "w1", ...NOTICE })?.notice).toEqual(text)
+    expect(rowSheet(ALL, { openUpgradeRun: "r1", ...NOTICE })?.notice).toEqual({
       text: NOTICE.notice,
     })
   })
