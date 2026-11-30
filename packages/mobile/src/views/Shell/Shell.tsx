@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
@@ -302,8 +303,9 @@ export function Shell({
 /**
  * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
- * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen without scrolling, so a
- * chat's head and Send stay put while its own list scrolls.
+ * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
+ * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
+ * rename form over a small phone's keyboard, and then keeps its foot in view.
  */
 function Page({
   bare,
@@ -332,6 +334,8 @@ function Page({
   const [scrolled, setScrolled] = useState(false)
   const [searching, setSearching] = useState(false)
   const endedAt = useRef(0)
+  const fixedScroll = useRef<ScrollViewInstance>(null)
+  const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
   const body = [
     styles.pageBody,
     {
@@ -367,7 +371,17 @@ function Page({
           {...hidden}
           style={[styles.page, { marginBottom: keyboard }]}
         >
-          <View style={[body, styles.page]}>{content}</View>
+          <ScrollView
+            ref={fixedScroll}
+            style={styles.page}
+            contentContainerStyle={body}
+            alwaysBounceVertical={false}
+            keyboardShouldPersistTaps="handled"
+            onLayout={toEnd}
+            onContentSizeChange={toEnd}
+          >
+            {content}
+          </ScrollView>
         </KeyboardAvoidingView>
       ) : (
         <ScrollView
