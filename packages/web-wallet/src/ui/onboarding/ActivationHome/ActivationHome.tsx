@@ -1,15 +1,14 @@
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import { PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { quoteExpired, reservedUntil } from "@obsidion/front-core/headless"
+import { reservedUntil } from "@obsidion/front-core/headless"
 import { useAnalytics } from "../../../lib/analytics"
 import { PASSKEYS_DOCS_URL } from "../../../lib/links"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
@@ -28,7 +27,8 @@ import { signupPasskeyRow } from "../steps/SignupBackup/signupPasskeyRow"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { renewRegistrationQuote } from "@obsidion/wallet-features/flows/onboarding/renewQuote"
+import { openActivationHomeFlow } from "@obsidion/wallet-features/flows/onboarding/activationHomeFlow"
+import { registrationGone } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { selectRegistrationAsk } from "@obsidion/wallet-features/registration/registrationAskView"
@@ -48,12 +48,10 @@ import { SecureNameNoticeCard } from "../SecureNameNoticeCard/SecureNameNoticeCa
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
-import { collectOnboardingKeys } from "../../../session/account"
 import { fmt } from "../../../lib/fmt"
 import { showReportableError } from "../../../errors/errorModal"
 import { ModalSteps } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { depositSheetFlow } from "./depositSheetFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
 import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
 
@@ -528,23 +526,21 @@ export function ActivationHome() {
   const nowMs = useStore(session.page.wallClock)
   const asked = useStore(session.page.depositSheet)
   const askDeposit = session.page.depositSheet.set
-  useScreenFlow(session.page.depositSheet, (sheet) =>
-    depositSheetFlow(sheet(), () => window.location.pathname),
+  const flow = useScreenFlow(session, (latest) =>
+    openActivationHomeFlow({
+      session: latest(),
+      front: latest().page.signupFront(latest().page),
+      asked: latest().page.depositSheet,
+      gone: registrationGone(latest()),
+      path: () => window.location.pathname,
+      now: () => latest().page.wallClock.get(),
+      report: (e) => showReportableError(e, "registration:deposit"),
+    }),
   )
   // The page's overlay holds its loader while the re-sign runs.
-  const [renewing, setRenewing] = useState(false)
+  const renewing = useStore(flow.state, (s) => s.renewing)
   const depositTokens = useDepositTokensRead(session, "registration")
   const device = useStore(session.device)
-  /** Re-signs the lapsed quote with the account's own keys. */
-  const renew = async (lapsed: PendingRegistrationRecord) => {
-    if (!session.account) throw new WalletError("wallet.notReady")
-    const [wallet, account] = await Promise.all([session.wallet.ready(), session.account.ready()])
-    const keys = await collectOnboardingKeys(session, account)
-    return renewRegistrationQuote(session, session.page.signupFront(session.page), lapsed, {
-      keys,
-      wallet,
-    })
-  }
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
   if (!open || open.stage === undefined || open.stage === "failed") return null
   const { record } = open
@@ -613,21 +609,7 @@ export function ActivationHome() {
                       ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
                       : total
                   }
-                  onClick={() => {
-                    if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
-                    askDeposit(true)
-                    if (!quoteExpired(terms, nowMs)) return
-                    setRenewing(true)
-                    void renew(record)
-                      .then(
-                        ({ taken }) => taken && askDeposit(false),
-                        (e: unknown) => {
-                          askDeposit(false)
-                          showReportableError(e, "registration:deposit")
-                        },
-                      )
-                      .finally(() => setRenewing(false))
-                  }}
+                  onClick={() => void flow.activate(record, terms)}
                 />
               }
             />

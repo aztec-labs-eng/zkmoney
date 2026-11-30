@@ -571,8 +571,9 @@ export function openSignupFlow<P extends CreateTypes>(
   /** The claim was asked for to fund the account: Home opens on its deposit. */
   let fundNext = false
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
-  const intoWallet = () =>
-    go(peekClaimStash(platform.storage.tabStash) ? "/" : latest().next ?? "/")
+  /** Where an entry lands: Home, unless the visit came for another page. */
+  const destination = () => (peekClaimStash(platform.storage.tabStash) ? "/" : latest().next ?? "/")
+  const intoWallet = () => go(destination())
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
     const report = () =>
@@ -1377,8 +1378,9 @@ export function openSignupFlow<P extends CreateTypes>(
       })
     }
     const confirmed = rec?.phase === "confirmed"
-    // Asked for before the identity swaps Home in, so the overlay never drops between the two.
-    const funding = live && fundNext && !fromPaylink && !confirmed
+    // Asked for before the identity swaps Home in, so the overlay never drops between the two. Only
+    // Home shows the sheet, so an entry that lands on another page asks for none.
+    const funding = live && fundNext && !fromPaylink && !confirmed && destination() === "/"
     if (funding) session.page.depositSheet.set(true)
     try {
       await platform.session.saveIdentity(
