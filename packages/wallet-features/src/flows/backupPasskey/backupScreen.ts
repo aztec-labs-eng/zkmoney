@@ -11,6 +11,8 @@ import {
   cancellable,
   fundingLanding,
   rotationAsks,
+  rotationLanding,
+  rotationPaying,
   rotationStep,
   moveDeclined,
   moveProgress,
@@ -53,25 +55,11 @@ import {
 } from "../../backupPasskey/backupPasskeyEntry"
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { FundFit } from "./fundFitFlow"
-
-/**
- * What the front's backup picker names, by declaration merging: its places, its options and its read
- * of the device. The web declares them from its passkey policy, so the features name no browser.
- */
-export interface BackupPasskeyTerms {}
-type PickerOptions = { options: readonly { id: BackupAddChoice }[]; selected: BackupAddChoice }
-/** A place the picker offers for the backup passkey. */
-export type BackupAddChoice = BackupPasskeyTerms extends { choice: infer C extends string }
-  ? C
-  : string
-/** The picker's places, and the one it opens on. */
-export type BackupAddOptions = BackupPasskeyTerms extends { options: infer O extends PickerOptions }
-  ? O
-  : PickerOptions
-/** The front's read of the device the add runs on. */
-export type BackupDevice = BackupPasskeyTerms extends { device: infer D extends object }
-  ? D
-  : object
+import type {
+  BackupAddChoice,
+  BackupAddOptions,
+  BackupDevice,
+} from "../identity/backupPasskeyTerms"
 
 /** A passkey on the account, as the key list read it. */
 export interface BackupKey {
@@ -127,11 +115,15 @@ export interface BackupScreenInput {
   funding?: BackupFundingRow
   /** When the funding is released; read only while a screen shows the add's time. */
   release?: BackupAddRelease
+  /** The release read for a new add failed, so the add's time can't show. */
+  releaseFailed?: true
   /**
-   * The faster option, read while the start screens show: the intro's figures are for the speed the
-   * pay step opens on.
+   * The faster option, read once Add is tapped: the intro's figures are for the speed the pay step
+   * opens on.
    */
   offer?: FasterWithdrawal
+  /** The offer has yet to answer, so the intro's figures may still change. */
+  offerLoading?: true
   /** A new add may start from this build. */
   addable: boolean
   laptop: boolean
@@ -203,8 +195,11 @@ export interface BackupProgress {
   rows?: readonly BackupMoveRow[]
   /** The pay's approval also authorized every move it planned, which goes on with no prompt. */
   automatic?: true
-  /** Where the pay's approval covers any of the move: the sends still to approve, which it does not cover. */
-  asks?: number
+  /**
+   * Where the pay's approval covers any of the move: the sends still to approve, which it does not
+   * cover. `several` while a plan the approval covers only in part has no run yet.
+   */
+  asks?: number | "several"
 }
 
 /** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
@@ -288,19 +283,18 @@ export type BackupScreen =
    * the key list, which waits on the read.
    */
   | { id: "loading"; rotation: boolean; cancelled?: boolean }
-  /** A1: the key list and its add, with what the add costs and takes once read. */
+  /** A1: the key list and its add. */
   | {
       id: "keys"
       keys: readonly BackupKey[]
+      /** How many keys the chain lists, rows that did not decode included. */
+      count: number
       add: BackupAddState
-      cost?: IntroCost
-      /** In seconds, once the release is read. */
-      eta?: number
       place?: BackupAddOptions
       device?: BackupDevice
       busy: boolean
       cancelled: boolean
-      /** The user tapped add while its reads were still out; the add opens once they land. */
+      /** The user tapped add while its reads were still out; the intro opens once they land. */
       starting?: true
     }
   /**
@@ -311,8 +305,8 @@ export type BackupScreen =
       id: "intro"
       links: number
       cost?: IntroCost
-      /** In seconds, once the release is read. */
-      eta?: number
+      /** In seconds. */
+      eta: number
       picker: boolean
       device?: BackupDevice
       busy: boolean
@@ -442,8 +436,10 @@ export interface BackupActions {
   retryRead(read: BackupRead): void
   /** Opens what clears an entry block. */
   act?(action: EntryAction): void
-  /** Closes the sheet; the add goes on without it. */
+  /** Leaves the sheet as its close button does: the add goes on without it. */
   close?(): void
+  /** Before you start's Continue: the tap's reads found the add ready. */
+  addReady?(): void
 }
 
 export interface BackupScreenProps<Id extends BackupScreenId> {
@@ -487,10 +483,6 @@ const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase 
 
 /** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
 const sent = (f: BackupFunding) => f.txHash !== undefined
-const landing = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => sent(f) && fundingLanding(f))
-const paying = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => !sent(f) && fundingLanding(f))
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
@@ -519,12 +511,15 @@ const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
   "installed",
 ])
 
-/** Whether the add's time shows: on the key list's add, a start screen, the pay step or the wait after paying. */
+/**
+ * Whether the add's time is read: once Add is tapped, ahead of the start screen that shows it, and
+ * on the pay step or the wait after paying.
+ */
 export const timeShows = (
-  input: Pick<BackupScreenInput, "addable" | "keys" | "saved">,
+  input: Pick<BackupScreenInput, "addable" | "keys" | "saved" | "start">,
 ): boolean => {
   const record = pendingRecord(input.keys, input.saved)
-  if (!record) return entryShows(input)
+  if (!record) return entryShows(input) && input.start !== undefined
   return record.phase === "attention" ? record.attention === "route" : TIMED.has(record.phase)
 }
 
@@ -544,6 +539,12 @@ export const pendingRecord = (
   keys !== undefined && saved !== null && typeof saved === "object" && !dismissed(saved)
     ? saved
     : null
+
+/** What A1's Add found once its reads landed, which the tap's check is reported with. */
+export const selectAddState = (input: BackupScreenInput): BackupAddState =>
+  input.keys === undefined || input.keys === "unreadable"
+    ? { kind: "none" }
+    : addState(input, input.keys)
 
 /** The screen for what the wallet holds, the driver answered and the user did, with its props. */
 export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
@@ -571,27 +572,19 @@ function startScreen(
   const add = addState(input, keys)
   const device = input.entry?.device
   const place = placeOf(input)
-  const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
-  const tip = facts ? openingTip(input, facts) : 0n
-  const cost: IntroCost | undefined = facts?.quote && {
-    funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
-    fixed: facts.quote.fixed,
-  }
-  const etas = addEtas(input)
-  const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
-  if (input.start === undefined || add.kind === "none" || add.kind === "checking")
-    return {
-      id: "keys",
-      keys: rowsOf(keys),
-      add,
-      ...(cost && { cost }),
-      ...(eta !== undefined && { eta }),
-      ...(place && { place }),
-      ...(device && { device }),
-      busy: input.busy,
-      cancelled: input.cancelled,
-      ...(input.start !== undefined && add.kind === "checking" && { starting: true }),
-    }
+  const keyList = (starting: boolean): BackupScreen => ({
+    id: "keys",
+    keys: rowsOf(keys),
+    count: typeof keys === "object" ? keys.count : 0,
+    add,
+    ...(place && { place }),
+    ...(device && { device }),
+    busy: input.busy,
+    cancelled: input.cancelled,
+    ...(starting && { starting: true }),
+  })
+  if (input.start === undefined || add.kind === "none") return keyList(false)
+  if (add.kind === "checking") return keyList(true)
   if (add.kind === "unreadable") return { id: "unreadable", read: "entry" }
   if (add.kind === "blocked") {
     if (add.screen === "blocked") return blockedScreen(add.blocks)
@@ -601,11 +594,22 @@ function startScreen(
   const opened = input.entry?.place?.selected
   if (input.start === "place" && place && opened)
     return { id: "place", place, opened, ...(device && { device }), busy: input.busy }
+  const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
+  const tip = facts ? openingTip(input, facts) : 0n
+  const cost: IntroCost | undefined = facts?.quote && {
+    funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
+    fixed: facts.quote.fixed,
+  }
+  const etas = addEtas(input)
+  if (input.releaseFailed) return { id: "unreadable", read: "entry" }
+  // The intro opens on its figures as the pay step will show them, never on placeholders.
+  if (!etas || input.offerLoading) return keyList(true)
+  const eta = tip > 0n ? etas.tipped : etas.standard
   return {
     id: "intro",
     links: add.links,
     ...(cost && { cost }),
-    ...(eta !== undefined && { eta }),
+    eta,
     picker: place !== undefined,
     ...(device && { device }),
     busy: input.busy,
@@ -776,13 +780,17 @@ export function offersClose(screen: BackupScreen): boolean {
 
 /**
  * How the Passkeys sheet closes over the saved add. On the add's tracker a click outside does
- * nothing (`holds`), and the close button asks first (`asks`) unless the step offers Close.
+ * nothing (`holds`), and the close button asks first (`asks`) unless the step offers Close. Over
+ * a finished add, or a finished recovery, closing runs Done first (`finishes`), so the next open
+ * does not show it again.
  */
 export function selectSheetClose(
   saved: BackupRotationState,
   drive?: RotationDrive,
-): "closes" | "holds" | "asks" {
+): "closes" | "holds" | "asks" | "finishes" {
   const screen = savedScreen(saved, drive)
+  if (screen?.id === "done" || (screen?.id === "recovery" && screen.state === "recovered"))
+    return "finishes"
   if (screen?.id !== "approve" && screen?.id !== "adding" && screen?.id !== "finish")
     return "closes"
   return offersClose(screen) ? "holds" : "asks"
@@ -898,13 +906,13 @@ function recordScreen(
         ...(record.rotation && { sipa: record.rotation.sipa }),
       }
     case "published":
-      if (landing(record)) return waiting("published")
+      if (rotationLanding(record)) return waiting("published")
       return {
         id: "approve",
         ...at("published"),
-        ...((answer.wait === "funding" || paying(record)) &&
+        ...((answer.wait === "funding" || rotationPaying(record)) &&
           record.plan && { pay: payFacts(record.plan, input) }),
-        ...(paying(record) && { sending: true as const }),
+        ...(rotationPaying(record) && { sending: true as const }),
       }
     case "funded":
     case "swept":
@@ -1139,7 +1147,12 @@ function progressAt(
         ...relanding,
         ...(out > 0 && { out }),
         ...(rows.length > 0 && { rows }),
-        ...(record.preauth?.sends.length && { asks: rotationAsks(record) }),
+        ...(record.preauth?.sends.length && {
+          asks:
+            !record.preauth.complete && !record.move?.runs.length
+              ? "several"
+              : rotationAsks(record),
+        }),
         ...automatic,
       }
     }

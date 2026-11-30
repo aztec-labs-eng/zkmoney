@@ -11,12 +11,15 @@ export interface SheetAction {
   testId?: string
 }
 
-/** key = a step of a flow; warning = a wait or a fix; error = a failure; success = done. */
-export type SheetHero = "key" | "protected" | "warning" | "error" | "success"
+/**
+ * key = a step of a flow; ready = a step done, the flow going on; protected = an account's
+ * passkeys in place; warning = a wait or a fix; error = a failure; success = done.
+ */
+export type SheetHero = "key" | "ready" | "protected" | "warning" | "error" | "success"
+
+const HERO_BADGE = { key: "key-fill", ready: "check" } as const
 
 export interface SheetShellProps {
-  /** Small caps line above the hero, e.g. "Step 2 of 4". */
-  eyebrow?: string
   hero: SheetHero
   title: string
   lead?: ReactNode
@@ -36,9 +39,10 @@ export interface SheetShellProps {
 function SheetHeroMark({ hero }: { hero: SheetHero }) {
   switch (hero) {
     case "key":
+    case "ready":
       return (
         <span className="zkm-sheet-shell__key" aria-hidden>
-          <Icon name="key-fill" size={32} color="#fff" />
+          <Icon name={HERO_BADGE[hero]} size={32} color="#fff" />
         </span>
       )
     case "protected":
@@ -61,7 +65,6 @@ function SheetHeroMark({ hero }: { hero: SheetHero }) {
  * draws the card and the close button, and on phones docks it as the bottom sheet.
  */
 export function SheetShell({
-  eyebrow,
   hero,
   title,
   lead,
@@ -75,7 +78,6 @@ export function SheetShell({
   return (
     <div className="zkm-sheet-shell" ref={ref}>
       <div className="zkm-sheet-shell__head">
-        {eyebrow && <p className="zkm-sheet-shell__eyebrow">{eyebrow}</p>}
         <SheetHeroMark hero={hero} />
         <div className="zkm-sheet-shell__titles">
           <h2 className="zkm-gradient-text zkm-gradient-text--title zkm-sheet-shell__title">

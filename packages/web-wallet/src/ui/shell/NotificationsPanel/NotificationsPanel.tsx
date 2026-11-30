@@ -1,15 +1,7 @@
 import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  bestEffort,
-  notificationsStamped,
-  selectNotifications,
-  type NotificationEntry,
-  type NotificationState,
-  type OperationRecord,
-  type Session,
-} from "@obsidion/front-core"
+import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { rowTimestamp } from "../../parts/format"
@@ -20,14 +12,16 @@ import { notificationText } from "../notificationText"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
+import {
+  selectBellList,
+  type BellFlow,
+  type NotificationScope,
+} from "@obsidion/wallet-features/flows/notifications/bellFlow"
 import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
-import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
-import {
-  openTicketClaimReview,
-  pendingTicketRegistration,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../../operations/TabLine"
+import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 
 /** Panel visibility, the page's, so any flow can open what the bell owns. */
@@ -49,83 +43,6 @@ const ICON: Record<string, string> = {
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
-}
-
-export interface NotificationRoute {
-  /** Where the tap lands; unset when it opens something over the current screen. */
-  to?: string
-  /** Router state the activity feed opens a detail modal from. */
-  state?: Record<string, string>
-  /** Open the pending name's claim review on Home. */
-  activate?: boolean
-  /** Open the migration dialog, at the residuals' list for their row. */
-  migration?: "residuals" | "run"
-  /** A sent link's detail: ask the chain whether it was claimed since the last sweep. */
-  recheckLinks?: boolean
-}
-
-/**
- * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
- * dialog, a request link's publish its sheet, everything else the matching activity detail.
- */
-export function notificationRoute(
-  entry: NotificationEntry,
-  session: Pick<Session, "registrations"> & Partial<Pick<Session, "page">>,
-): NotificationRoute | null {
-  const t = entry.target as {
-    type: string
-    run?: string
-    txHash?: string
-    bridgeKind?: string
-    sourceId?: string
-    contactId?: string
-  }
-  if (t.type === "contact.added") {
-    return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
-  }
-  if (t.type === "request.share") {
-    const requestId = (entry.target as { requestId?: string }).requestId
-    return requestId ? { to: "/activity", state: { openRequestId: requestId } } : null
-  }
-  if (t.type === "migration.residuals") return { migration: "residuals" }
-  if (t.type === "migration.run") return { migration: "run" }
-  if (t.type === "withdraw.oldVersion") return { to: "/activity" }
-  if (t.type === "backup.add") return { to: "/activity", state: { openPasskeys: "backup" } }
-  if (t.type === "previous.move") return { to: "/settings", state: { openAccountHistory: "move" } }
-  if (t.type === "registration.pending") {
-    // A payment link's registration is Home's: its claim runs there and its review reports it, so
-    // the wizard's deposit ask is never the place to land.
-    if (pendingTicketRegistration(session)) return { to: "/", activate: true }
-    const tag = (entry.target as { tag?: string }).tag
-    return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
-  }
-  const bridge = session.page && acrossBridge(session.page.config)
-  const notice = fmt(copy.panel.toast, notificationText(entry, bridge))
-  // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. A
-  // withdrawal's failed entry is one; "Funds not sent", an error on the same target, is not.
-  const failure =
-    t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
-  const noticeStale: Record<string, string> =
-    failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
-  if (t.type === "bridgeIn.detail") {
-    const id = (entry.target as { id?: string }).id
-    return id ? { to: "/activity", state: { openBridgeIn: id, notice } } : null
-  }
-  if (t.type === "upgrade.run" && t.run) {
-    return { to: "/activity", state: { openUpgradeRun: t.run, notice } }
-  }
-  if (t.type === "bridge.txDetail" && t.sourceId) {
-    return {
-      to: "/activity",
-      state:
-        t.bridgeKind === "withdrawal"
-          ? { openWithdrawalId: t.sourceId, notice, ...noticeStale }
-          : { openDepositAddress: t.sourceId, notice },
-    }
-  }
-  if (!t.txHash) return null
-  const route = { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
-  return t.type.startsWith("paylink.") ? { ...route, recheckLinks: true } : route
 }
 
 /** What opening an entry does; null when it has nothing to open here. */
@@ -153,177 +70,22 @@ export function useRouteOpener(): EntryOpener {
   )
 }
 
-/**
- * Toast identity. A live row and its settled outcome are the same entry id, so the key carries the
- * state too — otherwise a row seen in flight would count as already toasted once it settles.
- */
-export function toastKey(entry: NotificationEntry): string {
-  return entry.pending ? `${entry.id}:pending` : entry.id
-}
-
-/**
- * Entries the bell should toast: unread, not yet shown, settled, and either first seen since
- * `since` and not in `backlog`, or seen live by this bell. A live row is status; an entry first seen
- * settled before is the backlog behind the bell. The user's own send never toasts its success: the
- * keep-open notice already said it is sent.
- */
-export function freshToasts(
-  entries: NotificationEntry[],
-  seen: Set<string>,
-  since: number,
-  backlog: ReadonlyMap<string, number> = new Map(),
-): NotificationEntry[] {
-  return entries.filter(
-    (e) =>
-      !e.read &&
-      !e.pending &&
-      !(
-        e.about.kind === "operation" &&
-        e.about.record.flow === "send" &&
-        e.severity === "success"
-      ) &&
-      !seen.has(toastKey(e)) &&
-      ((e.firstSeenAt >= since && backlog.get(e.id) !== e.firstSeenAt) ||
-        seen.has(toastKey({ ...e, pending: true }))),
-  )
-}
-
-/** A bell's toasts: the listed entries' keys, the queue (head first) and whether the panel is open. */
-export interface Toasts {
-  /** Null until the list first hydrates. */
-  seen: Set<string> | null
-  /**
-   * Each state row's `firstSeenAt` when the list first hydrated, listed or not, such as an upgrade
-   * waiting on its value. That row listed later is backlog.
-   */
-  backlog: ReadonlyMap<string, number>
-  queue: NotificationEntry[]
-  open: boolean
-}
-
-/**
- * The toasts after the bell reads its list: fresh entries join the queue, opening the panel empties
- * it, and an entry that left the list leaves the queue. Returns `toasts` itself when nothing changed.
- * `seen` holds the listed entries' keys only, so an entry forgotten and listed again toasts again.
- */
-export function nextToasts(
-  toasts: Toasts,
-  list: {
-    entries: NotificationEntry[]
-    state: ReadonlyMap<string, NotificationState>
-    hydrated: boolean
-    open: boolean
-    since: number
-  },
-): Toasts {
-  let { seen, backlog, queue } = toasts
-  if (list.hydrated) {
-    const keys = new Set(list.entries.map(toastKey))
-    const fresh = seen ? freshToasts(list.entries, seen, list.since, backlog) : []
-    if (fresh.length) queue = [...queue, ...fresh]
-    if (!seen) backlog = new Map([...list.state.values()].map((row) => [row.id, row.firstSeenAt]))
-    if (!seen || keys.size !== seen.size || [...keys].some((k) => !seen?.has(k))) seen = keys
-  }
-  if (list.open && !toasts.open && queue.length) queue = []
-  const listed = new Set(list.entries.map((e) => e.id))
-  if (queue.some((e) => !listed.has(e.id))) queue = queue.filter((e) => listed.has(e.id))
-  if (seen === toasts.seen && queue === toasts.queue && list.open === toasts.open) return toasts
-  return { seen, backlog, queue, open: list.open }
-}
-
-/**
- * What one bell shows, for a page that is not the wallet: the entries and running operations it may
- * list, count and toast. Everything else in the store is left untouched by that bell.
- */
-export interface NotificationScope {
-  entry: (entry: NotificationEntry) => boolean
-  operation: (operationId: string) => boolean
-}
-
-/**
- * What the bell lists: this scope's running operations, and the entries read off the records and
- * events, newest first. Actions route an operation's entry to its record.
- */
+/** What the bell lists for its scope: running operations and entries, newest first. */
 export function useNotificationList(scope?: NotificationScope) {
-  const select = useCallback(
-    ({ sources, state, events, stamped, now }: Bell) => {
-      const running = sources.operations.running.filter(
-        (op) => !scope || scope.operation(op.operationId),
-      )
-      const entries = selectNotifications(
-        { ...sources, operations: { ...sources.operations, running } },
-        state,
-        events,
-        now,
-      ).filter((e) => !scope || scope.entry(e))
-      return {
-        running,
-        entries,
-        state,
-        stamped: notificationsStamped(sources, state, events, now, stamped),
-      }
-    },
-    [scope],
-  )
-  const { bell, notifications, operations } = useSession()
-  const { running, entries, state, stamped } = useStore(bell, select)
-  const loaded = useStore(operations.view).loaded
-  const dismiss = useCallback(
-    (id: string) => {
-      const operationId = operationIdOf(id)
-      if (!operationId) return void bestEffort("unknown", notifications.dismiss([id]))
-      void operations.apply(operationId, { type: "dismissed", at: Date.now() }).catch(console.warn)
-    },
-    [notifications, operations],
-  )
-  /**
-   * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
-   * waiting upgrade's, which stay while those do. Any other is cleared.
-   */
-  const opened = useCallback(
-    (entry: NotificationEntry) => {
-      const operationId = operationIdOf(entry.id)
-      if (operationId)
-        void operations.apply(operationId, { type: "read", at: Date.now() }).catch(console.warn)
-      else if (entry.target.type === "migration.residuals" || entry.target.type === "migration.run")
-        void bestEffort("unknown", notifications.markRead([entry.id]))
-      else if (!entry.pending) void bestEffort("unknown", notifications.dismiss([entry.id]))
-    },
-    [notifications, operations],
-  )
-  const markAllRead = useCallback(() => {
-    const unread = scope
-      ? entries.filter((e) => !e.read).map((e) => e.id)
-      : [...entries.filter((e) => !e.read).map((e) => e.id), ...state.keys()]
-    void bestEffort("unknown", notifications.markRead(unread.filter((id) => !operationIdOf(id))))
-    const ops = unread.map(operationIdOf).filter((id) => id !== undefined)
-    for (const id of ops)
-      void operations.apply(id, { type: "read", at: Date.now() }).catch(console.warn)
-  }, [scope, entries, state, notifications, operations])
-  // Running operations and live rows stay: their work has not ended.
-  const clearAll = useCallback(() => {
-    for (const e of entries) if (!e.pending) dismiss(e.id)
-    if (!scope) void operations.dismissEnded().catch(console.warn)
-  }, [scope, entries, dismiss, operations])
-  return {
-    entries,
-    running,
-    state,
-    hydrated: loaded && stamped,
-    unreadCount: entries.filter((e) => !e.read).length,
-    dismiss,
-    opened,
-    markAllRead,
-    clearAll,
-  }
+  const select = useCallback((bell: Bell) => selectBellList(bell, scope), [scope])
+  const { running, entries } = useStore(useSession().bell, select)
+  return { running, entries, unreadCount: entries.filter((e) => !e.read).length }
 }
 
 export function NotificationsPanel({
+  flow,
   onClose,
   openEntry,
   place,
   scope,
 }: {
+  /** The bell's commands. */
+  flow: Pick<BellFlow, "dismiss" | "opened" | "clearAll">
   onClose: () => void
   openEntry?: EntryOpener
   place?: TabPlace
@@ -332,7 +94,8 @@ export function NotificationsPanel({
   const byRoute = useRouteOpener()
   const opener = openEntry ?? byRoute
   const phone = usePhoneLayout()
-  const { entries, running, unreadCount, dismiss, opened, clearAll } = useNotificationList(scope)
+  const { entries, running, unreadCount } = useNotificationList(scope)
+  const { dismiss, opened, clearAll } = flow
   const rows = [
     ...running.map((op) => ({ key: op.operationId, time: op.startedAt, op, entry: undefined })),
     ...entries.map((entry) => ({ key: entry.id, time: entry.timestampMs, op: undefined, entry })),

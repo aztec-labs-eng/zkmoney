@@ -6,6 +6,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { createContext, useContext } from "react"
+import { afterAnimations } from "../ui/parts/afterAnimations"
 
 export interface BootScreen {
   /** The app has drawn its first screen, so a screen standing in for it must go. */
@@ -19,8 +20,6 @@ const rootShowsText = () => {
   return (root?.innerText ?? root?.textContent ?? "").trim() !== ""
 }
 
-/** The splash's fade in index.html. */
-const SPLASH_FADE_MS = 200
 /** Longest the splash waits, with no copy mounted, for the next screen to show anything. */
 const SPLASH_MAX_WAIT_MS = 3_000
 
@@ -29,11 +28,11 @@ export function createBootScreen(): BootScreen {
   let shown = false
   const firstScreen = memoryStore(false)
   let watch: number | undefined
-  let leaving: ReturnType<typeof setTimeout> | undefined
+  let stopFade = () => {}
 
   const showSplash = () => {
     cancelAnimationFrame(watch ?? 0)
-    clearTimeout(leaving)
+    stopFade()
     delete document.body.dataset.bootLeaving
     // Until the first screen, every wait is the boot screen; after it, a shell's wait keeps the
     // shell.
@@ -71,11 +70,15 @@ export function createBootScreen(): BootScreen {
       shown = true
       firstScreen.set(true)
       document.body.dataset.bootLeaving = ""
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-      leaving = setTimeout(() => {
-        delete document.body.dataset.booting
-        delete document.body.dataset.bootLeaving
-      }, SPLASH_FADE_MS)
+      // The splash clears once its fade in index.html has ended.
+      stopFade = afterAnimations(
+        document.body,
+        (target) => target.id === "boot-splash",
+        () => {
+          delete document.body.dataset.booting
+          delete document.body.dataset.bootLeaving
+        },
+      )
     }
     watch = requestAnimationFrame(look)
   }

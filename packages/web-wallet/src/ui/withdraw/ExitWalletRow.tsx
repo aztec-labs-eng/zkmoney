@@ -7,6 +7,8 @@ import { RowChevron } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import { shortL1Addr } from "../parts/format"
 import type { useL1Wallet } from "../../session/useL1Wallet"
+import { fmt } from "../../lib/fmt"
+import copy from "@obsidion/wallet-features/withdraw/ExitWalletRow.copy"
 
 type ExitWallet = Pick<
   ReturnType<typeof useL1Wallet>,
@@ -27,15 +29,18 @@ export function ExitWalletRow({ l1, chainName }: { l1: ExitWallet; chainName: st
       <span className="ww-deposit__connect-text">
         <b>
           {!l1.account
-            ? "Connect your wallet"
+            ? copy.connect
             : l1.wrongChain
-            ? `Switch to ${chainName}`
-            : "Sending from your connected wallet"}
+            ? fmt(copy.switchTo, { chain: chainName })
+            : copy.connected}
         </b>
         <span>
           {l1.account
-            ? `${l1.walletName ?? "Wallet"} · ${shortL1Addr(l1.account)}`
-            : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
+            ? fmt(copy.account, {
+                wallet: l1.walletName ?? copy.wallet,
+                address: shortL1Addr(l1.account),
+              })
+            : copy.wallets}
         </span>
       </span>
       <RowChevron />

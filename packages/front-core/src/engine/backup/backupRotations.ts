@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
-import type { PersistedRotation } from "@obsidion/sdk"
+import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
+import { isIntentDeployArgs, type PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
@@ -109,14 +109,13 @@ export interface StoredAuthKey {
   metadata: Hex
 }
 
-export interface StoredDeployArgs {
+/** A per-type factory's deploy args, or the intent factory's with its rollup version and table. */
+export type StoredDeployArgs = {
   implementation: Address
   intentHash: Hex
   recoveryCommitment: Hex
-  rollupVersion: string
   resweepable: boolean
-  forwardingTable: Address
-}
+} & ({ rollupVersion?: undefined } | { rollupVersion: string; forwardingTable: Address })
 
 /**
  * The signed change as the sdk keeps it, in JSON: bigints as decimal strings, the salt as a field
@@ -173,7 +172,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
       metadata,
     })),
     implementation: rotation.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() },
+    deployArgs: isIntentDeployArgs(deployArgs)
+      ? { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() }
+      : deployArgs,
     sipa: rotation.sipa,
     add: {
       pubkey: { qx: rotation.add.pubkey.qx, qy: rotation.add.pubkey.qy },
@@ -191,20 +192,45 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
-  factories: { sipaFactory: Address; accountFactory: Address },
+  deployment: { generations: readonly SipaGeneration[]; accountFactory: Address },
 ): SipaOrigin {
   const { deployArgs } = rotation
-  return {
-    protocol: "account",
-    sipaFactory: factories.sipaFactory,
+  const recovery = {
     implementation: deployArgs.implementation,
     intentHash: deployArgs.intentHash,
     recoveryCommitment: deployArgs.recoveryCommitment,
-    rollupVersion: deployArgs.rollupVersion,
     resweepable: deployArgs.resweepable,
-    forwardingTable: deployArgs.forwardingTable,
     recoveryAccount: rotation.owner,
-    accountFactory: factories.accountFactory,
+    accountFactory: deployment.accountFactory,
+  }
+  if (deployArgs.rollupVersion !== undefined) {
+    const generation = deployment.generations.find(
+      (generation) =>
+        generation.sipaFactory &&
+        sameAddress(generation.forwardingTable, deployArgs.forwardingTable),
+    )
+    if (!generation?.sipaFactory) {
+      throw new WalletError("config.invalid", "no intent factory serves the rotation's table")
+    }
+    return {
+      ...recovery,
+      protocol: "account",
+      sipaFactory: generation.sipaFactory as Address,
+      rollupVersion: deployArgs.rollupVersion,
+      forwardingTable: deployArgs.forwardingTable,
+    }
+  }
+  const generation = deployment.generations.find((generation) =>
+    sameAddress(generation.addPasskeySIPAImplementation, deployArgs.implementation),
+  )
+  if (!generation?.addPasskeySIPAFactory || !generation.forwardingTable) {
+    throw new WalletError("config.invalid", "no add-passkey factory clones the rotation's SIPA")
+  }
+  return {
+    ...recovery,
+    protocol: "factory",
+    sipaFactory: generation.addPasskeySIPAFactory as Address,
+    forwardingTable: generation.forwardingTable as Address,
   }
 }
 
@@ -249,7 +275,10 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     },
     expectedKeys: stored.expectedKeys.map(({ key, metadata }) => ({ key: { ...key }, metadata })),
     implementation: stored.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: BigInt(deployArgs.rollupVersion) },
+    deployArgs:
+      deployArgs.rollupVersion === undefined
+        ? deployArgs
+        : { ...deployArgs, rollupVersion: BigInt(deployArgs.rollupVersion) },
     sipa: stored.sipa,
     add: {
       pubkey: { ...stored.add.pubkey },
@@ -439,11 +468,9 @@ export interface BackupRotationRecord {
     rebound?: boolean
     receiveCode?: boolean
     /**
-     * What the one-key account held per move token: read just before the switch, and read again
-     * while a paylink refund holds the first run, since a refund that lands pays the one-key
-     * account. A token whose read fails keeps its earlier figure. Home counts it until the first
-     * run names what is left to move: the session then runs on the two-key account, whose balance
-     * leaves it out.
+     * What the one-key account held per move token, read just before the switch. Home counts it
+     * until its live read of the one-key account lands, and that until the first run names what is
+     * left to move: the session then runs on the two-key account, whose balance leaves it out.
      */
     oneKeyBalances?: TokenAmount[]
   }
@@ -506,6 +533,8 @@ const oneOf = <T extends string>(set: readonly T[], v: unknown): v is T => set.i
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v)
 const arrayOf = <T>(v: unknown, check: (v: unknown) => v is T): v is T[] =>
   Array.isArray(v) && v.every(check)
+const sameAddress = (left: string | undefined, right: string) =>
+  left?.toLowerCase() === right.toLowerCase()
 
 function isPlan(v: unknown): v is BackupRotationPlan {
   return (
@@ -558,9 +587,8 @@ function isDeployArgs(v: unknown): v is StoredDeployArgs {
     isAddress(v.implementation) &&
     isWord(v.intentHash) &&
     isWord(v.recoveryCommitment) &&
-    isDecimal(v.rollupVersion) &&
     isBool(v.resweepable) &&
-    isAddress(v.forwardingTable)
+    (v.rollupVersion === undefined || (isDecimal(v.rollupVersion) && isAddress(v.forwardingTable)))
   )
 }
 
@@ -731,6 +759,14 @@ export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome 
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
 
+/** Whether the add's pay is sent and may still land: a funding with its hash out that may land. */
+export const rotationLanding = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
+
+/** Whether the add's pay is still being made: a funding that may land, its prompt or proof out. */
+export const rotationPaying = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
+  record.fundings.some((f) => f.txHash === undefined && fundingLanding(f))
+
 /**
  * The add's row on its four-step tracker at `phase`: 2 approves and pays, 3 waits on the network
  * once a sent funding may land, 4 moves the funds. An attention state stays on the step it stopped.
@@ -744,7 +780,7 @@ export function rotationStep(
     case "signed":
       return 2
     case "published":
-      return record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f)) ? 3 : 2
+      return rotationLanding(record) ? 3 : 2
     case "funded":
     case "swept":
     case "installed":
@@ -918,36 +954,64 @@ const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean 
   (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
   (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
 
+/** The add moving into the two-key account at `address`, a move paused for the user's retry included. */
+const movingInto = (records: readonly BackupRotationRecord[], address: string) =>
+  records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === address.toLowerCase() &&
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+
+/**
+ * The one-key account whose balance Home counts for the two-key account at `address`: an add's,
+ * until it plans its first run. Undefined when none is to be read.
+ */
+export function oneKeyToRead(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+): string | undefined {
+  const record = address ? movingInto(records, address) : undefined
+  return record?.move?.runs.length ? undefined : record?.rotation?.builtOver.l2Address
+}
+
 /**
  * What a backup passkey add still has to move into the two-key account at `address` in `token`,
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
  * planned only once the one before is checkpointed, so only the latest counts. Before the first,
- * `reroot.oneKeyBalances` counts.
+ * `reroot.oneKeyBalances` counts, with `oneKey`, the live read of the account
+ * {@link oneKeyToRead} names, over it by {@link withReadBalances}.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
   address: string | undefined,
   token: string | null | undefined,
   anchor: number | undefined,
+  oneKey?: readonly TokenAmount[],
 ): bigint {
   if (!address || !token) return 0n
-  const key = address.toLowerCase()
   const unit = token.toLowerCase()
-  const record = records.find(
-    (r) =>
-      r.plan?.address.toLowerCase() === key &&
-      // A move paused for the user's retry still owes its balance.
-      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
-  )
+  const record = movingInto(records, address)
   const run = record?.move?.runs.at(-1)
   const owed = run
     ? run.chunks.filter((c) => !chunkHeld(c, anchor))
-    : record?.reroot?.oneKeyBalances ?? []
+    : withReadBalances(record?.reroot?.oneKeyBalances ?? [], oneKey ?? [])
   return owed
     .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)
 }
+
+/**
+ * `read` over `saved`, token by token: a token read takes its read figure, a zero included, and
+ * one whose read failed keeps its saved figure.
+ */
+export const withReadBalances = (
+  saved: readonly TokenAmount[],
+  read: readonly TokenAmount[],
+): TokenAmount[] => [
+  ...saved.filter((b) => !read.some((r) => r.token.toLowerCase() === b.token.toLowerCase())),
+  ...read,
+]
 
 /**
  * {@link balanceMoving} once the records have loaded, for callers outside React that defer while it
@@ -1015,7 +1079,7 @@ export function createBackupRotations({
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
     // A hook that throws must not replace the damaged-row error the read fails with.
-    bestEffortSync(() => onUnreadable?.(unreadableRow(value)), undefined)
+    bestEffortSync("unknown", () => onUnreadable?.(unreadableRow(value)), undefined)
     throw damaged(key)
   }
   const records = strictRecords(db, {

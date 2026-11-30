@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
 import {
   type PasskeyAssertResult,
@@ -609,27 +610,36 @@ export async function runBackupPasskeyCreation(
  * Tell the authenticator this credential is not one of ours, which it is expected to answer by
  * deleting it. A failed creation returns nothing, so no account can name the credential it wrote.
  * Deletion cannot be undone and the browser asks the user nothing, so the creation drivers pass the
- * id of the creation in hand and nothing else may. Best effort in both directions: browsers without
- * the call do nothing, and whether a key acts on it is unverified.
+ * id of the creation in hand, and {@link discardPasskey} one its page made and gave up. Best effort
+ * in both directions: browsers without the call do nothing, and whether a key acts on it is
+ * unverified.
  */
 function forgetCredential(rpId: string, credentialId: string): void {
   // The lookup is inside the guard too: an accessor-shaped API could throw on the read itself,
-  // and nothing here may replace the refusal the caller is about to see.
-  try {
-    const api = (
-      globalThis as {
-        PublicKeyCredential?: {
-          signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>
+  // and nothing here may replace the refusal the caller is about to see. The ask goes out at once:
+  // the async wrapper only turns a throw into a logged rejection.
+  void bestEffort(
+    "unknown",
+    (async () => {
+      const api = (
+        globalThis as {
+          PublicKeyCredential?: {
+            signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>
+          }
         }
-      }
-    ).PublicKeyCredential
-    if (typeof api?.signalUnknownCredential !== "function") return
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Nothing to do: the refusal stands on its own.
-  }
+      ).PublicKeyCredential
+      if (typeof api?.signalUnknownCredential !== "function") return
+      await api.signalUnknownCredential({ rpId, credentialId })
+    })(),
+  )
+}
+
+/**
+ * Ask the authenticator to delete a passkey this page created for an account the user gave up before
+ * claiming anything with it. Never for a passkey of another page load: it may hold an account.
+ */
+export function discardPasskey(rpId: string, credentialId: string): void {
+  forgetCredential(rpId, credentialId)
 }
 
 /**

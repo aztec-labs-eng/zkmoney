@@ -4,8 +4,10 @@
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
+import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
+import type { ChainIdentity } from "@obsidion/core/types"
 import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
 import {
   ObsidionWallet,
@@ -16,11 +18,24 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
-import type { PxeBootTarget } from "../ui/shell/PxeBoot"
 import { barretenbergWasm } from "./barretenberg"
 import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } from "./moduleDownload"
 import { isActiveTab, type TabState } from "./storage/activeTab"
 import { reloadPage } from "./storage/walletStorage"
+
+/** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
+export type PxeBootTarget =
+  | { kind: "demo" }
+  | {
+      kind: "pxe"
+      store: AztecSQLiteOPFSStore
+      /** Checked against L1 before the store opened; the wallet is pinned to it. */
+      identity: ChainIdentity
+      /** `performance.now()` when the boot began, for the boot's duration. */
+      bootStartedAt: number
+      /** Opens of the store it took. */
+      attempts: number
+    }
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
 /** `bb` is the page's bb.js options, which the PXE's prover starts on. */

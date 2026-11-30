@@ -1,5 +1,5 @@
 export default {
-  title: "Move your money to your new account",
+  title: "Move money to your new account",
   lead: "Your money moves once your backup is confirmed, in about {minutes} min.",
   // Before the release is read.
   leadUntimed: "Your money moves once your backup is confirmed.",

@@ -19,12 +19,9 @@ import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import type { L1ExitStage } from "@obsidion/front-core"
 import { WalletPromptOpenError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
-
-const STAGE_LABEL: Record<L1ExitStage, string> = {
-  "signing": "Approve the transaction in your wallet",
-  "awaiting-browser": "Approve the transaction in your browser",
-  "confirming": "Waiting for Ethereum confirmation",
-}
+import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import { fmtNodes } from "../../lib/fmt"
+import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
 
 export interface ManualExitRunOptions {
   wagmi: Config
@@ -46,7 +43,7 @@ export function ManualExitSheet({
   facts,
   buttonTitle,
   blocked = false,
-  preparing = "Preparing…",
+  preparing = sheetCopy.preparing,
   secondary,
   run,
   onSent,
@@ -80,7 +77,7 @@ export function ManualExitSheet({
   const { page } = useSession()
   const { config, pace, demo } = page
   const { l1TxUrl } = l1Links({ config, demo })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(page)
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const ready = bridgeMode || (!!l1.account && !l1.wrongChain)
@@ -135,8 +132,7 @@ export function ManualExitSheet({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setRefused(e.message)
+        setRefused(promptCopy.walletPromptOpen)
         return
       }
       if (prompt.cancelled(request) || isWalletRejection(e)) return
@@ -161,7 +157,9 @@ export function ManualExitSheet({
         <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
           {phase === "done" ? doneTitle : title}
         </span>
-        {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
+        {phase !== "working" && (
+          <TopNavIconButton icon="x" ariaLabel={sheetCopy.close} onClick={onClose} />
+        )}
       </div>
 
       {phase === "form" && (
@@ -189,7 +187,7 @@ export function ManualExitSheet({
         <div style={{ padding: "24px 0" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Spinner size={20} />
-            <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : preparing}</span>
+            <span style={{ fontSize: 15 }}>{stage ? sheetCopy.stages[stage] : preparing}</span>
           </div>
           {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
           {stage === "awaiting-browser" && submitUrl && (
@@ -201,16 +199,18 @@ export function ManualExitSheet({
                 margin: "12px 0 0 32px",
               }}
             >
-              A page opened in your regular browser at{" "}
-              <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>. If nothing appeared,{" "}
-              <span
-                role="button"
-                onClick={() => copy(submitUrl)}
-                style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
-              >
-                {copied ? "copied" : "copy link"}
-              </span>{" "}
-              and open it there yourself.
+              {fmtNodes(sheetCopy.helperOpened, {
+                url: <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>,
+                copyLink: (
+                  <span
+                    role="button"
+                    onClick={() => copy(submitUrl)}
+                    style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+                  >
+                    {copied ? sheetCopy.copied : sheetCopy.copyLink}
+                  </span>
+                ),
+              })}
             </p>
           )}
         </div>
@@ -232,9 +232,9 @@ export function ManualExitSheet({
             </p>
           </div>
           {hashes.map((hash) => (
-            <HashRow key={hash} label="Transaction ID" hash={hash} url={l1TxUrl(hash)} />
+            <HashRow key={hash} label={sheetCopy.transactionId} hash={hash} url={l1TxUrl(hash)} />
           ))}
-          <PrimaryGradientButton title="Done" onClick={onClose} />
+          <PrimaryGradientButton title={sheetCopy.done} onClick={onClose} />
         </div>
       )}
     </Modal>

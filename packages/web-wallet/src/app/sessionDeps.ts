@@ -57,7 +57,6 @@ import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
 import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
@@ -105,7 +104,12 @@ import {
   provePastUserForGrant,
   signPastUserMessage,
 } from "../platform/pastUser/pastUserProver"
-import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
+import {
+  browserPlatform,
+  browserProvers,
+  type BrowserPasskey,
+  type BrowserPlatform,
+} from "../platform/browserPlatform"
 import type { TabState } from "../platform/storage/activeTab"
 import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
@@ -158,6 +162,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   current: CurrentSession
   /** This tab's signup before its passkey. */
   signup: SignupStash
+  /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
+  depositSheet: Store<boolean>
   /** What a sign-in takes of the session it starts in. */
   signInDeps: typeof signInDeps
   /** What this build hands a signup on a page that no platform member answers. */
@@ -215,7 +221,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
-  onboardingMock?: () => OnboardingMock | null
+  onboardingMock?: () => OnboardingMock<BrowserPasskey> | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** A demo page's screens, each opening where its start says on its first showing. */
@@ -327,6 +333,7 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
+    depositSheet: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -458,7 +465,6 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
               handoff,
               backupRotationUnreadable: (row) =>
                 reportBackupRotationUnreadable(page.analytics, row),
-              previousAccount: getPreviousAccountWatcher(),
             },
           }
         : {}),

@@ -136,27 +136,6 @@ export interface XmtpInboxReceiverDriverOptions {
 }
 
 export class XmtpInboxReceiverDriver {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
-  private static instance: XmtpInboxReceiverDriver | null = null
-
-  /**
-   * Process-wide singleton. The wiring constructs exactly once after PXE +
-   * XMTP are ready. Subsequent calls return the existing instance — useful
-   * for hot-reload scenarios where the layout effect may re-run.
-   */
-  static getOrCreate(opts: XmtpInboxReceiverDriverOptions): XmtpInboxReceiverDriver {
-    if (!XmtpInboxReceiverDriver.instance) {
-      XmtpInboxReceiverDriver.instance = new XmtpInboxReceiverDriver(opts)
-    }
-    return XmtpInboxReceiverDriver.instance
-  }
-
-  /** Test-only escape hatch. */
-  static resetInstance(): void {
-    XmtpInboxReceiverDriver.instance?.stop()
-    XmtpInboxReceiverDriver.instance = null
-  }
-
   private readonly pollIntervalMs: number
   private readonly fullSweepIntervalMs: number
   private readonly requestBudgetPerCycle: number
@@ -271,8 +250,7 @@ export class XmtpInboxReceiverDriver {
    * is guaranteed to see it.
    */
   async pollNow(): Promise<void> {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (this.currentRun) await this.currentRun.catch(() => {})
+    if (this.currentRun) await this.currentRun
     await this.pollOnce()
   }
 

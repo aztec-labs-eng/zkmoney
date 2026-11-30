@@ -6,19 +6,13 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 
+import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { SIPAFactoryAbi } from '@obsidion/l1-contracts/abis/SIPAFactory.js';
 import { accountPersonalSignHash } from '@obsidion/l1-contracts/account.js';
 import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
-import {
-  DEFAULT_FORWARDING_TABLE_INTENTS,
-  deployForwardingTable,
-} from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployForwardingTable } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployMockLegacyDepositPool } from '@obsidion/l1-contracts/deploy/deploy_mock_legacy_deposit_pool.js';
-import { deployMockPortal } from '@obsidion/l1-contracts/deploy/deploy_mock_portal.js';
-import { deployNameRegistry } from '@obsidion/l1-contracts/deploy/deploy_name_registry.js';
-import { deploySIPAFactory } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import { deploySIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js';
+import { deployDepositSIPAFactory } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import {
   encodeLegacySipaDeploy,
@@ -27,7 +21,7 @@ import {
 } from '@obsidion/l1-contracts/legacy_sipa.js';
 import { computeLegacySIPAAddress } from '@obsidion/l1-contracts/legacy_sipa_address.js';
 import { computeSIPAAddress } from '@obsidion/l1-contracts/sipa_address.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
+import { predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
   encodeSipaRecoverERC20,
   encodeSipaRecoverETH,
@@ -62,8 +56,6 @@ import {
 import { P256_N, hashToScalar } from './utils.js';
 
 const ROLLUP_VERSION = 7n;
-/** The underlying the mock portal reports. Recovery never sweeps, so no token has to sit behind it. */
-const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 const FUNDED_AMOUNT = 1_000n;
 const ETH_AMOUNT = parseEther('0.5');
 
@@ -83,7 +75,6 @@ describe('sipa recovery', () => {
   let account: Address;
   let sipaFactory: Address;
   let depositSIPAImplementation: Address;
-  let forwardingTable: Address;
   let token: Address;
 
   const r1Scalar = hashToScalar('sipa-recovery-r1', P256_N);
@@ -116,25 +107,18 @@ describe('sipa recovery', () => {
       new Fr((1n << 248n) - 1n),
     ]) {
       for (const resweepable of [false, true]) {
-        const predicted = await predictSIPA(
-          publicClient,
-          sipaFactory,
-          depositSIPAImplementation,
+        const predicted = await predictSIPA(publicClient, sipaFactory, {
           intentHash,
-          recoveryCommitment.toString() as Hex,
-          ROLLUP_VERSION,
+          recoveryCommitment: recoveryCommitment.toString() as Hex,
           resweepable,
-          forwardingTable,
-        );
+        });
         expect(
           computeSIPAAddress({
             sipaFactory: EthAddress.fromString(sipaFactory),
             implementation: EthAddress.fromString(depositSIPAImplementation),
             intentHash: Buffer.from(intentHash.slice(2), 'hex'),
             recoveryCommitment,
-            rollupVersion: ROLLUP_VERSION,
             resweepable,
-            forwardingTable: EthAddress.fromString(forwardingTable),
           }).toString(),
         ).toBe(predicted.toLowerCase());
       }
@@ -146,23 +130,16 @@ describe('sipa recovery', () => {
         implementation: EthAddress.fromString(depositSIPAImplementation),
         intentHash: Buffer.from(intentHash.slice(2), 'hex'),
         recoveryCommitment: rejected,
-        rollupVersion: ROLLUP_VERSION,
         resweepable: true,
-        forwardingTable: EthAddress.fromString(forwardingTable),
       }),
     ).toThrow('248 bits');
     await expect(
-      predictSIPA(
-        publicClient,
-        sipaFactory,
-        depositSIPAImplementation,
+      predictSIPA(publicClient, sipaFactory, {
         intentHash,
-        rejected.toString() as Hex,
-        ROLLUP_VERSION,
-        true,
-        forwardingTable,
-      ),
-    ).rejects.toThrow('SIPAFactory__RecoveryCommitmentTooLarge');
+        recoveryCommitment: rejected.toString() as Hex,
+        resweepable: true,
+      }),
+    ).rejects.toThrow('SIPAFactoryBase__RecoveryCommitmentTooLarge');
   });
 
   it.each([false, true])(
@@ -349,21 +326,15 @@ describe('sipa recovery', () => {
   });
 
   async function deploySipaStack(): Promise<void> {
-    // Recovery never reaches the portal, so the mock is only there to give the forwarding table a row of the version.
-    const portal = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
-    forwardingTable = await deployForwardingTable(deployerWallet, publicClient, {
+    // Recovery never reaches a portal, so the factory's table has no rows.
+    const forwardingTable = await deployForwardingTable(deployerWallet, publicClient, {
       owner: deployer.address,
       rollupVersion: ROLLUP_VERSION,
       beneficiary: deployer.address,
-      rows: [{ token: MOCK_PORTAL_UNDERLYING, portal, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
+      rows: [],
     });
-    const nameRegistry = await deployNameRegistry(deployerWallet, publicClient, deployer.address, deployer.address);
-    sipaFactory = await deploySIPAFactory(deployerWallet, publicClient, deployer.address);
-    ({ depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
-      sipaFactory,
-      forwardingTable,
-      nameRegistry,
-    }));
+    sipaFactory = await deployDepositSIPAFactory(deployerWallet, publicClient, forwardingTable);
+    depositSIPAImplementation = await readSIPAImplementation(publicClient, sipaFactory);
   }
 
   async function deploySipa(label: string): Promise<Address> {
@@ -372,22 +343,17 @@ describe('sipa recovery', () => {
       sharedSecretSalt,
       EthAddress.fromString(account),
     ).toString() as Hex;
-    const sipa = await predictSIPA(
-      publicClient,
-      sipaFactory,
-      depositSIPAImplementation,
+    const sipa = await predictSIPA(publicClient, sipaFactory, {
       intentHash,
       recoveryCommitment,
-      ROLLUP_VERSION,
-      true,
-      forwardingTable,
-    );
+      resweepable: true,
+    });
     await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.writeContract({
         address: sipaFactory,
-        abi: SIPAFactoryAbi,
+        abi: ISIPAFactoryAbi,
         functionName: 'deploySIPA',
-        args: [depositSIPAImplementation, intentHash, recoveryCommitment, ROLLUP_VERSION, true, forwardingTable],
+        args: [intentHash, recoveryCommitment, true],
         account: deployer,
         chain: foundry,
       }),

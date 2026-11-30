@@ -1,17 +1,12 @@
 import { WalletError } from "@obsidion/core/errors"
 
-/** A bounded wait that ran out. The work behind it may still finish: nothing is cancelled. */
-export class TimeoutError extends WalletError {
-  constructor(ms: number) {
-    super("timeout", `timed out after ${ms}ms`)
-    this.name = "TimeoutError"
-  }
-}
-
-/** Bound a promise that a screen waits on, so a stalled PXE read cannot pin the page. */
+/**
+ * Bound a promise that a screen waits on, so a stalled PXE read cannot pin the page. A wait that
+ * runs out throws `timeout`; the work behind it may still finish, since nothing is cancelled.
+ */
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const id = setTimeout(() => reject(new TimeoutError(ms)), ms)
+    const id = setTimeout(() => reject(new WalletError("timeout", `timed out after ${ms}ms`)), ms)
     p.then(resolve, reject).finally(() => clearTimeout(id))
   })
 }
@@ -22,13 +17,17 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
  */
 export function deadline(ms: number, expired: () => Error) {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const passed = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(expired()), ms)
+  const passed = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms)
   })
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  passed.catch(() => {})
   return {
-    within: <T>(step: Promise<T>): Promise<T> => Promise.race([step, passed]),
+    within: <T>(step: Promise<T>): Promise<T> =>
+      Promise.race([
+        step,
+        passed.then(() => {
+          throw expired()
+        }),
+      ]),
     clear: () => clearTimeout(timer),
   }
 }

@@ -65,6 +65,7 @@ import {
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
@@ -114,7 +115,7 @@ export function SwapExitModal({
   const { l1TxUrl } = l1Links({ config, demo })
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(session.page)
   const swap = move ? undefined : record
   const moved = move?.record
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
@@ -145,7 +146,7 @@ export function SwapExitModal({
   const typedValid = isAddress(destination)
   const target = typedValid ? (destination as Address) : null
   // The recovered-to address is screened like the recipient was at withdraw time.
-  const { verdict, cleared, rescreen } = useScreenedAddress(target, "withdraw")
+  const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const amount = swap
     ? `${swap.amount} ${displayTokenSymbol(swap.tokenSymbol)}`
     : moveValue !== undefined
@@ -226,8 +227,7 @@ export function SwapExitModal({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setRefused(e.message)
+        setRefused(promptCopy.walletPromptOpen)
         return
       }
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return
@@ -353,6 +353,7 @@ export function SwapExitModal({
             </span>
             {target && !cleared && (
               <ScreeningNotice
+                flow="withdraw"
                 verdict={verdict}
                 checkingCopy={exitCopy.checkingAddress}
                 blockedFallback={exitCopy.addressBlocked}

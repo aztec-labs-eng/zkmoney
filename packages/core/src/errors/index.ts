@@ -21,9 +21,33 @@ export type ErrorCode =
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
   | "account.locked"
+  /** The account changed while a job ran, so the job stopped before it wrote. */
+  | "account.changed"
+  /** A security-key recovery returned no key to open the wallet with. */
+  | "account.noRecoveryCandidate"
+  /** A recovery has no stored address to verify its key against: its record has not synced. */
+  | "account.recoveryUnsynced"
   /** The page runs an account the tag's record has moved past; a reload opens the current one. */
   | "account.outdated"
   | "account.noPasskeyCredential"
+  /** The account has no passkey installed yet, so nothing signs with one. */
+  | "account.passkeyUnset"
+  /** The account's installed passkey is not unlocked in this session. */
+  | "account.passkeyLocked"
+  /** The passkey's signature over a user operation does not verify against its installed key. */
+  | "account.assertionUnverified"
+  /** Only the account's first passkey signs this change, and the session's is another. */
+  | "account.firstPasskeyRequired"
+  /** account-service refused a request: `data` has `status`, `error`, `reason`, `retryAfterSec`. */
+  | "accountService.refused"
+  /** account-service answered with a body the wallet cannot read; `detail` names the route. */
+  | "accountService.malformed"
+  /** The key owns more than one registered account; `detail` names them. */
+  | "identity.ambiguous"
+  /** This device cannot tell which account the key owns; `detail` says why. */
+  | "identity.unavailable"
+  /** The key holds a registered account this device cannot confirm; `detail` names it. */
+  | "identity.unverified"
   | "wallet.notReady"
   | "wallet.missing"
   | "onboarding.signupUnsaved"
@@ -48,25 +72,45 @@ export type ErrorCode =
    */
   | "connect.tagMismatch"
   | "request.undelivered"
+  /** A request's amount does not parse to a positive amount. */
+  | "request.invalidAmount"
+  /** A positive amount that rounds to zero at its token's decimals. */
+  | "amount.belowUnit"
   | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
   | "messaging.starting"
   | "passkey.unasked"
+  /** A passkey's answer lacks a field the account's verifier needs, or has the wrong size. */
+  | "passkey.responseMalformed"
+  /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
+  | "passkey.cryptoUnavailable"
   | "deposit.registrationMoved"
+  /** A migration found no name claim of the account's to carry over. */
+  | "migration.nameClaimMissing"
+  /** The identity spent its first sponsored transaction, and a metadata change does not renew it. */
+  | "migration.allowanceSpent"
   | "migration.noResolverRegistry"
+  /** A direct migration batch's commitment does not derive from its coordinates. */
+  | "migration.batchMismatch"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
   | "deposit.broadcastFailed"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
+  /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
+  | "deposit.addressesPublishing"
   | "deposit.belowFee"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
+  /** Across answered a deposit status without the transaction it reports; `detail` names which. */
+  | "bridge.statusMalformed"
   /** A token's USD price could not be read, or its feed is stale. */
   | "price.unavailable"
+  /** The screening service gave no attestation; `detail` holds its HTTP status. */
+  | "screening.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
   | "withdraw.escrowRan"
@@ -76,8 +120,16 @@ export type ErrorCode =
   | "withdraw.gasShareToContract"
   /** A swapped payout has no fee quote, so nothing prices its swap. */
   | "withdraw.swapFeeUnavailable"
+  /** An earlier withdrawal spends the same notes and is pending again; `data.txHash` names it. */
+  | "withdraw.earlierPending"
+  /** A pending transaction spends the same notes; `data.txHash` names it. */
+  | "withdraw.notesHeld"
   /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
   | "withdraw.detailsUnstored"
+  /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
+  | "withdraw.escrowUnstored"
+  /** This wallet's account does not open an escrow's recovery commitment; `data.owner` names it. */
+  | "escrow.recoveryAccountMismatch"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -90,6 +142,8 @@ export type ErrorCode =
   | "deposit.feeChanged"
   /** A new capacity read cannot take the deposit; nothing was sent. `detail` is the eligibility's kind. */
   | "deposit.capacityChanged"
+  /** No reference L1 time bounds a capacity read; `data.reason` says why. */
+  | "deposit.capacityUnbounded"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"
@@ -106,6 +160,10 @@ export type ErrorCode =
   | "recovery.notErc20"
   | "recovery.noDepositAnyVersion"
   | "recovery.previousVersionUnreadable"
+  /** The recovery signs with a passkey the recovery account has not installed. */
+  | "recovery.passkeyNotInstalled"
+  /** A deposit address with no code whose deployment cannot be rebuilt, so nothing recovers it. */
+  | "recovery.deployUnknown"
   | "sweep.detailsPending"
   | "sweep.addressMismatch"
   | "sweep.reverted"
@@ -121,7 +179,8 @@ export type ErrorCode =
   | "sweep.noRouteUnnamed"
   | "sweep.addressBlocked"
   | "sweep.addressRefused"
-  | "registration.sweepAddressMismatch"
+  | "registration.addressRetired"
+  | "registration.deploymentMoving"
   | "registration.priceCommitted"
   | "registration.quoteUnusable"
   | "registration.capUnread"
@@ -131,10 +190,11 @@ export type ErrorCode =
   | "registration.claimConflict"
   | "registration.claimInflight"
   | "registration.claimUnrefreshed"
+  /** A lapsed quote's renewal left no unexpired terms on the record. */
+  | "registration.quoteUnrenewed"
   | "registration.earnedUnconfirmed"
   | "registration.nameLocked"
   | "registration.nameConfirmed"
-  | "registration.noBeneficiary"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
   | "registration.restartWrongWallet"
@@ -153,9 +213,19 @@ export type ErrorCode =
   | "refund.notRecovered"
   | "refund.incomplete"
   | "refund.receiptUnread"
+  /** A Savings deposit's event lacks a field its refund needs. */
+  | "refund.inputsIncomplete"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
+  /** The link's escrow class is none this wallet's contracts list: another app version made it. */
+  | "paylink.otherVersion"
+  /** A link's claim was tapped before the wallet loaded. */
+  | "paylink.claimLoading"
+  /** A link's cancel or reclaim was tapped before the wallet loaded. */
+  | "paylink.recoverLoading"
+  /** Chain time has left the window a link's action needs, such as a cancel past its grace. */
+  | "paylink.windowClosed"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
@@ -163,7 +233,21 @@ export type ErrorCode =
   | "backupPasskey.firstPasskeyRequired"
   /** The approval given ahead no longer covers a move's send: its intent is used, or not one it signed. */
   | "backupPasskey.coverSpent"
+  /**
+   * A simulation refused a move send's envelope: a balance spent elsewhere since the run was
+   * planned, or gas the envelope does not fit.
+   */
+  | "backupPasskey.envelopeRefused"
+  /** The node refused a move's send for a reason no new proof clears; `detail` holds its reasons. */
+  | "backupPasskey.sendRefused"
+  /**
+   * A move the backup add's pay would authorize could not be built: a paylink's escrow refund or a
+   * transfer's intent. The move asks for its own approval later.
+   */
+  | "backupPasskey.moveIntentUnbuilt"
   | "config.invalid"
+  /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
+  | "config.unread"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"
   /** A holding feature binds a bridge its deployment does not list. */
@@ -211,6 +295,10 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** The node disagrees with L1 on `data.field`; `data.expected` is L1's, `data.got` the node's. */
+  | "node.identityMismatch"
+  /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
+  | "storage.unavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
@@ -305,12 +393,12 @@ export function scrubErrorText(text: string): string {
   ).replace(AMOUNT, (_match, token?: string) => token ?? "[number]")
 }
 
-/** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
-export function bestEffortSync<T>(fn: () => T, fallback: T): T {
+/** `bestEffort` for synchronous work: a throw is logged under `code` and `fallback` returned. */
+export function bestEffortSync<T>(code: ErrorCode, fn: () => T, fallback: T): T {
   try {
     return fn()
   } catch (e) {
-    console.warn("[bestEffort]", e)
+    console.warn(`[${code}]`, e)
     return fallback
   }
 }

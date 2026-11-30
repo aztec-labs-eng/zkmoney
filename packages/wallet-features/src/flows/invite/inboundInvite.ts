@@ -17,12 +17,16 @@ export function captureInboundInvite(
   now: number,
 ): void {
   // Without storage the invite is not credited.
-  bestEffortSync(() => {
-    const code = new URL(href).searchParams.get("invite")
-    if (code && INVITE_CODE.test(code)) {
-      stash.set(STORAGE_KEY, JSON.stringify({ code, at: now }))
-    }
-  }, undefined)
+  bestEffortSync(
+    "storage.unavailable",
+    () => {
+      const code = new URL(href).searchParams.get("invite")
+      if (code && INVITE_CODE.test(code)) {
+        stash.set(STORAGE_KEY, JSON.stringify({ code, at: now }))
+      }
+    },
+    undefined,
+  )
 }
 
 export function inboundInvite(stash: Pick<DeviceStash, "get">, now: number): string | undefined {
@@ -38,7 +42,7 @@ export function inboundInvite(stash: Pick<DeviceStash, "get">, now: number): str
 
 function forget(stash: Pick<DeviceStash, "remove">): void {
   // Without storage there is nothing to forget.
-  bestEffortSync(() => stash.remove(STORAGE_KEY), undefined)
+  bestEffortSync("storage.unavailable", () => stash.remove(STORAGE_KEY), undefined)
 }
 
 /**
@@ -57,9 +61,13 @@ export async function attributeInboundInvite(
     await client.attributeInvite(code)
     forget(stash)
   } catch (err) {
-    // AccountServiceError's status, read without its class: main.tsx imports this module, and the
-    // boot bundle stays free of front-core.
-    const status = (err as { status?: unknown } | undefined)?.status
-    if (typeof status === "number" && FINAL_REFUSALS.has(status)) forget(stash)
+    // An account-service refusal's status, read by its code alone: main.tsx imports this module, and
+    // the boot bundle stays free of front-core.
+    const refusal = err as { code?: unknown; data?: { status?: unknown } } | undefined
+    if (
+      refusal?.code === "accountService.refused" &&
+      FINAL_REFUSALS.has(Number(refusal.data?.status))
+    )
+      forget(stash)
   }
 }

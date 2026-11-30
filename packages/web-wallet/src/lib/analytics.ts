@@ -106,6 +106,7 @@ export type AnalyticsEvent =
   // saved attempt, so a step reached with the sheet closed still reports.
   | "backup_sheet_opened"
   | "backup_add_tapped"
+  | "backup_add_checked"
   | "backup_intro_answered"
   | "backup_place_chosen"
   | "backup_pay_submitted"
@@ -154,7 +155,7 @@ export type OnboardingEvent =
   | "name_sheet_opened"
   | "name_route_chosen"
   | "onboarding_handle_checked"
-  // The passkey exists; `route` is how its tag was got.
+  // The account is saved, at the claim; `route` is how its tag was got.
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry. A submitted op fires it from the detection tick
   // with custody_to_confirmed_ms from the durable record, so it never needs cross-session pairing.

@@ -2,10 +2,6 @@ variable "mixer" {
   type = string
 }
 
-variable "owner" {
-  type = address
-}
-
 # The accounts contracts: outputs of the accounts module. nameRegistryWithMetadata is the NameRegistry after it
 # points at the AccountMetadataRegistry.
 variable "nameRegistry" {
@@ -20,22 +16,24 @@ variable "accountFactory" {
   type = address
 }
 
-# The forwarding table that this module approves: an output of its module.
+# The forwarding table that every SIPA factory pins: an output of its module.
 variable "forwardingTable" {
   type = address
 }
 
-# The FPC funder of the fee token's bridge: an output of its bridge module.
-variable "feeTokenFunder" {
+# The forwarding table after the row calls list the fees of this module's factories.
+variable "tableReady" {
   type = address
 }
 
 variable "feeTokenAddress" {
   type = address
 }
+
 variable "feeTokenCodeHash" {
   type = bytes32
 }
+
 variable "aztecRegistryAddress" {
   type = address
 }
@@ -44,10 +42,30 @@ variable "aztecRegistryCodeHash" {
   type = bytes32
 }
 
-variable "sipaFactoryGeneration" {
-  type = number
-  default = 0
-  description = "Raising it deploys a new SIPAFactory, for a change to the factory's own code."
+# The runtime pins of each SIPA factory and of the implementation that its constructor creates. The root measures
+# them on a fork, with zero hashes for that measurement.
+variable "depositSIPAFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "depositSIPAFactoryImplementationCodeHash" {
+  type = bytes32
+}
+
+variable "registrationSIPAFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "registrationSIPAFactoryImplementationCodeHash" {
+  type = bytes32
+}
+
+variable "addPasskeySIPAFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "addPasskeySIPAFactoryImplementationCodeHash" {
+  type = bytes32
 }
 
 variable "registrationMin" {
@@ -58,9 +76,14 @@ variable "registrationFee" {
   type = string
 }
 
-variable "initialBeneficiary" {
-  type = address
-  description = "Fixed at the first deployment: the owner. The forwarding table adds the fee token's FPC funder."
+# The registration factories that the controller allows or drops, chained by their previous key. The key "current"
+# is this module's factory, so the chain always has it.
+variable "registrationFactories" {
+  type = any
+}
+
+variable "lastRegistrationFactory" {
+  type = string
 }
 
 variable "previousRegistrationController" {
@@ -69,19 +92,6 @@ variable "previousRegistrationController" {
 }
 
 variable "previousResolver" {
-  type = address
-  default = "0x0000000000000000000000000000000000000000"
-}
-
-variable "previousDepositSIPA" {
-  type = address
-  default = "0x0000000000000000000000000000000000000000"
-}
-variable "previousRegistrationSIPA" {
-  type = address
-  default = "0x0000000000000000000000000000000000000000"
-}
-variable "previousAddPasskeySIPA" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
 }

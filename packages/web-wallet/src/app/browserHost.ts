@@ -40,7 +40,8 @@ import {
   e2ePaylinkGraceSeconds,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
-import { errorCopy, errorMessage } from "../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorMessage } from "../errors/catalog"
 import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
@@ -151,8 +152,8 @@ export function browserHost(
       stillCommitted: (session) => stillCommitted(session),
       servesAnotherAccount: (device: Parameters<typeof servesAnotherAccount>[1]) =>
         servesAnotherAccount(current, device),
-      saveIdentity: (page, identity, stillOwns, stage) =>
-        saveIdentity(page, identity, stillOwns, stage),
+      saveIdentity: (page, identity, stage, stillOwns) =>
+        saveIdentity(page, identity, stage, stillOwns),
       enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },

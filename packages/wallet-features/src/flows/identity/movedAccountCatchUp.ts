@@ -102,8 +102,8 @@ export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
   saveIdentity: (
     page: S["page"],
     identity: WalletIdentity,
+    stage: (w: Write) => Promise<void>,
     stillOwns?: () => boolean,
-    stage?: (w: Write) => Promise<void>,
   ) => Promise<void>
   /** Reloads the page into `address` when the session switched to it. */
   reload: (session: S, address: string) => unknown
@@ -276,8 +276,11 @@ async function moveIdentity<S extends CatchUpSession>(
   if (!identity || sameAddress(identity.address, address)) return
   const { rotationMarks } = session
   await rotationMarks.ready
-  await deps.saveIdentity(session.page, { ...identity, address }, stillOwns, (w) =>
-    rotationMarks.moved(identity.address, address, w),
+  await deps.saveIdentity(
+    session.page,
+    { ...identity, address },
+    (w) => rotationMarks.moved(identity.address, address, w),
+    stillOwns,
   )
 }
 

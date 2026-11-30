@@ -3,9 +3,9 @@ import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/ba
 import { fmt } from "../../../lib/fmt"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import { useSession } from "../../../session/session"
-import levels from "../protectionLevels.copy"
+import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { useProtection } from "../useProtection"
-import copy from "./PasskeysRow.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/PasskeysRow/PasskeysRow.copy"
 
 /** Settings' Passkeys row: a saved add's badge, else the account's protection. */
 export function PasskeysRow({ onClick }: { onClick: () => void }) {

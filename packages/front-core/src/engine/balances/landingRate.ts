@@ -1,7 +1,7 @@
 import { holdingCatalog } from "@obsidion/core/oxide"
 import type { ChainReads } from "../../oxide/chainReads"
-import { deadline, TimeoutError } from "../../utils/withTimeout"
-import { bestEffort } from "../errors"
+import { deadline } from "../../utils/withTimeout"
+import { bestEffort, WalletError } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import type { CorePage } from "../session/session"
 import { highestRate } from "./savingsLine"
@@ -32,7 +32,10 @@ export const landingRate = (
   query<[], LiveRate>("landingRate", {
     load: async () => {
       // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-      const wait = deadline(LANDING_RATE_WAIT_MS, () => new TimeoutError(LANDING_RATE_WAIT_MS))
+      const wait = deadline(
+        LANDING_RATE_WAIT_MS,
+        () => new WalletError("timeout", `timed out after ${LANDING_RATE_WAIT_MS}ms`),
+      )
       const read = <T>(work: Promise<T>) => bestEffort("holding.rateUnread", wait.within(work))
       try {
         const deployment = await read(chain.holdings.read())

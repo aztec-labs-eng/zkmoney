@@ -7,5 +7,4 @@ export default {
   unregistered: "Keys appear once the account is registered.",
   cancelled: "Cancelled",
   add: "Add a backup passkey",
-  addNote: "About {minutes} min · {amount}",
 } as const

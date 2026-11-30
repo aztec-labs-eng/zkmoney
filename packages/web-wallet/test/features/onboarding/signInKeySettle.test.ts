@@ -16,7 +16,7 @@ import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
-import { openTestSession } from "../../support/session"
+import { openTestSession, type SessionValues } from "../../support/session"
 import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
 
@@ -90,9 +90,8 @@ const { commitSecret, handOffAccount } = await import("../../../src/session/sess
 const { GateCancelledError, isGateCancelled } = await import(
   "@obsidion/wallet-features/flows/identity/ceremonyGate"
 )
-const { deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, readInstalledPasskeyKey } = await import(
-  "@obsidion/front-core"
-)
+const { deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, memoryStore, readInstalledPasskeyKey } =
+  await import("@obsidion/front-core")
 // The real selection, spied so a test can see the stop signal the wait handed it.
 h.readInstalledPasskeyKey.mockImplementation(
   (...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>) =>
@@ -276,11 +275,18 @@ const stopHandedToRead = () => h.readInstalledPasskeyKey.mock.calls.at(-1)?.[2]?
 let warn: ReturnType<typeof vi.spyOn>
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
+/**
+ * The suite's session, on a wall clock that stands still. A ticking one re-arms on whichever
+ * `setTimeout` is in place when its tick comes due, so a tick inside a case that fakes the timers
+ * leaves a timer that case counts as the wait's.
+ */
+const openSession = (values: SessionValues = {}) =>
+  openTestSession({ ...values, wallClock: memoryStore(Date.now()).readonly })
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
 const signInDeps: WebSignIn = {
   accounts,
   get session() {
-    return openTestSession()
+    return openSession()
   },
   commit: commitSecret,
   handOff: handOffAccount,
@@ -302,7 +308,7 @@ afterEach(() => {
   warn.mockRestore()
 })
 
-beforeEach(() => void openTestSession({ auth: fakeAuth() }))
+beforeEach(() => void openSession({ auth: fakeAuth() }))
 
 describe("enterWithPasskey settles the key from the L1 accounts", () => {
   it("plain entry, key installed: one gate, one prompt, adopted with that key", async () => {

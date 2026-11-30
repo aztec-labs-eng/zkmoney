@@ -6,6 +6,7 @@
  * the right `parentId`.
  */
 
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { Profiler } from "./index"
 import { findAncestorSpan } from "./context"
 
@@ -46,21 +47,17 @@ function describeRequest(
   ).toUpperCase()
   const body = init?.body
 
-  if (typeof body === "string") {
-    try {
-      const parsed = JSON.parse(body)
-      if (Array.isArray(parsed)) {
-        return {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-          label: `[batch] ${parsed.map((r: any) => r?.method ?? "?").join(", ")}`,
-          batched: true,
-        }
+  // Parse only a body that opens as JSON: a plain one would log a throw on every request.
+  if (typeof body === "string" && (body.startsWith("{") || body.startsWith("["))) {
+    const parsed = bestEffortSync("unknown", () => JSON.parse(body), undefined)
+    if (Array.isArray(parsed)) {
+      return {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
+        label: `[batch] ${parsed.map((r: any) => r?.method ?? "?").join(", ")}`,
+        batched: true,
       }
-      if (parsed?.method) return { label: String(parsed.method), batched: false }
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // Not JSON — fall through to the path label.
     }
+    if (parsed?.method) return { label: String(parsed.method), batched: false }
   }
   if (body != null) return { label: `${method} ${url?.pathname ?? "?"}`, batched: false }
   if (url?.pathname.startsWith(SERVICE_PATH_PREFIX)) {
@@ -162,46 +159,49 @@ function wrapBackendCall(backend: any, profiler: Profiler, fallbackName: string)
 export async function installWasmInterceptor(profiler: Profiler): Promise<() => void> {
   const restores: (() => void)[] = []
 
-  try {
-    const bbMod = await import("@aztec-foundation/bb.js")
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-    const singletons: [any, string][] = [
+  // Without @aztec-foundation/bb.js there is no WASM profiling.
+  await bestEffort(
+    "unknown",
+    (async () => {
+      const bbMod = await import("@aztec-foundation/bb.js")
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      [(bbMod as any).BarretenbergSync, "bb_sync"],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      [(bbMod as any).Barretenberg, "bb_async"],
-    ]
-
-    for (const [Class, fallbackName] of singletons) {
-      if (!Class) continue
-
-      try {
-        const existing = Class.getSingleton()
-        if (existing?.backend)
-          restores.push(wrapBackendCall(existing.backend, profiler, fallbackName))
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        /* not yet init'd */
-      }
-
-      if (Class.initSingleton && !Class.initSingleton.__profiled) {
-        const orig = Class.initSingleton.bind(Class)
+      const singletons: [any, string][] = [
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-        Class.initSingleton = async (...args: any[]) => {
-          const inst = await orig(...args)
-          if (inst?.backend) restores.push(wrapBackendCall(inst.backend, profiler, fallbackName))
-          return inst
+        [(bbMod as any).BarretenbergSync, "bb_sync"],
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
+        [(bbMod as any).Barretenberg, "bb_async"],
+      ]
+
+      for (const [Class, fallbackName] of singletons) {
+        if (!Class) continue
+
+        // `getSingleton` throws until the singleton is initialized.
+        bestEffortSync(
+          "unknown",
+          () => {
+            const existing = Class.getSingleton()
+            if (existing?.backend)
+              restores.push(wrapBackendCall(existing.backend, profiler, fallbackName))
+          },
+          undefined,
+        )
+
+        if (Class.initSingleton && !Class.initSingleton.__profiled) {
+          const orig = Class.initSingleton.bind(Class)
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
+          Class.initSingleton = async (...args: any[]) => {
+            const inst = await orig(...args)
+            if (inst?.backend) restores.push(wrapBackendCall(inst.backend, profiler, fallbackName))
+            return inst
+          }
+          Class.initSingleton.__profiled = true
+          restores.push(() => {
+            Class.initSingleton = orig
+          })
         }
-        Class.initSingleton.__profiled = true
-        restores.push(() => {
-          Class.initSingleton = orig
-        })
       }
-    }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // @aztec-foundation/bb.js not available — no WASM profiling
-  }
+    })(),
+  )
 
   return () => restores.forEach((r) => r())
 }

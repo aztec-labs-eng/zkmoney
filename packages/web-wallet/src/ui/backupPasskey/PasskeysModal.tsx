@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   GlassCircleButton,
   GradientText,
@@ -13,7 +13,7 @@ import { backupPasskeySettingsEnabled } from "../../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 import { AccountProtection } from "./AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "./BackupPasskeyHost/BackupPasskeyHost"
-import { useAccountKeys } from "./useAccountKeys"
+import { useAccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
 import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
@@ -147,7 +147,7 @@ export function PasskeysModal({
 }) {
   const session = useSession()
   const { database, device } = session
-  const entry = useAccountKeys()
+  const entry = useAccountKeys(session)
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
   // The state a read the user asked for waits to see replaced.
@@ -192,14 +192,26 @@ export function PasskeysModal({
   const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
   if (leaving && closing !== "asks") setLeaving(false)
+  // The backup's Done, which closing over a finished add runs first.
+  const finish = useRef<() => void>(undefined)
+  // The close button's way out, which the backup's own Close takes too.
+  const close =
+    closing === "asks"
+      ? () => setLeaving(true)
+      : closing === "finishes"
+      ? () => {
+          finish.current?.()
+          onClose()
+        }
+      : onClose
 
   return (
     <>
       <Modal
         variant="create"
         label={copy.title}
-        onClose={closing === "asks" ? () => setLeaving(true) : onClose}
-        closeOnBackdrop={closing === "closes"}
+        onClose={close}
+        closeOnBackdrop={closing === "closes" || closing === "finishes"}
         className="ww-feedback"
       >
         {own && (
@@ -258,7 +270,8 @@ export function PasskeysModal({
             {...(refreshing && { refreshing })}
             {...(onAction && { onAction })}
             onReadKeys={readAgain}
-            onClose={onClose}
+            onClose={close}
+            finish={finish}
             {...(from && { from })}
           />
         </div>

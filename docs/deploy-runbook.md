@@ -27,7 +27,7 @@ operator-run path, where the funded key never leaves the operator's machine.)
 contracts shells out to `yarn install` + `forge build`.
 
 ```sh
-git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main
+git clone --recurse-submodules -b main <repo-url> && cd zkmoney   # the launch ships from main
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
 node packages/oxide-build/scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1 min cold)
 ```
@@ -176,12 +176,6 @@ Two failure modes stop a deploy by design:
   the manifest — oxide moved the factory — the deploy FAILS naming both addresses; the remediation
   is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
   ClaimFPC instance. There is no adoption input and no tiebreaker.
-
-Before the steps run, the deploy reads `NameRegistry.registrationController()` and checks
-`isBeneficiary(fpcFunder)` for the pinned oxide tuple's funder. Only the NameRegistry owner adds a
-beneficiary, and oxide's name-core deploy registers its funder; the wallet deploy only verifies. A
-missing funder fails the deploy, which prints the owner and the `cast send … addBeneficiary` call
-for it. A manifest without a funder skips the check.
 
 ---
 

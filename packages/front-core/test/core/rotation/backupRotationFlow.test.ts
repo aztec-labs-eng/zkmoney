@@ -34,7 +34,6 @@ import {
   type BackupPublish,
   type BackupRotationRecord,
 } from "../../../src/engine/backup/backupRotations"
-import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
 import { WalletError } from "../../../src/engine/errors"
 import {
   addr,
@@ -1548,6 +1547,30 @@ describe("the watch", () => {
     expect(swept).not.toHaveProperty("heldAt")
   })
 
+  it("stamps a held record again when its hold changes reason", async () => {
+    const { deps, store, world } = harness()
+    world.balance = 1400n
+    await store.put(
+      signedRecord("funded", {
+        fundings: [funding()],
+        publish: { count: PUBLISH_BOUND, history: [] },
+      }),
+    )
+    world.clock.t = 1000
+    const parked = (await watchRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ attention: "stranded", heldAt: 1000 })
+    world.rows.set("wdraw_backup_attempt-1", {
+      phase: "l2_mined",
+      l2TxHash: word(0x55),
+      startTime: 1500,
+      recipient: "0x9999",
+    })
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    world.clock.t = 2000
+    const corrupt = (await resumeRotation(deps, parked)).record
+    expect(corrupt).toMatchObject({ attention: "corrupt", heldAt: 2000 })
+  })
+
   it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {
     const { deps, store, world } = harness()
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
@@ -2212,7 +2235,7 @@ describe("the move", () => {
   it("stops on a refused envelope as attention until the user tries again, and pauses when the sponsored uses ran out", async () => {
     const { deps, store } = harness()
     ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new Error("Balance too low"),
+      new WalletError("backupPasskey.envelopeRefused", "Balance too low"),
     )
     await store.put(signedRecord("rerooted"))
     const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
@@ -2348,7 +2371,7 @@ describe("taking back paylinks", () => {
     const { deps, store, world } = harness({ links: ["row-a"] })
     ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
       world.refundable["row-a"] = "later"
-      throw new PaylinkWindowClosedError()
+      throw new WalletError("paylink.windowClosed")
     })
     await store.put(signedRecord("rerooted"))
     const waiting = await moveRotation(deps, (await store.get(OWNER))!)
@@ -2362,7 +2385,9 @@ describe("taking back paylinks", () => {
   it("stops a refund the transfer's envelope refused as attention, until the user tries again", async () => {
     const { deps, store } = harness({ links: ["row-a"] })
     const refund = deps.move.refund as ReturnType<typeof vi.fn>
-    refund.mockRejectedValueOnce(new Error("Balance too low"))
+    refund.mockRejectedValueOnce(
+      new WalletError("backupPasskey.envelopeRefused", "Balance too low"),
+    )
     await store.put(signedRecord("rerooted"))
     const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "move", suspended: "rerooted" })

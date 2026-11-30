@@ -1,17 +1,16 @@
-import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
 import {
   backupLinks,
   deriveBootstrapKey,
   deriveStealthKey,
   FUNDING_STATUS,
   fundingFits,
-  isPaylinkAlreadySpentRevert,
   loadRecords,
   observeSipas,
   operationIndex,
@@ -19,7 +18,6 @@ import {
   planPreauthorizedMoves,
   preauthorizedTransfers,
   pubkeyToR1KeyArg,
-  RootPasskeyRequiredError,
   signAccountUserOp,
   signatureOf,
   stampWithdrawal,
@@ -41,7 +39,7 @@ import {
   type Write,
   RAIL_REGISTERED,
   generationFactories,
-  withTimeout,
+  within,
   unlockedSessionKeys,
   getOxideToken,
   withdrawalExecutorFee,
@@ -52,6 +50,7 @@ import {
   type ExecutorReads,
   type PageChainCore,
   type SponsorParts,
+  INTENTS_PER_SIGNATURE,
 } from "@obsidion/front-core/headless"
 import {
   assertBackupSweepProfitable,
@@ -61,6 +60,7 @@ import {
   fundingAmount,
   isWithdrawalSpent,
   nextOperationId,
+  OxideSipaIntent,
   predictAccountAddressLocally,
   prepareBackupRotation,
   quoteBackupSweep,
@@ -71,6 +71,7 @@ import {
   rotationUserOpHash,
   settledBlockNumber,
   signIntents,
+  sipaFactoryOf,
   verifyPersistedRotation,
   type AlphaAuthProvider,
   type BackupPasskeyAdd,
@@ -80,7 +81,6 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
-  PreauthorizationMismatchError,
   type PreauthorizedIntents,
   type RecoveryMetadata,
   type RotationIntent,
@@ -94,6 +94,7 @@ import {
   type StrandedSession,
 } from "../deposit/strandedToken"
 import { markCreatedHere } from "../migration/upgradeLock"
+import { moveSendFailure } from "./moveSendFailure"
 import { runOperation, type RunSession } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import {
@@ -139,16 +140,6 @@ const covering = (auth: SendAuth) => ({
     ...(auth.witness && { witness: AuthWitness.fromString(auth.witness) }),
   },
 })
-
-/**
- * A covered send's failure, under `backupPasskey.coverSpent` when the node or the sdk refuses the
- * cover itself: the send's intent is not one the signature covers, or its nullifier is already
- * spent. Any other failure is the send's own.
- */
-const coverFailure = (err: unknown) =>
-  err instanceof PreauthorizationMismatchError || isPaylinkAlreadySpentRevert(err)
-    ? new WalletError("backupPasskey.coverSpent", toFailure(err).detail, { cause: err })
-    : err
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -213,6 +204,13 @@ export type BackupFlowSession = Session &
     auth: BackupFlowAuth
     device: ReadonlyStore<{ credentialId?: string | null }>
   }
+
+/** What the re-root reads and writes of its session: its auth, its device and its stores. */
+export type RerootSession = Session & {
+  page: Page
+  auth: BackupFlowAuth
+  device: ReadonlyStore<{ credentialId?: string | null }>
+}
 
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
 export async function sessionRootKey(session: KeyedSession, wallet: ObsidionWallet) {
@@ -298,7 +296,8 @@ export function signedChangeFor(
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!rotation) throw new Error("nothing signed to move")
   const root = rotation.expectedKeys[0]?.key
-  if (!root || !sameHex(keyHex(root), rootPubkeyHex)) throw new RootPasskeyRequiredError()
+  if (!root || !sameHex(keyHex(root), rootPubkeyHex))
+    throw new WalletError("account.firstPasskeyRequired")
   return { source: rotation.builtOver.l2Address, add: keyHex(rotation.add.pubkey) }
 }
 
@@ -307,15 +306,17 @@ export function signedChangeFor(
  * account's signer when the stored account names none.
  */
 export function rerootDeps(input: {
-  session: BackupFlowSession
+  session: RerootSession
   wallet: Pick<ObsidionWallet, "deriveAccountAddress" | "createObsidionAccount">
   secretKey: OnboardingKeys["secretKey"]
   /** The one-key account's address, which the root's record still names. */
   oneKeyAddress: string
   root: { credentialId: string; pubkeyHex: string }
   switchAccount: (account: ObsidionAccount) => void
+  /** Stages what else commits with the two-key account, in the same write. */
+  stage?: (w: Write, account: ObsidionAccount) => void
 }): RerootDeps {
-  const { session, wallet, secretKey, oneKeyAddress, root, switchAccount } = input
+  const { session, wallet, secretKey, oneKeyAddress, root, switchAccount, stage } = input
   const { auth, device, page } = session
   const signer = { credentialId: root.credentialId, pubkey: root.pubkeyHex }
   return {
@@ -333,6 +334,7 @@ export function rerootDeps(input: {
       await session.database.write(async (w) => {
         await auth.stageRecoveryMetadata(w, records)
         await accounts.apply({ type: "moved", completeAddress, signer }, w.scoped(prefix))
+        stage?.(w, account)
         // Asked after the write's reads, so a sign-out that began during them saves nothing.
         if (!held()) throw sessionChanged()
       })
@@ -352,7 +354,7 @@ export function rerootDeps(input: {
         const { rotationMarks } = session
         await rotationMarks.ready
         // What the old address settled stays: its mark commits with the identity row.
-        await page.platform.session.saveIdentity(page, { ...identity, address }, undefined, (w) =>
+        await page.platform.session.saveIdentity(page, { ...identity, address }, (w) =>
           rotationMarks.moved(identity.address, address, w),
         )
       }
@@ -496,7 +498,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     l1ChainId: config.l1ChainId,
     networkId: wallet.networkId,
     token: tuple.token,
-    sipaFactory: tuple.factory,
+    generations: sipaGenerations(envTuple),
     accountFactory: await ownerFactory(),
   })
   /** The paylinks `account` made that the add takes back, from this device's links. */
@@ -534,10 +536,10 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     }
   }
   /**
-   * The moves the pay of `amount` leaves to make, each with the nonce and intent it is sent under
-   * through `fpc`: the open links' refunds, then the balances' transfers to `destination`.
+   * The moves the pay of `amount` leaves to make, read off the balances and open links: the links'
+   * refunds, then the balances' transfers.
    */
-  const coverableMoves = async (destination: string, amount: bigint, fpc: AztecAddress) => {
+  const plannedMoves = async (amount: bigint) => {
     const user = keys.account.getAddress()
     const [holdings, { open }] = await Promise.all([
       readMoveBalances(
@@ -550,8 +552,21 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       const link = fragmentOf(row)
       return link ? [{ link, token: l2Token, amount: row.amountAtomic }] : []
     })
-    const sends = planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
-    const paylinks = links.length > 0 ? await linkDepsOf(keys.account) : undefined
+    return planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
+  }
+  /**
+   * Each of `sends` with the nonce and intent it is sent under through `fpc`: a link's escrow
+   * refund, or a transfer to `destination`.
+   */
+  const moveIntents = async (
+    sends: Awaited<ReturnType<typeof plannedMoves>>,
+    destination: string,
+    fpc: AztecAddress,
+  ) => {
+    const user = keys.account.getAddress()
+    const paylinks = sends.some((send) => "link" in send)
+      ? await linkDepsOf(keys.account)
+      : undefined
     const to = AztecAddress.fromStringUnsafe(destination)
     return Promise.all(
       sends.map(async (send) => {
@@ -597,7 +612,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         builtOver: rotation.builtOver,
         add: rotation.add,
         implementation: rotation.implementation,
-        sipaFactory: tuple.factory,
+        sipaFactory: sipaFactoryOf(tuple.generation, OxideSipaIntent.AddPasskey),
         metadataRegistry: tuple.metadataRegistry,
       }),
     // The sweep is quoted over what the deposit address holds once the saved funding is released,
@@ -760,8 +775,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       }
     },
     fundable: () =>
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-      withTimeout(
+      within(
         Promise.all([
           reads
             .getOxideToken(wallet, contractService, l2Token)
@@ -771,7 +785,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           const deposits = unreadDeposits(shape)
           return (amount: bigint) => fundingFits(amount, cap, shape, deposits).kind === "fits"
         }),
-        FIT_ANSWER_WITHIN_MS,
+        "fundable",
+        { ms: FIT_ANSWER_WITHIN_MS },
       ),
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)
@@ -823,20 +838,23 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         currentDeployment(envTuple, "plain"),
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
-      // A move that cannot be planned now is left to ask for its own approval later.
+      // A move that cannot be planned or built now is left to ask for its own approval later.
+      const planned = await bestEffort("balance.unread", plannedMoves(amount))
       const moves =
-        (await bestEffort(
-          "balance.unread",
-          coverableMoves(plan.address, amount, sponsor.fpcAddress),
-        )) ?? []
+        (planned &&
+          (await bestEffort(
+            "backupPasskey.moveIntentUnbuilt",
+            moveIntents(planned, plan.address, sponsor.fpcAddress),
+          ))) ??
+        []
       let preauth: Omit<MovePreauth, "funding"> | undefined
       const onAuthorized = async (first: PreauthorizedIntents & { witness: AuthWitness }) => {
         const batches = [first]
         const user = keys.account.getAddress()
         const chainInfo = await chainInfoFields(wallet)
         // Each further signature is one more prompt now; a closed one leaves its moves and the rest to ask later.
-        for (let at = 3; at < moves.length; at += 4) {
-          const intents = moves.slice(at, at + 4).map((m) => m.intent)
+        for (let at = INTENTS_PER_SIGNATURE - 1; at < moves.length; at += INTENTS_PER_SIGNATURE) {
+          const intents = moves.slice(at, at + INTENTS_PER_SIGNATURE).map((m) => m.intent)
           const witness = await bestEffort(
             "unknown",
             signIntents(keys.account.getAuthProvider(), user, chainInfo, intents),
@@ -908,7 +926,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
                   operationId: op.operationId,
                   onTxHash: (hash, meta) =>
                     onTxHash(hash, meta, preauth?.sends.length ? preauth : undefined),
-                  alsoAuthorize: moves.slice(0, 3).map((m) => m.intent),
+                  alsoAuthorize: moves.slice(0, INTENTS_PER_SIGNATURE - 1).map((m) => m.intent),
                   onAuthorized,
                 },
               ),
@@ -966,7 +984,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           })
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } catch (err) {
-          throw auth ? coverFailure(err) : err
+          throw moveSendFailure(err, !!auth)
         } finally {
           sending = undefined
         }
@@ -1003,7 +1021,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             auth && covering(auth),
           )
         } catch (err) {
-          throw auth ? coverFailure(err) : err
+          throw moveSendFailure(err, !!auth)
         } finally {
           sending = undefined
         }

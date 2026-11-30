@@ -10,10 +10,7 @@ import {
   depositCapacityRegistry,
   depositCapacityStore,
 } from "../../../src/engine/deposits/depositCapacity"
-import {
-  PortalCapacityReferenceError,
-  type PortalCapacityRegistry,
-} from "../../../src/oxide/portalCapacityStore"
+import type { PortalCapacityRegistry } from "../../../src/oxide/portalCapacityStore"
 import { queries } from "../../../src/engine/runtime/query"
 import type { ServiceState } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
@@ -127,10 +124,10 @@ describe("depositCapacityStore", () => {
     // The node reference follows another L1 chain than the key, so the read never starts.
     const state = await depositCapacityStore(page(), key(PORTAL, 1)).refresh()
     expect(state.status).toBe("unavailable")
-    expect(state.status === "unavailable" && state.error).toBeInstanceOf(
-      PortalCapacityReferenceError,
-    )
-    expect((state as { error: { reason: string } }).error.reason).toBe("chain-mismatch")
+    expect(state.status === "unavailable" && state.error).toMatchObject({
+      code: "deposit.capacityUnbounded",
+      data: { reason: "chain-mismatch" },
+    })
     expect(reads).toEqual([])
 
     // Without a reference (sandbox), the reader itself refuses the other chain.

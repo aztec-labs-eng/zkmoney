@@ -1,4 +1,5 @@
 import { p256 } from "@noble/curves/p256"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { bytesToHex, hexToBytes } from "./bytes.js"
 import type { PasskeyAssertResult } from "./passkeyCeremony.js"
 
@@ -33,13 +34,15 @@ export async function candidatePubkeys(assertion: PasskeyAssertResult): Promise<
   const signature = p256.Signature.fromDER(assertion.signatureDer)
   const candidates: string[] = []
   for (const recoveryBit of [0, 1]) {
-    try {
-      const point = signature.addRecoveryBit(recoveryBit).recoverPublicKey(digest)
-      candidates.push(bytesToHex(point.toRawBytes(false).slice(1)))
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A recovery bit can be invalid for a given r — skip it.
-    }
+    // A recovery bit can be invalid for a given r — skip it.
+    bestEffortSync(
+      "unknown",
+      () => {
+        const point = signature.addRecoveryBit(recoveryBit).recoverPublicKey(digest)
+        candidates.push(bytesToHex(point.toRawBytes(false).slice(1)))
+      },
+      undefined,
+    )
   }
   return candidates
 }

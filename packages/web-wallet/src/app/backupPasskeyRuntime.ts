@@ -4,6 +4,7 @@ import {
   isPasskeyCancelled,
   runBackupPasskeyCreation,
   type BackupAddChoice,
+  type BackupPasskeyCreation,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import {
@@ -17,8 +18,11 @@ import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasske
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
 import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { upgradeRunUnfinished } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
-import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
+import type { ReadonlyStore } from "@obsidion/front-core"
+import {
+  upgradeRunUnfinished,
+  type UpgradeStatus,
+} from "@obsidion/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../ui/parts/activityView"
 
 /** Whether the user closed the passkey prompt or let it time out. */
@@ -40,6 +44,31 @@ export function backupUserName(handle: string | undefined, owner: Address): stri
 }
 
 /**
+ * Creates a backup passkey named `userName` through the auth service, hands it to `save` and
+ * reports the attempt once `save` settles.
+ */
+export const backupCreate =
+  (
+    session: Pick<Session, "auth" | "page">,
+    input: { userName: string; attempt: number; choice?: BackupAddChoice; signUpAaguid?: string },
+  ) =>
+  <T>(save: (creation: BackupPasskeyCreation) => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    trackBackupPasskeyAdd(
+      session.page.analytics,
+      async (ceremony, observe) =>
+        save(
+          await session.auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
+            userName: input.userName,
+            observe,
+            ...(input.choice ? { choice: input.choice } : {}),
+            ...(input.signUpAaguid ? { signUpAaguid: input.signUpAaguid } : {}),
+            ...(signal ? { signal } : {}),
+          }),
+        ),
+      { choice: input.choice ?? "none", attempt: input.attempt > 1 ? "2+" : "1" },
+    )
+
+/**
  * The add's dependencies for the signed-in session and the account the record names: the session
  * key is the root key, the auth service creates the passkey under the add's report, and its
  * rotations keep the record. Nothing here reads the account's key list.
@@ -50,41 +79,28 @@ export async function buildBackupAddDeps(input: {
   choice?: BackupAddChoice
   /** The add's try in this sheet, from 1; the add's report carries it. */
   attempt?: number
-  /** Where the account's upgrade stood when the add was tapped. */
-  upgrade: UpgradeState
+  /** Where the account's upgrade stands, read when the add starts. */
+  upgrade: Pick<ReadonlyStore<UpgradeStatus>, "get">
 }): Promise<BackupAddDeps> {
-  const { auth, identity } = input.session
+  const { identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
-  const userName = backupUserName(identity.get().value?.handle, input.owner)
   const { passkeyMap, credentialId } = input.session.device.get()
   const signUpAaguid = credentialId && backupRecordFor(passkeyMap, credentialId)?.prfAaguid
   return {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
-    create: (save, signal) =>
-      trackBackupPasskeyAdd(
-        input.session.page.analytics,
-        async (ceremony, observe) =>
-          save(
-            await auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
-              userName,
-              observe,
-              ...(input.choice ? { choice: input.choice } : {}),
-              ...(signUpAaguid ? { signUpAaguid } : {}),
-              ...(signal ? { signal } : {}),
-            }),
-          ),
-        {
-          choice: input.choice ?? "none",
-          attempt: (input.attempt ?? 1) > 1 ? "2+" : "1",
-        },
-      ),
+    create: backupCreate(input.session, {
+      userName: backupUserName(identity.get().value?.handle, input.owner),
+      attempt: input.attempt ?? 1,
+      ...(input.choice && { choice: input.choice }),
+      ...(signUpAaguid && { signUpAaguid }),
+    }),
     passkey: input.session.page.platform.passkey,
     store: accountRotations(input.session),
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
       const lock = upgradeLockNow(input.session, account).state
-      return upgradeRunUnfinished(input.upgrade, lock)
+      return upgradeRunUnfinished(input.upgrade.get().state, lock)
     },
     now: input.session.page.now,
   }

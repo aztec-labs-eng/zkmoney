@@ -1,12 +1,12 @@
-// The L1 reads every rail's port makes the same way: a move's deposit and release on its portals,
-// a token's figures, and the L1 clock.
+// The L1 reads every rail's port makes the same way: a move's release and the deposits a tx made on
+// its portals, a token's figures, and the L1 clock.
 import { isWithdrawalSpent, readPortalDeposits, readWithdrawalRelease } from "@obsidion/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { erc20Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import type { MoveDirection } from "../../../engine/moves/moveTransition"
+import type { L1Log, MoveDirection } from "../../../engine/moves/moveTransition"
 import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
-import type { MoveRoute, MoveRoutes, RouteHolding } from "./types"
+import type { FoundDeposit, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
 export type MoveReadsL1 = Pick<
   PublicClient,
@@ -19,41 +19,59 @@ export const movePortals = (route: MoveRoute, direction: MoveDirection) =>
     ? { source: route.base.portal, destination: route.held.portal }
     : { source: route.held.portal, destination: route.base.portal }
 
+/**
+ * The last deposit to `recipientCommitment` on `portal` that `at`'s tx logged before `at`, and
+ * after the log at `after` when given, with its log index and its block's time: the route's own,
+ * which its rail places in its run.
+ */
+export async function depositBefore(
+  l1: MoveReadsL1,
+  portal: Address,
+  recipientCommitment: Hex,
+  at: L1Log,
+  signal?: AbortSignal,
+  after = -1,
+): Promise<{ logIndex: number; found: FoundDeposit } | undefined> {
+  signal?.throwIfAborted()
+  const { txHash, blockNumber } = at
+  const logs = await readPortalDeposits(
+    l1,
+    [portal],
+    [recipientCommitment],
+    blockNumber,
+    blockNumber,
+  )
+  signal?.throwIfAborted()
+  const made = logs
+    .filter((log) => log.txHash === txHash && log.logIndex > after && log.logIndex < at.logIndex)
+    .at(-1)
+  if (!made) return undefined
+  const { timestamp } = await l1.getBlock({ blockNumber })
+  signal?.throwIfAborted()
+  return {
+    logIndex: made.logIndex,
+    found: {
+      deposit: {
+        inboxIndex: made.index,
+        amount: made.amount,
+        messageKey: made.key,
+        at: Number(timestamp) * 1000,
+      },
+      txHash,
+      blockNumber,
+    },
+  }
+}
+
 export function l1MoveReads(
   l1: MoveReadsL1,
 ): Pick<
   MoveRoutes<RouteHolding, MoveRoute>,
-  "commitment" | "findDeposit" | "withdrawalSpent" | "release" | "token" | "head" | "blockAt"
+  "commitment" | "withdrawalSpent" | "release" | "token" | "head" | "blockAt"
 > {
   return {
     commitment: async (secret, recipient) =>
       (await computeRecipientCommitment(secret, recipient)).toString() as Hex,
-
-    findDeposit: async (route, direction, recipientCommitment, range, signal) => {
-      signal?.throwIfAborted()
-      const { destination } = movePortals(route, direction)
-      const [found] = await readPortalDeposits(
-        l1,
-        [destination],
-        [recipientCommitment],
-        range.from,
-        range.to,
-      )
-      signal?.throwIfAborted()
-      if (!found) return undefined
-      const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
-      signal?.throwIfAborted()
-      return {
-        deposit: {
-          inboxIndex: found.index,
-          amount: found.amount,
-          messageKey: found.key,
-          at: Number(timestamp) * 1000,
-        },
-        txHash: found.txHash,
-        blockNumber: found.blockNumber,
-      }
-    },
 
     withdrawalSpent: (route, direction, withdrawalId) =>
       isWithdrawalSpent(l1, movePortals(route, direction).source, withdrawalId),
@@ -63,7 +81,7 @@ export function l1MoveReads(
       const found = await readWithdrawalRelease(l1, source, withdrawalId, range.from, range.to)
       if (!found) return undefined
       const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
-      return { txHash: found.txHash, at: Number(timestamp) * 1000 }
+      return { ...found, at: Number(timestamp) * 1000 }
     },
 
     token: async (address: Address) => {

@@ -51,11 +51,8 @@ dev ui/settings/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/DemoBoot.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/configDraft.ts  # ZKM-1881
 dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
-logic ui/backupPasskey/moving.ts  # ZKM-1881
-logic ui/backupPasskey/protection.ts  # ZKM-1881
 logic ui/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
 logic ui/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
-logic ui/shell/PxeBoot.tsx  # ZKM-1881
 folder App.tsx no-folder  # ZKM-1668
 folder BootGate.tsx no-folder  # ZKM-1668
 folder app/devRoutes.tsx no-folder  # ZKM-1668
@@ -184,8 +181,6 @@ folder ui/savings/EarningsCalculator.tsx no-folder  # ZKM-1668
 folder ui/savings/SavingsArt.tsx no-css  # ZKM-1668
 folder ui/savings/SavingsArt.tsx no-folder  # ZKM-1668
 folder ui/scan/ScanNavigation.tsx no-folder  # ZKM-1668
-folder ui/scan/ScannerModal.tsx no-css  # ZKM-1668
-folder ui/scan/ScannerModal.tsx no-folder  # ZKM-1668
 folder ui/withdraw/ExitWalletRow.tsx no-folder  # ZKM-1668
 folder ui/withdraw/ManualExitSheet.tsx no-folder  # ZKM-1668
 folder ui/withdraw/OldVersionRefundExitModal.tsx no-folder  # ZKM-1668
@@ -234,9 +229,6 @@ folder ui/parts/LogoutBlockedModal.tsx no-css  # ZKM-1668
 folder ui/parts/LogoutBlockedModal.tsx no-folder  # ZKM-1668
 folder ui/parts/LogoutModal.tsx no-copy  # ZKM-1668
 folder ui/parts/LogoutModal.tsx no-folder  # ZKM-1668
-folder ui/shell/MobileMenu.tsx no-copy  # ZKM-1668
-folder ui/shell/MobileMenu.tsx no-css  # ZKM-1668
-folder ui/shell/MobileMenu.tsx no-folder  # ZKM-1668
 folder ui/parts/Modal.tsx no-css  # ZKM-1668
 folder ui/parts/Modal.tsx no-folder  # ZKM-1668
 folder ui/parts/OnboardingLayout.tsx no-css  # ZKM-1668
@@ -247,7 +239,6 @@ folder ui/parts/PayModalChrome.tsx no-css  # ZKM-1668
 folder ui/parts/PayModalChrome.tsx no-folder  # ZKM-1668
 folder ui/parts/PhoneIcon.tsx no-folder  # ZKM-1668
 folder ui/shell/PreBootLayer.tsx no-folder  # ZKM-1668
-folder ui/shell/PxeBoot.tsx no-folder  # ZKM-1668
 folder ui/shell/ResetScreen.tsx no-copy  # ZKM-1668
 folder ui/shell/ResetScreen.tsx no-css  # ZKM-1668
 folder ui/shell/ResetScreen.tsx no-folder  # ZKM-1668
@@ -335,9 +326,7 @@ platform platform/sourceRollupWallet.ts -> config/env.ts  # ZKM-1881
 platform platform/wallet.ts -> config/env.ts  # ZKM-1881
 platform platform/wallet.ts -> lib/analytics.ts  # ZKM-1881
 platform platform/wallet.ts -> lib/provingDevice.ts  # ZKM-1881
-platform platform/wallet.ts -> ui/shell/PxeBoot.tsx  # ZKM-1881
 platform platform/xmtp/XmtpMount.tsx -> session/session.ts  # ZKM-1881
-platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts  # ZKM-1881
 rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> ui/requests/NonContactRequestsScreen.tsx  # ZKM-1881
 rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> packages/wallet-features/src/requests/nonContactView.ts  # ZKM-1881
 rank ui/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> ui/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
@@ -352,7 +341,6 @@ rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packag
 rank packages/wallet-features/src/flows/deposit/previousVersionSipa.ts -> packages/wallet-features/src/flows/migration/sourceSipaSources.ts  # ZKM-1881
 rank ui/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
 rank ui/operations/OperationHandOff.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
-rank ui/paylink/ClaimLinkModal.tsx -> ui/contacts/PayWorking.tsx  # ZKM-1881
 rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> ui/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
 rank ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> packages/wallet-features/src/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
 rank ui/paylink/NewLinkScreen/NewLinkScreen.tsx -> ui/contacts/SendScreen/SendScreen.tsx  # ZKM-1881

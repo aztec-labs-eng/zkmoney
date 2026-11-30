@@ -2045,9 +2045,11 @@ describe("security keys at creation", () => {
       ])
       const drivers = read("drivers.ts")
       expect(drivers.match(/signalUnknownCredential\(/g)).toHaveLength(1)
-      // The definition, one call in each creation driver's catch, and the backup driver's call for
-      // a creation the browser saved but the wallet could not read.
-      expect(drivers.match(/forgetCredential\(/g)).toHaveLength(4)
+      // The definition, one call in each creation driver's catch, the backup driver's call for a
+      // creation the browser saved but the wallet could not read, and discardPasskey's, the one
+      // export that deletes: the signup flow calls it only for a passkey its page made and no claim
+      // ran for.
+      expect(drivers.match(/forgetCredential\(/g)).toHaveLength(5)
     })
   })
 

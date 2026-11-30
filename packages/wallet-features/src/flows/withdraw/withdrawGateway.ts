@@ -42,7 +42,6 @@ import {
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
-  PendingTxConflictError,
   rebuildWithdrawals,
   resolveWithdrawalWiring,
   revivePendingWithdrawal,
@@ -418,13 +417,10 @@ export async function runBurn<R extends BurnResult>(
       await bestEffort("unknown", store.remove(localId))
       const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
       if (earlier) void session.wake(session.withdrawalTracker)
-      throw new PendingTxConflictError(
-        conflict,
-        earlier
-          ? "An earlier withdrawal of these funds is still pending. It is back in your activity."
-          : "These funds are held by a transaction that is still pending. Try again once it finishes.",
-        err,
-      )
+      throw new WalletError(earlier ? "withdraw.earlierPending" : "withdraw.notesHeld", undefined, {
+        cause: err,
+        data: { txHash: conflict },
+      })
     }
     const pending = await submission.recover(wallet.node)
     if (pending) {
@@ -446,8 +442,7 @@ export async function runBurn<R extends BurnResult>(
   } finally {
     submission.stop()
   }
-  // eslint-disable-next-line local/no-swallow -- ZKM-1671
-  const figures = await input.minedFigures?.(result).catch(() => undefined)
+  const figures = input.minedFigures && (await bestEffort("unknown", input.minedFigures(result)))
   let mined: WithdrawalRecord
   try {
     const marked = await store.apply(localId, {

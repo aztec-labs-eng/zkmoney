@@ -70,6 +70,27 @@ describe("chainClock", () => {
     offNext()
   })
 
+  it("starts a read of its own for a subscriber that arrives while an earlier read is out", async () => {
+    const node = fakeNode()
+    node.held = true
+    const { clock } = clockOf(node)
+    const off = clock.subscribe(() => {})
+    await settle()
+    off()
+    const offAgain = clock.subscribe(() => {})
+    await settle()
+    expect(node.blockReads).toBe(2)
+
+    node.held = false
+    node.waiting.shift()?.()
+    await settle()
+    expect(clock.get()).toBeUndefined()
+    node.release()
+    await settle()
+    expect(chainSeconds(clock.get())).toBe(TIP.seconds)
+    offAgain()
+  })
+
   it.each([
     ["a read in flight", { held: true, down: false }],
     ["a failed read", { held: false, down: true }],
@@ -95,6 +116,32 @@ describe("chainClock", () => {
     expect(chainSeconds(clock.get())).toBe(TIP.seconds)
     offAgain()
   })
+
+  it.each([
+    ["a read in flight", { held: true, down: false }],
+    ["a failed read", { held: false, down: true }],
+  ])(
+    "withholds a fresh tip from a new subscriber until its own read lands, through %s",
+    async (_, after) => {
+      const next = { block: TIP.block + 1, seconds: TIP.seconds + 36 }
+      const node = fakeNode()
+      const { pace, clock } = clockOf(node, () => 1_000_000)
+      const off = clock.subscribe(() => {})
+      await settle()
+      off()
+
+      Object.assign(node, after, { tip: next })
+      const offAgain = clock.subscribe(() => {})
+      await settle()
+      expect(clock.get()).toBeUndefined()
+      Object.assign(node, { down: false })
+      node.release()
+      pace.wake()
+      await settle()
+      expect(chainSeconds(clock.get())).toBe(next.seconds)
+      offAgain()
+    },
+  )
 
   it("withholds the tip once a poll fails, until a read lands", async () => {
     const node = fakeNode()

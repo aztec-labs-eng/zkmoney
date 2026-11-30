@@ -11,7 +11,7 @@ import { EndpointsModal } from "../../parts/EndpointsModal"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
+import { openCeremonyGate } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
@@ -74,13 +74,11 @@ export function EnterAppScreen() {
   const opened = useSession()
   const { device, page } = opened
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
-  const {
-    gate,
-    state: gateState,
-    cancel: cancelGate,
-  } = useCeremonyGate(opened, {
-    holdsSignIn: false,
-  })
+  const ceremony = useScreenFlow(opened, (latest) =>
+    openCeremonyGate(latest, { holdsSignIn: false }),
+  )
+  const { gate, cancel: cancelGate } = ceremony
+  const gateState = useStore(ceremony.state)
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
     (latest) =>
@@ -238,7 +236,6 @@ export function EnterAppScreen() {
       returning={hasOpeningBreadcrumb(device.get().passkeyMap, page.config.rpId)}
       onCreate={() => {}}
       onLogIn={() => {}}
-      onCancel={() => {}}
     />
   )
   if (gateState.kind === "awaiting-action" && !confirming) {

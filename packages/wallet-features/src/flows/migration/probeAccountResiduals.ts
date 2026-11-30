@@ -5,6 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -30,6 +31,7 @@ import {
   frozenSourceSummary,
   migrationRouteFor,
   readSipaDepositsConsumed,
+  type AlphaAuthService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -103,8 +105,8 @@ function pendingPaylinkService(own: LinkSession, steps: ProbeSteps, checkSpent?:
   }
 }
 
-// eslint-disable-next-line local/no-swallow -- ZKM-1671
-const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
+const chainSeconds = async (wallet: ObsidionWallet) =>
+  (await bestEffort("unknown", latestChainSeconds(wallet.node))) ?? null
 
 export async function reconcilePendingPaylinks(
   session: LinkSession,
@@ -173,7 +175,8 @@ export interface ResidualDestination {
  * opens a retired rollup under.
  */
 export type ProbeSession = LinkSession & {
-  auth: SourceChainKeys
+  /** The source chains' keys, and the session's secret key for the probe's own derivations. */
+  auth: SourceChainKeys & Pick<AlphaAuthService, "getSecretKey">
   rotationMarks: UpgradeLockSession["rotationMarks"]
   page: Page &
     UpgradeLockPage & {
