@@ -80,8 +80,9 @@ describe("routedDetail", () => {
     expect(routedDetail(feed({}), state)).toBeUndefined()
   })
 
-  it("opens a bridge-in before its row is listed, and nothing without router state", () => {
+  it("opens a bridge-in and a backup add's Passkeys sheet before any row is listed, and nothing without router state", () => {
     expect(rowSheet(feed({}), { openBridgeIn: "0xO1" })?.detail.kind).toBe("bridgeIn")
+    expect(routedDetail(feed({}), { openPasskeys: "backup" })).toEqual({ passkeys: {} })
     expect(routedDetail(ALL, null)).toBeUndefined()
   })
 
