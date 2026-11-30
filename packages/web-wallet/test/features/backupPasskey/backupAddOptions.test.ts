@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** The Passkeys sheet's backup options, from the page's own reads of its browser. */
-import { KEPT_PASSKEY_API_KEY, SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
+import { ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
+import { KEPT_PASSKEY_API_KEY, providerNameFor } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { backupAddSheetOptions } from "../../../src/platform/auth/backupAddOptions"
 import { nativeCreate, onePasswordCreate } from "../../support/passkeyExtensionStubs"
@@ -18,24 +19,28 @@ const ids = (reach: "unknown" | "no-hybrid" = "unknown") =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe("backupAddSheetOptions", () => {
-  it("offers 1Password where its script answers the page, still opening on the phone", () => {
+  it("lets 1Password answer the password manager option where its script answers the page", () => {
     browser(MAC_CHROME_UA, onePasswordCreate())
-    expect(ids()).toEqual(["phone", "key", "1password", "computer"])
+    expect(ids()).toEqual(["phone", "key", "1password"])
     expect(backupAddSheetOptions({ reach: "unknown" }).selected).toBe("phone")
   })
 
   it("offers Proton Pass where the page-start lock kept its wrapper", () => {
     browser(MAC_CHROME_UA)
     vi.stubGlobal(KEPT_PASSKEY_API_KEY, { create: () => null })
-    expect(ids()).toEqual(["phone", "key", "proton", "computer"])
+    expect(ids()).toEqual(["phone", "key", "computer", "proton"])
   })
 
-  it("lists this computer last, labeled for a Mac, with no extension or kept wrapper", () => {
+  it("lists another password manager last, carrying the sign-up passkey's manager", () => {
     browser(MAC_CHROME_UA)
-    const { options, selected } = backupAddSheetOptions({ reach: "unknown" })
+    const { options, selected, signUpManager, signUpProvider } = backupAddSheetOptions({
+      reach: "unknown",
+      signUpAaguid: ONEPASSWORD_AAGUID,
+    })
     expect(selected).toBe("phone")
-    expect(options.at(-1)?.label).toBe(SIGN_UP_SHEET_COPY.computer.macLabel)
-    expect(options.map((o) => o.id)).not.toContain("1password")
+    expect(options.at(-1)?.id).toBe("computer")
+    expect(signUpManager).toBe(providerNameFor(ONEPASSWORD_AAGUID))
+    expect(signUpProvider).toBe("1password")
   })
 
   it("merges phone and key where the browser ignores hints, as every browser on Windows does", () => {

@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -99,6 +99,7 @@ import {
   type ObsidionAccount,
   type PaylinkNoteView,
   type PaylinkParams,
+  type PreauthorizedIntents,
   type ObsidionWallet,
   type RegisteredTeeSigner,
   type TokenService,
@@ -606,17 +607,17 @@ function emitPaylinkStage(
   amount: bigint | undefined,
   decimals: number,
 ): void {
-  void paylinkPh({ rollupAddress: deps.rollupAddress, secret })
-    .then((ph) =>
+  void bestEffort(
+    "unknown",
+    paylinkPh({ rollupAddress: deps.rollupAddress, secret }).then((ph) =>
       deps.session.page.platform.telemetry.paylinkEvent({
         stage,
         flavor,
         amount_bucket: paylinkAmountBucket(amount, decimals),
         paylink_ph: ph,
       }),
-    )
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    .catch(() => {})
+    ),
+  )
 }
 
 export type CreatedLink = PaymentLink & { txHash: string }
@@ -766,8 +767,9 @@ async function createSponsoredLinkFlow(
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
-  // eslint-disable-next-line local/no-swallow -- ZKM-1671
-  const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
+  const voucherRail = voucher
+    ? await bestEffort("paylink.voucherUnread", voucherSponsor(deps))
+    : undefined
   await redeemPendingDeposits(deps.session, deps)
 
   const { network } = input.session.page.config
@@ -1421,10 +1423,10 @@ async function seedRegistrationBurn(
       const durationMs = deps.session.page.now() - startTime
       submission.stop()
       try {
-        const receipt = await deps.wallet.node
-          .getTxReceipt(TxHash.fromString(txHash))
-          // eslint-disable-next-line local/no-swallow -- ZKM-1671
-          .catch(() => undefined)
+        const receipt = await bestEffort(
+          "unknown",
+          deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)),
+        )
         if (receipt?.blockNumber !== undefined) {
           await store.apply(localId, {
             type: "mined",
@@ -1693,6 +1695,7 @@ export async function recoverSponsoredLink(
   onStage?: (stage: CreateStage) => void,
   /** Runs at the submit boundary before the rows learn the hash; a throw aborts the send. */
   onTxHash?: TxHashCallback,
+  covered?: CoveredRefund,
 ): Promise<string> {
   const params = decodePaylinkInline(fragment)
   const deps = await readyPaylinkDeps(input)
@@ -1706,8 +1709,28 @@ export async function recoverSponsoredLink(
       // The link reads as refunding from the tap.
       ...(await payout(deps, "paylink-refund", params, undefined)),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, params, onStage, onTxHash),
+    (op) => recoverSponsoredLinkFlow(op, deps, fragment, params, onStage, onTxHash, covered),
     (txHash) => txHash,
+  )
+}
+
+/** A refund an earlier signature covers: its authwit nonce and the intents that signature holds. */
+export interface CoveredRefund {
+  authwitNonce: Fr
+  preauthorized: PreauthorizedIntents
+}
+
+/** The intent `recoverSponsoredLink` has the link's creator sign, through `fpc` under `authwitNonce`. */
+export async function recoverLinkIntent(
+  input: SponsoredPaylinkDeps,
+  fragment: string,
+  fpc: AztecAddress,
+  authwitNonce: Fr,
+): Promise<Fr> {
+  return service(await readyPaylinkDeps(input)).sponsoredRefundIntent(
+    decodePaylinkInline(fragment),
+    { fpcAddress: fpc },
+    authwitNonce,
   )
 }
 
@@ -1769,6 +1792,7 @@ async function recoverSponsoredLinkFlow(
   params: PaylinkParams,
   onStage?: (stage: CreateStage) => void,
   onTxHash?: TxHashCallback,
+  covered?: CoveredRefund,
 ): Promise<string> {
   onStage?.("building")
   const flavor: LinkFlavor =
@@ -1812,6 +1836,7 @@ async function recoverSponsoredLinkFlow(
   try {
     txHash = await svc.refundSponsoredPaylink(params, sponsor, {
       operationId,
+      ...covered,
       // The creator row learns of the refund before submit too: after a reload the claim
       // reconciler would otherwise read the spent note as a recipient's claim.
       onTxHash: async (hash, tx) => {
@@ -1902,25 +1927,23 @@ export function emitLinkOpened(
   rollupAddress: string,
   fragment: string,
 ): void {
-  try {
+  // A malformed fragment: the screen shows its own error card.
+  bestEffortSync(() => {
     const params = decodePaylinkInline(fragment)
     const flavor: LinkFlavor =
       params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    void paylinkPh({ rollupAddress, secret: params.secret })
-      .then((ph) =>
+    void bestEffort(
+      "unknown",
+      paylinkPh({ rollupAddress, secret: params.secret }).then((ph) =>
         telemetry.paylinkEvent({
           stage: "link_opened",
           flavor,
           amount_bucket: "unknown",
           paylink_ph: ph,
         }),
-      )
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      .catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Malformed fragment: the screen shows its own error card; nothing to report.
-  }
+      ),
+    )
+  }, undefined)
 }
 
 /**

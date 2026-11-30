@@ -185,7 +185,9 @@ describe("runSwapEscrowExecute", () => {
     const { deps: base } = await makeDeps()
     const record = { ...(base as { record: object }).record, swapRecoveryCommitment: undefined }
     const { deps, channel } = await makeDeps({ record })
-    await expect(runSwapEscrowExecute(deps)).rejects.toThrow(/weren't stored/)
+    await expect(runSwapEscrowExecute(deps)).rejects.toMatchObject({
+      code: "withdraw.escrowUnstored",
+    })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 

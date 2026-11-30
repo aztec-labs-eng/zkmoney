@@ -1,6 +1,6 @@
 import { migrated } from "@obsidion/lint-config"
 
-export default migrated({
+const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
   domEffects: ["src/ui/parts/useDomEffect.ts"],
@@ -10,6 +10,7 @@ export default migrated({
   // Direct storage access the slices have not removed yet: seedDemo.ts goes with ZKM-1625.
   storageBaseline: ["src/dev/seedDemo.ts"],
   browserStorage: ["src/dev/**/*.ts"],
+  messageReaders: ["src/dev/**"],
   // fakeL1Rpc.ts says beside its `globalThis.fetch` assignment why the demo patches the page's fetch.
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
@@ -20,11 +21,6 @@ export default migrated({
     "src/ui/cutover/parts.tsx",
     "src/ui/cutover/withdrawSheets.tsx",
     "src/ui/migration/OldVersionLeftoversNotice.tsx",
-    // ZKM-1941
-    "src/ui/receive/PrintedCard/PrintedCard.tsx",
-    "src/ui/receive/ReceiveCodeFace.tsx",
-    "src/ui/receive/ReceiveScreen/ReceiveScreen.tsx",
-    "src/ui/requests/NonContactRequestsScreen.tsx",
     // ZKM-1943
     "src/ui/contacts/ConnectPendingNotice.tsx",
     "src/ui/contacts/PayAmountForm.tsx",
@@ -72,7 +68,6 @@ export default migrated({
     "src/ui/identity/LocalPasskeyHint.tsx",
     "src/ui/parts/LogoutBlockedModal.tsx",
     "src/ui/parts/LogoutModal.tsx",
-    "src/ui/shell/MobileMenu.tsx",
     "src/ui/parts/OnboardingLayout.tsx",
     "src/ui/shell/PxeBoot.tsx",
     "src/ui/shell/ResetScreen.tsx",
@@ -183,7 +178,6 @@ export default migrated({
     "test/support/fakeReads.ts",
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
-    "test/features/backupPasskey/backupNudge.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
     "test/features/savings/savingsEstimate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",
@@ -192,5 +186,14 @@ export default migrated({
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
+    "test/ui/mobileMenu.test.tsx",
+    "test/app/bootScreen.test.ts",
   ],
 })
+
+export default [
+  ...lint,
+  // viewportSettled waits for the visual viewport to stop resizing, and no event marks that end, so
+  // its quiet window and its cap stay timers. The file says why beside them.
+  { files: ["src/ui/parts/viewportSettled.ts"], rules: { "local/timer-in-view": "off" } },
+]

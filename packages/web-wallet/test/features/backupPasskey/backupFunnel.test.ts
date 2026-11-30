@@ -1,7 +1,6 @@
 /** The backup passkey funnel: each step an attempt reaches is reported once, from its saved record. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../../support/demo"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   createBackupFunnel,
   memoryBackend,
@@ -24,7 +23,7 @@ const { telemetry } = (await import("../../../src/app/browserHost")).browserHost
   currentSession(),
   analytics,
 )
-const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded, reportNudgeShown } =
+const { backupTransitions, reportAddChecked, reportAddTapped, reportDelayed, reportMoveEnded } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
 
 /** Each event sent, as `[event, props]`, without the viewport every event carries. */
@@ -155,6 +154,13 @@ const savings = open({ id: "savings", done: false, action: "savings" })
 const withdrawal = open({ id: "withdrawal", done: false, action: "activity" })
 
 describe("reportAddTapped", () => {
+  it("reports the tap alone, with nothing about the add", () => {
+    reportAddTapped(telemetry)
+    expect(sent()).toEqual([["backup_add_tapped", {}]])
+  })
+})
+
+describe("reportAddChecked", () => {
   it.each<[string, BackupAddState, Record<string, string> | undefined]>([
     ["checking", { kind: "checking" }, undefined],
     ["ready", { kind: "ready", links: 3 }, { entry: "ready", links: "2+" }],
@@ -179,8 +185,8 @@ describe("reportAddTapped", () => {
       { entry: "unavailable", block: "route", blocks: "2" },
     ],
   ])("%s", (_, add, props) => {
-    reportAddTapped(telemetry, add)
-    expect(sent()).toEqual(props ? [["backup_add_tapped", props]] : [])
+    reportAddChecked(telemetry, add)
+    expect(sent()).toEqual(props ? [["backup_add_checked", props]] : [])
   })
 })
 
@@ -204,16 +210,5 @@ describe("reportMoveEnded", () => {
   ])("%s", (ended, outcome, after) => {
     reportMoveEnded(telemetry, outcome, after, 2)
     expect(sent()).toEqual([["account_history_move_ended", { outcome: ended, approvals: "2-3" }]])
-  })
-})
-
-describe("reportNudgeShown", () => {
-  it("counts a card once per tab, with the balance step it showed at", () => {
-    const threshold = 1_000n * 10n ** BigInt(DEFAULT_DECIMALS)
-    reportNudgeShown(telemetry, "home", { kind: "oneKey", threshold })
-    reportNudgeShown(telemetry, "home", { kind: "oneKey", threshold })
-    expect(sent()).toEqual([
-      ["backup_nudge_shown", { surface: "home", kind: "one_key", threshold: "1k" }],
-    ])
   })
 })

@@ -439,7 +439,7 @@ export function openClaimFlow(
         return false
       const deps = latest().claimDeps
       if (!deps) {
-        platform.errors.report(new Error(copy.loading), "paylink:claim")
+        platform.errors.report(new WalletError("paylink.claimLoading"), "paylink:claim")
         return false
       }
       begin()
@@ -470,7 +470,7 @@ export function openClaimFlow(
       if (!link || running()) return Promise.resolve()
       if (!claimable(link)) return Promise.reject(new WalletError("invariant", copy.notClaimable))
       const deps = latest().claimDeps
-      if (!deps) return Promise.reject(new WalletError("invariant", copy.loading))
+      if (!deps) return Promise.reject(new WalletError("paylink.claimLoading"))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
       begin()

@@ -50,6 +50,11 @@ export type NotificationEvent = { id: string; at: number } & (
   | { kind: "reclaimable"; data: { txHash: string } }
   | { kind: "migrationResiduals"; data: { items: ResidualItem[] } }
   | { kind: "migrationRun"; data: { stop: UpgradeStop } }
+  /** A backup add's ending the bell listed, kept once the add's record is gone. */
+  | {
+      kind: "backupAddEnded"
+      data: { step: 2 | 3 | 4; outcome: "protected" | "stopped"; endedAt: number }
+    }
 )
 
 /** An entry the writer sees, as `deriveNotifications` lists it. */

@@ -338,6 +338,25 @@ describe("Home's claim sheet", () => {
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
   })
 
+  it("reports a claim tapped before the wallet is ready under its code, and starts none", async () => {
+    const shown: unknown[] = []
+    const off = subscribeErrorModal((p) => void shown.push(p.error))
+    const h = await sheet({ claimDeps: undefined })
+    await h.reads.answer(fresh())
+    expect(h.flow.claim(false, Promise.resolve())).toBe(false)
+    expect(shown).toEqual([expect.objectContaining({ code: "paylink.claimLoading" })])
+    expect(h.claim.calls).toBe(0)
+    off()
+  })
+
+  it("refuses a claim to Ethereum before the wallet is ready under its code", async () => {
+    const h = await sheet({ claimDeps: undefined })
+    await h.reads.answer(fresh())
+    await expect(h.flow.claimToL1({} as never, () => {})).rejects.toMatchObject({
+      code: "paylink.claimLoading",
+    })
+  })
+
   it("shows nothing for a link already claiming, unless its review was asked for", async () => {
     openTestSession().claims.start(PAYLINK_FRAGMENT)
     expect((await sheet()).inputs.onDone).toHaveBeenCalledOnce()

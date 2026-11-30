@@ -17,7 +17,6 @@ export default {
     },
   },
   alreadySpentTitle: "Already claimed",
-  walletLoading: "The wallet is still loading. Try again in a moment.",
   close: "Close",
   amount: "Amount",
   linkCreated: "Link created",

@@ -148,7 +148,7 @@ export function BootHold() {
   if (bootStatus === "error")
     return (
       <BootErrorScreen
-        error={bootError}
+        stopped={bootError}
         onRetry={retryBoot}
         walletOpen
         config={page.config}
