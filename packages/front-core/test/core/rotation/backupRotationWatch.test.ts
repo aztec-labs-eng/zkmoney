@@ -1,11 +1,11 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { describe, expect, it } from "vitest"
 import {
-  cancellable,
   resumeRotation,
   watchRotation,
   type FundingRow,
 } from "../../../src/core/rotation/backupRotationFlow"
+import { cancellable } from "../../../src/engine/backup/rotationTransition"
 import { funding, OWNER, SIPA, signedRecord, word } from "../../__test-helpers__/backupRotation"
 import { balances, finish, harness, receipt, reopen } from "./rotationFlowHarness"
 

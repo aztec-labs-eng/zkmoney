@@ -88,7 +88,7 @@ describe("a saved backup rotation that fails its check", () => {
   it("reports nothing for a write the check refuses", async () => {
     const { store, heard } = rotationsOver(new Map())
     const bad = { owner: KEY, phase: "funded" } as unknown as BackupRotationRecord
-    await expect(store.put(bad)).rejects.toBeDefined()
+    await expect(store.apply(KEY, { type: "created", record: bad })).rejects.toBeDefined()
     expect(await loadRecords(store.view)).toEqual([])
     expect(heard).toEqual([])
   })

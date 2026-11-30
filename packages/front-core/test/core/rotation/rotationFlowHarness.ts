@@ -6,17 +6,20 @@ import type {
   RotationFlowDeps,
   SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
-import {
-  createBackupRotations,
-  persistedRotation,
-} from "../../../src/engine/backup/backupRotations"
+import { persistedRotation } from "../../../src/engine/backup/backupRotations"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
-import { PLAN, signedRecord, storedRotation, word } from "../../__test-helpers__/backupRotation"
+import {
+  PLAN,
+  seededRotations,
+  signedRecord,
+  storedRotation,
+  word,
+} from "../../__test-helpers__/backupRotation"
 
 /** The rotations over `entries`: a reopen over the same entries is a reload. */
 export const reopen = (entries: Map<string, string>) =>
-  createBackupRotations({ db: openDatabase(memoryBackend(entries)) })
+  seededRotations(openDatabase(memoryBackend(entries)))
 
 export const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 export const CORRUPT: PersistedRotationVerdict = { verdict: "corrupt", reason: "the signature" }

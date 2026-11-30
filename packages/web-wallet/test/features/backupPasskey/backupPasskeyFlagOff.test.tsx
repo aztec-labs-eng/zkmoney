@@ -64,7 +64,7 @@ const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
 /** The session's backup add deps, counted. */
 const backupPasskeyDeps = { add: h.buildBackupAddDeps }
 
-import { memoryBackend, type BackupRotations, WalletError } from "@obsidion/front-core"
+import { memoryBackend, WalletError } from "@obsidion/front-core"
 import {
   OWNER,
   createdRecord,
@@ -75,6 +75,7 @@ import {
   testRotations,
   TWO_KEY,
   word,
+  type SeededRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
 import { pageRoot } from "../../support/page"
@@ -86,7 +87,7 @@ const FUNDED = () => signedRecord({ phase: "funded", ...sent(1) })
 let root: Root
 let container: HTMLDivElement
 let flow: ReturnType<typeof makeFlowDeps>
-let rotations: BackupRotations
+let rotations: SeededRotations
 /** The session's rotations Task, which drives the saved rotations whatever the flag. */
 let rotation: ReturnType<typeof rotationWork>
 const ends: (() => void)[] = []
