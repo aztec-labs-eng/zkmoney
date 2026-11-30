@@ -600,22 +600,32 @@ describe("the owed registration", () => {
 
 describe("the pool read on open", () => {
   /**
-   * Each ask waits for the case: a pool read (limit 0) answers an unshown address, or none. Given a
-   * wallet, an ask waits for it first, as the account's addresses do.
+   * The account's addresses in the real order, each step waiting for the case. An ask reads the
+   * pool: `pooled` hands an address out, `empty` finds none. With none, limit 0 is refused, and a
+   * higher limit waits for the wallet, then derives.
    */
   function askedSource(wallet?: DepositScreenDeps["wallet"]) {
-    type Ask = { limit?: number; resolve(a: DepositAddress): void; reject(e: unknown): void }
+    type Ask = { limit?: number; pooled(a: DepositAddress): void; empty(): void }
+    type Derive = { resolve(a: DepositAddress): void; reject(e: unknown): void }
     const asks: Ask[] = []
+    const derives: Derive[] = []
     const depositAddress = async (
       _tag: string,
       opts?: { publishingLimit?: number; signal?: AbortSignal },
     ) => {
-      await wallet?.ready(opts?.signal)
-      return new Promise<DepositAddress>((resolve, reject) =>
-        asks.push({ limit: opts?.publishingLimit, resolve, reject }),
+      const pooled = await new Promise<DepositAddress | undefined>((resolve) =>
+        asks.push({
+          limit: opts?.publishingLimit,
+          pooled: resolve,
+          empty: () => resolve(undefined),
+        }),
       )
+      if (pooled) return pooled
+      if (opts?.publishingLimit === 0) throw new WalletError("deposit.addressesPublishing")
+      await wallet?.ready(opts?.signal)
+      return new Promise<DepositAddress>((resolve, reject) => derives.push({ resolve, reject }))
     }
-    return { addresses: { depositAddress }, asks }
+    return { addresses: { depositAddress }, asks, derives }
   }
   /** The most the hand-out in flight may derive: 0 while the pool is read. */
   const reading = (flow: DepositScreenFlow) => flow.handOut.state.get().running?.limit
@@ -635,7 +645,7 @@ describe("the pool read on open", () => {
     const { flow } = world({}, { demo: undefined, addresses })
     await vi.waitFor(() => expect(reading(flow)).toBe(0))
     flow.coin("DAI")
-    asks[0]!.resolve({ address: SIPA, name: "alice", source: "pool" })
+    asks[0]!.pooled({ address: SIPA, name: "alice", source: "pool" })
     await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
     expect(asks).toHaveLength(1)
@@ -645,7 +655,7 @@ describe("the pool read on open", () => {
     const { addresses, asks } = askedSource()
     const { flow, records, passedAt } = world({}, { demo: undefined, addresses })
     await vi.waitFor(() => expect(asks).toHaveLength(1))
-    asks[0]!.reject(new WalletError("deposit.addressesPublishing"))
+    asks[0]!.empty()
     await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
     records.set({ records: [] })
     passedAt.set(1)
@@ -772,18 +782,23 @@ describe("the pool read on open", () => {
     warn.mockRestore()
   })
 
-  it("asks for a picked coin's address while the wallet builds again, instead of refusing", async () => {
-    const { addresses, asks } = askedSource()
+  it("asks for a picked coin's address while the wallet builds again, and derives once it is built", async () => {
     const wallet = laterService("wallet")
+    const { addresses, asks, derives } = askedSource(wallet.service)
     const { flow } = world({}, { demo: undefined, addresses, account: { wallet: wallet.service } })
     wallet.build()
     await vi.waitFor(() => expect(asks).toHaveLength(1))
-    asks[0]!.reject(new WalletError("deposit.addressesPublishing"))
+    asks[0]!.empty()
     await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
     wallet.service.retry()
     flow.coin("DAI")
     await vi.waitFor(() => expect(asks).toHaveLength(2))
     expect(asks[1]!.limit).toBeGreaterThan(0)
+    asks[1]!.empty()
+    await settled()
+    expect(derives).toHaveLength(0)
+    wallet.build()
+    await vi.waitFor(() => expect(derives).toHaveLength(1))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
   })
 
@@ -793,7 +808,7 @@ describe("the pool read on open", () => {
       if (builds++ === 0) throw new WalletError("unknown")
       return {}
     })
-    const { addresses, asks } = askedSource(wallet)
+    const { addresses, asks, derives } = askedSource(wallet)
     const { flow } = world({}, { demo: undefined, addresses, account: { wallet } })
     await settled()
     expect(asks).toHaveLength(0)
@@ -801,7 +816,25 @@ describe("the pool read on open", () => {
     flow.coin("DAI")
     await vi.waitFor(() => expect(asks).toHaveLength(1))
     expect(asks[0]!.limit).toBeGreaterThan(0)
+    asks[0]!.empty()
+    await vi.waitFor(() => expect(derives).toHaveLength(1))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
+  })
+
+  it("shows a pooled address on a press at once, before either service is built", async () => {
+    const wallet = laterService("wallet")
+    const contractService = laterService("contractService")
+    const { addresses, asks, derives } = askedSource(wallet.service)
+    const account = { wallet: wallet.service, contractService: contractService.service }
+    const { flow } = world({}, { demo: undefined, addresses, account })
+    await settled()
+    expect(asks).toHaveLength(0)
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
+    asks[0]!.pooled({ address: SIPA, name: "alice", source: "pool" })
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(derives).toHaveLength(0)
   })
 })
 
