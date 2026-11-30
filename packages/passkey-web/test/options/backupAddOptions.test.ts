@@ -48,8 +48,9 @@ describe("backupAddOptionsFor", () => {
 
   it("carries the sign-up passkey's manager as a fact, leaving the manager option's words to the view", () => {
     const manager = "iCloud Keychain"
-    const s = sheet({ signUpManager: manager })
+    const s = sheet({ signUpManager: manager, signUpProvider: "icloud_keychain" })
     expect(s.signUpManager).toBe(manager)
+    expect(s.signUpProvider).toBe("icloud_keychain")
     expect(option(s, "computer").description).toBeUndefined()
   })
 

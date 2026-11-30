@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { upgradeRunUnfinished } from "../../../src/flows/migration/upgradeStatus"
+import { upgradeRunUnfinished } from "../../src/migration/upgradeState"
 
 describe("upgradeRunUnfinished", () => {
   it("is true while a run goes, waits for the user, or holds the upgrade lock", () => {

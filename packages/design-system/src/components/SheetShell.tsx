@@ -15,8 +15,6 @@ export interface SheetAction {
 export type SheetHero = "key" | "protected" | "warning" | "error" | "success"
 
 export interface SheetShellProps {
-  /** Small caps line above the hero, e.g. "Step 2 of 4". */
-  eyebrow?: string
   hero: SheetHero
   title: string
   lead?: ReactNode
@@ -61,7 +59,6 @@ function SheetHeroMark({ hero }: { hero: SheetHero }) {
  * draws the card and the close button, and on phones docks it as the bottom sheet.
  */
 export function SheetShell({
-  eyebrow,
   hero,
   title,
   lead,
@@ -75,7 +72,6 @@ export function SheetShell({
   return (
     <div className="zkm-sheet-shell" ref={ref}>
       <div className="zkm-sheet-shell__head">
-        {eyebrow && <p className="zkm-sheet-shell__eyebrow">{eyebrow}</p>}
         <SheetHeroMark hero={hero} />
         <div className="zkm-sheet-shell__titles">
           <h2 className="zkm-gradient-text zkm-gradient-text--title zkm-sheet-shell__title">
