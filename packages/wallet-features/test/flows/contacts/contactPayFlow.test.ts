@@ -137,14 +137,25 @@ describe("who the screen pays", () => {
     expect(w.flow.state.get().entry).toEqual(entry)
   })
 
-  it("finds nobody when the book can't be read, and logs the failure under its code", async () => {
+  it("leaves the person unavailable, not unfound, when the book can't be read", async () => {
+    const book = async (): Promise<readonly Contact[]> => {
+      throw new Error("closed")
+    }
+    const w = world({}, { book })
+    w.flow.start(w.shown.signal)
+    await vi.waitFor(() => expect(w.flow.state.get().lookupFailure).toBe("contact.unavailable"))
+    expect(w.flow.state.get().entry).toBeUndefined()
+  })
+
+  it("finds nobody for a request when the book can't be read, and logs the failure under its code", async () => {
     const closed = new Error("closed")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const book = async (): Promise<readonly Contact[]> => {
       throw closed
     }
-    const w = await opened(world({}, { book }))
+    const w = await opened(world({ request: REQUEST }, { book }))
     expect(w.flow.state.get().entry).toBeNull()
+    expect(w.flow.state.get().lookupFailure).toBeUndefined()
     expect(warn).toHaveBeenCalledWith("[contact.unavailable]", closed)
   })
 

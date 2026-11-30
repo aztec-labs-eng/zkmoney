@@ -17,6 +17,7 @@ import {
   type QueryState,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { ContactSearchState } from "../flows/contacts/contactSearchTransition"
 import { shortenAddressSm } from "../shortenAddr"
 import copy from "./contactsView.copy"
@@ -71,19 +72,22 @@ export type InlinePanelState =
   | { kind: "no-user-found"; tag: string }
   | { kind: "reserved"; tag: string }
   | { kind: "not-upgraded"; tag: string }
+  /** A read failed: `code` says why, in place of an answer. */
+  | { kind: "failed"; tag: string; code: ErrorCode }
 
 /**
- * Panel under the search field: looking-up → add-offer | no-user-found | reserved | not-upgraded. A
- * tag the Registry does not know but the claim server holds is reserved: its signup waits for a
- * deposit. A tag still on a retired rollup is not-upgraded: its owner has yet to upgrade.
- * `held` is the claim server's answer for a Registry miss; null while it is still asked.
+ * Panel under the search field: looking-up → add-offer | no-user-found | reserved | not-upgraded |
+ * failed. A tag the Registry does not know but the claim server holds is reserved: its signup waits
+ * for a deposit. A tag still on a retired rollup is not-upgraded: its owner has yet to upgrade.
+ * `held` is the claim server's answer for a Registry miss; null while it is still asked, and
+ * "failed" when it could not be asked.
  */
 export function inlinePanelState(
   contacts: ContactRow[],
   query: string,
   lastResolved: InlineResolveResult | null,
   ownTag?: string,
-  held: boolean | null = false,
+  held: boolean | null | "failed" = false,
 ): InlinePanelState {
   const tag = normalizeTag(query)
   if (!tag || !shouldResolveInline(contacts, query, ownTag)) return { kind: "none" }
@@ -92,13 +96,15 @@ export function inlinePanelState(
   }
   if (lastResolved.status === "found") return { kind: "add-offer", tag }
   if (lastResolved.status === "not_upgraded") return { kind: "not-upgraded", tag }
+  if (lastResolved.status === "failed" || held === "failed")
+    return { kind: "failed", tag, code: "contact.unavailable" }
   if (held === null) return { kind: "looking-up", tag }
   return held ? { kind: "reserved", tag } : { kind: "no-user-found", tag }
 }
 
 /**
  * What the inline search knows of `tag`: the Registry's answer, else its last answer for the same
- * tag while that is read again. A failed read finds nobody.
+ * tag while that is read again.
  */
 export function inlineResolution(
   tag: string | null,
@@ -106,18 +112,21 @@ export function inlineResolution(
   last?: { tag: string; value: RegistryTagResolution },
 ): InlineResolveResult | null {
   if (!tag) return null
-  if (read.status === "failed") return { tag, status: "not_found" }
+  if (read.status === "failed") return { tag, status: "failed" }
   const value = read.status === "answered" ? read.value : last?.tag === tag ? last.value : undefined
   if (!value) return { tag, status: "resolving" }
   if (value.status === "resolved") return { tag, status: "found", address: value.l2Address }
   return { tag, status: value.status === "staleRollup" ? "not_upgraded" : "not_found" }
 }
 
-/** Whether the claim server holds a tag the Registry doesn't know; null until it answers. */
-export function reservedAnswer(read: Lookup<NameProbe>): boolean | null {
+/**
+ * Whether the claim server holds a tag the Registry doesn't know; null until it answers, and
+ * "failed" when it could not be read.
+ */
+export function reservedAnswer(read: Lookup<NameProbe>): boolean | null | "failed" {
   if (read.status === "answered")
     return read.value.status === "reserved" || read.value.status === "blocked-reserved"
-  return read.status === "failed" ? false : null
+  return read.status === "failed" ? "failed" : null
 }
 
 /**

@@ -61,10 +61,9 @@ export type ErrorCode =
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
-  /**
-   * A connect link or code that is malformed, tampered, or of an unknown version or kind, or one
-   * whose contact add failed.
-   */
+  /** The contact book refused to save a scanned contact, so nothing was added. */
+  | "contact.unsaved"
+  /** A connect link or code that is malformed, tampered, or of an unknown version or kind. */
   | "connect.invalid"
   /**
    * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
@@ -218,10 +217,6 @@ export type ErrorCode =
   | "paylink.belowWithdrawalFee"
   /** The link's escrow class is none this wallet's contracts list: another app version made it. */
   | "paylink.otherVersion"
-  /** A link's claim was tapped before the wallet loaded. */
-  | "paylink.claimLoading"
-  /** A link's cancel or reclaim was tapped before the wallet loaded. */
-  | "paylink.recoverLoading"
   /** Chain time has left the window a link's action needs, such as a cancel past its grace. */
   | "paylink.windowClosed"
   | "backupPasskey.changeMismatch"

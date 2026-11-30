@@ -1,4 +1,5 @@
 /** The contact pay screen's state: who it pays or asks, whether they can be paid, and its step. */
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "@obsidion/front-core/headless"
 import type { PayStage } from "./contactPay"
 
@@ -39,6 +40,8 @@ export type ContactPayPhase = "amount" | "confirm" | "working" | "sent"
 export interface ContactPayState {
   /** The person paid or asked: undefined while looked up, null when the route names nobody. */
   entry: Contact | null | undefined
+  /** Why the person could not be looked up: the screen shows it in their place. */
+  lookupFailure?: ErrorCode
   /** Whether each tag read has upgraded off a retired rollup. */
   upgrades: ReadonlyMap<string, boolean>
   phase: ContactPayPhase
@@ -51,6 +54,7 @@ export interface ContactPayState {
 
 export type ContactPayEvent =
   | { type: "found"; entry: Contact | null }
+  | { type: "lookupFailed"; code: ErrorCode }
   | { type: "upgrade"; tag: string; upgraded: boolean }
   | { type: "confirm" }
   | { type: "amount" }
@@ -77,7 +81,9 @@ export const contactPayStart = (route: ContactPayRoute): ContactPayState => ({
 export function contactPayTransition(s: ContactPayState, e: ContactPayEvent): ContactPayState {
   switch (e.type) {
     case "found":
-      return s.entry === undefined ? { ...s, entry: e.entry } : s
+      return s.entry === undefined && !s.lookupFailure ? { ...s, entry: e.entry } : s
+    case "lookupFailed":
+      return s.entry === undefined && !s.lookupFailure ? { ...s, lookupFailure: e.code } : s
     case "upgrade":
       return { ...s, upgrades: new Map(s.upgrades).set(e.tag, e.upgraded) }
     case "confirm":

@@ -50,6 +50,7 @@ export default {
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
+  "contact.unsaved": "This contact wasn't saved. Try again.",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
@@ -190,8 +191,6 @@ export default {
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
-  "paylink.claimLoading": "The wallet is still loading — try again in a moment",
-  "paylink.recoverLoading": "The wallet is still loading. Try again in a moment.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   "withdraw.earlierPending":
     "An earlier withdrawal of these funds is still pending. It is back in your activity.",

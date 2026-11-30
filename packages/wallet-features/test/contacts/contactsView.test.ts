@@ -8,6 +8,7 @@ import type {
 } from "@obsidion/front-core/headless"
 import {
   contactSaveError,
+  inlinePanelState,
   inlineResolution,
   reservedAnswer,
   selectRecipientUpgraded,
@@ -56,7 +57,7 @@ describe("inlineResolution", () => {
       "alice",
       { status: "failed", error: new Error("down") },
       undefined,
-      { tag: "alice", status: "not_found" },
+      { tag: "alice", status: "failed" },
     ],
     [
       "a read again",
@@ -86,10 +87,23 @@ describe("reservedAnswer", () => {
     [probe("reserved"), true],
     [probe("blocked-reserved"), true],
     [probe("available"), false],
-    [{ status: "failed", error: new Error("down") }, false],
+    [{ status: "failed", error: new Error("down") }, "failed"],
     [{ status: "waiting", late: false }, null],
   ] as const)("answers %j as %s", (read, expected) => {
     expect(reservedAnswer(read)).toBe(expected)
+  })
+})
+
+describe("inlinePanelState", () => {
+  it.each([
+    ["the Registry's read", { tag: "alice", status: "failed" }, false],
+    ["the claim server's read", { tag: "alice", status: "not_found" }, "failed"],
+  ] as const)("shows a failed %s as unavailable, not as nobody", (_, resolved, held) => {
+    expect(inlinePanelState([], "alice", resolved, undefined, held)).toEqual({
+      kind: "failed",
+      tag: "alice",
+      code: "contact.unavailable",
+    })
   })
 })
 
