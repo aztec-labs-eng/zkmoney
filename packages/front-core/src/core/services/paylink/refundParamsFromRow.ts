@@ -42,6 +42,7 @@ export async function creatorLinksFromRows(
     const params = await refundParamsFromRow(row)
     if (!params) continue
     const fallbackSecret = bestEffortSync<Fr | undefined>(
+      "unknown",
       () => Fr.fromString(row.fallbackSecret!),
       undefined,
     )

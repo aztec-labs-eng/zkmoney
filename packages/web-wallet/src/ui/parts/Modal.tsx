@@ -13,6 +13,7 @@ import {
   type SyntheticEvent,
 } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
@@ -59,25 +60,6 @@ function present(dialog: HTMLDialogElement, layers: DialogLayers) {
   dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
-}
-
-/**
- * Runs `then` once every finite animation under `el` whose target `pick` keeps has finished or been
- * canceled, and returns what cancels the wait. With none running, as under reduced motion, it runs
- * on the next microtask.
- */
-function afterAnimations(el: Element, pick: (target: Element) => boolean, then: () => void) {
-  let live = true
-  const running = (el.getAnimations?.({ subtree: true }) ?? []).filter((animation) => {
-    const effect = animation.effect as KeyframeEffect | null
-    return effect?.getTiming().iterations !== Infinity && !!effect?.target && pick(effect.target)
-  })
-  void Promise.allSettled(running.map((animation) => animation.finished)).then(() => {
-    if (live) then()
-  })
-  return () => {
-    live = false
-  }
 }
 
 /**
@@ -465,135 +447,135 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
   const size = useRef<{ w: number; h: number } | null>(null)
   const detach = useRef<(() => void) | null>(null)
   const stop = useRef<(() => void) | null>(null)
-  function animate(el: HTMLElement): void {
-    if (stop.current) return
-    const prev = size.current?.h ?? null
-    el.style.height = ""
-    // Layout size, so the card's own open transform does not skew it.
-    const measured = layoutSize(el)
-    const next = measured.h || 0
-    // A closed dialog lays out nothing, so the card opens at its first real height.
-    size.current = next ? measured : null
-    if (prev === null || !next || Math.abs(next - prev) <= 1) return
-    if (reducedMotion()) return
-    el.style.overflow = "hidden"
-    el.style.height = `${prev}px`
-    void el.offsetHeight
-    el.style.transition = HEIGHT_TRANSITION
-    el.style.height = `${next}px`
-    let cancelEnd = () => {}
-    const clear = () => {
-      cancelEnd()
-      el.style.transition = ""
-      el.style.height = ""
-      el.style.overflow = ""
-      stop.current = null
-    }
-    // Content that changed mid-transition is caught up from where the card landed.
-    const done = () => {
-      clear()
-      if (el === card.current) animate(el)
-    }
-    cancelEnd = afterAnimations(el, own(el), done)
-    stop.current = clear
-  }
-  /**
-   * A flow's first card, when it opens on the picker: the step rises as the dialog opens. The
-   * dialog shows after this layout pass, so the wait starts with the card's first animation.
-   */
-  function open(next: HTMLElement) {
-    next.dataset.phase = "open"
-    const done = () => {
-      delete next.dataset.phase
-      stop.current = null
-      if (next === card.current) animate(next)
-    }
-    let cancel = () => {}
-    const shown = () => {
-      cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), done)
-    }
-    next.addEventListener("animationstart", shown, { once: true })
-    stop.current = () => {
-      next.removeEventListener("animationstart", shown)
-      cancel()
-      delete next.dataset.phase
-      stop.current = null
-    }
-  }
-  function swap(prev: HTMLElement, next: HTMLElement, from: { w: number; h: number }) {
-    let cancel = () => {}
-    const enterDelay = (delay: string) => {
-      for (const child of Array.from(next.children))
-        (child as HTMLElement).style.animationDelay = delay
-    }
-    const unsize = () => {
-      next.style.transition = ""
-      next.style.width = ""
-      next.style.height = ""
-      next.style.overflow = ""
-    }
-    // The card keeps its measured height until the step has entered; a change meanwhile eases after.
-    const finish = () => {
-      delete next.dataset.phase
-      enterDelay("")
-      stop.current = null
-      next.style.transition = ""
-      next.style.width = ""
-      next.style.overflow = ""
-      if (next === card.current) animate(next)
-      else next.style.height = ""
-    }
-    const enter = (height: number) => {
-      next.style.transition = ""
-      next.style.width = ""
-      // Clips the step to the card while the card's shadow stays.
-      next.style.overflow = "hidden"
-      next.style.height = `${height}px`
-      next.dataset.phase = "enter"
-      cancel = afterAnimations(next, steps(next), finish)
-    }
-    const resize = () => {
-      prev.remove()
-      next.style.display = ""
-      next.dataset.phase = "resize"
-      const to = layoutSize(next)
-      size.current = to
-      if (Math.abs(to.w - from.w) <= 1 && Math.abs(to.h - from.h) <= 1) return enter(to.h)
-      next.style.overflow = "hidden"
-      next.style.width = `${from.w}px`
-      next.style.height = `${from.h}px`
-      void next.offsetHeight
-      const ms = resizeMs(next)
-      next.style.transition = `height ${ms}ms ${EASE}, width ${ms}ms ${EASE}`
-      next.style.width = `${to.w}px`
-      next.style.height = `${to.h}px`
-      // The step starts entering part way through the resize; the card settles once both end.
-      enterDelay(`${ms * ENTER_AT}ms`)
-      next.dataset.phase = "enter"
-      cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), finish)
-    }
-    if (next.dataset.dir) prev.dataset.dir = next.dataset.dir
-    else delete prev.dataset.dir
-    // A finished entrance left its own inline `none`; the leave needs the rule's animation.
-    for (const child of Array.from(prev.children)) (child as HTMLElement).style.animation = ""
-    prev.setAttribute("inert", "")
-    prev.setAttribute("aria-hidden", "true")
-    prev.dataset.phase = "leave"
-    next.style.display = "none"
-    next.before(prev)
-    cancel = afterAnimations(prev, steps(prev), resize)
-    stop.current = () => {
-      cancel()
-      prev.remove()
-      next.style.display = ""
-      unsize()
-      enterDelay("")
-      delete next.dataset.phase
-      stop.current = null
-    }
-  }
   /** Swaps in the card React rendered, when it is not the one shown. */
   const sync = useCallback(() => {
+    function animate(el: HTMLElement): void {
+      if (stop.current) return
+      const prev = size.current?.h ?? null
+      el.style.height = ""
+      // Layout size, so the card's own open transform does not skew it.
+      const measured = layoutSize(el)
+      const next = measured.h || 0
+      // A closed dialog lays out nothing, so the card opens at its first real height.
+      size.current = next ? measured : null
+      if (prev === null || !next || Math.abs(next - prev) <= 1) return
+      if (reducedMotion()) return
+      el.style.overflow = "hidden"
+      el.style.height = `${prev}px`
+      void el.offsetHeight
+      el.style.transition = HEIGHT_TRANSITION
+      el.style.height = `${next}px`
+      let cancelEnd = () => {}
+      const clear = () => {
+        cancelEnd()
+        el.style.transition = ""
+        el.style.height = ""
+        el.style.overflow = ""
+        stop.current = null
+      }
+      // Content that changed mid-transition is caught up from where the card landed.
+      const done = () => {
+        clear()
+        if (el === card.current) animate(el)
+      }
+      cancelEnd = afterAnimations(el, own(el), done)
+      stop.current = clear
+    }
+    /**
+     * A flow's first card, when it opens on the picker: the step rises as the dialog opens. The
+     * dialog shows after this layout pass, so the wait starts with the card's first animation.
+     */
+    function open(next: HTMLElement) {
+      next.dataset.phase = "open"
+      const done = () => {
+        delete next.dataset.phase
+        stop.current = null
+        if (next === card.current) animate(next)
+      }
+      let cancel = () => {}
+      const shown = () => {
+        cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), done)
+      }
+      next.addEventListener("animationstart", shown, { once: true })
+      stop.current = () => {
+        next.removeEventListener("animationstart", shown)
+        cancel()
+        delete next.dataset.phase
+        stop.current = null
+      }
+    }
+    function swap(prev: HTMLElement, next: HTMLElement, from: { w: number; h: number }) {
+      let cancel = () => {}
+      const enterDelay = (delay: string) => {
+        for (const child of Array.from(next.children))
+          (child as HTMLElement).style.animationDelay = delay
+      }
+      const unsize = () => {
+        next.style.transition = ""
+        next.style.width = ""
+        next.style.height = ""
+        next.style.overflow = ""
+      }
+      // The card keeps its measured height until the step has entered; a change meanwhile eases after.
+      const finish = () => {
+        delete next.dataset.phase
+        enterDelay("")
+        stop.current = null
+        next.style.transition = ""
+        next.style.width = ""
+        next.style.overflow = ""
+        if (next === card.current) animate(next)
+        else next.style.height = ""
+      }
+      const enter = (height: number) => {
+        next.style.transition = ""
+        next.style.width = ""
+        // Clips the step to the card while the card's shadow stays.
+        next.style.overflow = "hidden"
+        next.style.height = `${height}px`
+        next.dataset.phase = "enter"
+        cancel = afterAnimations(next, steps(next), finish)
+      }
+      const resize = () => {
+        prev.remove()
+        next.style.display = ""
+        next.dataset.phase = "resize"
+        const to = layoutSize(next)
+        size.current = to
+        if (Math.abs(to.w - from.w) <= 1 && Math.abs(to.h - from.h) <= 1) return enter(to.h)
+        next.style.overflow = "hidden"
+        next.style.width = `${from.w}px`
+        next.style.height = `${from.h}px`
+        void next.offsetHeight
+        const ms = resizeMs(next)
+        next.style.transition = `height ${ms}ms ${EASE}, width ${ms}ms ${EASE}`
+        next.style.width = `${to.w}px`
+        next.style.height = `${to.h}px`
+        // The step starts entering part way through the resize; the card settles once both end.
+        enterDelay(`${ms * ENTER_AT}ms`)
+        next.dataset.phase = "enter"
+        cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), finish)
+      }
+      if (next.dataset.dir) prev.dataset.dir = next.dataset.dir
+      else delete prev.dataset.dir
+      // A finished entrance left its own inline `none`; the leave needs the rule's animation.
+      for (const child of Array.from(prev.children)) (child as HTMLElement).style.animation = ""
+      prev.setAttribute("inert", "")
+      prev.setAttribute("aria-hidden", "true")
+      prev.dataset.phase = "leave"
+      next.style.display = "none"
+      next.before(prev)
+      cancel = afterAnimations(prev, steps(prev), resize)
+      stop.current = () => {
+        cancel()
+        prev.remove()
+        next.style.display = ""
+        unsize()
+        enterDelay("")
+        delete next.dataset.phase
+        stop.current = null
+      }
+    }
     if (!enabled) return
     // A leaving ghost is inert; the live card is the one React rendered.
     const next =
@@ -617,7 +599,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     })
     observer.observe(next)
     detach.current = () => observer.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1945
   }, [dialog, enabled])
   useDomLayoutEffect(sync)
   useDomLayoutEffect(

@@ -1,5 +1,6 @@
 /** Guards: the gate holds its own sheet and a stale pick, and refuses a below-floor creation. */
 import { act } from "react"
+import { useStore } from "@obsidion/front-core/react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
@@ -22,6 +23,7 @@ import {
   type LaptopCreation,
 } from "@obsidion/passkey-web"
 import { pageRoot } from "../../support/page"
+import { useScreenFlow } from "../../../src/ui/parts/useScreenFlow"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -85,8 +87,9 @@ const fakeAuth = () => ({
   suggestedRoute: h.suggestedRoute,
 })
 
-const { isGateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
-const { useCeremonyGate } = await import("@obsidion/wallet-features/flows/identity/useCeremonyGate")
+const { isGateCancelled, openCeremonyGate } = await import(
+  "@obsidion/wallet-features/flows/identity/ceremonyGate"
+)
 
 type Handle = {
   gate: CeremonyGate<BrowserPasskey>
@@ -109,8 +112,12 @@ function Harness({
   session: ReturnType<typeof atPosture>
   holdsSignIn?: boolean
 }) {
-  handle = useCeremonyGate(session, { holdsSignIn })
-  return <span>{handle.state.kind}</span>
+  const gate = useScreenFlow(session, (latest) =>
+    openCeremonyGate<BrowserPasskey>(latest, { holdsSignIn }),
+  )
+  const state = useStore(gate.state)
+  handle = { gate: gate.gate, state, cancel: gate.cancel, dismiss: gate.dismiss }
+  return <span>{state.kind}</span>
 }
 
 let container: HTMLDivElement
@@ -139,7 +146,7 @@ beforeEach(() => {
   opened = openTestSession({ auth: fakeAuth() })
 })
 
-describe("useCeremonyGate", () => {
+describe("the ceremony gate a screen builds", () => {
   it("a sign-in ignores a creation sheet's pick and still holds its own sheet", async () => {
     await mount("laptop")
     let promise!: Promise<GateResult>

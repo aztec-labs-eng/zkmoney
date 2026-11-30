@@ -2,14 +2,15 @@ import { useMemo } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { chainOf } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { WalletError } from "@obsidion/core/errors"
 import {
   decodeLinkFragment,
   encodePaylinkInline,
-  LINK_CLASS_REFUSAL,
   LinkKind,
   resolveShortPaylink,
 } from "@obsidion/sdk"
 import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
+import { errorMessage } from "../../../errors/catalog"
 import { enteredIdentity } from "../../../session/account"
 import { OnboardingLayout } from "../../parts/OnboardingLayout"
 import { BootSplash } from "../../shell/PxeBoot"
@@ -20,6 +21,7 @@ import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import copy from "@obsidion/wallet-features/paylink/LinkViewScreen/LinkViewScreen.copy"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -58,8 +60,9 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
             return params && encodePaylinkInline(params)
           },
           refusal: (e) =>
-            // eslint-disable-next-line local/message-in-state -- ZKM-1895
-            e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined,
+            e instanceof WalletError && e.code === "paylink.otherVersion"
+              ? errorMessage(e)
+              : undefined,
         },
         latest,
       ),
@@ -70,7 +73,7 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <ScreenNavBar title={copy.title} onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div
             style={{
@@ -139,12 +142,10 @@ function FullLinkView({ fragment }: { fragment: string }) {
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
+        <ScreenNavBar title={copy.title} onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            {unsupported
-              ? "Email-locked payment links aren't supported in this wallet. Ask the sender for a new link."
-              : "This link is malformed or incomplete. Check that the full URL was copied."}
+            {unsupported ? copy.unsupported : copy.malformed}
           </div>
         </Card>
       </div>
