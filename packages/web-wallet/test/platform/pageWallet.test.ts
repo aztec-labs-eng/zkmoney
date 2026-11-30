@@ -97,6 +97,23 @@ async function boot(create: CreateWallet) {
 }
 
 describe("the page wallet's boot", () => {
+  it("times the boot on the page's clock it started on", async () => {
+    const { pxeBoot } = await import("../../src/platform/wallet")
+    const fireEvent = vi.fn()
+    await pxeBoot(
+      {} as AztecNode,
+      { ...TARGET, bootStartedAt: 1_700_000_000_000 },
+      BOOTED,
+      memoryStore<TabState>("active"),
+      { fireEvent } as never,
+      () => 1_700_000_002_345,
+    )({} as never)
+    expect(fireEvent).toHaveBeenCalledWith(
+      "pxe_boot_completed",
+      expect.objectContaining({ duration_ms: 2_345 }),
+    )
+  })
+
   it("reloads after a failed module download twice, then fails", async () => {
     const create: CreateWallet = () => Promise.reject(new AggregateError([DOWNLOAD()]))
     await boot(create)

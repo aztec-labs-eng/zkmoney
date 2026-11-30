@@ -121,6 +121,18 @@ describe("submitViaDesktopBridge without a recheck", () => {
     expect(posts).toEqual([{ url: PATH, body: { tx: params.tx, display: params.display } }])
   })
 
+  it("reads the status on the page's clock, at its first whole second past each 2 s wait", async () => {
+    vi.setSystemTime(1_700_000_000_500)
+    launcher(["recheck"])
+    statuses = [{ state: "submitted", txHash: HASH }]
+    const sent = submit(params)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await expect(sent).resolves.toBe(HASH)
+  })
+
   it("keeps plain errors unwrapped", async () => {
     launcher(["recheck"])
     statuses = [{ state: "superseded" }]
@@ -338,10 +350,14 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect(beforeApprove).not.toHaveBeenCalled()
   })
 
-  it("never records an approval when the clock leaves too little time after the recheck", async () => {
+  it("never records an approval when the page's clock leaves too little time after the recheck", async () => {
     const beforeApprove = vi.fn()
+    let ahead = 0
+    const now = () => Date.now() + ahead
+    clock = { now, seconds: createClock(1_000, now) }
+    // The page's clock passes the window while the system's stands still.
     const recheck = vi.fn(async () => {
-      vi.setSystemTime(Date.now() + 15_000)
+      ahead = 15_000
     })
     statuses = [{ state: "checking", check: 1 }]
     const error = await settle(

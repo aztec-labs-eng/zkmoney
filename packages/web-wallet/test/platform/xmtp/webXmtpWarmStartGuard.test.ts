@@ -114,8 +114,9 @@ function inboxWith(list: ReturnType<typeof installations>) {
   fetchInboxStates.mockResolvedValue([{ inboxId: INBOX_ID, installations: list }])
 }
 
-/** A page clock over the test's timers. */
-const clock = { now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) }
+/** A page clock over the test's timers, an hour behind the system's, so a stamp read off `Date.now` shows. */
+const pageNow = () => Date.now() - 60 * 60_000
+const clock = { now: pageNow, seconds: createClock(1_000, pageNow) }
 
 async function createWith(inbox: XmtpInbox, msk: FieldLike = MSK, signal?: AbortSignal) {
   return WebXmtpClient.create({
@@ -394,7 +395,7 @@ describe("WebXmtpClient installation cap preflight", () => {
   it("does not revoke again within the cooldown", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10))
-    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(Date.now() - 60_000) })
+    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(pageNow() - 60_000) })
     await createWith(storage)
     expect(revokeInstallations).not.toHaveBeenCalled()
     expect(create).toHaveBeenCalledTimes(1)
@@ -403,17 +404,19 @@ describe("WebXmtpClient installation cap preflight", () => {
   it("revokes again once the cooldown has passed", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10, 2))
-    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(Date.now() - 11 * 60_000) })
+    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(pageNow() - 11 * 60_000) })
     await createWith(storage)
     expect(revokeInstallations.mock.calls[0]![2]).toEqual([Uint8Array.of(2)])
-    expect(await storage.revokedAtMs(INBOX_ID)).toBeGreaterThan(Date.now() - 5_000)
+    const stamp = await storage.revokedAtMs(INBOX_ID)
+    expect(stamp).toBeGreaterThan(pageNow() - 5_000)
+    expect(stamp).toBeLessThanOrEqual(pageNow())
   })
 
   it("ignores a revoke marker that is unreadable or in the future", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10))
     await createWith(memoryInbox({ [REVOKED_AT_KEY]: "Infinity" }))
-    await createWith(memoryInbox({ [REVOKED_AT_KEY]: String(Date.now() + 60 * 60_000) }))
+    await createWith(memoryInbox({ [REVOKED_AT_KEY]: String(pageNow() + 60 * 60_000) }))
     await createWith(memoryInbox({ [REVOKED_AT_KEY]: "not a number" }))
     expect(revokeInstallations).toHaveBeenCalledTimes(3)
   })

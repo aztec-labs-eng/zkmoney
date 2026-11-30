@@ -54,6 +54,23 @@ describe("noirProver", () => {
     expect(h.api.destroy).not.toHaveBeenCalled()
   })
 
+  it("times each lap on the clock it is given", async () => {
+    const { initNoirWasm, proveNoirCircuit } = await import("../../src/platform/noirProver")
+    const reads = [1_000, 1_250, 1_600, 2_100, 3_000]
+    const laps: [string, number][] = []
+    await proveNoirCircuit(CIRCUIT, {}, "test", {
+      wasm: initNoirWasm,
+      now: () => reads.shift()!,
+      onLap: (name, ms) => laps.push([name, ms]),
+    })
+    expect(laps).toEqual([
+      ["wasm", 250],
+      ["witness", 600],
+      ["backend", 1_100],
+      ["proof", 2_000],
+    ])
+  })
+
   it("leaves a proof its own wasm init when the page's warm-up failed", async () => {
     const failed = new Error("wasm fetch failed")
     h.initACVM.mockRejectedValueOnce(failed)

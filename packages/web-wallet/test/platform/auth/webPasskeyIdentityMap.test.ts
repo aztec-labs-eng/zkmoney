@@ -24,8 +24,9 @@ import { testPage, committed } from "../../support/page"
 const deviceDb = testPage().database
 
 const RP = "localhost"
-/** Reads `Date.now` at each call, so a test's spy on it sets the stamp. */
-const now = () => Date.now()
+/** The page's clock, which a test sets. It reads far from the system's, so a stamp read off `Date.now` shows. */
+let pageAt = 1_000
+const now = () => pageAt
 const entry = (credentialId: string) => ({
   credentialId,
   l2Address: `0x${credentialId.repeat(32).slice(0, 64)}`,
@@ -114,7 +115,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   it("healing an older root never makes it the newest", async () => {
     const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("old"))
-    await new Promise((resolve) => setTimeout(resolve, 2))
+    pageAt += 1_000
     await map.upsert(entry("new"))
     await map.setInferredTransports("old", ["usb"])
     expect((await map.getOpeningRecord())?.credentialId).toBe("new")
@@ -123,7 +124,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   it("the record for an account is the one that opened it, not the newest; none when this browser has none for it", async () => {
     const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("old"))
-    await new Promise((resolve) => setTimeout(resolve, 2))
+    pageAt += 1_000
     await map.upsert(entry("new"))
     expect((await map.getOpeningRecord(entry("old").l2Address))?.credentialId).toBe("old")
     expect((await map.getOpeningRecord(entry("old").l2Address.toUpperCase()))?.credentialId).toBe(
@@ -175,12 +176,8 @@ describe("the remembered accounts a sign-in screen lists", () => {
     at: number,
     meta: Parameters<WebPasskeyIdentityMap["upsert"]>[0] = entry("x"),
   ) => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(at)
-    try {
-      await map.upsert(meta)
-    } finally {
-      now.mockRestore()
-    }
+    pageAt = at
+    await map.upsert(meta)
   }
 
   it("every root record with a claimed tag, newest first, in the candidate's key form", async () => {
@@ -188,6 +185,7 @@ describe("the remembered accounts a sign-in screen lists", () => {
     await upsertAt(map, 1000, { ...entry("a"), pubkey: `0x${"AB".repeat(64)}` })
     await upsertAt(map, 2000, entry("b"))
     await upsertAt(map, 3000, entry("c"))
+    expect(stored("a").createdAt).toBe(1000)
     await rememberUsertag(deviceDb, RP, "a", "alice")
     await rememberUsertag(deviceDb, RP, "c", "carol")
     expect(listUsertagCandidates(committed().passkeyMap, RP)).toEqual([
@@ -276,13 +274,9 @@ describe("a remembered wallet's keys", () => {
     const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...root, passkeySet: [ROOT, SPARE] })
     await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
-    const stamp = vi.spyOn(Date, "now").mockReturnValue(4242)
-    try {
-      await map.setUsed("spare")
-      await map.setUsed("missing")
-    } finally {
-      stamp.mockRestore()
-    }
+    pageAt = 4242
+    await map.setUsed("spare")
+    await map.setUsed("missing")
     expect(walletKeysFor(committed().passkeyMap, RP, "root")?.map((k) => k.record?.usedAt)).toEqual(
       [undefined, 4242],
     )

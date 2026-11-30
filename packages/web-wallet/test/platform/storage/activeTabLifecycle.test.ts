@@ -239,6 +239,17 @@ describe("ActiveTabLifecycle", () => {
     expect(a.maxOpening()).toBe(1)
   })
 
+  it("says so on the page clock's first whole second past the wait", async () => {
+    vi.setSystemTime(1_700_000_000_500)
+    db.holder = new FakeStore(db)
+    const a = createTab(locks, db)
+    a.lifecycle.start()
+    await vi.advanceTimersByTimeAsync(STALLED_AFTER_MS)
+    expect(a.state()).toEqual({ kind: "opening", takeover: false, stalled: false })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(a.state()).toEqual({ kind: "opening", takeover: false, stalled: true })
+  })
+
   it("does not ask to close another tab when there is none, however slow the boot", async () => {
     const opening = deferred()
     const a = createTab(locks, db, { openGate: () => opening.promise })

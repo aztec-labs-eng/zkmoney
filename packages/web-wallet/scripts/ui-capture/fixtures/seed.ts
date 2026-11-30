@@ -29,7 +29,7 @@ import {
   seedSavings,
 } from "./savings-seed"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pace) => {
+export const seedDemo: typeof actual = async (scenario, boot, demo, { pace } = {}) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
   const tuple = {
     ...DEMO_OXIDE_TUPLE,
@@ -52,13 +52,10 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
         },
       }
     : boot
-  const seeded = await actual(
-    scenario,
-    opened,
-    demo,
-    fixtureState() ? { tuple, deployment } : undefined,
+  const seeded = await actual(scenario, opened, demo, {
+    primed: fixtureState() ? { tuple, deployment } : undefined,
     pace,
-  )
+  })
   if (seeded) captureOn(seeded)
   else captureDemo.disable()
   if (!seeded || !demo.active() || !fixtureState()) return seeded
