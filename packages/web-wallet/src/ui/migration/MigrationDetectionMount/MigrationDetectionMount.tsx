@@ -6,7 +6,8 @@ import {
   backgroundSend,
   runGatedMigrationQueue,
 } from "@obsidion/wallet-features/flows/migration/gatedMigration"
-import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../parts/Modal"
 /**

@@ -39,7 +39,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */

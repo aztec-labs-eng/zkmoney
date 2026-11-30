@@ -15,7 +15,7 @@ import type { WebWalletConfig } from "../config/env"
 import { errorMessage } from "../errors/catalog"
 import { outOfMemoryCopy, type showReportableError } from "../errors/errorModal"
 import type { Analytics } from "../lib/analytics"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { NodeUnreachableError } from "../platform/wallet"
 import { ProfileRollupSkewError } from "../session/chainIdentity"
 

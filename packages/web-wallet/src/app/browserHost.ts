@@ -71,7 +71,7 @@ import {
   getXmtpUiState,
   xmtpUnavailableCode,
 } from "../platform/xmtp/xmtpLifecycle"
-import { leavePage } from "../platform/storage/walletStorage"
+import { leavePage } from "../platform/storage/pageExit"
 import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"

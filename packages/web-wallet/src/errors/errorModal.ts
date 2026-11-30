@@ -6,7 +6,7 @@ import {
 } from "@obsidion/passkey-web"
 import { LIMITS_DOCS_URL } from "../lib/links"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 
 /**

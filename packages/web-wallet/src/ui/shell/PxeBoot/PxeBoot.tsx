@@ -8,7 +8,7 @@ import { bootWaitsForStart, describeBootError, reportBootFailure } from "../../.
 import type { BootError } from "../../../app/pxeBoot"
 import { showReportableError } from "../../../errors/errorModal"
 import { useOpenIdentity, useOpenSession } from "../../../session/session"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import type { PxeBootTarget } from "../../../platform/wallet"
 import { useDomLayoutEffect } from "../../parts/useDomEffect"
 import { Opened } from "../../parts/useScreenFlow"

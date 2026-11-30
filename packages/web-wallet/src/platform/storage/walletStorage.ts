@@ -14,7 +14,6 @@ import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
-import { noEventWait } from "../noEventWait"
 import { isStoreKey } from "./storageKeys"
 
 /** One write: a value, or `null` for a removal. */
@@ -575,53 +574,6 @@ async function visitOtherDatabases<T>(
     }
   }
   return results
-}
-
-/** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
-export async function leavePage(url: string, replace = false): Promise<void> {
-  await flushForExit()
-  if (replace) location.replace(url)
-  else location.assign(url)
-}
-
-export async function reloadPage(): Promise<void> {
-  await flushForExit()
-  location.reload()
-}
-
-/**
- * A database that stops answering must not trap the user on the page: an exit gives up once no
- * write has been saved for this long. A queue that keeps saving is waited out however long it is.
- */
-const EXIT_STALL_MS = 5_000
-
-async function flushForExit(): Promise<void> {
-  const flushed = walletStorage.flush().then(() => "flushed" as const)
-  let saved = () => {}
-  const off = walletStorage.onCommit(() => saved())
-  try {
-    for (;;) {
-      const spell = new AbortController()
-      const commit = new Promise<"saved">((resolve) => (saved = () => resolve("saved")))
-      // A stalled database sends no event: only a spell with no saved write marks it, and each
-      // saved write starts the spell again.
-      const quiet = noEventWait(EXIT_STALL_MS, spell.signal).then(() => "stalled" as const)
-      const next = await Promise.race([flushed, commit, quiet])
-      spell.abort()
-      if (next === "flushed") return
-      if (next === "stalled") {
-        console.error(
-          "[walletStorage] leaving with a lost write:",
-          `no write saved for ${EXIT_STALL_MS}ms`,
-        )
-        return
-      }
-    }
-  } catch (e) {
-    console.error("[walletStorage] leaving with a lost write:", e)
-  } finally {
-    off()
-  }
 }
 
 /**

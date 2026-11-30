@@ -2,6 +2,7 @@
  * Only the active tab mounts the wallet: the one holding the active-tab lock and its databases
  * (`activeTabLifecycle.ts`). Any other tab says so and can take over.
  */
+import { reloadPage } from "../platform/storage/pageExit"
 import { useState, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -32,7 +33,6 @@ import {
   closeWalletStore,
   isWalletOpenElsewhere,
   openWalletStore,
-  reloadPage,
 } from "../platform/storage/walletStorage"
 import { createWallet, pxeBoot, type PxeBootTarget } from "../platform/wallet"
 import { bootWaitsForStart, describeBootError, isPayPath, reportBootFailure } from "../app/pxeBoot"

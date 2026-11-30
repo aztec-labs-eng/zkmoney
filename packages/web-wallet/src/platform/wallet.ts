@@ -21,7 +21,7 @@ import { provingDevice } from "../lib/provingDevice"
 import { barretenbergWasm } from "./barretenberg"
 import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } from "./moduleDownload"
 import { isActiveTab, type TabState } from "./storage/activeTab"
-import { reloadPage } from "./storage/walletStorage"
+import { reloadPage } from "./storage/pageExit"
 
 /** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
 export type PxeBootTarget =

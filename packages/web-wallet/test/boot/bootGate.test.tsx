@@ -52,7 +52,7 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../src/platform/storage/walletStorage", async (importOriginal) => ({
+vi.mock("../../src/platform/storage/pageExit", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   reloadPage: h.reload,
 }))
