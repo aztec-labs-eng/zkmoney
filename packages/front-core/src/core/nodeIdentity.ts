@@ -12,7 +12,12 @@ export { L1IdentityUnavailableError, PortalIdentityMismatchError } from "@obsidi
 
 export type NodeIdentityField = keyof ChainIdentity
 
-const mismatch = (field: NodeIdentityField, expected: string | number, got: string | number) =>
+/** The `node.identityMismatch` error for `field`, with `field`, `expected` and `got` in `data`. */
+export const nodeIdentityMismatch = (
+  field: NodeIdentityField,
+  expected: string | number,
+  got: string | number,
+) =>
   new WalletError("node.identityMismatch", `node reports ${field} ${got}, L1 says ${expected}`, {
     data: { field, expected: String(expected), got: String(got) },
   })
@@ -30,19 +35,19 @@ export function verifyNodeIdentity({
   expected: ChainIdentity
 }): void {
   if (nodeInfo.l1ChainId !== expected.l1ChainId) {
-    throw mismatch("l1ChainId", expected.l1ChainId, nodeInfo.l1ChainId)
+    throw nodeIdentityMismatch("l1ChainId", expected.l1ChainId, nodeInfo.l1ChainId)
   }
   const rollupVersion = String(nodeInfo.rollupVersion)
   if (rollupVersion !== expected.rollupVersion) {
-    throw mismatch("rollupVersion", expected.rollupVersion, rollupVersion)
+    throw nodeIdentityMismatch("rollupVersion", expected.rollupVersion, rollupVersion)
   }
   const rollupAddress = nodeInfo.l1ContractAddresses.rollupAddress.toString().toLowerCase()
   if (rollupAddress !== expected.rollupAddress.toLowerCase()) {
-    throw mismatch("rollupAddress", expected.rollupAddress, rollupAddress)
+    throw nodeIdentityMismatch("rollupAddress", expected.rollupAddress, rollupAddress)
   }
   const inboxAddress = nodeInfo.l1ContractAddresses.inboxAddress.toString().toLowerCase()
   if (inboxAddress !== expected.inboxAddress.toLowerCase()) {
-    throw mismatch("inboxAddress", expected.inboxAddress, inboxAddress)
+    throw nodeIdentityMismatch("inboxAddress", expected.inboxAddress, inboxAddress)
   }
 }
 
