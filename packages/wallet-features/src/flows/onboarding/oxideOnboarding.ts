@@ -270,10 +270,10 @@ async function backupNamedByHandle(
 
 /**
  * The key the L1 accounts of `recovered`'s master keys installed, when they name exactly one of its
- * two possible keys within the budget, with that account's whole key set; `undefined` when none
- * does, or the read times out or fails, and the passkey is asked again. Several holding accounts
- * end the attempt as ambiguous, and a holding account whose set could not be read in full ends it
- * as unread, both before any second prompt. A cancel is reported by the caller's own check.
+ * two possible keys within the budget, with that account's whole key set; `"none"` when none does,
+ * and `"unread"` when the read times out or fails, and the passkey is asked again. Several holding
+ * accounts end the attempt as ambiguous, and a holding account whose set could not be read in full
+ * ends it as unread, both before any second prompt. A cancel is reported by the caller's own check.
  */
 async function installedKeyFor(
   passkey: Pick<WalletPlatform["passkey"], "ambiguousPasskey">,
@@ -282,7 +282,7 @@ async function installedKeyFor(
   registry: Hex,
   accountFactories: readonly Hex[],
   cancels: readonly AbortSignal[],
-): Promise<InstalledKey | undefined> {
+): Promise<InstalledKey | "none" | "unread"> {
   const masterKeys = [recovered.candidates.first, recovered.candidates.second].filter(
     (msk): msk is Fr => msk !== undefined,
   )
@@ -301,7 +301,7 @@ async function installedKeyFor(
     if (read.kind === "found") return { pubkeyHex: read.pubkeyHex, passkeys: read.passkeys }
     if (read.kind === "ambiguous") throw passkey.ambiguousPasskey()
     if (read.kind === "incomplete") throw new PasskeySetUnreadError()
-    return undefined
+    return "none"
   }
   // The error's text can carry the RPC URL, so only its class is logged.
   if (outcome.kind === "timeout") {
@@ -312,7 +312,7 @@ async function installedKeyFor(
       `[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`,
     )
   }
-  return undefined
+  return "unread"
 }
 
 /**
@@ -572,7 +572,7 @@ async function enterOnce(
   if (isUnsettled(begun)) {
     throwIfEnded()
     const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
-    installedKey = await installedKeyFor(
+    const installed = await installedKeyFor(
       platform.passkey,
       begun,
       page,
@@ -581,9 +581,11 @@ async function enterOnce(
       cancels,
     )
     throwIfEnded()
+    if (typeof installed === "object") installedKey = installed
     // A backup's PRF derives no account; the account its handle names may hold it as a backup.
+    // A read that stalled or failed says nothing either way, so the passkey is asked again at once.
     const { userHandle } = begun
-    if (!installedKey && userHandle) {
+    if (installed === "none" && userHandle) {
       const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
       backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
       throwIfEnded()

@@ -142,4 +142,53 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
       vi.useRealTimers()
     }
   })
+
+  /** Real time with the fake clock held still: whether `done` comes true within two seconds. */
+  async function clockHeldUntil(done: () => boolean) {
+    const deadline = performance.now() + 2_000
+    while (!done() && performance.now() < deadline) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    return done()
+  }
+
+  it.each([
+    ["stalls", 5_000, () => new Promise<never>(() => {})],
+    ["fails", 0, () => Promise.reject(new Error("rpc down"))],
+  ])(
+    "a root whose installed-key read %s is asked again without waiting on its handle",
+    async (_, budget, read) => {
+      const { ceremony, created, wallet } = await freshBrowserWithPasskey()
+      let reading = false
+      const unread = {
+        ...(page as object),
+        readInstalledPasskeyKey: () => {
+          reading = true
+          return read()
+        },
+      } as never
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      try {
+        let settled = false
+        const entering = enterWithPasskey(wallet as never, unread, undefined, {
+          signIn: signInDeps,
+          contractService: {} as never,
+          gate: gateFor().gate,
+          tiers: masterKeyOnly(created.secretKey),
+          chooser: true,
+          lookup: () => new Promise(() => {}),
+        }).finally(() => (settled = true))
+        expect(await clockHeldUntil(() => reading)).toBe(true)
+        await vi.advanceTimersByTimeAsync(budget)
+        expect(await clockHeldUntil(() => ceremony.asserts.length === 2)).toBe(true)
+        while (!settled) {
+          await new Promise((resolve) => setImmediate(resolve))
+          await vi.advanceTimersByTimeAsync(1_000)
+        }
+        expect(await entering).toMatchObject({ entered: false, reason: "unclaimed" })
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
 })
