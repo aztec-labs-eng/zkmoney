@@ -345,20 +345,20 @@ export function createEngine(deps: EngineDeps): Engine {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
+      type Paid = {
+        amount: string
+        tag?: unknown
+        address?: unknown
+        chainId?: unknown
+        someoneElse?: unknown
+      }
       const {
         amount,
         tag: typed,
         address,
         chainId,
         someoneElse,
-      } = about?.() ??
-        (params as {
-          amount: string
-          tag?: unknown
-          address?: unknown
-          chainId?: unknown
-          someoneElse?: unknown
-        })
+      }: Paid = about?.() ?? (params as Paid)
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
         kind: "begin",
