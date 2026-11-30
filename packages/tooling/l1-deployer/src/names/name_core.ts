@@ -561,9 +561,9 @@ async function forwardingRowWrites(
   return { rows, last: previous };
 }
 
-// The name-core bindings of the root: the runtime pins of its SIPA factories and the address of its forwarding table.
-// A first preparation of the root has none: it measures the pins on a fork.
-export type NameCoreBindings = { pins: FeaturePins; forwardingTable: string };
+// The name-core bindings of the root: the runtime pins of its SIPA factories, the address of its forwarding table and
+// the address of each row's deposit subsidy. A first preparation of the root has none: it measures the pins on a fork.
+export type NameCoreBindings = { pins: FeaturePins; forwardingTable: string; depositSubsidies: Record<string, string> };
 
 // Root names inputs use producer keys. No fresh accounts, table, channel or bridge receipt is required. The rows of
 // the seed's sweep fees are bridges of the root.
@@ -679,11 +679,14 @@ export async function nameCoreInputs(
     previousRegistrationController: calls.setRegistrationController ?? zeroAddress,
     previousResolver: calls.setResolver ?? zeroAddress,
   };
-  // The ceiling that a recorded revision set for a factory, which a later run finds before its call.
+  // A row's subsidy holds the config and ceilings that a recorded revision set only while it is the recorded contract:
+  // a redeployed subsidy starts with neither. A ceiling also holds only for the factory that it was set for.
+  const sameSubsidy = (key: string) =>
+    bindings !== undefined && current?.record.depositSubsidies[key] === bindings.depositSubsidies[key];
   const previousCeiling = (key: string, type: SipaType): [boolean, string] => {
     const recorded = calls[`setSweepGasCeiling_${key}_${type}`];
     const factory = current?.record.contracts[sipaFactoryContracts[type]];
-    return Array.isArray(recorded) && factory !== undefined && factory === factories?.[type]
+    return sameSubsidy(key) && Array.isArray(recorded) && factory !== undefined && factory === factories?.[type]
       ? [true, String(recorded[1])]
       : [false, '0'];
   };
@@ -703,7 +706,7 @@ export async function nameCoreInputs(
           priceFeedAddress: row.document.deployment.withdrawalPriceFeedAddress,
           priceFeedCodeHash: row.document.deployment.withdrawalPriceFeedCodeHash,
           depositConfig: depositConfig(row.document),
-          previousDepositConfig: calls[`setDepositConfig_${key}`] ?? ['0', '0', '0'],
+          previousDepositConfig: (sameSubsidy(key) && calls[`setDepositConfig_${key}`]) || ['0', '0', '0'],
           sweepGasCeilings: Object.fromEntries(
             sipaTypes
               .filter(type => seed.sweepGasCeilings[type] !== undefined)

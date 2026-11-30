@@ -1,6 +1,7 @@
 import { getContractAddress, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 
+import { WalletError } from "../engine/errors"
 import type { OxideL1Reader } from "./oxideRegistration"
 
 export interface IdentityGeneration {
@@ -23,29 +24,6 @@ export type OxideIdentityOutcome =
   | { kind: "none" }
   /** No account found, but the catalog was incomplete, so none may still exist. */
   | { kind: "inconclusive" }
-
-export class AmbiguousOxideIdentityError extends Error {
-  constructor(readonly accounts: readonly Address[]) {
-    super(`this key owns more than one registered account: ${accounts.join(", ")}`)
-    this.name = "AmbiguousOxideIdentityError"
-  }
-}
-
-export class OxideIdentityUnavailableError extends Error {
-  constructor(reason: string) {
-    super(`this device cannot say which account this passkey owns: ${reason}`)
-    this.name = "OxideIdentityUnavailableError"
-  }
-}
-
-export class UnverifiedOxideIdentityError extends Error {
-  constructor(readonly accounts: readonly Address[]) {
-    super(
-      `this passkey holds a registered account this device cannot confirm: ${accounts.join(", ")}`,
-    )
-    this.name = "UnverifiedOxideIdentityError"
-  }
-}
 
 export type IdentityGenerationReads = Pick<
   OxideL1Reader,
@@ -160,7 +138,11 @@ export async function resolveOxideIdentity(
 
   if (admitted === 0) return { kind: "no-generation" }
   const accounts = [...named.values()]
-  if (accounts.length > 1) throw new AmbiguousOxideIdentityError(accounts)
+  if (accounts.length > 1)
+    throw new WalletError(
+      "identity.ambiguous",
+      `this key owns more than one registered account: ${accounts.join(", ")}`,
+    )
   const identity = [...verifiedByAccount.values()][0]
   if (identity) return { kind: "verified", identity }
   if (accounts.length > 0) return { kind: "unverified", accounts }
@@ -171,15 +153,27 @@ export function requireVerifiedIdentity(
   outcome: OxideIdentityOutcome,
 ): VerifiedOxideIdentity | undefined {
   if (outcome.kind === "no-generation") {
-    throw new OxideIdentityUnavailableError(
-      "no published generation binds this deployment's name registry on this rollup",
+    throw new WalletError(
+      "identity.unavailable",
+      "this device cannot say which account this passkey owns: no published generation binds " +
+        "this deployment's name registry on this rollup",
     )
   }
-  if (outcome.kind === "unverified") throw new UnverifiedOxideIdentityError(outcome.accounts)
+  if (outcome.kind === "unverified") {
+    throw new WalletError(
+      "identity.unverified",
+      "this passkey holds a registered account this device cannot confirm: " +
+        outcome.accounts.join(", "),
+    )
+  }
   // `undefined` sends the caller to a name claim. After a partial read, that would give the
   // account the read missed a second name.
   if (outcome.kind === "inconclusive") {
-    throw new OxideIdentityUnavailableError("part of the identity catalog failed to load")
+    throw new WalletError(
+      "identity.unavailable",
+      "this device cannot say which account this passkey owns: part of the identity catalog " +
+        "failed to load",
+    )
   }
   return outcome.kind === "verified" ? outcome.identity : undefined
 }

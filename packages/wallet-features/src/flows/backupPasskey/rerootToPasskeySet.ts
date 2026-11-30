@@ -3,7 +3,7 @@ import type {
   RerootCheckpoints,
   StoredRecoveryMetadata,
 } from "@obsidion/front-core/headless"
-import { RootPasskeyRequiredError, WalletError } from "@obsidion/front-core/headless"
+import { WalletError } from "@obsidion/front-core/headless"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
@@ -156,7 +156,7 @@ export async function rerootToPasskeySet(
   // A backup-passkey session would pair the backup with itself and derive the wrong address.
   const signed = record.rotation?.expectedKeys[0]?.key
   if (signed && !sameHex(`${signed.qx.slice(2)}${signed.qy.slice(2)}`, deps.root.pubkeyHex)) {
-    throw new RootPasskeyRequiredError()
+    throw new WalletError("account.firstPasskeyRequired")
   }
   const account = await moveToPasskeySet(deps, {
     backup: { ...backup, envelopeHex: backup.envelopeHex },

@@ -50,7 +50,6 @@ import {
   type TicketDeviceKeys,
   type TicketSignupStash,
   type UnsettledRecovery,
-  UnverifiedOxideIdentityError,
   enterTiers,
   type WalletPlatform,
   accountServiceFor,
@@ -700,7 +699,13 @@ async function enterOnce(
     // derives an address the key alone cannot, so the tag-first sign-in is the way in.
     if (isUnsettled(begun) && installedKey === undefined) throw new PasskeySetUnreadError()
     moved = await movedPast(step.accounts)
-    if (!moved) throw new UnverifiedOxideIdentityError(step.accounts)
+    if (!moved) {
+      throw new WalletError(
+        "identity.unverified",
+        "this passkey holds a registered account this device cannot confirm: " +
+          step.accounts.join(", "),
+      )
+    }
     identity = moved.identity
     derived = moved.address
     matched = claimedTag(names, ensDomain, identity.nameHash)

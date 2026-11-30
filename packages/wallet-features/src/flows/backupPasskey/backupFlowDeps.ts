@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -18,7 +18,6 @@ import {
   planPreauthorizedMoves,
   preauthorizedTransfers,
   pubkeyToR1KeyArg,
-  RootPasskeyRequiredError,
   signAccountUserOp,
   signatureOf,
   stampWithdrawal,
@@ -297,7 +296,8 @@ export function signedChangeFor(
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!rotation) throw new Error("nothing signed to move")
   const root = rotation.expectedKeys[0]?.key
-  if (!root || !sameHex(keyHex(root), rootPubkeyHex)) throw new RootPasskeyRequiredError()
+  if (!root || !sameHex(keyHex(root), rootPubkeyHex))
+    throw new WalletError("account.firstPasskeyRequired")
   return { source: rotation.builtOver.l2Address, add: keyHex(rotation.add.pubkey) }
 }
 

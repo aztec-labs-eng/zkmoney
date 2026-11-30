@@ -5,7 +5,6 @@ import {
   rerootToPasskeySet,
   type RerootDeps,
 } from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"
-import { RootPasskeyRequiredError } from "@obsidion/front-core"
 import { OWNER, PLAN, TWO_KEY, signedRecord, word } from "../../support/backupAdd"
 
 /** The root key the support record's change was built on. */
@@ -116,7 +115,7 @@ describe("rerootToPasskeySet", () => {
     h.deps.root = { credentialId: "backup-credential", pubkeyHex: "bb".repeat(64) }
     await expect(
       rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
-    ).rejects.toThrow(RootPasskeyRequiredError)
+    ).rejects.toMatchObject({ code: "account.firstPasskeyRequired" })
     expect(h.calls).toEqual([])
   })
 

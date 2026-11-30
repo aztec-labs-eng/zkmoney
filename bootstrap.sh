@@ -96,9 +96,9 @@ function web_deps_patterns {
   for d in $(web_deps_dirs); do echo "^$d/"; done
   printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
-# What packages/oxide-build builds the vendored oxide packages from: the pin, its own script and the export manifest.
+# What packages/oxide-build builds the vendored oxide packages from: the pin and its own script.
 function oxide_build_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' '^EXPORT-MANIFEST\.json$' "${not_inputs[@]}"
+  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' "${not_inputs[@]}"
 }
 # The E2E world reads every package but the web wallet's own (generate.ts runs the sandbox's services and deploys).
 function e2e_world_patterns {
