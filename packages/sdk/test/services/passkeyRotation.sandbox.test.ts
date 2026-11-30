@@ -57,6 +57,7 @@ import {
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { buildAddPasskeyUserOp } from "@obsidion/app-client/add_passkey.js"
 import { encodeOperationExecute } from "@obsidion/app-client/l1_operation_quote.js"
+import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
@@ -75,6 +76,7 @@ import {
   hexToBytes,
   http,
   keccak256,
+  numberToHex,
   parseAbiParameters,
   parseGwei,
   slice,
@@ -136,6 +138,18 @@ const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED 
  * other sandbox files run against the same chain at the same time.
  */
 const QUOTE_GAS_PRICE = parseGwei("5")
+/** The subsidy's ETH/USD answer, 8 decimals. */
+const ETH_USD = 3000_00000000n
+/**
+ * The chain's ETH/USD feed, which the quote prices with, answering `ETH_USD` as the subsidy's feed does. Slot 1 is
+ * the sandbox mock's answer. A state override, since other sandbox files read the same feed.
+ */
+const ETH_USD_FEED_OVERRIDE = [
+  {
+    address: priceFeedForChainId(BigInt(foundry.id)).toString() as Address,
+    stateDiff: [{ slot: numberToHex(1n, { size: 32 }), value: numberToHex(ETH_USD, { size: 32 }) }],
+  },
+]
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -474,10 +488,15 @@ function portalDeposits(receipt: TransactionReceipt) {
     })
 }
 
-/** The chain as a quote sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
+/**
+ * The chain as a quote sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE, and ETH at the
+ * subsidy's price.
+ */
 const quoteClient = () =>
   ({
     ...publicClient,
+    multicall: (args: Parameters<PublicClient["multicall"]>[0]) =>
+      publicClient.multicall({ ...args, stateOverride: ETH_USD_FEED_OVERRIDE } as never),
     getBlock: async (args?: Parameters<PublicClient["getBlock"]>[0]) => ({
       ...(await publicClient.getBlock(args)),
       baseFeePerGas: QUOTE_GAS_PRICE,
@@ -499,7 +518,6 @@ const quote = (rotation: Rotation) =>
     sender: relayer,
     sipa: rotation.prepared.rotation.sipa,
     token: l1.testToken,
-    depositSubsidy,
     funding: rotation.held,
   })
 
@@ -579,7 +597,7 @@ beforeAll(async () => {
 
   const feed = await deployL1Contract(extended, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
     8,
-    3000_00000000n,
+    ETH_USD,
   ])
   operationExecutor = (await deployOperationExecutor(extended)).toString() as Address
   depositSubsidy = (
