@@ -138,3 +138,11 @@ export async function createReportDatabase(
   await migrate(database)
   if (reader) await runPsqlScript(database, provisionerSql({ database, ...reader }).toString())
 }
+
+/**
+ * Drops `database` unforced, so Postgres waits for its sessions to close: a pool's end() resolves before the server
+ * has closed its connections. WITH (FORCE) ends a session that is still closing, with an error that its pool throws.
+ */
+export async function dropDatabase(database: string): Promise<void> {
+  await sql("postgres", `DROP DATABASE IF EXISTS ${database}`)
+}
