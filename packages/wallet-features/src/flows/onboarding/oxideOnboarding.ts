@@ -249,7 +249,6 @@ async function withinBudget<T>(
  * cancel is reported by the caller's own check, and any other error ends the attempt.
  */
 async function backupNamedByHandle(
-  authErrors: Pick<WalletPlatform["authErrors"], "isHintedKeyMismatch">,
   recovered: UnsettledRecovery,
   userHandle: string,
   lookup: (tag: string) => Promise<PasskeyByTagLookup>,
@@ -272,7 +271,7 @@ async function backupNamedByHandle(
     const refusal =
       err instanceof PasskeyEnvelopeError
         ? "envelope"
-        : authErrors.isHintedKeyMismatch(err)
+        : err instanceof WalletError && err.code === "passkey.hintedKeyMismatch"
         ? "key-mismatch"
         : undefined
     if (!refusal) throw err
@@ -481,10 +480,7 @@ export const claimChosenName =
 /** What a passkey sign-in reads of the page. */
 type EnterPage = RegistrationPage &
   Pick<SignInPage, "config" | "oxideGenerations" | "readAuthKeys" | "readInstalledPasskeyKey"> & {
-    platform: Pick<
-      WalletPlatform,
-      "passkey" | "errors" | "authErrors" | "identityMap" | "telemetry"
-    >
+    platform: Pick<WalletPlatform, "passkey" | "errors" | "identityMap" | "telemetry">
   } & Pick<TagPage, "chain">
 
 /**
@@ -604,7 +600,7 @@ async function enterOnce(
     const { userHandle } = begun
     if (installed === "none" && userHandle) {
       const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
-      backupKey = await backupNamedByHandle(platform.authErrors, begun, userHandle, lookup, cancels)
+      backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
   }
