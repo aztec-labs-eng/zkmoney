@@ -161,7 +161,7 @@ test("a reply ends as what was made, a failure, or nothing for a closed passkey 
   assert.deepEqual(afterPay(paylink, { ok: true, value: { txHash: "0x1", url } }), {
     outcome: { kind: "link", url, asks: false },
   })
-  assert.deepEqual(afterPay(asking, { ok: true, value: { url } }), {
+  assert.deepEqual(afterPay(asking, { ok: true, value: { url, id: "request-1" } }), {
     outcome: { kind: "link", url, asks: true },
   })
   assert.deepEqual(afterPay(send, { ok: false, failure: { code: "tx.failed" } }), {
