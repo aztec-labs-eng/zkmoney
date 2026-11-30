@@ -20,6 +20,11 @@ export default {
   // Proposed copy, pending review: the backup row before a backup exists, and its button.
   backupMissing: "Not added",
   addBackup: "Add backup",
+  // Proposed copy, pending review: the backup was made for a tag the account no longer claims, so a
+  // new device can't find the wallet by it; before the claim, Add backup makes it again.
+  backupStale: "Made for @{old}. Add it again for @{tag}.",
+  // Proposed copy, pending review: the same, once the account claims its tag.
+  backupStaleClaimed: "Made for @{old}, so it can't find @{tag} on a new device.",
   pastUser: {
     verifiedTitle: "Verified as past zk.money user",
     title: "Used zk.money before?",

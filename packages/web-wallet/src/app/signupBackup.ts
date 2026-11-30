@@ -1,5 +1,9 @@
 import { deriveBootstrapKey, stageTicketSignupAccount, WalletError } from "@obsidion/front-core"
-import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import {
+  BackupPasskeyRefusedError,
+  base64UrlToBytes,
+  decodeUserHandle,
+} from "@obsidion/passkey-web"
 import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
 import { predictAccountAddressLocally } from "@obsidion/sdk"
 import { sealBackup } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
@@ -27,18 +31,27 @@ const passkeyOf = (record: BackupRecord | undefined): SignupPasskey => ({
   deviceBound: recordProtection(record ?? {}).deviceBound,
 })
 
-/** The session account's passkeys as this browser recorded them: none before the first is made. */
+/**
+ * The session account's passkeys as this browser recorded them: none before the first is made.
+ * `staleFor` names the tag the backup's user handle carries when it is not `tag`: a new device
+ * reads that name to find the wallet, so the backup must be made again under the claimed tag.
+ */
 export function selectAccountPasskeys(
   { credentialId, passkeyMap }: DeviceState,
   rpId: string,
-): { root?: SignupPasskey; backup?: SignupPasskey } {
+  tag?: string,
+): { root?: SignupPasskey; backup?: SignupPasskey; staleFor?: string } {
   const record = credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined
   if (!credentialId || !record) return {}
   const address = recordAddress(passkeyMap, rpId, credentialId)
   const backup = address ? accountBackupFor(passkeyMap, rpId, address) : undefined
+  const named = backup?.userHandle
+    ? decodeUserHandle(base64UrlToBytes(backup.userHandle))
+    : undefined
   return {
     root: passkeyOf(record),
     ...(backup && { backup: passkeyOf(backupRecordFor(passkeyMap, backup.credentialId)) }),
+    ...(tag && named && named !== tag && { staleFor: named }),
   }
 }
 

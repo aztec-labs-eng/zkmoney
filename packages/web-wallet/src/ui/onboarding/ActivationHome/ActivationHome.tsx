@@ -289,9 +289,14 @@ function PasskeyText(props: { passkey: SignupPasskey }) {
 function AccountPasskeys(props: {
   root: SignupPasskey
   backup?: SignupPasskey
+  /** The tag the account claims, and the other one its backup was made for, which can't find it. */
+  tag: string
+  staleFor?: string
   /** Absent where no backup can be added from here. */
   onAddBackup?: () => void
 }) {
+  const staleFor = props.backup && props.staleFor
+  const stale = staleFor !== undefined
   const poor =
     !props.backup &&
     protectionLevel({ passkeys: 1, deviceBound: props.root.deviceBound }) === "poor"
@@ -301,23 +306,34 @@ function AccountPasskeys(props: {
         <Icon name="check-circle-fill" size={24} color="var(--accent-green)" />
         <PasskeyText passkey={props.root} />
       </div>
-      <div className="ww-activation__key" data-missing={!props.backup || undefined}>
-        {props.backup ? (
+      <div
+        className="ww-activation__key"
+        data-missing={!props.backup || stale || undefined}
+        data-testid={stale ? "activation-backup-stale" : undefined}
+      >
+        {props.backup && !stale ? (
           <Icon name="check-circle-fill" size={24} color="var(--accent-green)" />
-        ) : poor ? (
+        ) : poor || stale ? (
           <Icon name="alert-fill" size={24} color="var(--accent-warning)" />
         ) : (
           <Icon name="passkey" size={24} color="var(--text-secondary)" />
         )}
-        {props.backup ? (
+        {props.backup && !stale ? (
           <PasskeyText passkey={props.backup} />
         ) : (
           <span>
             <b>{signupCopy.accountReady.backup}</b>
-            <span>{copy.backupMissing}</span>
+            <span>
+              {staleFor !== undefined
+                ? fmt(props.onAddBackup ? copy.backupStale : copy.backupStaleClaimed, {
+                    old: staleFor,
+                    tag: props.tag,
+                  })
+                : copy.backupMissing}
+            </span>
           </span>
         )}
-        {!props.backup && props.onAddBackup && (
+        {(!props.backup || stale) && props.onAddBackup && (
           <button
             type="button"
             className="zkm-btn-reset ww-activation__chip"
@@ -398,7 +414,8 @@ export function ActivationDraft(props: {
   onBack: () => void
 }) {
   const { pastUser, device, page } = useSession()
-  const saved = selectAccountPasskeys(useStore(device), page.config.rpId)
+  const tag = props.chosen ?? props.drawn
+  const saved = selectAccountPasskeys(useStore(device), page.config.rpId, tag)
   const root = saved.root ?? props.madePasskey
   const backup = saved.backup ?? props.madeBackup
   const verifying = useStore(pastUser.state, (s) => s.open)
@@ -407,7 +424,6 @@ export function ActivationDraft(props: {
   const free = verified !== undefined
   // A chosen name is paid unless it is the drawn one kept, or a past user's.
   const earned = free || props.chosen === props.drawn
-  const tag = props.chosen ?? props.drawn
   const steps = activationSteps({ account: root !== undefined, deposited: false })
   const deposit = depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT)
   const pick = () => {
@@ -430,7 +446,22 @@ export function ActivationDraft(props: {
       steps={steps}
       detail={{ passkey: PASSKEY_PITCH, deposit }}
       passkeys={
-        root && <AccountPasskeys root={root} backup={backup} onAddBackup={props.onAddBackup} />
+        root && (
+          <AccountPasskeys
+            root={root}
+            backup={backup}
+            tag={tag}
+            staleFor={saved.staleFor}
+            onAddBackup={
+              props.onAddBackup &&
+              (() => {
+                // The backup is made under the tag shown, which a refused pick may not have kept.
+                pick()
+                props.onAddBackup?.()
+              })
+            }
+          />
+        )
       }
       subtitle={verified && copy.pastUser.verifiedBody}
       verified={verified && { account: verified.account }}
@@ -503,7 +534,7 @@ export function ActivationHome() {
   // The page's overlay holds its loader while the re-sign runs.
   const [renewing, setRenewing] = useState(false)
   const depositTokens = useDepositTokensRead(session, "registration")
-  const { root, backup } = selectAccountPasskeys(useStore(session.device), session.page.config.rpId)
+  const device = useStore(session.device)
   /** Re-signs the lapsed quote with the account's own keys. */
   const renew = async (lapsed: PendingRegistrationRecord) => {
     if (!session.account) throw new WalletError("wallet.notReady")
@@ -518,6 +549,11 @@ export function ActivationHome() {
   if (!open || open.stage === undefined || open.stage === "failed") return null
   const { record } = open
   const { route } = record
+  const { root, backup, staleFor } = selectAccountPasskeys(
+    device,
+    session.page.config.rpId,
+    record.tag,
+  )
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
@@ -545,7 +581,9 @@ export function ActivationHome() {
         passkey: PASSKEY_PITCH,
         deposit: depositPitch(total),
       }}
-      passkeys={root && <AccountPasskeys root={root} backup={backup} />}
+      passkeys={
+        root && <AccountPasskeys root={root} backup={backup} tag={record.tag} staleFor={staleFor} />
+      }
       verified={pastUser ? { account: verifiedAccount } : undefined}
       below={paidPending && <PastUserBanner />}
       current={
