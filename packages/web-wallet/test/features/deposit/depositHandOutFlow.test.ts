@@ -17,7 +17,8 @@ import {
   type SipaKeys,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
@@ -55,7 +56,7 @@ function fakeSource() {
 let modals: ErrorModalPayload[] = []
 let unsubscribe = () => {}
 beforeAll(() => {
-  unsubscribe = subscribeErrorModal((p) => modals.push(p))
+  unsubscribe = onReported((p) => modals.push(p))
   return () => unsubscribe()
 })
 afterEach(() => {

@@ -3,7 +3,7 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
+import type { L1Exits, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   bytesToBase64Url,
@@ -42,7 +42,7 @@ import {
 } from "../config/features"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { errorMessage } from "../errors/catalog"
-import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
+import { reportEnv } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
@@ -97,6 +97,7 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
 export function browserHost(
   current: CurrentSession,
   analytics: Analytics,
+  { report, notice }: Pick<PlatformErrors, "report" | "notice">,
 ): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   return {
     registrationAsks,
@@ -161,14 +162,14 @@ export function browserHost(
     storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>
-        showReportableError(error, "identity:logout", {
+        report(error, "identity:logout", {
           message: logoutCopy.failed,
           ...(retry ? { retry: { label: logoutCopy.retry, run: retry } } : {}),
         }),
       sessionChanged: () => new SessionChangedError(),
       passkeyMismatch: () => new PasskeyMismatchError(),
-      report: (error, context, options) => showReportableError(error, context, options),
-      notice: (notice) => showErrorModal(notice),
+      report,
+      notice,
       send: (report) =>
         sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics),
       message: (error) => errorMessage(error),

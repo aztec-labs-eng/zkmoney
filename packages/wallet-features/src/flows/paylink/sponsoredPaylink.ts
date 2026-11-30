@@ -141,7 +141,7 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 import type { CreateStage, LinkFlavor, PaymentLink } from "../../paylink/types"
-import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
+import { sponsorshipErrorWords } from "../../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -1404,7 +1404,7 @@ async function seedRegistrationBurn(
           return broadcast
         }
         const message =
-          sponsorshipErrorCopy(err, "registration:burn")?.message ??
+          sponsorshipErrorWords(err, "registration:burn") ??
           (err instanceof Error ? err.message : "Withdrawal failed")
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))

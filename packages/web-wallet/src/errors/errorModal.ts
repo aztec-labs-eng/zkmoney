@@ -1,19 +1,19 @@
+import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { errorQueue, type PlatformErrors, type ReadonlyStore } from "@obsidion/front-core"
 import {
   type PasskeyReportEnv,
   type PasskeyTelemetry,
   isWedgedTabError,
   passkeyReportEnvFor,
 } from "@obsidion/passkey-web"
+import { sponsorshipErrorCode } from "@obsidion/wallet-features/allowance/sponsorshipError"
+import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
+import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
+import { createContext, useContext } from "react"
 import { LIMITS_DOCS_URL } from "../lib/links"
-import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 
-/**
- * Module-level emitter for the global error/info modal, callable from any
- * catch block without a React context. `ErrorModalHost` (mounted once at the
- * root) subscribes and renders the modal.
- */
+/** What the error modal shows for one failure. */
 export type ErrorModalPayload = {
   title: string
   message: string
@@ -21,11 +21,7 @@ export type ErrorModalPayload = {
   detail?: string
   /** The error a report describes. A report sends its name, code, scrubbed message and frames. */
   error?: Error
-  /**
-   * Show Copy + Report. Off by default — known error templates own their
-   * copy and don't need it. Opt in per template, or for unknown/unexpected
-   * errors caught without a specific template.
-   */
+  /** Show Copy + Report: the entry's severity is `failure`. */
   showReport?: boolean
   /** Flow tag included in shared error reports, e.g. "deposit:send". */
   context?: string
@@ -37,81 +33,88 @@ export type ErrorModalPayload = {
   retry?: { label: string; run: () => void }
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-let listener: ((payload: ErrorModalPayload) => void) | null = null
-// Buffers errors raised before `ErrorModalHost` mounts (early boot); flushed
-// on subscribe so they are not silently dropped.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-let pending: ErrorModalPayload[] = []
-const MAX_PENDING = 3
+/** The page's error modal: the failures it shows, one at a time, and the report that raises one. */
+export interface ErrorModal {
+  /** The failure on screen first, then the ones waiting. */
+  readonly shown: ReadonlyStore<readonly ErrorModalPayload[]>
+  /** Closes the failure on screen; the next one waiting takes its place. */
+  dismiss(): void
+  report: PlatformErrors["report"]
+  notice: PlatformErrors["notice"]
+}
 
-/** The host adds the device and passkey provider as it receives the payload. */
-export function showErrorModal(raised: Omit<ErrorModalPayload, "env">): void {
-  if (listener) listener(raised)
-  else if (pending.length < MAX_PENDING) pending.push(raised)
+/**
+ * The page's one error modal, built before anything can fail: a failure raised before a host mounts
+ * waits in its queue, and every host shows the same queue.
+ */
+export function createErrorModal(tracker: PasskeyTelemetry): ErrorModal {
+  const queue = errorQueue<ErrorModalPayload>()
+  return {
+    shown: queue.shown,
+    dismiss: queue.dismiss,
+    report: (raw, context, options) =>
+      queue.raise({ ...errorPayload(raw, context, options), env: reportEnv(tracker) }),
+    notice: (notice) => queue.raise({ ...notice, env: reportEnv(tracker) }),
+  }
+}
+
+/** The wallet's entry provides the page's error modal to every view under it. */
+export const ErrorModalContext = createContext<ErrorModal | null>(null)
+
+export function useErrorModal(): ErrorModal {
+  const modal = useContext(ErrorModalContext)
+  if (!modal) throw new WalletError("invariant", "A view rendered outside the wallet's error modal")
+  return modal
+}
+
+/** How a view outside a Session reports a failure. A view inside one reports through its platform. */
+export function useReport(): PlatformErrors["report"] {
+  return useErrorModal().report
 }
 
 /** The device and passkey provider a report sends; undefined when they can't be described. */
 export function reportEnv(tracker: PasskeyTelemetry): PasskeyReportEnv | undefined {
-  try {
-    return passkeyReportEnvFor(tracker.snapshot())
-  } catch {
-    return undefined
-  }
+  return bestEffortSync("unknown", () => passkeyReportEnvFor(tracker.snapshot()), undefined)
 }
 
-const OUT_OF_MEMORY = {
-  title: "Not enough memory",
-  message:
-    "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
-  retry: { label: "Reload page", run: () => void reloadPage() },
-}
+const reloadRetry = { label: reload, run: () => void reloadPage() }
 
-export function outOfMemoryCopy(e: unknown): typeof OUT_OF_MEMORY | undefined {
-  return isOutOfMemory(e) ? OUT_OF_MEMORY : undefined
-}
-
-function isOutOfMemory(e: unknown): boolean {
-  if (e instanceof AggregateError) return e.errors.length > 0 && e.errors.every(isOutOfMemory)
-  return e instanceof Error && e.message === "Out of memory"
-}
-
-/** Normalize a caught value into the reportable modal used for unexpected failures. */
-export function showReportableError(
+/**
+ * What the modal shows for a caught value, by its code's entry. A code with its own title shows its
+ * title and words; any other takes the call site's title and words where it gives them. Report is
+ * offered for a failure, and the button is the one the entry's `retry` names.
+ */
+export function errorPayload(
   raw: unknown,
   context: string,
-  options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
-): void {
+  options: Parameters<PlatformErrors["report"]>[2] = {},
+): Omit<ErrorModalPayload, "env"> {
   const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
-  const outOfMemory = outOfMemoryCopy(raw)
-  if (outOfMemory) {
-    showErrorModal({ ...outOfMemory, detail: error.stack, error, showReport: true, context })
-    return
-  }
-  const sponsorship = sponsorshipErrorCopy(raw, context)
-  if (sponsorship) {
-    const { link, ...words } = sponsorship
-    showErrorModal({ ...words, ...(link && { link: { ...link, href: LIMITS_DOCS_URL } }), context })
-    return
-  }
   if (isWedgedTabError(raw)) {
-    showErrorModal({
+    return {
       title: "Passkey request still open",
       message: (raw as Error).message,
       context,
-      retry: { label: "Reload page", run: () => void reloadPage() },
-    })
-    return
+      retry: reloadRetry,
+    }
   }
-  showErrorModal({
-    title: options.title ?? "Unexpected error",
-    message: options.message ?? errorCopy(raw) ?? error.message,
-    detail: error.stack,
-    error,
-    showReport: true,
+  const code = sponsorshipErrorCode(raw, context) ?? toFailure(raw).code
+  const entry: ErrorEntry = errorCatalog[code]
+  const words = errorCopy(raw) ?? (code === "unknown" ? undefined : entry.words)
+  const retry =
+    entry.retry === "reload" ? reloadRetry : entry.retry === "step" ? options.retry : undefined
+  return {
+    ...(entry.title
+      ? { title: entry.title, message: words ?? error.message }
+      : {
+          title: options.title ?? "Unexpected error",
+          message: options.message ?? words ?? error.message,
+        }),
     context,
-    ...(options.retry ? { retry: options.retry } : {}),
-  })
+    ...(entry.link && { link: { label: entry.link, href: LIMITS_DOCS_URL } }),
+    ...(entry.severity === "failure" && { detail: error.stack, error, showReport: true }),
+    ...(retry && { retry }),
+  }
 }
 
 function nonErrorMessage(raw: unknown): string {
@@ -134,12 +137,4 @@ function objectMessage(raw: Record<string, unknown>): string {
   const keys = Object.keys(raw).filter((k) => /^[A-Za-z_$][\w$]{0,31}$/.test(k))
   if (keys.length === 0) return "Non-Error object with no named keys"
   return `Non-Error object with keys: ${keys.slice(0, 10).join(", ")}`
-}
-
-export function subscribeErrorModal(l: (payload: ErrorModalPayload) => void): () => void {
-  listener = l
-  for (const p of pending.splice(0)) l(p)
-  return () => {
-    if (listener === l) listener = null
-  }
 }

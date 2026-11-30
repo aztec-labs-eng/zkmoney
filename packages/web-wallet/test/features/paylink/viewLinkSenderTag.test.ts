@@ -3,6 +3,7 @@
  * A link read shows the creator's tag only when the name registry puts that tag on the funding
  * transfer's sender, and a note read that never answers leaves the link unclaimed without its note.
  */
+import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testAnalytics } from "../../support/analytics"
@@ -46,7 +47,7 @@ const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
   config,
-  platform: browserHost(currentSession(), testAnalytics()),
+  platform: browserHost(currentSession(), testAnalytics(), testErrors()),
   chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never

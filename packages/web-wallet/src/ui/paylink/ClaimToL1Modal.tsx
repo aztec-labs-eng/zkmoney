@@ -16,7 +16,6 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdFigure, shortL1Addr, tokenAtomicFloor } from "../parts/format"
@@ -299,8 +298,8 @@ export function ClaimToL1Modal({
       }
       outcome.finish()
       const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
-      if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
-      else showReportableError(e, "paylink:claim-l1")
+      if (windowCopy) page.platform.errors.notice(windowCopy)
+      else page.platform.errors.report(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false

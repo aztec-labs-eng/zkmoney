@@ -82,7 +82,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
-import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
+import { sponsorshipErrorWords } from "../../allowance/sponsorshipError"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -433,7 +433,7 @@ export async function runBurn<R extends BurnResult>(
       await bestEffort("unknown", store.remove(localId))
     } else {
       const message =
-        sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
+        sponsorshipErrorWords(err, input.reportContext ?? "withdraw:submit") ??
         (err instanceof Error ? err.message : "Withdrawal failed")
       const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
       await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))

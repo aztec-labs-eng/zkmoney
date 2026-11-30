@@ -3,7 +3,8 @@ import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { openTestSession } from "../../support/session"
 
-import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { logout } from "@obsidion/wallet-features/flows/identity/logout"
 import { setIdentity, savedIdentity } from "../../support/identity"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
@@ -35,7 +36,7 @@ describe("logout", () => {
     assign.mockClear()
     stopPxe.mockClear()
     reports.length = 0
-    unsubscribe = subscribeErrorModal((payload) => reports.push(payload))
+    unsubscribe = onReported((payload) => reports.push(payload))
     Object.defineProperty(window, "location", { value: { assign }, writable: true })
   })
   afterEach(() => unsubscribe())

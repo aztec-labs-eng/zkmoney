@@ -232,5 +232,23 @@ export default {
   // Proposed copy, pending review.
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
+  "browser.outOfMemory":
+    "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
   "unknown": "Something went wrong. Try again.",
 } as const
+
+/** The modal's title for a code that has its own. */
+export const titles = {
+  "sponsorship.paused": "Sponsored transactions paused",
+  "sponsorship.feesTooHigh": "Network fees are too high",
+  "sponsorship.allowanceExhausted": "No sponsored transactions left",
+  "browser.outOfMemory": "Not enough memory",
+} as const
+
+/** A docs link's label, for a code whose docs page explains it. */
+export const links = {
+  "sponsorship.feesTooHigh": "How sponsored fees work",
+} as const
+
+/** The button a code whose `retry` is `reload` offers. */
+export const reload = "Reload page"

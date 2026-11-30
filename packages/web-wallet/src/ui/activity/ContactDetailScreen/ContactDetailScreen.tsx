@@ -28,7 +28,6 @@ import {
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../parts/keyboardInset"
@@ -265,7 +264,7 @@ function ContactDetail() {
       if (e instanceof WalletError && e.code === "contact.nameTaken") {
         setRenameError(copy.errors.aliasTaken)
       } else {
-        showReportableError(e, "contact:rename")
+        session.page.platform.errors.report(e, "contact:rename")
       }
     } finally {
       setSavingAlias(false)
@@ -287,7 +286,10 @@ function ContactDetail() {
         requestDraft.note,
       )
       if (!row) {
-        showReportableError(new WalletError("request.invalidAmount"), "contact:request-compose")
+        session.page.platform.errors.report(
+          new WalletError("request.invalidAmount"),
+          "contact:request-compose",
+        )
         return
       }
       await session.requests.add(row)

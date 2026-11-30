@@ -95,6 +95,7 @@ import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
 import { uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
+import { testErrors } from "./errors"
 import { testDemo } from "./demo"
 import type { Analytics } from "../../src/lib/analytics"
 
@@ -206,7 +207,7 @@ function lazy<T extends object>(build: () => T): T {
 
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
-  ...browserHost(testCore().current, testCore().analytics),
+  ...browserHost(testCore().current, testCore().analytics, testErrors()),
   identityMap: browserIdentityMap,
   authErrors: browserAuthErrors,
   now: () => Date.now(),
@@ -228,7 +229,7 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const provers = browserProvers(
     noirWasm,
-    browserHost(testCore().current, testCore().analytics).telemetry,
+    browserHost(testCore().current, testCore().analytics, testErrors()).telemetry,
   )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
@@ -295,7 +296,7 @@ export function testPage(
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
-      ...browserHost(testCore().current, testCore().analytics),
+      ...browserHost(testCore().current, testCore().analytics, testErrors()),
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
@@ -318,7 +319,7 @@ export function testPage(
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,
-    l1Wallet: openL1Wallet({ wagmi: testWagmi }),
+    l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),

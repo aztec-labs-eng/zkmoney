@@ -1,3 +1,4 @@
+import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { WalletError } from "@obsidion/front-core"
 import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
@@ -7,7 +8,7 @@ import { currentSession } from "../../../src/session/currentSession"
 import { testAnalytics } from "../../support/analytics"
 
 const { claimErrorMessage } = onboardingErrors({
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors()),
   now: () => Date.now(),
 })
 

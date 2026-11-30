@@ -7,7 +7,6 @@ import { createContext, useContext, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { useLinkClickHandler, useParams } from "react-router-dom"
-import { showReportableError } from "../errors/errorModal"
 import { useSession } from "../session/session"
 import { useOpened } from "../ui/parts/useScreenFlow"
 import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
@@ -253,7 +252,7 @@ export function DevMock({
   const { name } = useParams()
   const { page } = useSession()
   const error = name ? LISTS[area][name]?.error : undefined
-  useOpened(() => error && showReportableError(new Error(error.text), error.context))
+  useOpened(() => error && page.platform.errors.report(new Error(error.text), error.context))
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>

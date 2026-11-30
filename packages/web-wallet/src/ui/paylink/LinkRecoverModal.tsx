@@ -23,7 +23,6 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
@@ -71,6 +70,7 @@ export function LinkRecoverModal({
   const words = copy.actions[action]
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
+  const { errors } = useSession().page.platform
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)
@@ -81,7 +81,7 @@ export function LinkRecoverModal({
 
   const submit = async () => {
     if (!deps) {
-      showReportableError(new WalletError("paylink.recoverLoading"), ACTION_TAG[action])
+      errors.report(new WalletError("paylink.recoverLoading"), ACTION_TAG[action])
       return
     }
     setPhase("working")
@@ -98,19 +98,14 @@ export function LinkRecoverModal({
       if (left.current) return
       setPhase("form")
       if (isPaylinkAlreadySpentRevert(e)) {
-        showErrorModal({
-          title: copy.alreadySpentTitle,
-          message: PAYLINK_ALREADY_SPENT_MESSAGE,
-          context: ACTION_TAG[action],
-        })
+        errors.notice({ title: copy.alreadySpentTitle, message: PAYLINK_ALREADY_SPENT_MESSAGE })
       } else if (isPaylinkWindowRevert(e)) {
-        showErrorModal({
+        errors.notice({
           title: claimWindowCopy.windowClosedTitle,
           message: claimWindowCopy.windowClosed,
-          context: ACTION_TAG[action],
         })
       } else {
-        showReportableError(e, ACTION_TAG[action])
+        errors.report(e, ACTION_TAG[action])
       }
     }
   }

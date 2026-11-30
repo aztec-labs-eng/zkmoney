@@ -1,3 +1,4 @@
+import { testErrors } from "../support/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, http, type Hex } from "viem"
 import { foundry } from "viem/chains"
@@ -25,7 +26,7 @@ beforeEach(async () => {
     transports: { [foundry.id]: http() },
     storage: null,
   })
-  l1 = openL1Wallet({ wagmi })
+  l1 = openL1Wallet({ wagmi, report: testErrors().report })
   unwatch = l1.view.subscribe(() => {})
   await connect(wagmi, { connector: connector() })
 })

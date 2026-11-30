@@ -1,4 +1,5 @@
 /** Home's one-time line after a reload into the account a backup add elsewhere moved the wallet to. */
+import { testErrors } from "../../support/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -15,7 +16,7 @@ import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { testAnalytics } from "../../support/analytics"
 
-const { storage } = browserHost(currentSession(), testAnalytics())
+const { storage } = browserHost(currentSession(), testAnalytics(), testErrors())
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 

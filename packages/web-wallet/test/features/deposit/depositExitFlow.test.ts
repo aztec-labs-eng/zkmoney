@@ -16,7 +16,8 @@ import {
   SweepRefusedError,
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { errorMessage } from "../../../src/errors/catalog"
 import {
   openDepositExitFlow,
@@ -63,7 +64,7 @@ let unsubscribe = () => {}
 beforeEach(async () => {
   states.set(new Map())
   reported.length = 0
-  unsubscribe = subscribeErrorModal((payload) => reported.push(payload))
+  unsubscribe = onReported((payload) => reported.push(payload))
   const stateFor = (address: string) => states.get().get(address.toLowerCase())
   await openTestSession({
     wallet: {},

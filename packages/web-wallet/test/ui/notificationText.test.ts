@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { describe, expect, it } from "vitest"
-import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
+import { sponsorshipErrorWords } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { fmt } from "../../src/lib/fmt"
@@ -98,9 +98,7 @@ describe("an operation's entry", () => {
       error: refusal,
     } as OperationRecord
     const { description } = notificationText({ about: { kind: "operation", record } })
-    expect(description).toBe(
-      ["$1", sponsorshipErrorCopy(refusal, "contact:send")!.message].join(". "),
-    )
+    expect(description).toBe(["$1", sponsorshipErrorWords(refusal, "contact:send")!].join(". "))
     expect(description).toMatch(words)
   })
 

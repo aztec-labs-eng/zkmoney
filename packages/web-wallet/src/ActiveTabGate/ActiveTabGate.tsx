@@ -15,7 +15,6 @@ import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
 import { useDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
-import { showReportableError } from "../errors/errorModal"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
 import { warmSyncBackend } from "../platform/barretenberg"
@@ -304,7 +303,7 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 }
 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
-  const { config, activeTab, analytics } = page
+  const { config, activeTab, analytics, platform } = page
   return (
     <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
@@ -317,7 +316,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
       />
       <ErrorModalHost network={config.network} />
       <Opened
-        fire={() => reportBootFailure(analytics, error, config, activeTab, showReportableError)}
+        fire={() => reportBootFailure(analytics, error, config, activeTab, platform.errors.report)}
       />
     </>
   )

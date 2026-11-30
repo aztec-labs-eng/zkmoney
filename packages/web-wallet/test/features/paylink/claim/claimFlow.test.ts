@@ -26,7 +26,7 @@ import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import type { LinkStatus } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { subscribeErrorModal } from "../../../../src/errors/errorModal"
+import { onReported } from "../../../support/errors"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,
@@ -262,7 +262,7 @@ describe("Home's claim sheet", () => {
 
   it("reports a retried read that fails with the same error as the read before it", async () => {
     const shown: string[] = []
-    const off = subscribeErrorModal((p) => void shown.push(p.message))
+    const off = onReported((p) => void shown.push(p.message))
     const h = await sheet()
     const down = new Error("wallet down")
     await h.reads.fail(down)
@@ -288,7 +288,7 @@ describe("Home's claim sheet", () => {
 
   it("records why a claim failed and reopens the prompt behind the error sheet", async () => {
     const shown: string[] = []
-    const off = subscribeErrorModal((p) => void shown.push(p.message))
+    const off = onReported((p) => void shown.push(p.message))
     const h = await sheet()
     await h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
@@ -340,7 +340,7 @@ describe("Home's claim sheet", () => {
 
   it("reports a claim tapped before the wallet is ready under its code, and starts none", async () => {
     const shown: unknown[] = []
-    const off = subscribeErrorModal((p) => void shown.push(p.error))
+    const off = onReported((p) => void shown.push(p.error))
     const h = await sheet({ claimDeps: undefined })
     await h.reads.answer(fresh())
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)

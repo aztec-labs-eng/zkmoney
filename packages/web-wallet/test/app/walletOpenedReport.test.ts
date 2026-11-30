@@ -21,9 +21,11 @@ const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys
 const demo = { on: false }
 const pageDemo = { active: () => demo.on }
 const analytics = createAnalytics(captureLanding(), pageDemo)
+const { testErrors } = await import("../support/errors")
 const { telemetry } = (await import("../../src/app/browserHost")).browserHost(
   currentSession(),
   analytics,
+  testErrors(),
 )
 const ends: (() => void)[] = []
 beforeEach(() => {

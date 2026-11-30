@@ -36,7 +36,7 @@ import {
   type RouteRefusal,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import { showReportableError } from "../../errors/errorModal"
+import { useReport } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
@@ -239,6 +239,7 @@ export function PasskeyRefusal({
   testId?: string
   retryTestId?: string
 }) {
+  const report = useReport()
   const row = refusalFor(error, verdict)
   const canRetry = !!(row.retry && onRetry)
   const phoneLeads = !primary && !!onPhone && leadsWithPhone(error)
@@ -277,7 +278,7 @@ export function PasskeyRefusal({
           className="zkm-btn-reset ww-invite__link ww-escape__report"
           data-testid="passkey-report"
           onClick={() =>
-            showReportableError(reportableCause(error), reportContext, {
+            report(reportableCause(error), reportContext, {
               title: `Passkey refused: ${error.name}`,
             })
           }

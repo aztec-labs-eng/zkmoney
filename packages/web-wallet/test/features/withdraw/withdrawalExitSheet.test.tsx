@@ -4,6 +4,7 @@
  * the burn's relayer tip settles to the submitting wallet, and a relayer that wins the race makes
  * the portal revert this transaction without moving anything.
  */
+import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
@@ -14,7 +15,7 @@ import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 
-const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
+const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
@@ -31,7 +32,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (im
   >()),
   selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
@@ -292,7 +292,7 @@ describe("WithdrawalExitModal", () => {
       expect(note()).toBeNull()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
       await act(async () => held.reject(new Error("wallet closed")))
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
     })
 

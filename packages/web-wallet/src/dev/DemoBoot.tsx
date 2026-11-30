@@ -10,6 +10,7 @@ import type { QueryEntry } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { BootGate } from "../BootGate"
 import { useAnalytics } from "../lib/analytics"
+import { useErrorModal } from "../errors/errorModal"
 import { resolveBootConfig, type ResolveBootConfigInput } from "../config/env"
 import type { PageBoot } from "../app/sessionDeps"
 import { MockFollow } from "../app/devRoutes"
@@ -33,12 +34,13 @@ export function DemoBoot({
   real: (pace: Pace) => Promise<PageBoot>
 }) {
   const analytics = useAnalytics()
+  const errors = useErrorModal()
   const demo = useDemoMode()
   const [boots] = useState(() => {
     const load = async (pace: Pace): Promise<PageBoot> => {
       // Profile first, fixtures last: the seed builds its page over the resolved config.
       const resolved = await resolveBootConfig(await preview(demoBootInput()))
-      const seeded = await seedDemo(scenario, resolved, demo, undefined, pace, analytics)
+      const seeded = await seedDemo(scenario, resolved, demo, undefined, pace, analytics, errors)
       // A refusal (this origin holds a real wallet) boots the real app from the real profile.
       return seeded ? { ...resolved, page: seeded } : real(pace)
     }

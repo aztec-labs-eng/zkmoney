@@ -26,6 +26,7 @@ import type {
   L1Clients,
   L1Wallet,
   L1WalletView,
+  PlatformErrors,
   ReadonlyStore,
 } from "@obsidion/front-core"
 import {
@@ -35,7 +36,6 @@ import {
   watchAccount,
 } from "wagmi/actions"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { showReportableError } from "../errors/errorModal"
 import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
@@ -251,7 +251,14 @@ interface Own {
  * The page's connected L1 wallet over its wagmi config. `view` follows wagmi's account while
  * something subscribes.
  */
-export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
+export function openL1Wallet({
+  wagmi,
+  report,
+}: {
+  wagmi: Config
+  /** How a failed network or account switch reaches the person. */
+  report: PlatformErrors["report"]
+}): L1Wallet {
   const own = memoryStore<Own>({ pin: null, opening: false, switching: 0 })
   const pinFollows = (accounts: readonly Hex[]) =>
     own.update((s) => {
@@ -347,7 +354,7 @@ export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
           await wagmiSwitchChain(wagmi, { chainId })
           return true
         } catch (e) {
-          if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:network-switch")
+          if (!isWalletRejection(e)) report(e, "l1-wallet:network-switch")
           return false
         }
       }),
@@ -364,7 +371,7 @@ export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
           own.update((s) => ({ ...s, pin: { account } }))
           return true
         } catch (e) {
-          if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:account-switch")
+          if (!isWalletRejection(e)) report(e, "l1-wallet:account-switch")
           return false
         }
       }),

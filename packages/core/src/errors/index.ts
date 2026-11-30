@@ -297,6 +297,8 @@ export type ErrorCode =
   | "node.identityMismatch"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
+  /** The browser refused the memory the page asked for. */
+  | "browser.outOfMemory"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
@@ -335,11 +337,20 @@ export class TxInFlightError extends Error {
   }
 }
 
-/** `e` as a failure: a `WalletError` keeps its code, anything else takes `fallback`. */
-export function toFailure(e: unknown, fallback: ErrorCode = "unknown"): Failure {
+/**
+ * `e` as a failure: a `WalletError` keeps its code, anything else takes `fallback`. With no
+ * fallback, the browser's out-of-memory failure, which it gives no type, is `browser.outOfMemory`.
+ */
+export function toFailure(e: unknown, fallback?: ErrorCode): Failure {
   if (e instanceof WalletError)
     return e.detail ? { code: e.code, detail: e.detail } : { code: e.code }
-  return { code: fallback, detail: e instanceof Error ? e.message : String(e) }
+  const code = fallback ?? (isOutOfMemory(e) ? "browser.outOfMemory" : "unknown")
+  return { code, detail: e instanceof Error ? e.message : String(e) }
+}
+
+function isOutOfMemory(e: unknown): boolean {
+  if (e instanceof AggregateError) return e.errors.length > 0 && e.errors.every(isOutOfMemory)
+  return e instanceof Error && e.message === "Out of memory"
 }
 
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */

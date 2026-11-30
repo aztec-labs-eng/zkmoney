@@ -8,12 +8,14 @@ import {
   WalletError,
   type IdentityView,
   type NodeIdentityField,
+  type PlatformErrors,
 } from "@obsidion/front-core"
+import { toFailure } from "@obsidion/core/errors"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { L1RpcSimulationUnsupportedError } from "@obsidion/core/oxide"
 import { SqliteCorruptionError } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { WebWalletConfig } from "../config/env"
 import { errorMessage } from "../errors/catalog"
-import { outOfMemoryCopy, type showReportableError } from "../errors/errorModal"
 import type { Analytics } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { NodeUnreachableError } from "../platform/wallet"
@@ -118,8 +120,10 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
         "The wallet cannot read its database here, and retrying does not repair it. To use zk.money on this browser again, clear its wallet data.",
     }
   }
-  const outOfMemory = outOfMemoryCopy(e)
-  if (outOfMemory) return { kind: "other", title: outOfMemory.title, message: outOfMemory.message }
+  if (toFailure(e).code === "browser.outOfMemory") {
+    const { title, words } = errorCatalog["browser.outOfMemory"]
+    return { kind: "other", title, message: words }
+  }
   return {
     kind: "other",
     title: "zk.money failed to start",
@@ -137,7 +141,7 @@ export function reportBootFailure(
   e: unknown,
   config: WebWalletConfig,
   { bootStartedAt, attempts }: { bootStartedAt?: number; attempts: number },
-  report: typeof showReportableError,
+  report: PlatformErrors["report"],
 ): void {
   const { kind, title } = describeBootError(e, config)
   analytics.fireEvent("pxe_boot_failed", {

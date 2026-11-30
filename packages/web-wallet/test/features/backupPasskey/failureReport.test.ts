@@ -1,4 +1,5 @@
 /** Guards: a backup bug report names the failure and never carries the error's message. */
+import { testErrors } from "../../support/errors"
 import { RotationFlowError } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -49,7 +50,10 @@ describe("a backup bug report", () => {
       BACKUP_PASSKEY,
     )
     expect(
-      await sendFailureReport(browserHost(currentSession(), testAnalytics()).errors, failure),
+      await sendFailureReport(
+        browserHost(currentSession(), testAnalytics(), testErrors()).errors,
+        failure,
+      ),
     ).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(SECRET)

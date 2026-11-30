@@ -1,4 +1,5 @@
 /** The move check: the one shape a backup add leaves, and nothing else, moves a record's account. */
+import { testErrors } from "../../support/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveBootstrapKey, type OxideIdentityDeps } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
@@ -15,7 +16,7 @@ import {
 } from "@obsidion/wallet-features/flows/identity/movedAccount"
 import { testAnalytics } from "../../support/analytics"
 
-const { storage } = browserHost(currentSession(), testAnalytics())
+const { storage } = browserHost(currentSession(), testAnalytics(), testErrors())
 
 const msk = Fr.random()
 const BOOTSTRAP = deriveBootstrapKey(msk).address
