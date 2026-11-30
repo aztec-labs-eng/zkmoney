@@ -17,6 +17,7 @@ import {
   backupCreationFacts,
   backupPrfFrom,
   backupProviderAllowed,
+  sameBackupManager,
 } from "./rules/backupAdmission.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./browser/devicePosture.js"
@@ -440,6 +441,8 @@ export type BackupPasskeyCreationOptions = {
   userAgent?: UserAgentInfo
   /** Where the settings picker said the backup will live; absent sends a phone's request. */
   choice?: BackupAddChoice
+  /** The sign-up passkey's id: a backup in the same manager is lost with it, so it is refused. */
+  signUpAaguid?: string
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** A test seam; production reads `BACKUP_CANDIDATES`. */
@@ -552,6 +555,10 @@ export async function runBackupPasskeyCreation(
         ...refusal,
         overQr: candidate && created.authenticatorAttachment === "cross-platform",
       })
+    }
+
+    if (sameBackupManager(options.signUpAaguid, { aaguid: created.aaguid, securityKey })) {
+      throw new BackupPasskeyRefusedError("same-manager", refusal)
     }
 
     let read = backupPrfFrom(created)

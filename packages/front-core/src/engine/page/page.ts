@@ -156,6 +156,8 @@ export interface PasskeyPolicy<
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
   /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
   securityKeyWithoutPrf(error: unknown): boolean
+  /** The backup passkey landed in the sign-up passkey's manager, which no retry moves it out of. */
+  sameManagerRefused(error: unknown): boolean
   /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
   base64Url(bytes: Uint8Array): string
   /** Renames the passkey whose base64url `userHandle` names it under `rpId`, where its manager allows. */
@@ -198,6 +200,9 @@ export interface PasskeyPolicy<
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
+/** `SessionHolder.saveIdentity`'s stage for a save with nothing to write beside the identity. */
+export const STAGE_NOTHING = async (_w: Write): Promise<void> => {}
+
 export interface SessionHolder {
   /** The namespace the device's pointers name: where the session's identity is saved. */
   activeNamespace(device: ReadonlyStore<unknown>): Namespace
@@ -215,10 +220,15 @@ export interface SessionHolder {
   stillCommitted(session: CommittedSession): boolean
   /** Whether the device committed an account this page does not serve. */
   servesAnotherAccount(device: ReadonlyStore<unknown>): boolean
-  /** Saves the committed account's identity; it stops once `stillOwns` says the page moved on. */
+  /**
+   * Saves the committed account's identity; it stops once `stillOwns` says the page moved on.
+   * `stage` writes in the identity's transaction, on the committed namespace's database: a front
+   * that drops it drops every rotation mark, so each caller names it, `STAGE_NOTHING` included.
+   */
   saveIdentity(
     page: Session["page"],
     identity: WalletIdentity,
+    stage: (w: Write) => Promise<void>,
     stillOwns?: () => boolean,
   ): Promise<void>
   /**
@@ -266,9 +276,19 @@ export type OpenSourceChain = (
   historic: OxideEnvTuple,
 ) => Promise<SourceChain>
 
-/** The keys a retired rollup's account opens under: the session's secret key and passkey provider. */
-export interface SourceChainKeys extends Pick<AlphaAuthService, "getSecretKey"> {
+/**
+ * The keys a retired rollup's account opens under: the session's secret key and passkey provider,
+ * and the account's record with a provider for its root passkey, since an older network's account
+ * derives from the identity's root key, whichever passkey the session holds.
+ */
+export interface SourceChainKeys {
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
+  accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined>
+  providerFor(passkey: {
+    credentialId: string
+    pubkeyHex: string
+    passkeys: readonly string[]
+  }): AlphaAuthProvider
 }
 
 /** Where the front goes when the wallet leaves the page. */

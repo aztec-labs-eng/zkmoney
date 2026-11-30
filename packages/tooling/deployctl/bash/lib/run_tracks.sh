@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs commands as parallel tracks, each output line tagged with the track's name. The first track
+# Runs commands as parallel tracks, their output tagged with the track's name. The first track
 # to fail stops the rest with SIGINT, which Terraform takes as Ctrl-C: it finishes the changes under
 # way, saves state and releases its lock. A must-finish track is never stopped that way: it may be
 # mid-transaction, so the run waits for it and its recovery state. stop_tracks all stops every
@@ -12,6 +12,19 @@
 
 declare -A track_names=() must_finish=()
 
+# Tags stdin's lines with a track's name. A mask command passes untagged: the Actions runner reads a
+# workflow command only at the start of a line, so a tagged one would print its secret.
+tag_lines() { # <name>
+  local line
+  while IFS= read -r line || [ -n "${line}" ]; do
+    if [[ ${line} =~ ^[[:space:]]*::add-mask:: ]]; then
+      printf '%s\n' "${line}"
+    else
+      printf '[%s] %s\n' "$1" "${line}"
+    fi
+  done
+}
+
 # Starts a track in a process group of its own, so stopping it stops everything it started. The
 # tagger ignores SIGINT, so a stopping track's last lines still print.
 track() { # [--must-finish] <name> <command>...
@@ -20,7 +33,7 @@ track() { # [--must-finish] <name> <command>...
   local name="$1"
   shift
   set -m
-  ( set +m; "$@" 2>&1 | { trap '' INT; while IFS= read -r line || [ -n "${line}" ]; do printf '[%s] %s\n' "${name}" "${line}"; done; } ) &
+  ( set +m; "$@" 2>&1 | { trap '' INT; tag_lines "${name}"; } ) &
   set +m
   track_names[$!]="${name}"
   [ -z "${finish}" ] || must_finish[$!]=1

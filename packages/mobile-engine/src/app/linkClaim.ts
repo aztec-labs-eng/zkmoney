@@ -245,13 +245,10 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
     hear()
     place()
     if (!account) {
-      const wallet = await page.wallet.ready(signal)
-      const contractService = await page.contractService.ready(signal)
-      if (signal.aborted) return
       signal.addEventListener(
         "abort",
         watchLink(
-          { session: { page }, wallet, contractService },
+          { linkStatus: page.linkStatus, page },
           fragment,
           (fresh) => set({ link: fresh }),
           (e) => page.platform.errors.report(e, "paylink:status"),

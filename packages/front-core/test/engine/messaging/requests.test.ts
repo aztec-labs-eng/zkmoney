@@ -300,6 +300,17 @@ describe("resolveRequests", () => {
     expect(resolve([request()], [receive({ requestId: undefined })])[REQ].status).toBe("pending")
   })
 
+  it("leaves a request whose amount doesn't parse unpaid, and still reads the others", () => {
+    const OTHER = "0x" + "0d".repeat(32)
+    const PAID = "0x" + "cd".repeat(32)
+    const read = resolve(
+      [request({ amountAtomic: "1.5" }), request({ id: OTHER })],
+      [receive(), receive({ id: PAID, txHash: PAID, requestId: OTHER })],
+    )
+    expect(read[REQ].status).toBe("pending")
+    expect(read[OTHER]).toMatchObject({ status: "fulfilled", fulfillmentTxHash: PAID })
+  })
+
   it("reads a cancelled or declined outgoing request paid once a payment reaches it", () => {
     for (const status of ["cancelled", "declined"] as const) {
       expect(resolve([request({ status })], [receive()])[REQ].status).toBe("fulfilled")

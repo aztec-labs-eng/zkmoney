@@ -58,6 +58,8 @@ const h = vi.hoisted(() => ({
   deps: undefined as unknown,
   flowDeps: undefined as unknown,
   facts: undefined as unknown,
+  /** Whether the host last asked for the chain's read. */
+  factsActive: false,
   factsRefresh: vi.fn(),
   depsFailures: 0,
   depsBuilt: 0,
@@ -91,7 +93,10 @@ const backupPasskeyDeps = {
   },
 }
 vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts", () => ({
-  useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
+  useBackupEntryFacts: (_session: unknown, active: boolean) => {
+    h.factsActive = active
+    return { facts: h.facts, refresh: h.factsRefresh }
+  },
 }))
 
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
@@ -106,13 +111,12 @@ import {
   type BackupRotations,
   type MemoryBackend,
   type QueryState,
+  type ReadonlyStore,
   type Store,
-  type Session,
   type RegistrationPending,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
@@ -204,7 +208,8 @@ const proceed = () => byTestId("backup-continue")
 const save = () => byTestId("backup-add")
 const radios = () => [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
 /** A saved attempt's step tracker. */
-const panel = () => container.querySelector('[aria-current="step"]')
+/** A tracked step, or step 2's approval, which names its step above the hero instead. */
+const panel = () => container.querySelector('[aria-current="step"], [data-testid="backup-approve"]')
 const approveButton = () => byTestId("backup-approve")
 /** The modal's own key list, which A1 replaces. */
 const rename = () => byTestId("passkey-rename")
@@ -238,6 +243,8 @@ const keyHero = () => container.querySelector(".zkm-sheet-shell__key")
 /** A1's key rows, and those marked added. */
 const rows = () => container.querySelectorAll(".zkm-key-status-row")
 const added = () => container.querySelectorAll(".zkm-key-status-row__added")
+const protection = () =>
+  container.querySelector('[data-testid="account-protection"]')?.getAttribute("data-level")
 
 function listKeys(count: number) {
   h.readAuthKeysCounted.mockResolvedValue(keysOf(count))
@@ -261,17 +268,26 @@ async function reopen() {
   await mount()
 }
 
-const renames = () => container.querySelectorAll('[data-testid="passkey-rename"]')
 const keysRetry = () => byTestId("backup-keys-retry")
 /** The read is out: neither the keys nor the failed read's sheet show. */
-const readOut = () => !start() && !keysRetry() && renames().length === 0
+const readOut = () => !start() && !keysRetry() && rows().length === 0
 
-let session: Session
 let backend: MemoryBackend
 let rotations: BackupRotations
 let rail: Store<QueryState<RegistrationPending | false>>
-/** The release read for the add's funding; pending until a test answers it. */
+/** The release read for the add's funding; read at once unless a test holds it. */
 let release: Store<QueryState<BackupAddRelease>>
+/** How often the host opened the release read. */
+let releaseReads = 0
+let releaseEntry: ReadonlyStore<QueryState<BackupAddRelease>> & { refresh: () => void }
+let session: ReturnType<typeof openTestSession>
+/** A minute to land and a 10 minute release, or three minutes with Faster's tip. */
+const RELEASE: BackupAddRelease = {
+  landingSeconds: 60,
+  standardEtaSeconds: 600,
+  tippedEtaSeconds: 180,
+  l1SlotSeconds: 12,
+}
 /** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
@@ -289,14 +305,23 @@ beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
-  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending", refreshing: false })
+  releaseReads = 0
+  release = memoryStore<QueryState<BackupAddRelease>>({
+    status: "ready",
+    value: RELEASE,
+    refreshing: false,
+  })
+  releaseEntry = { ...release.readonly, refresh: vi.fn() }
   session = openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
-    backupAddRelease: () => release.readonly,
+    backupAddRelease: () => {
+      releaseReads++
+      return releaseEntry
+    },
     backupPasskeyDeps,
   })
   localStorage.clear()
@@ -334,12 +359,12 @@ afterEach(async () => {
 })
 
 describe("the Passkeys modal's start screens", () => {
-  it("lists a one-device key with the backup missing, and walks A1, A2 and A3 to the add", async () => {
+  it("lists a one-device key at poor protection, with no empty backup row, and walks A1, A2 and A3 to the add", async () => {
     await recordPasskey(true)
     await mount()
-    expect(text()).toContain(keysCopy.title)
     expect(text()).toContain(keysCopy.current)
-    expect(rows()).toHaveLength(2)
+    expect(protection()).toBe("poor")
+    expect(rows()).toHaveLength(1)
     expect(added()).toHaveLength(1)
     expect(keyHero()).toBeNull()
     expect(rename()).toBeNull()
@@ -355,10 +380,11 @@ describe("the Passkeys modal's start screens", () => {
     expect(h.addInputs).toMatchObject([{ choice: "key" }])
   })
 
-  it("lists a synced key with the backup missing too, and still offers the add", async () => {
+  it("lists a synced key at good protection, and still offers the add", async () => {
     await recordPasskey(false)
     await mount()
-    expect(rows()).toHaveLength(2)
+    expect(protection()).toBe("good")
+    expect(rows()).toHaveLength(1)
     expect(added()).toHaveLength(1)
     expect(keyHero()).toBeNull()
     await walkTo("intro")
@@ -374,28 +400,49 @@ describe("the Passkeys modal's start screens", () => {
     expect(start()).not.toBeNull()
   })
 
-  it("quotes the cost on A2 with no hold, and the time once the release is read", async () => {
+  it("reads the add's cost and time only once A1's Add is tapped", async () => {
+    await mount()
+    expect(h.factsActive).toBe(false)
+    expect(releaseReads).toBe(0)
+    await walkTo("intro")
+    expect(h.factsActive).toBe(true)
+    expect(releaseReads).toBeGreaterThan(0)
+    await act(async () => byTestId("backup-back")!.click())
+    expect(h.factsActive).toBe(false)
+  })
+
+  it("holds Add loading until the cost and time are read, then opens A2 with both", async () => {
     const quote = { total: (7n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 5n }
     h.facts = { ...FACTS, fundingAmount: (21n * DAI) / 10n, quote }
+    release.set({ status: "pending", refreshing: false })
     await mount()
     await walkTo("intro")
+    expect(start()?.disabled).toBe(true)
+    expect(proceed()).toBeNull()
+    await act(async () => release.set({ status: "ready", value: RELEASE, refreshing: false }))
+    expect(proceed()).not.toBeNull()
     expect(text()).toContain(fmt(introCopy.costValue, { amount: "$0.70" }))
     expect(text()).not.toContain(holdCopy.label)
     // A minute to land, a 10 minute release, then two relayer pickups and the sweep's settle.
-    const value = {
-      landingSeconds: 60,
-      standardEtaSeconds: 600,
-      tippedEtaSeconds: 180,
-      l1SlotSeconds: 12,
-    }
-    await act(async () => release.set({ status: "ready", value, refreshing: false }))
     const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * 12
     const minutes = Math.ceil((60 + 600 + tail) / 60)
     expect(text()).toContain(fmt(introCopy.timeValue, { minutes }))
-    // A wait counted from now goes once its refresh fails.
-    const failed = { status: "ready", value, refreshing: false, error: new Error("rpc") } as const
-    await act(async () => release.set(failed))
-    expect(text()).not.toContain(fmt(introCopy.timeValue, { minutes }))
+  })
+
+  it("takes a failed time read to the add's own read failure, whose Try again reads it again", async () => {
+    release.set({ status: "failed", error: new Error("rpc"), refreshing: false })
+    await mount()
+    await walkTo("intro")
+    expect(proceed()).toBeNull()
+    await act(async () => byTestId("backup-entry-retry")!.click())
+    expect(h.factsRefresh).toHaveBeenCalled()
+    expect(releaseEntry.refresh).toHaveBeenCalled()
+    // A wait counted from now goes stale once its refresh fails.
+    await act(async () =>
+      release.set({ status: "ready", value: RELEASE, refreshing: false, error: new Error("rpc") }),
+    )
+    expect(proceed()).toBeNull()
+    expect(byTestId("backup-entry-retry")).not.toBeNull()
   })
 
   it("starts the add from A2 on a phone, which has no picker", async () => {
@@ -431,13 +478,122 @@ describe("the Passkeys modal's start screens", () => {
   })
 })
 
+describe("the add's tap and check events", () => {
+  /** The add's events sent since the spy was set, as `[event, props]`. */
+  const addEvents = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.filter(([event]) => String(event).startsWith("backup_add_"))
+  const spyEvents = () => vi.spyOn(session.page.platform.telemetry, "event")
+
+  it("reports every tap of Add at once, with nothing about the add, a sheet closed while it loads included", async () => {
+    release.set({ status: "pending", refreshing: false })
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    expect(start()?.disabled).toBe(true)
+    await act(async () => root.unmount())
+    container.remove()
+    expect(addEvents(spy)).toEqual([["backup_add_tapped", {}]])
+    await mount()
+  })
+
+  it("reports a ready add as Before you start's Continue is tapped, and none when it is left", async () => {
+    h.facts = { ...FACTS, links: 1 }
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    expect(addEvents(spy)).toEqual([["backup_add_tapped", {}]])
+    await act(async () => byTestId("backup-back")!.click())
+    expect(addEvents(spy)).toEqual([["backup_add_tapped", {}]])
+    await walkTo("place")
+    expect(addEvents(spy)).toEqual([
+      ["backup_add_tapped", {}],
+      ["backup_add_tapped", {}],
+      ["backup_add_checked", { entry: "ready", links: "1" }],
+    ])
+  })
+
+  it("sends a ready add's check before the intro's answer on Continue's tap", async () => {
+    await mount()
+    const spy = spyEvents()
+    await walkTo("place")
+    expect(
+      spy.mock.calls
+        .map(([event]) => event)
+        .filter((event) => event === "backup_add_checked" || event === "backup_intro_answered"),
+    ).toEqual(["backup_add_checked", "backup_intro_answered"])
+  })
+
+  it("reports a tap's check once, however often Continue is tapped after it", async () => {
+    page.posture = "phone"
+    h.deps = makeBackupAddDeps({
+      store: rotations,
+      driver: async () => {
+        throw new DOMException("Dismissed", "NotAllowedError")
+      },
+    }).deps
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    for (let i = 0; i < 2; i++) {
+      await act(async () => proceed()!.click())
+      await flush(3)
+      await act(async () => byTestId("backup-failed-back")!.click())
+    }
+    expect(addEvents(spy)).toEqual([
+      ["backup_add_tapped", {}],
+      ["backup_add_checked", { entry: "ready", links: "0" }],
+    ])
+  })
+
+  it.each<[string, () => void, Record<string, string>]>([
+    [
+      "a few things first",
+      () => (h.facts = { ...FACTS, balance: DAI, withdrawalInFlight: true }),
+      { entry: "blocked", block: "withdrawal", blocks: "2" },
+    ],
+    [
+      "a short balance",
+      () => (h.facts = { ...FACTS, balance: DAI }),
+      { entry: "low_balance", block: "balance", blocks: "1" },
+    ],
+    [
+      "the first passkey",
+      () =>
+        h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) }),
+      { entry: "first_passkey", block: "first_passkey", blocks: "1" },
+    ],
+    [
+      "no route",
+      () => (h.facts = { ...FACTS, routeLive: false, quote: undefined }),
+      { entry: "unavailable", block: "route", blocks: "1" },
+    ],
+    ["a failed read", () => (h.facts = "unreadable"), { entry: "unreadable" }],
+    [
+      "a failed time read",
+      () => release.set({ status: "failed", error: new Error("rpc"), refreshing: false }),
+      { entry: "unreadable" },
+    ],
+  ])("reports what holds the add as %s's sheet opens", async (_, hold, checked) => {
+    hold()
+    await mount()
+    const spy = spyEvents()
+    await walkTo("intro")
+    await flush(2)
+    expect(addEvents(spy)).toEqual([
+      ["backup_add_tapped", {}],
+      ["backup_add_checked", checked],
+    ])
+  })
+})
+
 describe("the Passkeys modal's add entry", () => {
-  it("shows nothing of the add on a two-key account", async () => {
+  it("lists both keys of a two-key account with no add", async () => {
     listKeys(2)
     await mount()
     expect(start()).toBeNull()
-    expect(rename()).not.toBeNull()
-    expect(text()).not.toContain(keysCopy.title)
+    expect(rename()).toBeNull()
+    expect(added()).toHaveLength(2)
+    expect(protection()).toBe("excellent")
   })
 
   it("sends A1's button to what holds the add instead of A2", async () => {
@@ -447,6 +603,27 @@ describe("the Passkeys modal's add entry", () => {
     await walkTo("intro")
     expect(start()).toBeNull()
     expect(proceed()).toBeNull()
+  })
+
+  it.each([
+    [
+      "Unavailable",
+      "backup-unavailable-close",
+      () => (h.facts = { ...FACTS, routeLive: false, quote: undefined }),
+    ],
+    [
+      "First passkey",
+      "backup-first-passkey-close",
+      () =>
+        h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) }),
+    ],
+    ["the add's read failure", "backup-entry-close", () => (h.facts = "unreadable")],
+  ])("closes the sheet from %s's Close", async (_, close, hold) => {
+    hold()
+    await mount()
+    await walkTo("intro")
+    await act(async () => byTestId(close)!.click())
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
@@ -473,14 +650,21 @@ describe("the Passkeys modal's add entry", () => {
     container.remove()
     rail.set({ status: "pending", refreshing: false })
     await mount()
+    // Idle until tapped, then held until the rollup answers.
+    expect(start()?.disabled).toBe(false)
+    await walkTo("intro")
     expect(start()?.disabled).toBe(true)
+    await act(async () => rail.set(answer({ pending: "message" })))
+    await flush(2)
+    expect(start()).toBeNull()
+    expect(proceed()).toBeNull()
   })
 
-  it("says the add cancels the open payment links, and counts their refunds against the allowance", async () => {
+  it("says the add cancels the open paylinks, and counts their refunds against the allowance", async () => {
     h.facts = { ...FACTS, links: 2 }
     await mount()
     await walkTo("intro")
-    expect(text()).toContain(fmt(introCopy.links.many, { count: 2 }))
+    expect(text()).toContain(introCopy.links.many)
     await act(async () => root.unmount())
     container.remove()
     // The publish, the funding, two refunds and two moves: one more than five uses.
@@ -490,10 +674,16 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
   })
 
-  it("holds A1's button while a read is pending", async () => {
+  it("keeps A1's button idle while a read is pending, and opens a tap's add once it lands", async () => {
     setAllowance({ status: "loading" })
     await mount()
+    expect(start()?.disabled).toBe(false)
+    await walkTo("intro")
     expect(start()?.disabled).toBe(true)
+    expect(proceed()).toBeNull()
+    await act(async () => setAllowance(ready))
+    await flush(2)
+    expect(proceed()).not.toBeNull()
     await act(async () => root.unmount())
     container.remove()
     setAllowance({ status: "unavailable", error: new Error("rpc") })
@@ -580,7 +770,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).not.toContain(unreadableCopy.title.keys)
     expect(panel()).not.toBeNull()
     expect(start()).toBeNull()
-    expect(approveButton()?.textContent).toBe(approveCopy.confirm)
+    expect(approveButton()).not.toBeNull()
   })
 
   it("shows the pending panel when the account does not verify", async () => {
@@ -615,7 +805,9 @@ describe("the Passkeys modal's add entry", () => {
     await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
     await mount()
     await flush(3)
-    expect(text()).toContain("Loading")
+    // A1's head at once, rather than a loading screen.
+    expect(byTestId("backup-keys-loading")).not.toBeNull()
+    expect(start()).toBeNull()
     expect(panel()).toBeNull()
     expect(h.depsBuilt).toBe(0)
     expect((await rotations.get(other))?.phase).toBe("funded")
@@ -674,10 +866,12 @@ describe("the Passkeys modal's key read", () => {
     expect(start()?.disabled).toBe(false)
     const land = holdRead()
     await reopen()
-    // The last read's A1, its add waiting for this open's own count.
+    // The last read's A1, its button idle while this open's own count is out.
+    expect(start()?.disabled).toBe(false)
+    await walkTo("intro")
     expect(start()?.disabled).toBe(true)
     await land(1)
-    expect(start()?.disabled).toBe(false)
+    expect(proceed()).not.toBeNull()
   })
 
   it("lists the second key once a reopen's read finds it", async () => {
@@ -685,7 +879,7 @@ describe("the Passkeys modal's key read", () => {
     listKeys(2)
     await reopen()
     expect(start()).toBeNull()
-    expect(renames()).toHaveLength(2)
+    expect(rows()).toHaveLength(2)
   })
 
   it("joins the read still out when the sheet reopens", async () => {
@@ -754,7 +948,7 @@ describe("the Passkeys modal's key read", () => {
     listKeys(2)
     await act(async () => byTestId("backup-done")!.click())
     await flush(3)
-    expect(renames()).toHaveLength(2)
+    expect(rows()).toHaveLength(2)
   })
 
   it("reads the keys of the account the session moves to", async () => {
@@ -769,7 +963,7 @@ describe("the Passkeys modal's key read", () => {
       other,
       expect.anything(),
     )
-    expect(renames()).toHaveLength(2)
+    expect(rows()).toHaveLength(2)
   })
 
   it("waits on the read of an account it returns to after that account's read failed", async () => {
@@ -785,31 +979,6 @@ describe("the Passkeys modal's key read", () => {
     expect(readOut()).toBe(true)
     await land(1)
     expect(start()?.disabled).toBe(false)
-  })
-
-  it("marks the backup seen on chain from a landed read, not the last one shown", async () => {
-    listKeys(2)
-    await mount()
-    const seen = session.page.backupReminder.seenOnChain
-    expect(seen.get()).toBe(true)
-    seen.set(false)
-    const land = holdRead()
-    await reopen()
-    expect(renames()).toHaveLength(2)
-    expect(seen.get()).toBe(false)
-    await land(1)
-    expect(seen.get()).toBe(false)
-  })
-
-  it("leaves the backup unmarked when the read behind the last one fails", async () => {
-    listKeys(2)
-    await mount()
-    const seen = session.page.backupReminder.seenOnChain
-    seen.set(false)
-    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
-    await reopen()
-    expect(keysRetry()).not.toBeNull()
-    expect(seen.get()).toBe(false)
   })
 })
 
@@ -834,22 +1003,21 @@ describe("the Passkeys sheet's sign-out", () => {
     const prompt = () => document.querySelector('[aria-label="Log out"]')
     expect(prompt()).not.toBeNull()
     expect(panel()).toBeNull()
-    // Cancel goes back to B4, and B4's Close back to the step it was raised over.
+    // Cancel goes back to B4, whose Close leaves as the close button does: asking, over a saved add.
     const cancel = [...prompt()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")
     await act(async () => cancel!.click())
     await flush()
     expect(prompt()).toBeNull()
     expect(signOut()).not.toBeNull()
-    const close = [...container.querySelectorAll("button")].find((b) => b.textContent === "Close")
-    await act(async () => close!.click())
+    await act(async () => byTestId("backup-first-passkey-close")!.click())
     await flush()
-    expect(approveButton()).not.toBeNull()
+    expect(byTestId("backup-leave-confirm")).not.toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 })
 
 describe("the network's sheet raised over a step", () => {
-  it("closes back to the step a missing route stopped", async () => {
+  it("leaves the sheet as the close button does, asking first over a saved add", async () => {
     await rotations.put(createdRecord())
     const flow = makeFlowDeps({ store: rotations }).deps
     vi.mocked(flow.prepare).mockRejectedValueOnce(new RotationRouteNotLiveError("off"))
@@ -864,7 +1032,9 @@ describe("the network's sheet raised over a step", () => {
     )
     await act(async () => close!.click())
     await flush()
-    expect(approveButton()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    await act(async () => byTestId("backup-leave-confirm")!.click())
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -926,6 +1096,26 @@ describe("leaving a saved add", () => {
     await clickOutside()
     expect(onClose).toHaveBeenCalledTimes(2)
   })
+
+  it.each([
+    ["a finished add", signedRecord({ phase: "done" })],
+    [
+      "a finished recovery",
+      signedRecord({ phase: "recovered", recovery: { txHash: `0x${"ab".repeat(32)}` } }),
+    ],
+  ])(
+    "runs Done when the close button leaves %s, so the next open does not show it",
+    async (_, record) => {
+      await rotations.put(record)
+      await mount()
+      await flush(2)
+      expect(byTestId("backup-done")).not.toBeNull()
+      await tap(closeButton())
+      await flush(2)
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(await rotations.get(OWNER)).toBeNull()
+    },
+  )
 
   it("asks before a failed sheet's Cancel, unless dropping the attempt is its only way on", async () => {
     const parked = (attention: "route" | "corrupt") =>

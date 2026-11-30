@@ -11,7 +11,7 @@ import {
   type XmtpState,
 } from "@obsidion/front-core"
 import type { WebXmtpClient } from "@obsidion/front-core/opfs"
-import words from "../../errors/catalog.copy"
+import words from "@obsidion/wallet-features/errorCatalog.copy"
 import type { InboxState } from "@obsidion/wallet-features/flows/contacts/inbox"
 
 export const XMTP_STATE_COPY: Partial<Record<XmtpState, string>> = {

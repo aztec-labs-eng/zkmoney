@@ -16,7 +16,7 @@ import { fmt } from "../../src/fmt"
 import { unswappableCopy } from "../../src/withdraw/unswappableCopy"
 import { releaseNote, waitingNote } from "../../src/withdraw/waitingNote"
 import copy from "../../src/withdraw/waitingNote.copy"
-import failureCopy from "../../src/withdraw/withdrawalFailure.copy"
+import failureCopy from "../../src/errorCatalog.copy"
 
 const HOUR = 60 * 60 * 1000
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
