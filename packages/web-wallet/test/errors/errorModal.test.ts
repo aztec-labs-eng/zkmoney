@@ -36,7 +36,8 @@ describe("showReportableError", () => {
     expect(payload.message).toBe(errorCopy(retired))
     expect(payload.detail).toBeUndefined()
     expect(payload).toMatchObject({ error: retired, showReport: true })
-    expect(shown(new Error("rpc down")).detail).toContain("rpc down")
+    const uncatalogued = new Error("rpc down")
+    expect(shown(uncatalogued).detail).toContain(uncatalogued.message)
   })
 
   it("links a batch priced above the sponsor's fee cap to the docs on sponsored fees", () => {
