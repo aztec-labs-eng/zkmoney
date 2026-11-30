@@ -29,6 +29,8 @@ async function seed(patch: Partial<PendingRegistrationRecord> = {}) {
     tag: DRAWN,
     nameHash: HASH,
     l2Address: L2,
+    r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+    credentialId: "Y3JlZC1pZC0wMDE",
     l1ChainId: 11155111,
     sipaAddress: OLD,
     fee: "1",

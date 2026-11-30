@@ -15,6 +15,10 @@ export interface ProtectionCardProps {
   /** One sentence on what the level means for this account. */
   children: ReactNode
   defaultOpen?: boolean
+  /** The level as a tinted pill, as on the passkey-ready card; plain text by default. */
+  pill?: boolean
+  /** A section of an enclosing card: no border, corners or tint of its own. */
+  flush?: boolean
   testId?: string
 }
 
@@ -28,12 +32,14 @@ export function ProtectionCard({
   levelLabel,
   children,
   defaultOpen = false,
+  pill = false,
+  flush = false,
   testId,
 }: ProtectionCardProps) {
   const [open, setOpen] = useState(defaultOpen)
   return (
     <section
-      className={`zkm-protection zkm-protection--${level}`}
+      className={`zkm-protection zkm-protection--${level}${flush ? " zkm-protection--flush" : ""}`}
       aria-label={title}
       data-testid={testId}
       data-level={level}
@@ -45,7 +51,9 @@ export function ProtectionCard({
         onClick={() => setOpen(!open)}
       >
         <span className="zkm-protection__title">{title}</span>
-        <ProtectionLevelText level={level}>{levelLabel}</ProtectionLevelText>
+        <ProtectionLevelText level={level} pill={pill}>
+          {levelLabel}
+        </ProtectionLevelText>
         <Icon
           name="chevron-down"
           size={16}
@@ -76,10 +84,15 @@ export function ProtectionCard({
 /** A protection level's name in its color, as on a settings row. */
 export function ProtectionLevelText({
   level,
+  pill = false,
   children,
 }: {
   level: ProtectionLevel
+  pill?: boolean
   children: ReactNode
 }) {
-  return <span className={`zkm-protection-level zkm-protection-level--${level}`}>{children}</span>
+  const className = `zkm-protection-level zkm-protection-level--${level}`
+  return (
+    <span className={pill ? `${className} zkm-protection-level--pill` : className}>{children}</span>
+  )
 }

@@ -536,6 +536,12 @@ export interface IdentityMap<K = unknown> {
   ):
     | Pick<StoredRecoveryMetadata, "backupEligible" | "securityKey" | "backup" | "passkeySet">
     | undefined
+  /** The backup passkey the device's records keep for the account at `l2Address` under `rpId`. */
+  accountBackupFor(
+    map: string | null,
+    rpId: string,
+    l2Address: string,
+  ): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
   /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */

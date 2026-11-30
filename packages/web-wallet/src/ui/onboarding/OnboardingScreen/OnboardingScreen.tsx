@@ -79,6 +79,10 @@ import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSi
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
+import { AccountReadyStep } from "../steps/SignupBackup/AccountReadyStep/AccountReadyStep"
+import { BackupPickStep } from "../steps/SignupBackup/BackupPickStep/BackupPickStep"
+import { PasskeyReadyStep } from "../steps/SignupBackup/PasskeyReadyStep/PasskeyReadyStep"
+import signupCopy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
@@ -875,6 +879,9 @@ export function OnboardingScreen({
       : termsBusy
       ? closeBusySheet
       : undefined
+  // A ticket signup holds its link's binding, so its backup sheets close only through their buttons.
+  const backupClose = fromPaylink || s.backupBusy ? undefined : flow.closeToInvite
+  const signupContinueLabel = fromPaylink ? copy.claimPayment : signupCopy.ready.addMoney
   const modals = step !== "invite" && (
     <ModalFrame label={copy.sheetLabel} onClose={sheetClose}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
@@ -950,6 +957,37 @@ export function OnboardingScreen({
           onLogIn={flow.logIn}
           onCancel={flow.cancelUnlock}
           onClose={() => onExit?.()}
+        />
+      )}
+      {step === "ready" && s.rootPasskey && (
+        <PasskeyReadyStep
+          passkey={s.rootPasskey}
+          busy={s.modalBusy}
+          continueLabel={signupContinueLabel}
+          onAdd={flow.pickBackup}
+          onContinue={flow.readyContinue}
+          onClose={backupClose}
+        />
+      )}
+      {step === "backup" && s.rootPasskey && (
+        <BackupPickStep
+          root={s.rootPasskey}
+          refused={s.backupRefused}
+          busy={s.backupBusy === true}
+          onAdd={flow.addBackup}
+          onSkip={flow.readyContinue}
+          onBack={flow.backFromBackup}
+          onClose={backupClose}
+        />
+      )}
+      {step === "accountReady" && s.rootPasskey && s.backupPasskey && (
+        <AccountReadyStep
+          root={s.rootPasskey}
+          backup={s.backupPasskey}
+          busy={s.modalBusy}
+          continueLabel={signupContinueLabel}
+          onContinue={flow.readyContinue}
+          onClose={backupClose}
         />
       )}
       {step === "claim" && (

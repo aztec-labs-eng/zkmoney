@@ -9,7 +9,25 @@ import type { TicketActivation } from "../paylink/ticketContinuation"
 import type { SignupStage } from "./tagClaim"
 import type { CreateRefusal, CreateTypes } from "./createFailure"
 
-export type Step = "invite" | "tag" | "terms" | "create" | "claim" | "pending"
+export type Step =
+  | "invite"
+  | "tag"
+  | "terms"
+  | "create"
+  | "ready"
+  | "backup"
+  | "accountReady"
+  | "claim"
+  | "pending"
+
+/** Where a signup's passkey lives, for the passkey-ready card. */
+export interface SignupPasskey {
+  /** The authenticator's id, which names its password manager where it reports one. */
+  aaguid?: string
+  securityKey: boolean
+  /** It lives on one device: no copy syncs anywhere. */
+  deviceBound: boolean
+}
 
 /** Why the invitation shows a notice: the copy is the view's. */
 export type InviteNote =
@@ -63,7 +81,19 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   created?: string
   /** The keys came from the pending step's recovery, not a live signup. */
   recovered: boolean
+  /** The sign-up passkey this tab created, once the passkey-ready card shows it. */
+  rootPasskey?: SignupPasskey
+  backupPasskey?: SignupPasskey
+  backupBusy?: boolean
+  /** Why the backup the user just made was refused; the picker shows it. */
+  backupRefused?: SignupBackupRefusal
 }
+
+/**
+ * A backup the sign-up can't take: one in the sign-up passkey's own manager, or one whose credential
+ * id is longer than a backup key can carry.
+ */
+export type SignupBackupRefusal = "same-manager" | "credential-too-long"
 
 export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "to"; step: Step }
@@ -96,6 +126,12 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "reading"; on: boolean }
   | { type: "entry"; failed: boolean }
   | { type: "claimLeft"; left: boolean }
+  | { type: "passkeyReady"; passkey: SignupPasskey }
+  | { type: "backupPick" }
+  | { type: "backupBusy"; on: boolean }
+  | { type: "backupRefused"; refusal: SignupBackupRefusal }
+  | { type: "backupAdded"; passkey: SignupPasskey }
+  | { type: "backupFailed"; error: unknown }
 
 const OP_ENDED = { modalBusy: false, busyPhase: "passkey" } as const
 
@@ -203,5 +239,21 @@ export function signupTransition<P extends CreateTypes>(
       return { ...s, entryFailed: e.failed }
     case "claimLeft":
       return { ...s, claimLeft: e.left, ...(e.left ? { modalBusy: false } : {}) }
+    case "passkeyReady":
+      return { ...s, ...OP_ENDED, step: "ready", rootPasskey: e.passkey }
+    case "backupPick":
+      return { ...s, step: "backup", backupRefused: undefined, modalError: undefined }
+    case "backupBusy":
+      return {
+        ...s,
+        backupBusy: e.on,
+        ...(e.on ? { backupRefused: undefined, modalError: undefined } : {}),
+      }
+    case "backupRefused":
+      return { ...s, step: "backup", backupRefused: e.refusal }
+    case "backupAdded":
+      return { ...s, step: "accountReady", backupPasskey: e.passkey }
+    case "backupFailed":
+      return { ...s, modalError: { kind: "passkey", error: e.error } }
   }
 }

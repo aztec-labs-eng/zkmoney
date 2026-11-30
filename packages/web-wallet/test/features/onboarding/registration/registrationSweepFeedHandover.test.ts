@@ -32,6 +32,8 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     tag: "taga",
     nameHash: `0x${"77".repeat(32)}`,
     l2Address: IDENTITY.address,
+    r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+    credentialId: "Y3JlZC1pZC0wMDE",
     l1ChainId: 11155111,
     sipaAddress: SIPA,
     fee: "1",
