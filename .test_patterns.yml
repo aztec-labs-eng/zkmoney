@@ -99,7 +99,7 @@ tests:
   # which does not touch the account service; #4717, with the same backend code, passed. Remove this entry once
   # ZKM-2380 is fixed.
   - regex: 'scripts/run_test\.sh packages/backend/account-service test:pg$'
-    error_regex: 'caps how much one sweep deletes'
+    error_regex: "caps how much one sweep deletes"
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
