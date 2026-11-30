@@ -563,14 +563,18 @@ describe("a completed signup's resumed flag", () => {
 })
 
 describe("the sign-up's backup passkey", () => {
-  it("goes back to the picker, refused, when the backup's credential id is longer than a backup key carries", async () => {
+  const sameManager = new Error("the backup landed beside the sign-up passkey")
+  it.each([
+    // What the add throws for a 129-byte credential id, before it writes anything.
+    { refusal: "credential-too-long", error: new BackupCredentialIdLengthError(129) },
+    { refusal: "same-manager", error: sameManager },
+  ] as const)("goes back to the picker, refused as $refusal", async ({ refusal, error }) => {
     const backup: SignupBackupFront = {
       passkeyOf: () => ({ securityKey: false, deviceBound: false }),
-      // What the add throws for a 129-byte credential id, before it writes anything.
       add: async () => {
-        throw new BackupCredentialIdLengthError(129)
+        throw error
       },
-      sameManager: () => false,
+      sameManager: (err) => err === sameManager,
     }
     const { flow, io, session } = await open(undefined, undefined, {}, backup)
     const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
@@ -586,7 +590,7 @@ describe("the sign-up's backup passkey", () => {
     await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
     expect(flow.state.get()).toMatchObject({
       step: "backup",
-      backupRefused: "credential-too-long",
+      backupRefused: refusal,
       modalError: undefined,
     })
   })
