@@ -85,9 +85,15 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   rootPasskey?: SignupPasskey
   backupPasskey?: SignupPasskey
   backupBusy?: boolean
-  /** The backup the user just made was refused: it is in the sign-up passkey's own manager. */
-  backupRefused?: boolean
+  /** Why the backup the user just made was refused; the picker shows it. */
+  backupRefused?: SignupBackupRefusal
 }
+
+/**
+ * A backup the sign-up can't take: one in the sign-up passkey's own manager, or one whose credential
+ * id is longer than a backup key can carry.
+ */
+export type SignupBackupRefusal = "same-manager" | "credential-too-long"
 
 export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "to"; step: Step }
@@ -123,7 +129,7 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "passkeyReady"; passkey: SignupPasskey }
   | { type: "backupPick" }
   | { type: "backupBusy"; on: boolean }
-  | { type: "backupRefused" }
+  | { type: "backupRefused"; refusal: SignupBackupRefusal }
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
 
@@ -236,15 +242,15 @@ export function signupTransition<P extends CreateTypes>(
     case "passkeyReady":
       return { ...s, ...OP_ENDED, step: "ready", rootPasskey: e.passkey }
     case "backupPick":
-      return { ...s, step: "backup", backupRefused: false, modalError: undefined }
+      return { ...s, step: "backup", backupRefused: undefined, modalError: undefined }
     case "backupBusy":
       return {
         ...s,
         backupBusy: e.on,
-        ...(e.on ? { backupRefused: false, modalError: undefined } : {}),
+        ...(e.on ? { backupRefused: undefined, modalError: undefined } : {}),
       }
     case "backupRefused":
-      return { ...s, step: "backup", backupRefused: true }
+      return { ...s, step: "backup", backupRefused: e.refusal }
     case "backupAdded":
       return { ...s, step: "accountReady", backupPasskey: e.passkey }
     case "backupFailed":

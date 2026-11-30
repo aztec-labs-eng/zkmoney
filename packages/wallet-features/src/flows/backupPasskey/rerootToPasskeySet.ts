@@ -92,12 +92,58 @@ export function passkeySetRecords(input: {
 }
 
 /**
- * Makes this browser the two-key wallet once the key is installed: the identity map names the set
- * under both passkeys and the saved account moves to the two-key address in one write, the session
- * signs over the set, the page switches, and the identity follows. Nothing is saved until the
- * account is built, so a reload during the build finds the one-key wallet. Every step is written
- * again on a resume; none is undone. The deposit gateway rebuilds its account from the new signer
- * on its next pass.
+ * Moves this browser's one-key account to the two-key set of the root and `backup`: the identity
+ * map names the set under both passkeys and the saved account moves to the two-key address in one
+ * write, then the session signs over the set and the page switches. Nothing is saved until the
+ * account is built, so a reload during the build finds the one-key wallet. `address`, when given,
+ * is the two-key address a signed change names; a set that derives any other is refused before
+ * anything is built.
+ */
+export async function moveToPasskeySet(
+  deps: Omit<RerootDeps, "moveIdentity">,
+  input: {
+    backup: BackupRotationRecord["backup"] & { envelopeHex: string }
+    /** The L1 account the envelope is sealed for. */
+    owner: string
+    address?: string
+  },
+): Promise<ObsidionAccount> {
+  const { backup } = input
+  const held = deps.session()
+  const set = [deps.root.pubkeyHex, backup.pubkeyHex]
+  const address = await deps.derive(set)
+  if (input.address !== undefined && !sameHex(address, input.address)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+    throw new Error("the two-key address does not match the signed change")
+  }
+
+  const records = passkeySetRecords({
+    root: deps.root,
+    rootRecord: await deps.rootRecord(),
+    backup,
+    owner: input.owner,
+    address,
+    set,
+  })
+
+  const provider = deps.providerFor(set)
+  const account = await deps.account(provider)
+  if (!sameHex(account.getAddress().toString(), address))
+    throw new WalletError("invariant", "the two-key account is not at the set's address")
+  // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.
+  if (!held()) throw sessionChanged()
+  await deps.persist(account, records, held)
+  // The signer changes only once the records name its address: the previous-account watcher
+  // searches again on a new signer, so a search before the save would find nothing for good.
+  await deps.commit(provider)
+  deps.switchAccount(account)
+  return account
+}
+
+/**
+ * Makes this browser the two-key wallet once the key is installed: the account moves to the set
+ * the signed change names, and the identity follows. Every step is written again on a resume; none
+ * is undone. The deposit gateway rebuilds its account from the new signer on its next pass.
  */
 export async function rerootToPasskeySet(
   deps: RerootDeps,
@@ -112,32 +158,11 @@ export async function rerootToPasskeySet(
   if (signed && !sameHex(`${signed.qx.slice(2)}${signed.qy.slice(2)}`, deps.root.pubkeyHex)) {
     throw new RootPasskeyRequiredError()
   }
-  const held = deps.session()
-  const set = [deps.root.pubkeyHex, backup.pubkeyHex]
-  const address = await deps.derive(set)
-  if (!sameHex(address, plan.address)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("the two-key address does not match the signed change")
-  }
-
-  const records = passkeySetRecords({
-    root: deps.root,
-    rootRecord: await deps.rootRecord(),
+  const account = await moveToPasskeySet(deps, {
     backup: { ...backup, envelopeHex: backup.envelopeHex },
     owner: record.owner,
-    address,
-    set,
+    address: plan.address,
   })
-
-  const provider = deps.providerFor(set)
-  const account = await deps.account(provider)
-  // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.
-  if (!held()) throw sessionChanged()
-  await deps.persist(account, records, held)
-  // The signer changes only once the records name its address: the previous-account watcher
-  // searches again on a new signer, so a search before the save would find nothing for good.
-  await deps.commit(provider)
-  deps.switchAccount(account)
   await deps.moveIdentity(account)
   await checkpoint({ switched: true })
   return { switched: true, rebound: true }

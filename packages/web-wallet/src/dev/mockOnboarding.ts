@@ -4,7 +4,7 @@ import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/
 
 /**
  * Dev-only `?mock=create|creating|claim|claiming|deposit|deposit-free|deposit-expired|funded&handle=<tag>`,
- * and the sign-up backup's `ready|ready-poor|backup|backup-refused|account-ready`
+ * and the sign-up backup's `ready|ready-poor|backup|backup-refused|backup-too-long|account-ready`
  * on /claim: opens the onboarding modals directly (the -ing forms hold the spinner) and fakes every
  * backend op (passkey, claim) so the UI can be iterated without services. `deposit`/`deposit-free`/
  * `funded` render the campaign deposit panel (registration-fee.md Campaign) over a synthetic record
@@ -47,7 +47,12 @@ const MOCKS = {
   "backup-refused": {
     step: "backup",
     busy: false,
-    backup: { rootPasskey: SYNCED, backupRefused: true },
+    backup: { rootPasskey: SYNCED, backupRefused: "same-manager" },
+  },
+  "backup-too-long": {
+    step: "backup",
+    busy: false,
+    backup: { rootPasskey: SYNCED, backupRefused: "credential-too-long" },
   },
   "account-ready": {
     step: "accountReady",

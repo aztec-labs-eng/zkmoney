@@ -973,7 +973,7 @@ export function OnboardingScreen({
       {step === "backup" && s.rootPasskey && (
         <BackupPickStep
           root={s.rootPasskey}
-          refused={s.backupRefused === true}
+          refused={s.backupRefused}
           busy={s.backupBusy === true}
           onAdd={flow.addBackup}
           onSkip={flow.readyContinue}
