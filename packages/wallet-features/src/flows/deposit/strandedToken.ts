@@ -18,7 +18,7 @@ import {
   type SipaFundingToken,
   type openSipaKeys,
 } from "@obsidion/front-core/headless"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { EmptyDepositError } from "../../deposit/depositReadErrors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 
@@ -131,17 +131,17 @@ export async function readStrandedToken(
     throw new EmptyDepositError()
   }
   const [symbol, decimals] = await Promise.all([
-    client
-      .readContract({ ...erc20, functionName: "symbol" })
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-      .catch(() => copy.stranded.unknownSymbol),
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
+    bestEffort("recovery.notErc20", client.readContract({ ...erc20, functionName: "symbol" })),
+    bestEffort("recovery.notErc20", client.readContract({ ...erc20, functionName: "decimals" })),
   ])
   // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".
   return {
     record,
-    token: { address: token, symbol, decimals: decimals ?? 18 },
+    token: {
+      address: token,
+      symbol: symbol ?? copy.stranded.unknownSymbol,
+      decimals: decimals ?? 18,
+    },
     balance: decimals === undefined ? copy.stranded.unknownBalance : formatUnits(balance, decimals),
   }
 }

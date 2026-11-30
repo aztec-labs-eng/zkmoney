@@ -27,6 +27,7 @@ export type RegistrationStart = Omit<
   | "fundingTxHash"
   | "sweptAt"
   | "sweepTxHash"
+  | "retiredAt"
 >
 
 export type RegistrationOutcome = "confirmed" | "taken" | "failed" | "recovery"
@@ -67,6 +68,9 @@ export type RegistrationEvent =
   | { type: "abandoned" }
   | { type: "tagConfirmed" }
   | { type: "retried" }
+  /** The record's committed intent re-derived under the current deployment: `lands` when it gave
+   *  this address back. */
+  | { type: "derived"; lands: boolean }
 
 /** A changed record, and the fields this event set for the first time. */
 export interface RegistrationChange {
@@ -276,6 +280,12 @@ function next(
       return record.tagConfirmed ? undefined : { ...record, tagConfirmed: true }
     case "retried":
       return { ...record, retries: record.retries + 1 }
+    case "derived":
+      if (event.lands)
+        return record.retiredAt === undefined ? undefined : { ...record, retiredAt: undefined }
+      return record.retiredAt === undefined && !swept(record)
+        ? { ...record, retiredAt: now }
+        : undefined
   }
 }
 
