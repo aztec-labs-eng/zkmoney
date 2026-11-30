@@ -232,9 +232,6 @@ folder ui/parts/LogoutBlockedModal.tsx no-css  # ZKM-1668
 folder ui/parts/LogoutBlockedModal.tsx no-folder  # ZKM-1668
 folder ui/parts/LogoutModal.tsx no-copy  # ZKM-1668
 folder ui/parts/LogoutModal.tsx no-folder  # ZKM-1668
-folder ui/shell/MobileMenu.tsx no-copy  # ZKM-1668
-folder ui/shell/MobileMenu.tsx no-css  # ZKM-1668
-folder ui/shell/MobileMenu.tsx no-folder  # ZKM-1668
 folder ui/parts/Modal.tsx no-css  # ZKM-1668
 folder ui/parts/Modal.tsx no-folder  # ZKM-1668
 folder ui/parts/OnboardingLayout.tsx no-css  # ZKM-1668
