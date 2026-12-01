@@ -1,4 +1,4 @@
-import { task, type Task } from "../engine/runtime/runtime"
+import { task, within, type Task } from "../engine/runtime/runtime"
 import type { Backoff, Service } from "../engine/runtime/service"
 import type { ReadonlyStore } from "../engine/store/store"
 import type { XmtpInboxReceiverDriver } from "./inboxDriver"
@@ -41,13 +41,13 @@ export function inboxTasks(
       needs: { driver },
       ...gate,
       every: INBOX_PROBE_MS,
-      run: ({ driver }) => driver.probeOnce(),
+      run: ({ driver, signal }) => within(driver.probeOnce(), "xmtp probe", { signal }),
     }),
     task("xmtpSweep", {
       needs: { driver },
       ...gate,
       every: INBOX_SWEEP_MS,
-      run: ({ driver }) => driver.pollOnce(),
+      run: ({ driver, signal }) => within(driver.pollOnce(), "xmtp sweep", { signal }),
     }),
   ]
 }

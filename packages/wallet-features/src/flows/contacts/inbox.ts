@@ -269,13 +269,15 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
           needs: { client, driver },
           when: reading,
           every: HISTORY_REFRESH_MS,
-          run: ({ client }) => refreshHistory(client, console),
+          run: ({ client, signal }) =>
+            within(refreshHistory(client, console), "xmtp history refresh", { signal }),
         }),
         task("xmtpArchivePublish", {
           needs: { client },
           when: derived([session.xmtpCatchUp], (state) => state === "ready"),
           every: ARCHIVE_PUBLISH_INTERVAL_MS,
-          run: ({ client }) => publishArchive(client, session.now),
+          run: ({ client, signal }) =>
+            within(publishArchive(client, session.now), "xmtp archive publish", { signal }),
         }),
       ]
     : []

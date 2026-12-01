@@ -23,11 +23,16 @@ function harness() {
   const h = sessions(startRuntime)
   const driver = later<Driver>("xmtpInboxDriver")
   const runs = { probe: 0, sweep: 0, stream: 0 }
+  const stalled = new Set<"probe" | "sweep">()
   let opens = true
   let close = () => {}
+  const cycle = (name: "probe" | "sweep") => {
+    runs[name]++
+    return stalled.has(name) ? new Promise<void>(() => {}) : Promise.resolve()
+  }
   const fake: Driver = {
-    probeOnce: async () => void runs.probe++,
-    pollOnce: async () => void runs.sweep++,
+    probeOnce: () => cycle("probe"),
+    pollOnce: () => cycle("sweep"),
     stream: (signal) => {
       runs.stream++
       if (!opens) return Promise.reject(new Error("offline"))
@@ -45,6 +50,7 @@ function harness() {
     ready: () => driver.ready(fake),
     close: () => close(),
     opening: (works: boolean) => void (opens = works),
+    stall: (name: "probe" | "sweep") => void stalled.add(name),
   }
 }
 
@@ -57,6 +63,24 @@ it("sweeps every 2 min while shown, and pauses while hidden", async () => {
   const { h, runs, ready } = harness()
   await table(periodicSteps(h, ready, INBOX_SWEEP_MS), () => runs.sweep)
 })
+
+it.each(["probe", "sweep"] as const)(
+  "a %s that stalls lets go when the page hides, and showing runs the next at once",
+  async (name) => {
+    const { h, runs, ready, stall } = harness()
+    stall(name)
+    h.start()
+    ready()
+    await flush()
+    expect(runs[name]).toBe(1)
+
+    h.hide()
+    await flush()
+    h.show()
+    await flush()
+    expect(runs[name]).toBe(2)
+  },
+)
 
 /** Checks that the next stream opens exactly `ms` from now, and not a millisecond before. */
 async function opensAfter(runs: { stream: number }, ms: number) {

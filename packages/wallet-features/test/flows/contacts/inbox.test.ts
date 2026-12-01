@@ -530,6 +530,29 @@ describe("openMessaging", () => {
     expect(second.timeline).toContain("listConversations")
   })
 
+  it.each(["syncAllDeviceSyncGroups", "sendSyncArchive", "syncAllConversations"] as const)(
+    "a %s call that stalls ends with its run when the page hides, and the next client makes it",
+    async (call) => {
+      vi.useFakeTimers()
+      const first = fakeClient()
+      first[call] = () => new Promise<never>(() => {})
+      const second = fakeClient()
+      const { catchUp, shown } = messagingFor([async () => first, async () => second], {
+        deviceSync: true,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(catchUp.get()).toBe("ready")
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      shown.set(false)
+      await vi.advanceTimersByTimeAsync(0)
+      shown.set(true)
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(second.timeline).toContain(call)
+    },
+  )
+
   it("a history import that stalls past its bound is logged, and the inbox starts without it", async () => {
     vi.useFakeTimers()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
