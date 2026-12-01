@@ -214,7 +214,7 @@ test("a demo paylink's cancel answers once it lands, with its money back and the
   assert.equal(client.payment.get()?.step, "sent")
   await tick()
   assert.ok((await reply).ok)
-  assert.deepEqual(steps, [...STEPS.map(([step]) => step), "sent", "none"])
+  assert.deepEqual(steps, [...STEPS.map(([step]) => step), "sent", "settled"])
   assert.equal(balanceOf(client.getState()), before + 20_000_000_000_000_000_000n)
   const cancelled = account().activity!.items.find((i) => i.id === link.id)
   assert.ok(cancelled?.kind === "paylink" && cancelled.label === "Cancelled")

@@ -371,7 +371,15 @@ export function createDemoEngineClient(
       step({ kind: "cancelPaylink", amount, step: "sent", since: clock.now(), txHash })
       await clock.wait(SETTLE_MS)
       paying = false
-      step(undefined)
+      // In a block, as the cancel sheet follows it: the demo's cancel never goes back to Preparing.
+      step({
+        kind: "cancelPaylink",
+        amount,
+        step: "settled",
+        since: clock.now(),
+        txHash,
+        inBlock: true,
+      })
       setAccount((current) => ({
         ...current,
         balance: {
