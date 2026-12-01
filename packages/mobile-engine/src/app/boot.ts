@@ -138,7 +138,7 @@ export async function bootWallet(
     engine.openWallet((contractService) =>
       ObsidionWallet.create(
         node,
-        { proverEnabled: true, l1ChainId },
+        { proverEnabled: true, l1ChainId, concurrentContractSyncEnabled: true },
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
           store,
