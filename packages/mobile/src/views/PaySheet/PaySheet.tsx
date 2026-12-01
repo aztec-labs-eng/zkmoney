@@ -179,9 +179,12 @@ export function PaySheet({
     if (!prepare) return
     const send = JSON.parse(prepare) as Extract<PayRequest, { method: "send" }>["params"]
     const timer = setTimeout(() => void engine.request("prepareSend", { send }), PREPARE_AFTER_MS)
-    return () => clearTimeout(timer)
+    // An edit, an invalid form or a closed sheet drops the prepared send, which holds the prover.
+    return () => {
+      clearTimeout(timer)
+      void engine.request("prepareSend", {})
+    }
   }, [prepare, engine])
-  useEffect(() => () => void engine.request("prepareSend", {}), [engine])
   const figure = shownAmount(amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = to.kind !== "link" && !!ours && onWallet(ours)
