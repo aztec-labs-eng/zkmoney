@@ -147,7 +147,6 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
           skyEscrowFactory: factory,
           operationExecutor: dai.operationExecutor as Address,
           dai: dai.token as Address,
-          withdrawalSubsidy: subsidy,
         },
         { route, escrowFunding, sender: factory },
       )

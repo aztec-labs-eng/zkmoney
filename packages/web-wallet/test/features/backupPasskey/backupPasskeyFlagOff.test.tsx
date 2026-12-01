@@ -182,6 +182,7 @@ describe("the Passkeys modal with the backup flag off", () => {
       deps: async () => flow.deps,
       owns: () => true,
       pace: createPace(),
+      now: () => Date.now(),
     })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()

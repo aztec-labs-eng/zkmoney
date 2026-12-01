@@ -4,7 +4,7 @@ import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import type { PaymentRequest } from "@obsidion/front-core"
+import { WalletError, type PaymentRequest } from "@obsidion/front-core"
 import {
   GlassCircleButton,
   GradientInitialAvatar,
@@ -139,15 +139,28 @@ export function NonContactRequestsScreen() {
   const [decliningAll, setDecliningAll] = useState(false)
   const now = Date.now()
 
-  const decline = (id: string) => void declineRequestById(session, id).catch(console.warn)
+  const declineFailed = (cause: unknown, context: string) =>
+    session.page.platform.errors.report(
+      new WalletError("request.undeclined", undefined, { cause }),
+      context,
+    )
+  const decline = (id: string) =>
+    void declineRequestById(session, id).catch((cause: unknown) =>
+      declineFailed(cause, "requests:decline"),
+    )
+  // Every request is tried; one sheet reports the first failure.
   const declineAll = async () => {
     setDecliningAll(true)
+    const failures: unknown[] = []
     try {
       for (const request of requests)
-        await declineRequestById(session, request.id).catch(console.warn)
+        await declineRequestById(session, request.id).catch((cause: unknown) =>
+          failures.push(cause),
+        )
     } finally {
       setDecliningAll(false)
     }
+    if (failures.length > 0) declineFailed(failures[0], "requests:decline-all")
   }
   // Same route as the Activity feed's Send-on-request; ContactPayScreen saves the unsaved requester.
   const pay = (request: PaymentRequest) =>

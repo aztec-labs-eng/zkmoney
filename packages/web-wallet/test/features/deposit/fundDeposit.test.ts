@@ -230,6 +230,7 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
   const storeReading = (read: () => Promise<PortalCapacitySnapshot>) =>
     createPortalCapacityStore(KEY, {
       read,
+      now: () => Date.now(),
       query: testQuery(),
     })
   const unreadable = () =>

@@ -46,7 +46,7 @@ export async function requireNameClaim(
     nameClaims: Pick<NameClaims, "get" | "put">
     registrations: Pick<RegistrationStore, "apply">
     signup?: Pick<SignupStash, "grantToken">
-    page: Pick<Page, "now">
+    page: Pick<Page, "now" | "seconds">
     /** This build's registration asks, which a re-issued claim's ticket is read against. */
     rules: AskRules
     /** The account service a claim is re-requested from, as the record's owner. */
@@ -94,7 +94,11 @@ export async function requireNameClaim(
           nameHash: record.nameHash,
           userAddress: record.account as Hex,
         }),
-      { onWait: () => opts.onNotice?.(copy.claimWait) },
+      {
+        onWait: () => opts.onNotice?.(copy.claimWait),
+        now: own.page.now,
+        seconds: own.page.seconds,
+      },
     )
   } catch (err) {
     const waitedOut = selfClearingCode(claimRefusalReason(err))
