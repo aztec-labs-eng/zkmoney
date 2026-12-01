@@ -48,7 +48,6 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
-vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
 vi.mock("../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,

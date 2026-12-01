@@ -228,12 +228,12 @@ export function openRegistrationPayFlow(
       else if (session.page.walletPrompt.cancelled(request)) return
       else if (isFundingRefusal(e)) set({ refusal: errors.words(e) })
       else if (isHoldRefusal(e)) set({ refusal: errors.words(e) })
-      else if (l1Wallet.isDisconnect(e)) {
-        errors.notice({
-          title: copy.pay.disconnectedTitle,
-          message: copy.pay.disconnectedMessage,
-        })
-      } else if (l1Wallet.isWrongNetwork(e)) {
+      else if (l1Wallet.isDisconnect(e))
+        errors.report(
+          new WalletError("registration.walletDisconnected", undefined, { cause: e }),
+          "registration:fund",
+        )
+      else if (l1Wallet.isWrongNetwork(e)) {
         set({ refusal: copy.pay.wrongNetwork(session.page.config.l1Chain.name) })
       } else if (!l1Wallet.isRejection(e)) errors.report(e, "registration:fund")
     } finally {

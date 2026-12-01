@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The codec's byte checks need one realm, which jsdom splits.
+import { testErrors } from "../support/errors"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind, Network } from "@obsidion/sdk"
@@ -10,7 +11,7 @@ vi.stubGlobal("location", { origin: "https://wallet.zk.money" })
 const { paylinkRowShareUrl } = await import("@obsidion/wallet-features/flows/shortLinks")
 const { browserHost } = await import("../../src/app/browserHost")
 const { currentSession } = await import("../../src/session/currentSession")
-const { links } = browserHost(currentSession(), testAnalytics())
+const { links } = browserHost(currentSession(), testAnalytics(), testErrors().report)
 
 const params = {
   secret: Fr.random(),

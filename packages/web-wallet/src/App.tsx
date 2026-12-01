@@ -611,7 +611,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                   </ScanNavigationProvider>
                 </SheetHost>
               </AppRouter>
-              {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
+              {/* The page's error modal: every report a catch block raises shows here. */}
               <ErrorModalHost network={page.config.network} />
             </PxeBootProvider>
           </RainbowKitModalLayer>
