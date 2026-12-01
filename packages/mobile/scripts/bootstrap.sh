@@ -29,10 +29,20 @@ if [ -f packages/mobile-engine/.env.local ]; then
 fi
 # Asked first, so the build that follows needs nobody at the keyboard.
 if $ANDROID; then
+  # Gradle fails late and vaguely without these: prebuild deletes the local.properties that could
+  # name the SDK, and macOS ships a java command that only says no Java is installed.
+  if [ -z "${ANDROID_HOME:-}${ANDROID_SDK_ROOT:-}" ]; then
+    echo "Set ANDROID_HOME to the Android SDK, such as \$HOME/Library/Android/sdk." >&2
+    exit 1
+  fi
+  if [ -z "${JAVA_HOME:-}" ] && ! java -version >/dev/null 2>&1; then
+    echo "Set JAVA_HOME to a JDK 17 or later, such as Android Studio's: /Applications/Android Studio.app/Contents/jbr/Contents/Home" >&2
+    exit 1
+  fi
   if [ -n "${ZKM_RELEASE_STORE_FILE:-}" ]; then
-    if [ -z "${ZKM_RELEASE_STORE_PASSWORD:-}" ]; then
+    while [ -z "${ZKM_RELEASE_STORE_PASSWORD:-}" ]; do
       printf 'Keystore password: '; read -rs ZKM_RELEASE_STORE_PASSWORD; echo
-    fi
+    done
     # The team's keys use the keystore's password for the key too.
     export ZKM_RELEASE_STORE_PASSWORD ZKM_RELEASE_KEY_PASSWORD=${ZKM_RELEASE_KEY_PASSWORD:-$ZKM_RELEASE_STORE_PASSWORD}
   else

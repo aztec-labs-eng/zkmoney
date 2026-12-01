@@ -232,7 +232,7 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
 
-From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on staging. The command asks for the keystore's password.
+From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on staging. The command asks for the keystore's password. It stops first when `ANDROID_HOME` does not name the Android SDK, or when neither `JAVA_HOME` nor `java` gives a JDK 17 or later.
 
 Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
 
