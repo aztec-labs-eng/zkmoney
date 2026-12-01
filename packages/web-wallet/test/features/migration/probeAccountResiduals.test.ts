@@ -105,9 +105,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/historicResiduals", asy
 const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
   "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 )
-const { ManifestUnavailableError } = await import(
-  "@obsidion/wallet-features/flows/migration/freezeWatch"
-)
 const { switchSession } = await import("../../../src/session/session")
 const { fixed } = await import("@obsidion/front-core")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
@@ -369,7 +366,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.otherSources.mockRejectedValue(new Error("timed out"))
     await expect(
       probeAccountResiduals(session, wallet, account, undefined, steps),
-    ).rejects.toBeInstanceOf(ManifestUnavailableError)
+    ).rejects.toMatchObject({ code: "config.unread" })
     expect(h.detect).not.toHaveBeenCalled()
   })
 
@@ -377,7 +374,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.savingsTuple.mockRejectedValue(new Error("timed out"))
     await expect(
       probeAccountResiduals(session, wallet, account, undefined, steps),
-    ).rejects.toBeInstanceOf(ManifestUnavailableError)
+    ).rejects.toMatchObject({ code: "config.unread" })
     expect(h.detect).not.toHaveBeenCalled()
   })
 
@@ -395,7 +392,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     })
     await expect(
       probeAccountResiduals(session, wallet, account, undefined, steps),
-    ).rejects.toBeInstanceOf(ManifestUnavailableError)
+    ).rejects.toMatchObject({ code: "config.unread" })
     expect(h.detect).not.toHaveBeenCalled()
   })
 
@@ -451,7 +448,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       h.deployment.mockRejectedValue(new Error("fetch failed"))
       await expect(
         probeAccountResiduals(session, wallet, account, undefined, steps),
-      ).rejects.toBeInstanceOf(ManifestUnavailableError)
+      ).rejects.toMatchObject({ code: "config.unread" })
       expect(h.recordPending).not.toHaveBeenCalled()
     })
   })

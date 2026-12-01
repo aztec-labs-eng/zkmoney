@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import {
   AccountServiceClient,
@@ -8,9 +9,6 @@ import {
   type OnboardingKeys,
   type Page,
 } from "@obsidion/front-core/headless"
-
-export class PastUserAlreadyUsedError extends Error {}
-export class PastUserNameTakenError extends Error {}
 
 export interface PastUserProof {
   proof: Hex
@@ -45,7 +43,7 @@ export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Pr
     })
   } catch (err) {
     if (Number(accountServiceRefusal(err)?.status) === 409) {
-      throw new PastUserAlreadyUsedError("This address was already used")
+      throw new WalletError("pastUser.alreadyUsed", "This address was already used")
     }
     throw err
   }
@@ -75,9 +73,9 @@ export async function grantPastUser(
     const refusal = accountServiceRefusal(err)
     if (Number(refusal?.status) === 409) {
       if (refusal?.error === "past_user_claimed") {
-        throw new PastUserAlreadyUsedError("This address was already used")
+        throw new WalletError("pastUser.alreadyUsed", "This address was already used")
       }
-      throw new PastUserNameTakenError("That tag was just taken. Choose another.")
+      throw new WalletError("pastUser.nameTaken")
     }
     throw err
   }
