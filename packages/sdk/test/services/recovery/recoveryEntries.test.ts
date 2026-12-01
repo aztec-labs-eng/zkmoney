@@ -131,12 +131,15 @@ describe("account record", () => {
   })
 })
 
+const BACKUP_KEY = { qx: hex(32, 6), qy: hex(32, 7) }
+
 describe("backup pointer", () => {
-  it("round-trips the account and envelope under the backup's PRF output", async () => {
+  it("round-trips the account, envelope and key under the backup's secret", async () => {
     const prf = bytes(32, 5)
     const pointer = {
       account: getAddress("0x00000000000000000000000000000000000000bb"),
       envelope: hex(62, 3),
+      key: BACKUP_KEY,
     }
     const entry = await backupPointerEntry(prf, pointer)
     const key = await recoveryKey(RecoveryEntryKind.BackupPointer, prf)
@@ -148,6 +151,7 @@ describe("backup pointer", () => {
     const pointer = {
       account: getAddress("0x00000000000000000000000000000000000000bb"),
       envelope: hex(62, 3),
+      key: BACKUP_KEY,
     }
     const stored = recoveryEntryToHex(await backupPointerEntry(prf, pointer))
     const entry = recoveryEntryFromHex(stored)
@@ -162,6 +166,7 @@ describe("backup pointer", () => {
       backupPointerEntry(bytes(32, 5), {
         account: "0x00000000000000000000000000000000000000bb",
         envelope: hex(61, 3),
+        key: BACKUP_KEY,
       }),
     ).rejects.toThrow()
   })

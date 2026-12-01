@@ -96,13 +96,13 @@ export function newestRecord(records: readonly AccountRecord[]): AccountRecord |
   )
 }
 
-/** The newest pointer the backup passkey with this PRF output has, or undefined for none. */
+/** The newest pointer sealed under `secret` ({@link backupPointerEntry}), or undefined for none. */
 export async function readBackupPointer(
   node: LogReader,
   classes: ContractClasses,
-  prfOutput: Uint8Array,
+  secret: Uint8Array,
 ): Promise<BackupPointer | undefined> {
-  const key = await recoveryKey(RecoveryEntryKind.BackupPointer, prfOutput)
+  const key = await recoveryKey(RecoveryEntryKind.BackupPointer, secret)
   const pointers = (await openedUnder(node, classes, key, MAX_PAGES)).flatMap((data) => {
     const pointer = decodeBackupPointer(data)
     return pointer ? [pointer] : []

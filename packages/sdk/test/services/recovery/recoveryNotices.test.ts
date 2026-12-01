@@ -88,15 +88,17 @@ describe("recovery reads", () => {
     expect(await readAccountRecord(node, bundledNoticeboard, masterSecret)).toBeUndefined()
   })
 
-  it("reads the newest pointer the backup's PRF output opens", async () => {
+  it("reads the newest pointer the backup's secret opens", async () => {
     const prf = bytes(32, 9)
     const account = getAddress("0x00000000000000000000000000000000000000bb")
-    const older = await backupPointerEntry(prf, { account, envelope: hex(62, 1) })
-    const newer = await backupPointerEntry(prf, { account, envelope: hex(62, 2) })
+    const key = { qx: hex(32, 5), qy: hex(32, 6) }
+    const older = await backupPointerEntry(prf, { account, envelope: hex(62, 1), key })
+    const newer = await backupPointerEntry(prf, { account, envelope: hex(62, 2), key })
     const node = await nodeWith([older, newer])
     expect(await readBackupPointer(node, bundledNoticeboard, prf)).toEqual({
       account,
       envelope: hex(62, 2),
+      key,
     })
     expect(await readBackupPointer(node, bundledNoticeboard, bytes(32, 3))).toBeUndefined()
   })
