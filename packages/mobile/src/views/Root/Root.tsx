@@ -739,6 +739,9 @@ export function Root({
                       setDetail(row)
                     }
                   }}
+                  onDismiss={(item) =>
+                    void engine.request("notificationsAction", { action: "dismiss", id: item.id })
+                  }
                   onClear={() => void engine.request("notificationsAction", { action: "clear" })}
                   onBack={() => open("wallet")}
                 />

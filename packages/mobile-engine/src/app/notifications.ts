@@ -60,6 +60,9 @@ export function openNotifications(
         case "hide":
           shown.set(params.action === "show")
           return null
+        case "dismiss":
+          flow.dismiss(params.id)
+          return null
         case "clear":
           flow.clearAll()
           return null

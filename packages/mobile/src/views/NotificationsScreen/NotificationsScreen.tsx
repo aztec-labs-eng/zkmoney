@@ -13,6 +13,7 @@ export function NotificationsScreen({
   notifications,
   onShown,
   opener,
+  onDismiss,
   onClear,
   onBack,
 }: {
@@ -20,6 +21,7 @@ export function NotificationsScreen({
   onShown(shown: boolean): void
   /** What a tap on the entry does, when it opens anything. */
   opener(item: NotificationItem): (() => void) | undefined
+  onDismiss(item: NotificationItem): void
   onClear(): void
   onBack(): void
 }) {
@@ -53,6 +55,11 @@ export function NotificationsScreen({
               mark={notificationMark(item)}
               unread={item.read ? undefined : copy.panel.unread}
               onPress={opener(item)}
+              dismiss={
+                item.pending
+                  ? undefined
+                  : { label: copy.panel.dismiss, action: () => onDismiss(item) }
+              }
             />
           ))}
         </View>

@@ -27,6 +27,8 @@ export type NotificationsAction =
   | { action: "show" | "hide" }
   /** The person opened an entry. */
   | { action: "open"; id: string }
+  /** Clears one entry whose work has ended. */
+  | { action: "dismiss"; id: string }
   /** Clears every entry whose work has ended. */
   | { action: "clear" }
 

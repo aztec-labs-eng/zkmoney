@@ -18,6 +18,7 @@ export const Unread: Story = {
     mark: { icon: "check", tone: "brand" },
     unread: "Unread",
     onPress: action("press"),
+    dismiss: { label: "Dismiss", action: action("dismiss") },
   },
 }
 
