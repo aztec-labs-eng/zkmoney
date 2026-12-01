@@ -150,3 +150,30 @@ describe("anchorReusable", () => {
     expect(anchorReusable(anchor(20, 10 * 60_000), 0, now)).toBe(false)
   })
 })
+
+describe("warmContractSyncs", () => {
+  it("syncs each contract at the current anchor without moving it", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    const read: string[] = []
+    Object.assign(stubPxe, {
+      getPrivateEvents: vi.fn(async (_sel: unknown, f: { contractAddress: Fr }) => {
+        read.push(f.contractAddress.toString())
+        return []
+      }),
+    })
+    const scope = new Fr(9) as never
+    await wallet.warmContractSyncs(async () => [new Fr(1), new Fr(2)] as never, scope)
+    expect(read).toEqual([new Fr(1).toString(), new Fr(2).toString()])
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+  })
+
+  it("resolves when the contracts cannot be read", async () => {
+    const { wallet } = makeStubWallet()
+    await expect(
+      wallet.warmContractSyncs(
+        () => Promise.reject(new Error("rail unreadable")),
+        new Fr(9) as never,
+      ),
+    ).resolves.toBeUndefined()
+  })
+})

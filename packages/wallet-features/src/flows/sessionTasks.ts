@@ -2,11 +2,14 @@
  * A session's Tasks and parts, built over its core: `openSession` takes them through its deps, so
  * the Session imports no feature. Each front wires the domains that have not moved here itself.
  */
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   WalletSyncCoordinator,
   balanceScope,
   createTagForwardResolver,
+  claimSponsorRail,
   createWalletSyncSource,
+  RAIL_REGISTERED,
   transferScan,
   type RegistryTagResolution,
   type SessionCore,
@@ -112,11 +115,28 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
     tag: () => core.identity.get().value?.handle,
     endpointScope: reads.endpointScope,
     visible: deps.visible,
-    coordinator: ({ wallet, account, token, contractService }, readBalances) =>
-      new WalletSyncCoordinator({
+    coordinator: ({ wallet, account, token, contractService }, readBalances) => {
+      // The registered rail's ClaimFPC, which a send rides: read once, and again after a failed read.
+      // ponytail: a payer's scope and a retired generation's ClaimFPC stay cold.
+      let fpc: Promise<AztecAddress | undefined> | undefined
+      const warmContracts = async () => {
+        const address = await (fpc ??= claimSponsorRail(
+          { wallet, contractService },
+          RAIL_REGISTERED,
+        ).then(
+          ({ sponsor }) => sponsor.fpcAddress,
+          () => {
+            fpc = undefined
+            return undefined
+          },
+        ))
+        return address ? [account.getAddress(), address] : [account.getAddress()]
+      }
+      return new WalletSyncCoordinator({
         source: createWalletSyncSource({
           readBalances,
           prepareToken: async () => void (await token.getTokenContract()),
+          warmContracts,
           wallet,
           tokenAddress: token.metadata.address,
           accountAddress: account.getAddress().toString(),
@@ -136,7 +156,8 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
         transactions: reads.transactions(),
         withdrawals: withdrawals.list,
         milestones,
-      }),
+      })
+    },
   })
   const paylinks = paylinkSweep(
     { wallet, account, token, contractService },

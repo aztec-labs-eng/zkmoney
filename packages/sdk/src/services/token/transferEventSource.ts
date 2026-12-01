@@ -148,7 +148,16 @@ export function createWalletSyncSource(deps: {
   readBalances: () => Promise<WalletBalanceRead>
   /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
   prepareToken: () => Promise<void>
+  /**
+   * The other contracts a payment runs, which each synced read then syncs at its anchor in the
+   * background, so a send that keeps that anchor skips their syncs.
+   */
+  warmContracts?: () => Promise<AztecAddress[]>
 }): WalletSyncSource {
+  const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
+  const warm = () => {
+    if (deps.warmContracts) void deps.wallet.warmContractSyncs(deps.warmContracts, scope)
+  }
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
@@ -162,11 +171,12 @@ export function createWalletSyncSource(deps: {
           contractAddress: AztecAddress.fromStringUnsafe(deps.tokenAddress),
           fromBlock: BlockNumber(fromBlock),
           toBlock: BlockNumber(toBlockExclusive),
-          scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
+          scopes: [scope],
         },
         deps.readBalances,
         opts,
       )
+      if (!opts?.assumeSynced) warm()
       return {
         events: await decodeEvents(events, deps.contractService),
         ...projection,
@@ -175,6 +185,7 @@ export function createWalletSyncSource(deps: {
     },
     async readBalanceSnapshot() {
       const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
+      warm()
       return { ...value, anchorBlock }
     },
   }

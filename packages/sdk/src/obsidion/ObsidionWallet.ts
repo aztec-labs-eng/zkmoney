@@ -79,6 +79,7 @@ import type {
   FunctionCall,
   EventMetadataDefinition,
 } from "@aztec-labs/stdlib/abi"
+import { EventSelector } from "@aztec-labs/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import { CLAIM_FPC_MAX_FEES_PER_GAS } from "../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
@@ -810,6 +811,24 @@ export class ObsidionWallet extends BaseWallet {
   /** `read` on one sync, with the anchor it ran at. Throws like `getPrivateEventsSnapshot`. */
   async getSnapshot<P>(read: () => Promise<P>): Promise<{ value: P; anchorBlock: number }> {
     return this.readAtOneAnchor(read, {})
+  }
+
+  /**
+   * Syncs `contracts` for `scope` at the current anchor, with no entry sync, so a send that keeps
+   * this anchor finds them synced. The PXE syncs a contract before any event read; the empty
+   * selector matches no event, so the read itself returns nothing. Never throws. A failed sync
+   * discards its operation, which clears the PXE's whole sync cache, so the next send syncs more.
+   */
+  async warmContractSyncs(
+    contracts: () => Promise<AztecAddress[]>,
+    scope: AztecAddress,
+  ): Promise<void> {
+    try {
+      for (const contractAddress of await contracts())
+        await this.pxe.getPrivateEvents(EventSelector.empty(), { contractAddress, scopes: [scope] })
+    } catch (err) {
+      this.log.warn("Contract sync warm-up failed; a send syncs them itself", err)
+    }
   }
 
   /**
