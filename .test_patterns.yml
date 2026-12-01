@@ -54,3 +54,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2389 (the symptom of ZKM-2384): the laptop case stayed on "Create your passkey" after Continue, and its
+  # passkey-ready card never showed in 180 s, on main at a7f25017fc (CI3 73d07fbf4592aa9c). It passed when run again at
+  # that commit. Remove this entry once the deflake finds why Continue left the sheet up.
+  - regex: 'web-wallet e2e/onboarding/laptop-creation\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''signup-ready-continue''\)'
+    retry: true
+    channel: *ci_channel
