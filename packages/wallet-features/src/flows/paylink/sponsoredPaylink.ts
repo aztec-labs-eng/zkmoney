@@ -61,6 +61,7 @@ import {
   recordBurnDuration,
   refundRuns,
   registrationBroadcastCalls,
+  RegistrationPendingError,
   reportPaylinkClaims,
   type Database,
   type Page,
@@ -1106,7 +1107,9 @@ function burnArgs({ l1Recipient, amount, proverTip, withdrawal }: RegistrationSl
  * from signup, whose claim it also funds (`fundRegistration`), or one whose name has not reached
  * L2. A funding claim with no voucher left cannot proceed: the burn needs the escrow to pay. A
  * voucher that could not be read decides nothing: the read's {@link VoucherReadError} comes back
- * to retry on, and only a read that succeeded can call the voucher spent.
+ * to retry on, and only a read that succeeded can call the voucher spent. Only the rail's refusal
+ * of an account with no rail, {@link RegistrationPendingError}, turns to the voucher. Any other
+ * error from the rail read fails the claim as it is, and the voucher stays unspent.
  */
 export async function claimRail(
   deps: ReadyPaylinkDeps,
@@ -1132,6 +1135,7 @@ export async function claimRail(
       voucherRail: undefined,
     }
   } catch (err) {
+    if (!(err instanceof RegistrationPendingError)) throw err
     const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS, voucherUses)
     if (!voucherRail) throw err
     return { sponsor: voucherRail, voucherRail }

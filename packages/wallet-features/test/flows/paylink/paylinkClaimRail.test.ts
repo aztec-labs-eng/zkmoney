@@ -5,6 +5,7 @@
  * retryable error rather than a refusal.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { RegistrationPendingError } from "@obsidion/front-core/headless"
 import { claimRail as railOf, VoucherReadError } from "../../../src/flows/paylink/sponsoredPaylink"
 
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }
@@ -23,7 +24,7 @@ const deps = {
   session: { page: { sponsors: { rail: claimSponsorRail, context: claimSponsorContext } } },
 } as never
 const params = {} as never
-const noRegisteredRail = new Error("not subscribed on the registered rail")
+const noRegisteredRail = new RegistrationPendingError({ pending: "message" })
 const unreadable = new Error("PXE is busy")
 
 describe("claimRail — an ordinary claim", () => {
@@ -48,6 +49,15 @@ describe("claimRail — an ordinary claim", () => {
     expect(failure).toBeInstanceOf(VoucherReadError)
     expect((failure as VoucherReadError).code).toBe("paylink.voucherUnread")
     expect((failure as Error).cause).toBe(unreadable)
+  })
+
+  it("fails with the rail read's own error and never reads the voucher", async () => {
+    const offline = new Error("fetch failed")
+    const voucherUses = vi.fn(async () => 1)
+    claimSponsorContext.mockRejectedValueOnce(offline)
+    await expect(railOf(deps, params, false, voucherUses)).rejects.toBe(offline)
+    expect(claimSponsorRail).not.toHaveBeenCalled()
+    expect(voucherUses).not.toHaveBeenCalled()
   })
 
   it("treats a voucher rail that cannot be resolved as an unreadable voucher", async () => {
