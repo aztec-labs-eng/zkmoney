@@ -264,6 +264,7 @@ export function openPage(
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
+    now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
@@ -281,18 +282,23 @@ export function openPage(
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
+    /** A demo test's clock in place of this browser's. */
+    now?: () => number
   } = {},
 ): Page {
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
   const host = browserHost(current, analytics)
-  const platform = browserPlatform(config.network, pace, {
-    ...host,
-    provers: browserProvers(noirWasm, host.telemetry),
-    l1Wallet: browserL1Wallet(wagmi),
-    l1: browserL1Exits(config, wagmi, pace),
-  })
+  const platform = {
+    ...browserPlatform(config.network, pace, {
+      ...host,
+      provers: browserProvers(noirWasm, host.telemetry, () => engine),
+      l1Wallet: browserL1Wallet(wagmi),
+      l1: browserL1Exits(config, wagmi, pace, () => engine),
+    }),
+    ...(demoNow && { now: demoNow }),
+  }
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
@@ -305,7 +311,7 @@ export function openPage(
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics },
+    { ...core, signing: prover.signing, analytics, now },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(

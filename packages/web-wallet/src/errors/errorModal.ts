@@ -8,7 +8,7 @@ import { bestEffortSync } from "@obsidion/core/errors"
 import { LIMITS_DOCS_URL } from "../lib/links"
 import { errorMessage } from "./catalog"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 
 /**
