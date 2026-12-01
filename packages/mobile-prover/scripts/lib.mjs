@@ -111,6 +111,9 @@ export function loadPin(name) {
     name,
     framework,
     symbol: `zkm_prove_v${major}`,
+    // The C names of its step and finish, which stream a proof's steps as the PXE makes them.
+    streamStep: `zkm_stream_step_v${major}`,
+    streamFinish: `zkm_stream_finish_v${major}`,
     // What Android's System.loadLibrary takes, and the JNI name of the app's
     // money.zk.walletengine.ZkmProverV<major>.prove.
     library: `zkm_prover_v${major}`,
@@ -388,6 +391,8 @@ function writeHeader(pin, out) {
     header,
     readFileSync(path.join(pkg, "src/zkm_prover.h.in"), "utf8")
       .replaceAll("@ZKM_PROVE@", pin.symbol)
+      .replaceAll("@ZKM_STREAM_STEP@", pin.streamStep)
+      .replaceAll("@ZKM_STREAM_FINISH@", pin.streamFinish)
       .replaceAll("@AZTEC_VERSION@", pin.aztecVersion),
   )
   return header
@@ -402,7 +407,13 @@ function compileWrapper(pin, bb, out, source, defines = []) {
   const compile = bb.chonkApi.command
     .replaceAll(bb.chonkApi.output, quote(object))
     .replaceAll(bb.chonkApi.file, quote(path.join(pkg, "src", source)))
-  const flags = [`-I${quote(out)}`, `-DZKM_PROVE=${pin.symbol}`, ...defines].join(" ")
+  const flags = [
+    `-I${quote(out)}`,
+    `-DZKM_PROVE=${pin.symbol}`,
+    `-DZKM_STREAM_STEP=${pin.streamStep}`,
+    `-DZKM_STREAM_FINISH=${pin.streamFinish}`,
+    ...defines,
+  ].join(" ")
   run("sh", ["-c", `${compile} ${flags}`], { cwd: bb.chonkApi.directory, env: bb.env })
   return object
 }
@@ -425,7 +436,7 @@ const LIBCXX_SINCE = [
 ]
 
 /**
- * Links one slice's dynamic library into `out`, with only the entry point exported. Zig compiles
+ * Links one slice's dynamic library into `out`, with only the entry points exported. Zig compiles
  * the wrapper, with the command barretenberg's build uses for its own Chonk API file, so both
  * sides of the call agree on every flag. Xcode links, because Zig cannot link for iOS.
  */
@@ -465,7 +476,7 @@ export function linkSlice(pin, slice, installName, out) {
     api,
     bb.library,
     deflate,
-    `-Wl,-exported_symbol,_${pin.symbol}`,
+    ...[pin.symbol, pin.streamStep, pin.streamFinish].map((name) => `-Wl,-exported_symbol,_${name}`),
     "-Wl,-dead_strip",
     `-Wl,-install_name,${installName}`,
   ])
@@ -473,8 +484,10 @@ export function linkSlice(pin, slice, installName, out) {
   const exported = read("xcrun", ["nm", "-gU", library])
     .split("\n")
     .map((line) => line.split(" ").pop())
-  if (exported.length !== 1 || exported[0] !== `_${pin.symbol}`)
-    throw new Error(`${library} exports ${exported.join(", ")}, not only _${pin.symbol}`)
+    .sort()
+  const expected = [pin.symbol, pin.streamStep, pin.streamFinish].map((name) => `_${name}`).sort()
+  if (exported.join() !== expected.join())
+    throw new Error(`${library} exports ${exported.join(", ")}, not only ${expected.join(", ")}`)
 
   if (bb.minOs) {
     const imported = read("xcrun", ["nm", "-u", library]).split("\n")

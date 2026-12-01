@@ -67,7 +67,7 @@ extern "C" JNIEXPORT jstring JNICALL ZKM_JNI_STEP(
         return env->NewStringUTF("a path argument is null or longer than 4095 bytes");
     }
     char err[1024] = {};
-    if (zkm_stream_step(step.chars, crs.chars, first == JNI_FALSE ? 0 : 1, err, sizeof err) == 0) {
+    if (ZKM_STREAM_STEP(step.chars, crs.chars, first == JNI_FALSE ? 0 : 1, err, sizeof err) == 0) {
         return nullptr;
     }
     return reason(env, err);
@@ -80,7 +80,7 @@ extern "C" JNIEXPORT jstring JNICALL ZKM_JNI_FINISH(JNIEnv* env, jclass /*prover
         return env->NewStringUTF("a path argument is null or longer than 4095 bytes");
     }
     char err[1024] = {};
-    if (zkm_stream_finish(out.chars, err, sizeof err) == 0) {
+    if (ZKM_STREAM_FINISH(out.chars, err, sizeof err) == 0) {
         return nullptr;
     }
     return reason(env, err);

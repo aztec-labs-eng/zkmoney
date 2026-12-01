@@ -52,13 +52,101 @@ enum ChonkProver {
   /// Proves `steps`, which the page's `serializePrivateExecutionSteps` wrote. `zkm_prove_v6` runs
   /// one proof at a time.
   static func prove(_ steps: Data) async throws -> Proof {
+    try await onProverThread { try proveLogged(steps) }
+  }
+
+  /// Runs `body` on a thread of its own, with the stack that barretenberg proves on.
+  private static func onProverThread<T>(_ body: @escaping () throws -> T) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
-      let thread = Thread { continuation.resume(with: Result { try proveLogged(steps) }) }
+      let thread = Thread { continuation.resume(with: Result { try body() }) }
       // A thread that a task runs on has 512 KB.
       thread.stackSize = 8 << 20
       thread.qualityOfService = .userInitiated
       thread.start()
     }
+  }
+
+  /// The open streamed proof's folder, and when its first step arrived. Only `inTurn` reaches them.
+  private static var streamed: URL?
+  private static var streamedSince = Date()
+  /// The last streamed message's work, which the next one waits for.
+  @MainActor private static var tail: Task<Void, Never>?
+
+  /// Adds one step, which the page's `serializePrivateExecutionSteps` wrote as a list of one.
+  @MainActor static func step(_ step: Data, first: Bool) -> Task<Void, Error> {
+    inTurn { try stepNow(step, first: first) }
+  }
+
+  /// Proves the streamed steps, after every step sent before this call.
+  @MainActor static func finish() -> Task<Proof, Error> {
+    inTurn { try finishNow() }
+  }
+
+  /// Runs `body` on the prover's thread once every streamed message before it has run, so steps
+  /// and finish run one at a time, in the order the page sent them.
+  @MainActor private static func inTurn<T>(_ body: @escaping () throws -> T) -> Task<T, Error> {
+    let previous = tail
+    let task = Task<T, Error> {
+      await previous?.value
+      return try await onProverThread(body)
+    }
+    tail = Task { _ = try? await task.value }
+    return task
+  }
+
+  private static func stepNow(_ step: Data, first: Bool) throws {
+    let files = FileManager.default
+    if first {
+      if let open = streamed { try? files.removeItem(at: open) }
+      streamed = nil
+      let run = work.appendingPathComponent(UUID().uuidString, isDirectory: true)
+      try files.createDirectory(at: run, withIntermediateDirectories: true)
+      try files.createDirectory(at: crs, withIntermediateDirectories: true)
+      seed()
+      streamed = run
+      streamedSince = Date()
+      log.notice("streamed proof started")
+    }
+    guard let run = streamed else {
+      throw Failed(step: "stream", errorDescription: "no streamed proof is open")
+    }
+    let file = run.appendingPathComponent("step.msgpack")
+    try step.write(to: file, options: .completeFileProtection)
+    defer { try? files.removeItem(at: file) }
+    var reason = [CChar](repeating: 0, count: 1024)
+    guard
+      zkm_stream_step_v6(file.path, crs.path, first ? 1 : 0, &reason, Int32(reason.count)) == 0
+    else {
+      streamed = nil
+      try? files.removeItem(at: run)
+      log.error("streamed proof failed at a step")
+      throw Failed(step: "stream step", errorDescription: String(cString: reason))
+    }
+  }
+
+  private static func finishNow() throws -> Proof {
+    guard let run = streamed else {
+      throw Failed(step: "stream", errorDescription: "no streamed proof is open")
+    }
+    streamed = nil
+    defer { try? FileManager.default.removeItem(at: run) }
+    let started = Date()
+    let out = run.appendingPathComponent("out", isDirectory: true)
+    var reason = [CChar](repeating: 0, count: 1024)
+    guard zkm_stream_finish_v6(out.path, &reason, Int32(reason.count)) == 0 else {
+      log.error("streamed proof failed at finish")
+      throw Failed(step: "framework", errorDescription: String(cString: reason))
+    }
+    log.notice(
+      """
+      streamed proof ok, finish took \
+      \(Date().timeIntervalSince(started), format: .fixed(precision: 2), privacy: .public) s, \
+      \(Date().timeIntervalSince(streamedSince), format: .fixed(precision: 2), privacy: .public) s \
+      since the first step
+      """)
+    return Proof(
+      fields: try Data(contentsOf: out.appendingPathComponent("proof")),
+      compressed: try Data(contentsOf: out.appendingPathComponent("proof.compressed")))
   }
 
   private static func proveLogged(_ steps: Data) throws -> Proof {
@@ -158,11 +246,27 @@ extension EngineHost {
   func installProver(in content: WKUserContentController) {
     ChonkProver.clear()
     content.addScriptMessageHandler(self, contentWorld: .page, name: Self.prover)
+    // The page streams a proof's steps to a handler that `streams`. WebKit may drop a handler's
+    // wrapper, and the flag with it, when nothing holds it, so a global holds it.
+    content.addUserScript(
+      WKUserScript(
+        source: """
+          (() => {
+            const prover = window.webkit.messageHandlers.\(Self.prover)
+            prover.streams = true
+            Object.defineProperty(window, "__\(Self.prover)", { value: prover })
+          })()
+          """,
+        injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
   }
 
   /// Proves the steps the page sent and replies with the proof's two forms, all as base64. The app
   /// holds background time while it proves.
   func prove(_ body: Any, _ reply: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+    if let message = body as? [String: Any] {
+      stream(message, reply)
+      return
+    }
     guard let text = body as? String, let steps = Data(base64Encoded: text) else {
       reply(nil, "the steps are not base64")
       return
@@ -171,16 +275,49 @@ extension EngineHost {
     Task {
       defer { hold.end() }
       do {
-        let proof = try await ChonkProver.prove(steps)
-        reply(
-          [
-            "proof": proof.fields.base64EncodedString(),
-            "compressed": proof.compressed.base64EncodedString(),
-          ], nil)
+        reply(Self.proofReply(try await ChonkProver.prove(steps)), nil)
       } catch {
         reply(nil, error.localizedDescription)
       }
     }
+  }
+
+  /// A streamed proof's message: `{ step, first }` adds a step, as base64, and `{ finish: true }`
+  /// replies with the proof as `prove` does. The prover runs them in the order the page sent them.
+  private func stream(
+    _ body: [String: Any], _ reply: @escaping @MainActor @Sendable (Any?, String?) -> Void
+  ) {
+    let work: Task<Any?, Error>
+    if body["finish"] as? Bool == true {
+      let proof = ChonkProver.finish()
+      work = Task { Self.proofReply(try await proof.value) }
+    } else {
+      guard let text = body["step"] as? String, let step = Data(base64Encoded: text) else {
+        reply(nil, "the step is not base64")
+        return
+      }
+      let added = ChonkProver.step(step, first: body["first"] as? Bool == true)
+      work = Task {
+        try await added.value
+        return nil
+      }
+    }
+    let hold = lifecycle.hold("zk.money native proof")
+    Task {
+      defer { hold.end() }
+      do {
+        reply(try await work.value, nil)
+      } catch {
+        reply(nil, error.localizedDescription)
+      }
+    }
+  }
+
+  private static func proofReply(_ proof: ChonkProver.Proof) -> [String: String] {
+    [
+      "proof": proof.fields.base64EncodedString(),
+      "compressed": proof.compressed.base64EncodedString(),
+    ]
   }
 }
 #endif

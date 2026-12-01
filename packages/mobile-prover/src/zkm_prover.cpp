@@ -159,7 +159,8 @@ template <typename Body> int guarded(char* err, int err_len, Body body)
 
 } // namespace
 
-extern "C" int zkm_stream_step(const char* step_path, const char* crs_dir, int first, char* err, int err_len)
+extern "C" __attribute__((visibility("default"))) int ZKM_STREAM_STEP(
+    const char* step_path, const char* crs_dir, int first, char* err, int err_len)
 {
     if (step_path == nullptr || crs_dir == nullptr) {
         return guarded(err, err_len, [] { throw std::runtime_error("a path argument is null"); });
@@ -167,7 +168,7 @@ extern "C" int zkm_stream_step(const char* step_path, const char* crs_dir, int f
     return guarded(err, err_len, [&] { stream_step(step_path, crs_dir, first != 0); });
 }
 
-extern "C" int zkm_stream_finish(const char* out_dir, char* err, int err_len)
+extern "C" __attribute__((visibility("default"))) int ZKM_STREAM_FINISH(const char* out_dir, char* err, int err_len)
 {
     if (out_dir == nullptr) {
         return guarded(err, err_len, [] { throw std::runtime_error("a path argument is null"); });

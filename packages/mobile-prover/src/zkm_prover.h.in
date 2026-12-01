@@ -38,11 +38,11 @@ int @ZKM_PROVE@(const char* inputs_path,
 ///
 /// Returns 0 on success and 1 on failure, with the reason in err. A failure ends the streamed proof.
 /// Streamed proofs take normal memory mode, and take turns with @ZKM_PROVE@.
-int zkm_stream_step(const char* step_path, const char* crs_dir, int first, char* err, int err_len);
+int @ZKM_STREAM_STEP@(const char* step_path, const char* crs_dir, int first, char* err, int err_len);
 
 /// Proves a streamed proof's steps and writes the proof to out_dir as @ZKM_PROVE@ does. The
 /// streamed proof ends either way.
-int zkm_stream_finish(const char* out_dir, char* err, int err_len);
+int @ZKM_STREAM_FINISH@(const char* out_dir, char* err, int err_len);
 
 #ifdef __cplusplus
 }
