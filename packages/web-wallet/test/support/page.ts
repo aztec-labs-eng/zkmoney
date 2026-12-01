@@ -22,6 +22,7 @@ import {
   pageTokenServices,
   passThroughScreener,
   queries,
+  screenerOf,
   screenings,
   service,
   type AddressScreener,
@@ -107,6 +108,9 @@ export const testScreenings = (screener: AddressScreener = passThroughScreener) 
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
     screener,
   )
+
+/** The page's screener over `screener`'s verdicts, for a flow under test. */
+export const testScreener = (screener?: AddressScreener) => screenerOf(testScreenings(screener))
 
 /** A service a suite's page never builds. */
 const never = (name: string) =>

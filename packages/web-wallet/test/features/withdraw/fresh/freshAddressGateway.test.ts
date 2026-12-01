@@ -5,13 +5,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
-import { testPage, testCore, closeTestSession } from "../../../support/page"
+import { testPage, testCore, closeTestSession, testScreener } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
-import type { AccountKit } from "@obsidion/front-core"
+import type { AccountKit, AddressScreener } from "@obsidion/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { stablecoinPayoutMinOut } from "@obsidion/sdk"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
+import { CONFIRM_REFUSALS, predicatePage, predicateStandIn } from "../../../support/predicate"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -100,7 +101,7 @@ const exitMock = () =>
     l1Recipient: RECIPIENT,
   }))
 
-type Given = { screen?: () => Promise<unknown> }
+type Given = { screen?: AddressScreener["screen"] }
 const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
   const kit = {
     wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
@@ -118,7 +119,7 @@ const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
   })
   return {
     ...kit,
-    screener: { screen: vi.fn(screen) },
+    screener: testScreener({ screen }),
     session,
   } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0] & AccountKit
 }
@@ -237,7 +238,8 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(withdrawals().list.get().records).toHaveLength(0)
   })
 
-  const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })
+  const blocked = async () =>
+    ({ compliant: false, reason: { code: "sanctioned", message: "Sanctioned address" } } as const)
   it.each<[string, Given & { locked?: boolean }, RegExp]>([
     ["the screener blocks the address", { screen: blocked }, /Sanctioned/],
     ["the screener throws", { screen: () => Promise.reject(new Error("screener 503")) }, /503/],
@@ -261,7 +263,8 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
   })
 
   it("refuses one atomic unit more before screening, signing or recording", async () => {
-    const d = deps()
+    const screen = vi.fn(async () => ({ compliant: true } as const))
+    const d = deps({ screen })
     const run = submitFreshAddressWithdrawal(
       d,
       { ...INPUT, burnAtomic: LIMIT_ATOMIC + 1n },
@@ -270,8 +273,31 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
     await expect(run).rejects.toThrow(
       `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
     )
-    expect(d.screener.screen).not.toHaveBeenCalled()
+    expect(screen).not.toHaveBeenCalled()
     expect(exitCalls(d)).toHaveLength(0)
     expect(withdrawals().list.get().records).toHaveLength(0)
   })
+})
+
+describe("submitFreshAddressWithdrawal — the screen at Confirm", () => {
+  let predicate: Awaited<ReturnType<typeof predicateStandIn>>
+  beforeEach(async () => {
+    localStorage.clear()
+    predicate = await predicateStandIn()
+  })
+  afterEach(() => predicate.close())
+
+  it.each(CONFIRM_REFUSALS)(
+    "refuses before the passkey opens or any record exists when Predicate %s",
+    async (_, answer, refusal) => {
+      const page = predicatePage(predicate.url)
+      expect(await page.screener.screen(RECIPIENT)).toEqual({ compliant: true })
+      predicate.answer(RECIPIENT, answer)
+      const d = { ...deps(), screener: page.screener }
+      await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject(refusal)
+      expect(predicate.requests).toHaveLength(2)
+      expect(exitCalls(d)).toHaveLength(0)
+      expect(withdrawals().list.get().records).toHaveLength(0)
+    },
+  )
 })

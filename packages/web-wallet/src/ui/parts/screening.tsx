@@ -47,7 +47,10 @@ export function useScreenedAddress(
     verdict,
     cleared: verdict?.status === "compliant",
     late: lookup.status === "waiting" && lookup.late,
-    rescreen: lookup.retry,
+    rescreen: () => {
+      if (asked) onChain(asked).refresh()
+      lookup.retry()
+    },
   }
 }
 

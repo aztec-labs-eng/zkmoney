@@ -1,11 +1,10 @@
 /** The withdraw flow's commands: the burn and its cancel, and the To→From solve. */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
-  passThroughScreener,
   type BalanceView,
   type SwapQuote,
   type WithdrawalQuoteState,
@@ -32,7 +31,8 @@ import {
   type WithdrawQuotes,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
-import { testPlatform, testWagmi } from "../../support/page"
+import { testPlatform, testScreener, testWagmi } from "../../support/page"
+import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
 import { answered, testQuery } from "../../support/query"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
@@ -189,7 +189,7 @@ function harness(
     view: selectWithdrawQuote(flow.state.get(), quotes, balance),
     quotes,
     balance,
-    screener: passThroughScreener,
+    screener: testScreener(),
     network: "Ethereum",
     etherfiCash: false,
     saved: [],
@@ -237,6 +237,38 @@ describe("openWithdrawFlow: submit", () => {
     expect(s.failure).toBe("withdrawal.failed")
     expect(saved).toEqual([])
     expect(auth.open.size).toBe(0)
+  })
+
+  it("tells the user nothing was sent when Predicate can't answer, and its Try again burns once it does", async () => {
+    const gateway = fakeGateway()
+    let refusals = 1
+    const send: WithdrawFlowDeps["send"] = (plan, screener, onStage) =>
+      refusals-- > 0
+        ? Promise.reject(new WalletError("screening.unavailable", "test"))
+        : gateway.send(plan, screener, onStage)
+    const shown: ErrorModalPayload[] = []
+    const off = subscribeErrorModal((payload) => void shown.push(payload))
+    shown.length = 0
+    try {
+      const { flow } = harness(atReview(), { send })
+      await flow.submit()
+      expect(flow.state.get().failure).toBe("screening.unavailable")
+      expect(gateway.burned).toHaveLength(0)
+      // A notice, not a crash report: no stack, no Report button.
+      expect(shown).toEqual([
+        {
+          title: expect.any(String),
+          message: expect.any(String),
+          retry: { label: expect.any(String), run: expect.any(Function) },
+        },
+      ])
+
+      shown[0]!.retry!.run()
+      await vi.waitFor(() => expect(gateway.burned).toHaveLength(1))
+      expect(flow.state.get().history.at(-1)).toBe("status")
+    } finally {
+      off()
+    }
   })
 
   it("returns to the review with no failure when the passkey prompt is dismissed", async () => {

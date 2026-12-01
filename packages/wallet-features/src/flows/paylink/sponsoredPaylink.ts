@@ -18,7 +18,7 @@ import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { Network } from "@obsidion/sdk"
 import {
-  type AddressScreener,
+  type PageScreener,
   allowanceCovers,
   bestEffort,
   broadcastAttemptEnded,
@@ -1461,7 +1461,7 @@ export function claimLinkToL1(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   recipient: Address,
-  screener: AddressScreener,
+  screener: PageScreener,
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
@@ -1529,7 +1529,7 @@ async function claimLinkToL1Flow(
   input: SponsoredPaylinkDeps,
   fragment: string,
   recipient: Address,
-  screener: AddressScreener,
+  screener: PageScreener,
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
@@ -1557,10 +1557,9 @@ async function claimLinkToL1Flow(
     "link",
     decimals,
   )
-  // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
-  // batching time, where a blocked recipient means a burned-but-never-finalized withdrawal. A
-  // bridge screens on its destination chain.
-  const verdict = await screener.screen(recipient, bridge?.chain.chainId)
+  // Same commit-point screen as a balance withdrawal: Predicate is asked again, past the page's
+  // pass. A bridge screens on its destination chain.
+  const verdict = await screener.screenFresh(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")

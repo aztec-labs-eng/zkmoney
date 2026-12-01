@@ -6,7 +6,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
-import { testPage, testCore, closeTestSession } from "../../../support/page"
+import { testPage, testCore, closeTestSession, testScreener } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -17,6 +17,7 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
+import { CONFIRM_REFUSALS, predicatePage, predicateStandIn } from "../../../support/predicate"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -172,7 +173,7 @@ const deps = (node: object = { getContract: async () => ({}) }) => {
 }
 /** The flow's own burn timing, apart from the session's. */
 const BURNS = { add: vi.fn(async (_seconds: number) => {}), samples: async () => [] }
-const screener = { screen: async () => ({ compliant: true }) } as never
+const screener = testScreener()
 
 const burnArgs = () => {
   const [, recipient, opts] = claimToL1.mock.calls[0]! as unknown as [
@@ -299,8 +300,14 @@ describe("claimLinkToL1", () => {
     await clearWithdrawals()
 
     escrowAmount = parseUnits(String(LIMIT), 18) + 1n
-    const screen = vi.fn(async () => ({ compliant: true }))
-    const run = claimLinkToL1(deps(), "frag-over-limit", RECIPIENT, { screen } as never, vi.fn())
+    const screen = vi.fn(async () => ({ compliant: true } as const))
+    const run = claimLinkToL1(
+      deps(),
+      "frag-over-limit",
+      RECIPIENT,
+      testScreener({ screen }),
+      vi.fn(),
+    )
     await expect(run).rejects.toThrow(
       `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
     )
@@ -629,4 +636,31 @@ describe("a link's submit boundary", () => {
     expect(err).toMatchObject({ message: "quota exceeded" })
     expect(err).not.toBeInstanceOf(TxInFlightError)
   })
+})
+
+describe("claimLinkToL1 — the screen at Confirm", () => {
+  let predicate: Awaited<ReturnType<typeof predicateStandIn>>
+  beforeEach(async () => {
+    localStorage.clear()
+    mockTuple.mockReturnValue({ ...PORTAL_ONLY })
+    escrowAmount = parseUnits("120", 18)
+    claimToL1.mockClear()
+    predicate = await predicateStandIn()
+  })
+  afterEach(() => predicate.close())
+
+  it.each(CONFIRM_REFUSALS)(
+    "refuses before any record or burn exists when Predicate %s",
+    async (_, answer, refusal) => {
+      const page = predicatePage(predicate.url)
+      expect(await page.screener.screen(RECIPIENT)).toEqual({ compliant: true })
+      predicate.answer(RECIPIENT, answer)
+      const run = claimLinkToL1(deps(), "frag-direct", RECIPIENT, page.screener, vi.fn())
+      await expect(run).rejects.toMatchObject(refusal)
+      expect(predicate.requests).toHaveLength(2)
+      expect(claimToL1).not.toHaveBeenCalled()
+      expect([...(await withdrawals().all())]).toHaveLength(0)
+      expect(testOperations().view.get().records).toHaveLength(0)
+    },
+  )
 })

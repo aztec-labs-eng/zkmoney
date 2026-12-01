@@ -6,7 +6,7 @@ import {
   type LinkFunding,
   memoryStore,
   type RegistrationTerms,
-  type AddressScreener,
+  type PageScreener,
   type Claims,
   type Page,
   type PageChainCore,
@@ -57,7 +57,7 @@ import copy from "../../paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
   recipient: Address
-  screener: AddressScreener
+  screener: PageScreener
   walletName?: string
   /** DAI, USDC and USDT pay through the stablecoin withdrawal executor; ETH through an escrow. */
   receiveAsset: WithdrawalReceiveAsset

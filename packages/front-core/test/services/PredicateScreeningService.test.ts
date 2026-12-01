@@ -120,11 +120,15 @@ describe("PredicateScreeningService", () => {
     await expect(new PredicateScreeningService(CONFIG).screen(ADDRESS)).rejects.toThrow(/500/)
   })
 
-  it("throws when the request fails", async () => {
-    fetchSpy.mockRejectedValue(new Error("network down"))
-    await expect(new PredicateScreeningService(CONFIG).screen(ADDRESS)).rejects.toThrow(
-      /network down/,
-    )
+  it.each([
+    ["the request fails", new Error("network down")],
+    ["Predicate does not answer in time", new DOMException("timed out", "TimeoutError")],
+  ])("throws screening.unavailable when %s", async (_, failure) => {
+    fetchSpy.mockRejectedValue(failure)
+    await expect(new PredicateScreeningService(CONFIG).screen(ADDRESS)).rejects.toMatchObject({
+      code: "screening.unavailable",
+      cause: failure,
+    })
   })
 
   it("passThroughScreener passes everything without touching the network", async () => {
@@ -156,7 +160,7 @@ describe("screenings", () => {
     return screenerOf(screenings(query, new PredicateScreeningService(CONFIG)))
   }
 
-  it("checks a compliant wallet once, keyed case-insensitively and across concurrent screens", async () => {
+  it("reads a compliant wallet's pass once, keyed case-insensitively and across concurrent screens", async () => {
     fetchSpy.mockResolvedValue(compliant())
     const verdicts = screener()
 
@@ -189,6 +193,38 @@ describe("screenings", () => {
     await verdicts.screen(ADDRESS)
     expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
+
+  it("asks again at the screen before an exit, past the page's pass, and keeps the answer", async () => {
+    fetchSpy.mockResolvedValueOnce(compliant()).mockResolvedValue(blocked())
+    const verdicts = screener()
+
+    expect(await verdicts.screen(ADDRESS)).toEqual({ compliant: true })
+    expect(await verdicts.screenFresh(ADDRESS)).toMatchObject({ compliant: false })
+    expect(await verdicts.screen(ADDRESS)).toMatchObject({ compliant: false })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ["fails", () => fetchSpy.mockRejectedValue(new Error("network down"))],
+    [
+      "times out",
+      () =>
+        fetchSpy.mockRejectedValue(new DOMException("The operation timed out.", "TimeoutError")),
+    ],
+  ])(
+    "refuses the screen before an exit when Predicate %s, past the page's pass",
+    async (_, fail) => {
+      fetchSpy.mockResolvedValueOnce(compliant())
+      const verdicts = screener()
+      await verdicts.screen(ADDRESS)
+
+      fail()
+      await expect(verdicts.screenFresh(ADDRESS)).rejects.toMatchObject({
+        code: "screening.unavailable",
+      })
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+    },
+  )
 
   it("keeps no failure: the next screen asks again", async () => {
     fetchSpy.mockResolvedValue(

@@ -8,6 +8,7 @@ import {
 import { assertScreened } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { openTestSession } from "../../../support/session"
 import { accountRecords, seedRegistration } from "../../../support/registrationFixtures"
+import { predicatePage, predicateStandIn } from "../../../support/predicate"
 
 describe("canManualRegistrationSweep", () => {
   const base = { phase: "awaiting_deposit", sweptAt: undefined, sweepTxHash: undefined } as const
@@ -31,6 +32,20 @@ describe("assertScreened", () => {
   it("passes silently with no screener or a compliant verdict", async () => {
     await assertScreened(undefined, ADDR)
     await assertScreened(async () => ({ compliant: true }), ADDR)
+  })
+
+  // The sweep screens the person's own connected wallet, and no relayer step follows it.
+  it("screens on the page's pass, with no new request to Predicate", async () => {
+    const predicate = await predicateStandIn()
+    try {
+      const page = predicatePage(predicate.url)
+      await page.screener.screen(ADDR)
+      predicate.answer(ADDR, "blocked")
+      await assertScreened(page.screener.screen, ADDR)
+      expect(predicate.requests).toHaveLength(1)
+    } finally {
+      await predicate.close()
+    }
   })
 
   it("throws Predicate's reason on a blocked verdict", async () => {

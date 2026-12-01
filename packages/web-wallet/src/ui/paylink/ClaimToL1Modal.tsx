@@ -17,6 +17,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
+import { screeningRefusal } from "@obsidion/wallet-features/withdraw/screeningRefusal"
 import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdFigure, shortL1Addr, tokenAtomicFloor } from "../parts/format"
@@ -226,6 +227,7 @@ export function ClaimToL1Modal({
     onHandOff()
   }
 
+  const latestRun = useRef(async () => {})
   const run = async () => {
     if (
       !ready ||
@@ -298,14 +300,18 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
-      if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
+      // Confirming again takes the screen's figures as they are then, not as they were now.
+      const notice =
+        claimWindowRevertCopy(paylinkWindowRevert(e)) ??
+        screeningRefusal(e, () => void latestRun.current())
+      if (notice) showErrorModal({ ...notice, context: "paylink:claim-l1" })
       else showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {
       submitting.current = false
     }
   }
+  latestRun.current = run
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = () => {
     if (phase !== "working") onClose()

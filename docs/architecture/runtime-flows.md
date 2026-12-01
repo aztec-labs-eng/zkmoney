@@ -103,6 +103,8 @@ sequenceDiagram
 
 Before a withdrawal to an L1 address, the wallet asks Predicate for an attestation. The proxy injects the Predicate API key.
 
+The recipient field asks once per address and chain, and the page keeps a compliant answer for its life. Confirm asks Predicate again before any record or burn exists, for a withdrawal, a bridge-out and both payment-link exits. It refuses the exit when Predicate blocks the address, fails or times out. The Confirm-time check is the wallet's last: oxide's relayer screens a release with Predicate only when it is configured to.
+
 ```mermaid
 sequenceDiagram
   participant U as Wallet

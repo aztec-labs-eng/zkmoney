@@ -70,7 +70,7 @@ import type {
   Task,
   WithdrawalDeployment,
   WithdrawalRescanDeps,
-  AddressScreener,
+  PageScreener,
   FieldLike,
   WithdrawalRecord,
   Withdrawals,
@@ -295,7 +295,7 @@ export type WithdrawSession = Session &
   }
 
 export interface WithdrawDeps {
-  screener: AddressScreener
+  screener: PageScreener
   session: WithdrawSession
 }
 type WithdrawKit = WithdrawDeps & AccountKit
@@ -715,12 +715,11 @@ async function submitSponsoredWithdrawalFlow(
  * bridge-out names `chainId`, the chain its recipient is screened on.
  */
 export async function burnContext(deps: WithdrawKit, recipient: Address, chainId?: number) {
-  // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces
-  // the same policy at batching time, where a blocked recipient means a burned-but-never-
-  // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed. For a
+  // Ask Predicate again at the commit point, before any record or burn exists: a pass the page
+  // holds may predate a block. A screener throw (verdict unknown) also aborts — fail closed. For a
   // swap withdrawal the burn recipient is a fresh counterfactual escrow, so this screen on the
   // swap-output recipient is the only meaningful one.
-  const verdict = await deps.screener.screen(recipient, chainId)
+  const verdict = await deps.screener.screenFresh(recipient, chainId)
   if (!verdict.compliant) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")

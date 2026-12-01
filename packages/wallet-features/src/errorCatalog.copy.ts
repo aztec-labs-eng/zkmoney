@@ -234,5 +234,7 @@ export default {
   // Proposed copy, pending review.
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
+  // Proposed copy for the Confirm refusal, pending review.
+  "screening.unavailable": "We couldn't check this address right now.",
   "unknown": "Something went wrong. Try again.",
 } as const

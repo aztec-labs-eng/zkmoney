@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react"
 import { assert } from "ts-essentials"
 import {
   screenerOf,
-  type AddressScreener,
+  type PageScreener,
   type Screenings,
 } from "../core/services/screening/PredicateScreeningService"
 
@@ -25,7 +25,7 @@ export const useScreenings = (): Screenings => {
   return context
 }
 
-export const useScreener = (): AddressScreener => {
+export const useScreener = (): PageScreener => {
   const screenings = useScreenings()
   return useMemo(() => screenerOf(screenings), [screenings])
 }

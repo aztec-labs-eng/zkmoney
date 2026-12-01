@@ -4,7 +4,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import {
   memoryStore,
   upsertSavedL1WalletContact,
-  type AddressScreener,
+  type PageScreener,
   type PasskeyPolicy,
   type QueryEntry,
   type QueryState,
@@ -36,6 +36,7 @@ import {
 } from "./bridgeOutQuote"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "./etherfiContact"
 import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
+import { screeningRefusal } from "../../withdraw/screeningRefusal"
 import {
   submitSponsoredWithdrawal,
   type WithdrawSession,
@@ -73,7 +74,7 @@ export interface WithdrawFlowDeps {
   /** Sends the plan through its gateway. */
   send(
     plan: WithdrawPlan,
-    screener: AddressScreener,
+    screener: PageScreener,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<SentRecord>
   auth: { beginSigning(): AbortController; endSigning(window: AbortController): void }
@@ -114,7 +115,7 @@ export interface WithdrawInputs {
   view: WithdrawQuoteView
   quotes: WithdrawQuotes
   balance: WithdrawBalance
-  screener: AddressScreener
+  screener: PageScreener
   /** The name of the network the withdrawal lands on. */
   network: string
   /** The recipient is an ether.fi Cash address, which saves as ether.fi. */
@@ -161,7 +162,7 @@ export function withdrawInitial(
 export function sendPlan(session: WithdrawScreenSession) {
   return (
     plan: WithdrawPlan,
-    screener: AddressScreener,
+    screener: PageScreener,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<WithdrawalRecord> => {
     const deps = { screener, session }
@@ -417,7 +418,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     dispatch({ type: "choose", chosen: connectedRecipient(account, latest().saved, walletName) })
   }
 
-  return {
+  const flow = {
     state: state.readonly,
     start(started: AbortSignal) {
       shown = started
@@ -645,7 +646,9 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         outcome.finish()
         telemetry.event("action_failed", { action: context, code: failureCode(e) })
         if (s().closed) return
-        errors.report(e, context)
+        const refusal = screeningRefusal(e, () => void flow.submit())
+        if (refusal) errors.notice(refusal)
+        else errors.report(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })
       } finally {
         deps.auth.endSigning(signingWindow)
@@ -675,6 +678,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "back", to: "amount" })
     },
   }
+  return flow
 }
 
 export type WithdrawFlow = ReturnType<typeof openWithdrawFlow>

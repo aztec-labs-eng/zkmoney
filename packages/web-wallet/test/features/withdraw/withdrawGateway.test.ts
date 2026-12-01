@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
-import { testPage, testCore, closeTestSession } from "../../support/page"
+import { testPage, testCore, closeTestSession, testScreener } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -24,6 +24,8 @@ import {
   type WalletSendOptions,
 } from "../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../support/operations"
+import { CONFIRM_REFUSALS, predicatePage, predicateStandIn } from "../../support/predicate"
+import type { BridgeOutChoice } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -110,6 +112,7 @@ const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 )
+const { submitBridgeOut } = await import("@obsidion/wallet-features/flows/withdraw/bridgeOut")
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -150,7 +153,7 @@ const deps = () => {
   })
   return {
     ...kit,
-    screener: { screen: async () => ({ compliant: true }) },
+    screener: testScreener(),
     session,
   } as unknown as Parameters<typeof submitSponsoredWithdrawal>[0] & AccountKit
 }
@@ -662,9 +665,71 @@ describe("planSwapLeg", () => {
 
 describe("burnContext", () => {
   it("screens a bridge-out recipient on its destination chain, and stops on a block", async () => {
-    const over = deps()
-    const screen = vi.spyOn(over.screener, "screen").mockResolvedValue({ compliant: false })
+    const screen = vi.fn(async () => ({ compliant: false } as const))
+    const over = { ...deps(), screener: testScreener({ screen }) }
     await expect(burnContext(over, RECIPIENT, 8453)).rejects.toThrow()
     expect(screen).toHaveBeenCalledWith(RECIPIENT, 8453)
   })
+})
+
+describe("the screen at Confirm", () => {
+  let predicate: Awaited<ReturnType<typeof predicateStandIn>>
+  beforeEach(async () => {
+    localStorage.clear()
+    mockTuple.mockReturnValue({ ...PORTAL_ONLY })
+    predicate = await predicateStandIn()
+  })
+  afterEach(() => predicate.close())
+
+  /** The gateway's deps on a page whose recipient field already cleared RECIPIENT on `chainId`. */
+  const cleared = async (chainId?: number) => {
+    const page = predicatePage(predicate.url)
+    expect(await page.screener.screen(RECIPIENT, chainId)).toEqual({ compliant: true })
+    return { ...deps(), screener: page.screener }
+  }
+  const burns = (d: ReturnType<typeof deps>) =>
+    (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock.calls
+  const BASE = {
+    chain: { chainId: 8453, name: "Base" },
+    token: {},
+    quote: {},
+  } as unknown as BridgeOutChoice
+
+  it("asks Predicate again past the field's pass, and burns while it still passes", async () => {
+    const d = await cleared()
+    await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
+    expect(predicate.requests).toHaveLength(2)
+    expect(burns(d)).toHaveLength(1)
+  })
+
+  it.each(CONFIRM_REFUSALS)(
+    "refuses a withdrawal before any record or burn when Predicate %s",
+    async (_, answer, refusal) => {
+      const d = await cleared()
+      predicate.answer(RECIPIENT, answer)
+      await expect(submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())).rejects.toMatchObject(
+        refusal,
+      )
+      expect(predicate.requests).toHaveLength(2)
+      expect(burns(d)).toHaveLength(0)
+      expect([...(await withdrawals().all())]).toHaveLength(0)
+    },
+  )
+
+  it.each(CONFIRM_REFUSALS)(
+    "refuses a bridge-out before any record or burn when Predicate %s on its destination chain",
+    async (_, answer, refusal) => {
+      const d = await cleared(8453)
+      predicate.answer(RECIPIENT, answer)
+      const outcome = await submitBridgeOut(
+        d,
+        { ...BASE, recipient: RECIPIENT, amountAtomic: D120 },
+        vi.fn(),
+      ).catch((e: unknown) => e)
+      expect(predicate.requests.map((r) => r.chain)).toEqual(["base", "base"])
+      expect(outcome).toMatchObject(refusal)
+      expect(burns(d)).toHaveLength(0)
+      expect([...(await withdrawals().all())]).toHaveLength(0)
+    },
+  )
 })

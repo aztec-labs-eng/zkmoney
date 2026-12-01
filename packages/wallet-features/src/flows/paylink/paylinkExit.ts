@@ -17,7 +17,7 @@ import { decodePaylinkInline, exitPaylinkWithVoucher, paylinkVoucherUses } from 
 import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
-  type AddressScreener,
+  type PageScreener,
   bestEffort,
   chainOf,
   type ChainSession,
@@ -122,7 +122,7 @@ export const cashOutSummary = (chain = "Ethereum") => `Paylink to ${chain}`
  * The link has one burn operation, so a cash-out while one runs or after one was sent is refused.
  */
 export function cashOutLink(
-  deps: PaylinkExitDeps & { screener: AddressScreener },
+  deps: PaylinkExitDeps & { screener: PageScreener },
   fragment: string,
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
@@ -167,7 +167,7 @@ async function planCashOutSwap(
 
 async function cashOutLinkFlow(
   op: OperationHandle,
-  deps: PaylinkExitDeps & { screener: AddressScreener },
+  deps: PaylinkExitDeps & { screener: PageScreener },
   fragment: string,
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
@@ -177,10 +177,10 @@ async function cashOutLinkFlow(
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
 
-  // Re-screen at the commit point, before the burn: oxide's relayer enforces the same policy when
-  // it batches, where a blocked recipient means a burned-but-never-finalized withdrawal. A screener
-  // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
-  const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
+  // Ask Predicate again at the commit point, before the burn: a pass the page holds may predate a
+  // block. A screener throw (verdict unknown) aborts too — fail closed. A bridge screens on its
+  // destination chain.
+  const verdict = await deps.screener.screenFresh(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")

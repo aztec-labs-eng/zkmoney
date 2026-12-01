@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../../src/lib/analytics"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
-import { testPage, testCore, closeTestSession } from "../../../support/page"
+import { testPage, testCore, closeTestSession, testScreener } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -17,6 +17,7 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
+import { CONFIRM_REFUSALS, predicatePage, predicateStandIn } from "../../../support/predicate"
 import {
   createOwedClaims,
   fixed,
@@ -175,7 +176,12 @@ const deps = (compliant = true, wallet = fakeWallet()) =>
         getContractAddress: async () => ({ toString: (): string => "0xtoken" }),
       }),
     }),
-    screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
+    screener: testScreener({
+      screen: async () =>
+        compliant
+          ? { compliant }
+          : { compliant, reason: { code: "sanctioned", message: "Sanctioned address" } },
+    }),
   } as unknown as Parameters<typeof cashOutLink>[0])
 
 const claimedEvents = () =>
@@ -409,4 +415,29 @@ describe("cashOutLink claim reporting", () => {
     )
     expect(claimedEvents()).toHaveLength(0)
   })
+})
+
+describe("cashOutLink — the screen at Confirm", () => {
+  let predicate: Awaited<ReturnType<typeof predicateStandIn>>
+  beforeEach(async () => {
+    localStorage.clear()
+    vi.clearAllMocks()
+    predicate = await predicateStandIn()
+  })
+  afterEach(() => predicate.close())
+
+  it.each(CONFIRM_REFUSALS)(
+    "refuses before anything is burned or written when Predicate %s",
+    async (_, answer, refusal) => {
+      const page = predicatePage(predicate.url)
+      expect(await page.screener.screen(RECIPIENT)).toEqual({ compliant: true })
+      predicate.answer(RECIPIENT, answer)
+      const d = { ...deps(), screener: page.screener }
+      await expect(cashOutLink(d, "fragment", RECIPIENT)).rejects.toMatchObject(refusal)
+      expect(predicate.requests).toHaveLength(2)
+      expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
+      expect([...(await withdrawals().all())]).toHaveLength(0)
+      expect(testOperations().view.get().records).toHaveLength(0)
+    },
+  )
 })

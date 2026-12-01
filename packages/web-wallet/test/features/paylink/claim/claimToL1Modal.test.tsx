@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import claimCopy from "@obsidion/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
 
+import { WalletError } from "@obsidion/core/errors"
+import { subscribeErrorModal, type ErrorModalPayload } from "../../../../src/errors/errorModal"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
 import { pageRoot } from "../../../support/page"
@@ -151,6 +153,29 @@ describe("external-wallet claim modal", () => {
     expect(button("Confirm and claim").disabled).toBe(false)
     await click("Confirm and claim")
     expect(m.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it("tells the user nothing was sent when Predicate can't answer, and its Try again confirms again", async () => {
+    const shown: ErrorModalPayload[] = []
+    const off = subscribeErrorModal((payload) => void shown.push(payload))
+    shown.length = 0
+    try {
+      m.confirm.mockRejectedValueOnce(new WalletError("screening.unavailable", "test"))
+      await review()
+      await click("Confirm and claim")
+      expect(shown).toEqual([
+        {
+          title: expect.any(String),
+          message: expect.any(String),
+          retry: { label: expect.any(String), run: expect.any(Function) },
+          context: "paylink:claim-l1",
+        },
+      ])
+      await act(async () => shown[0]!.retry!.run())
+      expect(m.confirm).toHaveBeenCalledTimes(2)
+    } finally {
+      off()
+    }
   })
 
   it("refuses a link the fee would consume", async () => {

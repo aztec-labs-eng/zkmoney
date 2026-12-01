@@ -85,7 +85,7 @@ export const errorCatalog = {
   "bridge.quoteFailed": { words: copy["bridge.quoteFailed"] },
   "bridge.statusMalformed": {},
   "price.unavailable": {},
-  "screening.unavailable": {},
+  "screening.unavailable": { words: copy["screening.unavailable"] },
   "withdraw.bridgeBelowFloor": { words: copy["withdraw.bridgeBelowFloor"] },
   "withdraw.escrowRan": { words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": { words: copy["withdraw.recoveryAccountMismatch"] },
