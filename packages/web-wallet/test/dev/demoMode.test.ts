@@ -83,10 +83,11 @@ async function bootConfig() {
   return boot
 }
 
-async function seed(scenario: string): Promise<boolean> {
+/** Seeds `scenario` on a page over `now`, a test's clock, or the browser's. */
+async function seed(scenario: string, now?: () => number): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  const page = await seedDemo(scenario as never, boot, demo)
+  const page = await seedDemo(scenario as never, boot, demo, { now })
   if (page) pages.push((seeded = page))
   return page !== null
 }
@@ -354,7 +355,9 @@ describe("existing wallet guard", () => {
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
     // Half-onboarded: the passkey exists and holds the account key, the handle never landed. The
     // identity record alone would read this origin as empty and seed over a real wallet's key.
-    await new WebPasskeyIdentityMap(openDatabase(opfsBackend), config.rpId).upsert({
+    await new WebPasskeyIdentityMap(openDatabase(opfsBackend), config.rpId, () =>
+      Date.now(),
+    ).upsert({
       credentialId: "alice-credential",
       l2Address: `0x${"a1".repeat(32)}`,
       pubkey: "ff".repeat(64),
@@ -691,6 +694,18 @@ describe("activity scenario", () => {
           .map((r) => r.localId),
       ),
     ).toEqual(new Set(["wdraw_demo_3", "wdraw_demo_8"]))
+  })
+
+  it("stamps the identity and the records on the page's clock, whatever the system's reads", async () => {
+    const pageNow = () => Date.now() - 30 * 86_400_000
+    await seed("activity", pageNow)
+    const { identity } = seededSession()
+    await identity.ready
+    expect(identity.get().value?.claimedAt).toBeLessThanOrEqual(pageNow())
+    const { WITHDRAWAL_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
+    const store = await withdrawalStore()
+    const failed = await store.failInterrupted(pageNow(), WITHDRAWAL_SUBMIT_TIMEOUT_MS)
+    expect(failed.map((r) => r.localId)).toEqual(["wdraw_demo_9"])
   })
 
   it("fails the interrupted submission on hydration and leaves the live one proving", async () => {

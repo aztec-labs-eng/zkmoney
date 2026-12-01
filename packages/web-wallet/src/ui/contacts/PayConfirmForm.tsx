@@ -1,6 +1,6 @@
 import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { usd } from "../parts/format"
-import { LocalPasskeyHint } from "../identity/LocalPasskeyHint"
+import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { useCurrentOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"

@@ -45,7 +45,7 @@ const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
   await import("@obsidion/sdk")
-const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } = await import(
+const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, isSweepRefusal } = await import(
   "@obsidion/front-core"
 )
 const { sweepChannel } = await import("@obsidion/wallet-features/flows/sipa/selfSweep")
@@ -249,7 +249,7 @@ describe("selfSweepDeposit", () => {
 
   it("aborts on a balance that no longer clears the deposit fee, and says so", async () => {
     const floor = selfSweepDeposit(record(), deps({ balance: FEE }))
-    await expect(floor).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(floor).rejects.toSatisfy(isSweepRefusal)
     await expect(floor).rejects.toMatchObject({ code: "sweep.belowFee" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
     // One unit above the fee is the first balance that moves.
@@ -261,7 +261,7 @@ describe("selfSweepDeposit", () => {
     // fee above the ceiling.
     const over = deps({ balance: TX_AMOUNT_CAP + FEE + 1n })
     const sweep = selfSweepDeposit(record(), over)
-    await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(sweep).rejects.toSatisfy(isSweepRefusal)
     await expect(sweep).rejects.toMatchObject({ code: "sweep.operationCap" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
     // Exactly at it still sweeps.
@@ -371,7 +371,7 @@ describe("selfSweepDeposit", () => {
       const failedWithBlocker = { ...unread, blocker: blocked.blocker }
       await expect(
         selfSweepDeposit(record(), { ...deps(), checkCapacity: async () => failedWithBlocker }),
-      ).rejects.toBeInstanceOf(SweepRefusedError)
+      ).rejects.toSatisfy(isSweepRefusal)
       expect(channel.sendTransaction).not.toHaveBeenCalled()
     })
 
@@ -388,7 +388,7 @@ describe("selfSweepDeposit", () => {
       ] as const) {
         channel.sendTransaction.mockRejectedValueOnce(revert(error))
         const sweep = selfSweepDeposit(record(), deps())
-        await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+        await expect(sweep).rejects.toSatisfy(isSweepRefusal)
         await expect(sweep).rejects.toMatchObject({ code })
       }
     })
@@ -399,7 +399,7 @@ describe("selfSweepDeposit", () => {
       })
       channel.sendTransaction.mockRejectedValueOnce(estimate)
       const sweep = selfSweepDeposit(record(), deps())
-      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toSatisfy(isSweepRefusal)
       await expect(sweep).rejects.toMatchObject({ code: "sweep.refusedBeforeSend" })
     })
 
@@ -460,7 +460,7 @@ describe("selfSweepDeposit", () => {
         ...deps({ balance: 1_000n }),
         checkCapacity: (live) => observer.refreshForSweep(SIPA, live),
       })
-      await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.toSatisfy(isSweepRefusal)
       // The deposit row of the table the address commits to.
       expect(readTerms).toHaveBeenCalledWith({
         forwardingTable: FORWARDING_TABLE,
@@ -510,7 +510,7 @@ describe("selfSweepDeposit", () => {
         .mockResolvedValueOnce(blocked)
       const sweep = selfSweepDeposit(record(), { ...deps(), checkCapacity })
       await expect(sweep).rejects.toMatchObject({ code: "sweep.revertedCapacity" })
-      await expect(sweep).rejects.not.toBeInstanceOf(SweepRefusedError)
+      await expect(sweep).rejects.not.toSatisfy(isSweepRefusal)
       expect(store.apply).not.toHaveBeenCalled()
     })
   })

@@ -6,7 +6,9 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { useActionGuard, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
@@ -69,7 +71,14 @@ export function ClaimLinkSheet({
   const session = useSession()
   const claimDeps = usePaylinkDeps(session)
   const chainNow = usePolledChainSeconds(session)
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const claimVerdict = useActionVerdict(session, "claim", session.page.demo.active())
   const navigate = useNavigate()
   const decimals = tokenDecimalsForNetwork(session.page.config.network)

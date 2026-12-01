@@ -20,7 +20,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
-import { useHoldEndpoints } from "../../../session/endpointsHold"
+import { EndpointsHold } from "../EndpointsHold/EndpointsHold"
 import { useNextRoute } from "../../parts/hooks"
 import {
   useDepositAdmission,
@@ -34,13 +34,13 @@ import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
 import { phoneLinkFor } from "../../identity/PhoneLink/phoneLinkFor"
-import { inboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
+import { liveInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   boundTicketSignup,
   claimPublishesAddress,
@@ -295,8 +295,6 @@ export function OnboardingScreen({
     flow.enterGo(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)
   const pastUserVerified = useStore(pastUser.state, (p) => p.verified)
   const verifying = useStore(pastUser.state, (p) => p.open)
-  // Embedded, the pill is in the host page's frame, out of reach of a prop.
-  useHoldEndpoints(rendered.page.endpointHolds, s.inviteBusy)
   const registrationsView = useStore(rendered.registrations.view)
   const identityView = useStore(rendered.identity)
   const { passkeyMap } = useStore(device)
@@ -851,7 +849,7 @@ export function OnboardingScreen({
   const phoneLink = phoneLinkFor({
     tab: tabStash,
     landing: analytics.landing,
-    invite: inboundInvite(rendered.page.platform.storage.deviceStash, nowMs),
+    invite: liveInvite(s.invite, nowMs),
     grant: rendered.signup.pageGrantToken(new URL(window.location.href)) !== undefined,
   })
   // Cancel closes the sheet; a link's signup keeps its own way back.
@@ -1361,11 +1359,15 @@ export function OnboardingScreen({
     </>
   )
 
+  // "Unlock access" holds the endpoints. Embedded, the pill is in the host page's frame, out of
+  // reach of a prop.
+  const hold = s.inviteBusy && <EndpointsHold holds={rendered.page.endpointHolds} />
   if (embedded) {
     return (
       <>
         {invitation}
         {modals}
+        {hold}
       </>
     )
   }
@@ -1374,6 +1376,7 @@ export function OnboardingScreen({
     <InvitationChrome bare={landing} landing={landing} page={rendered.page}>
       {invitation}
       {modals}
+      {hold}
     </InvitationChrome>
   )
 }

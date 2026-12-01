@@ -17,6 +17,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { displayTokenSymbol } from "@obsidion/core/constants"
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import {
@@ -26,10 +27,13 @@ import {
   type PortalDomain,
   type RegisteredTeeSigner,
   type WithdrawFinalizationCall,
+  type WithdrawFinalizationFailure,
 } from "@obsidion/sdk"
 import {
+  bestEffort,
   canBuildRelease,
   resolveWithdrawalWiring,
+  WalletError,
   withdrawalRecipients,
   type WithdrawalRecord,
   type Withdrawals,
@@ -39,10 +43,6 @@ import {
   type PageChainConfig,
 } from "@obsidion/front-core/headless"
 import type { WithdrawSession } from "./withdrawGateway"
-
-/** Said whenever the withdrawal turns out to be released already, from either check. */
-const ALREADY_RELEASED =
-  "A relayer finalized this withdrawal first and the funds have already reached the recipient. Refresh to see it complete."
 
 /** The wallet the finalization needs, held in React context rather than reachable from a module. */
 export interface FinalizeWallet {
@@ -148,38 +148,29 @@ export async function selfFinalizeWithdrawal(
   record: WithdrawalRecord,
   deps: SelfFinalizeDeps,
 ): Promise<Hex> {
-  if (!record.l2TxHash) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      "This withdrawal hasn't been submitted to Aztec yet, so there is nothing to finalize.",
-    )
-  }
+  if (!record.l2TxHash) throw new WalletError("withdraw.notSubmitted", record.localId)
   const isSpent = deps.isSpent ?? isWithdrawalSpent
   if (record.withdrawalId && (await isSpent(deps.l1, deps.portal, record.withdrawalId))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(ALREADY_RELEASED)
+    throw new WalletError("withdraw.alreadyReleased", record.withdrawalId)
   }
 
   let call
   try {
     call = await deps.build(record.l2TxHash, deps.channel.target)
   } catch (err) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(finalizationFailureMessage(err), { cause: err })
+    if (!(err instanceof WithdrawFinalizationError)) throw err
+    throw new WalletError(FINALIZATION_FAILURES[err.reason], err.message, { cause: err })
   }
 
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
     // A relayer that released it while this transaction was in flight is the likely revert.
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    if (await isSpent(deps.l1, deps.portal, call.withdrawalId).catch(() => false)) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(ALREADY_RELEASED)
+    if (
+      await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId))
+    ) {
+      throw new WalletError("withdraw.alreadyReleased", call.withdrawalId)
     }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      `Finalization transaction ${hash} reverted, so nothing moved and the withdrawal is still finalizable. Try again in a little while.`,
-    )
+    throw new WalletError("withdraw.finalizeReverted", undefined, { data: { hash } })
   }
   // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs
   // to see the release on chain. Read the phase and the epoch back rather than echoing the
@@ -197,19 +188,11 @@ export async function selfFinalizeWithdrawal(
   return hash
 }
 
-/** The user-facing wording for each classified builder failure; anything else keeps its own. */
-function finalizationFailureMessage(err: unknown): string {
-  if (!(err instanceof WithdrawFinalizationError)) {
-    return err instanceof Error ? err.message : String(err)
-  }
-  switch (err.reason) {
-    case "already-finalized":
-      return ALREADY_RELEASED
-    case "not-yet-finalizable":
-      return "This withdrawal can't be finalized yet. Try again in a little while."
-    case "enclave-unavailable":
-      return "The signing service is unreachable. Try again in a little while."
-  }
+/** The code of each classified builder failure. */
+const FINALIZATION_FAILURES: Readonly<Record<WithdrawFinalizationFailure, ErrorCode>> = {
+  "already-finalized": "withdraw.alreadyReleased",
+  "not-yet-finalizable": "withdraw.notFinalizable",
+  "enclave-unavailable": "withdraw.enclaveUnreachable",
 }
 
 export interface SelfFinalizeOptions {
@@ -277,14 +260,8 @@ export async function selfFinalize(
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
-  if (!wiring) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Finalizing by hand isn't available on this network.")
-  }
-  if (!canBuildRelease(record)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("A relayer releases a link's withdrawal. Try again in a little while.")
-  }
+  if (!wiring) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
+  if (!canBuildRelease(record)) throw new WalletError("withdraw.linkRelayerOnly", record.localId)
   const ctx = { portal: wiring.portal, l1: publicClient }
   const build =
     (await opts.stubBuilder?.(wiring.portal)) ??
@@ -325,18 +302,12 @@ function legacyWiring(
 ): WithdrawalWiring | null {
   const portal = record.deployment?.portal
   if (listed && portal && portal.toLowerCase() !== listed.portal.toLowerCase()) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      "This withdrawal was made on an earlier deployment, so it can't be finalized by hand here.",
-    )
+    throw new WalletError("withdraw.earlierDeployment", portal)
   }
   return listed
 }
 
 function needWallet(wallet: FinalizeWallet | null): FinalizeWallet {
-  if (!wallet) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Unlock your wallet with your passkey and try again.")
-  }
+  if (!wallet) throw new WalletError("account.unlockWithPasskey")
   return wallet
 }

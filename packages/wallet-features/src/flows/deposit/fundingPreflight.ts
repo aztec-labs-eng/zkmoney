@@ -11,6 +11,7 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
   type UnknownCapacityPolicy,
+  within,
 } from "@obsidion/front-core/headless"
 
 /** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
@@ -78,16 +79,10 @@ async function freshEligibility(
  * current shortfall or mismatch in the meantime, and that still holds the deposit.
  */
 async function readWithin(store: PortalCapacityStore): Promise<PortalCapacityState> {
-  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    return await Promise.race([
-      store.refreshForSubmit(),
-      new Promise<PortalCapacityState>((resolve) => {
-        // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-        timer = setTimeout(() => resolve(store.getState()), PROCEED_READ_WAIT_MS)
-      }),
-    ])
-  } finally {
-    clearTimeout(timer)
+    return await within(store.refreshForSubmit(), "capacity read", { ms: PROCEED_READ_WAIT_MS })
+  } catch (e) {
+    if (e instanceof WalletError && e.code === "timeout") return store.getState()
+    throw e
   }
 }

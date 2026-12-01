@@ -19,7 +19,6 @@ import {
   sipaRecordRoute,
   sweepManifestFrom,
   sweepRowOf,
-  SweepRefusedError,
   tokenMetadata,
   type ChainFacts,
   type DepositTokenFacts,
@@ -117,8 +116,8 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
   if (!row) {
     throw record.tokenSymbol
-      ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })
-      : new SweepRefusedError("sweep.noRouteUnnamed")
+      ? new WalletError("sweep.noRoute", undefined, { data: { symbol: record.tokenSymbol } })
+      : new WalletError("sweep.noRouteUnnamed")
   }
   const [implementation, terms] = await Promise.all([
     record.origin
