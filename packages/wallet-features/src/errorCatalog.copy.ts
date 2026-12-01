@@ -69,6 +69,7 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
+  "request.undeclined": "We couldn't decline this request, so it's still open.",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":

@@ -103,6 +103,8 @@ export type ErrorCode =
    */
   | "connect.tagMismatch"
   | "request.undelivered"
+  /** A decline failed to read or write the request, so it is still open. */
+  | "request.undeclined"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
   /** A request link or code that is malformed, tampered, or of an unknown format. */

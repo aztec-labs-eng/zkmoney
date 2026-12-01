@@ -74,6 +74,7 @@ export const errorCatalog = {
   "connect.invalid": { words: copy["connect.invalid"] },
   "connect.tagMismatch": { words: copy["connect.tagMismatch"] },
   "request.undelivered": { words: copy["request.undelivered"] },
+  "request.undeclined": { words: copy["request.undeclined"] },
   "request.invalidAmount": { words: copy["request.invalidAmount"] },
   "request.linkInvalid": {},
   "request.deploymentUnread": {},
