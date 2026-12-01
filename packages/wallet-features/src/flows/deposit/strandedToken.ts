@@ -27,7 +27,6 @@ import {
   type openSipaKeys,
 } from "@obsidion/front-core/headless"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { EmptyDepositError } from "../../deposit/depositReadErrors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 
 /** What opens the account's chain on a retired tuple, for the previous version's lookups. */
@@ -142,7 +141,7 @@ export async function readStrandedToken(
       ? await findFrozenDeposit(session, record, previousVersion)
       : null
     if (frozen) return { record, frozen }
-    throw new EmptyDepositError()
+    throw new WalletError("recovery.depositEmpty")
   }
   const [symbol, decimals] = await Promise.all([
     bestEffort("recovery.notErc20", client.readContract({ ...erc20, functionName: "symbol" })),

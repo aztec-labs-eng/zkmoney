@@ -130,7 +130,7 @@ async function sendFromEthereum(ask: Ask) {
     chainId: 1,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const flow = openFundFlow(
     {
@@ -198,7 +198,7 @@ async function sendFromBridge(ask: Ask) {
     chainId: 8453,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const quote = testQuery()<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
     load: quoted,
