@@ -277,6 +277,9 @@ export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
 export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 
+/** The error-report API refuses a report that sends more stack frames than this. */
+export const ERROR_REPORT_MAX_FRAMES = 64
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {

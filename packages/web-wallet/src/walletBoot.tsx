@@ -17,6 +17,8 @@ import { AnalyticsContext, createAnalytics, type Analytics } from "./lib/analyti
 import type { Landing } from "./lib/trafficSource"
 import { BootScreenContext, createBootScreen, type BootScreen } from "./app/bootScreen"
 import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/parts/dialogLayers"
+import { createErrorModal, ErrorModalContext, type ErrorModal } from "./errors/errorModal"
+import { reportUncaught } from "./errors/uncaughtErrors"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
@@ -33,7 +35,7 @@ async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootC
 /** The real app's page, over the real profile. */
 async function realBoot(
   pace: Pace,
-  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo">,
+  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo" | "errors">,
   profileFetch?: typeof fetch,
 ): Promise<PageBoot> {
   const config = await resolveBootConfig(
@@ -77,6 +79,8 @@ interface PreBootRoot {
   freshOrigin: FreshOrigin
   demo: DemoMode
   analytics: Analytics
+  /** Built before anything can fail, so a failure raised before a host mounts waits for one. */
+  errors: ErrorModal
   bootScreen: BootScreen
   dialogs: DialogLayers
 }
@@ -89,13 +93,16 @@ type WalletBootProps = { profileFetch?: typeof fetch }
  */
 export function startWalletBoot(landing: Landing): (props: WalletBootProps) => ReactNode {
   const demo = createDemoMode()
+  const analytics = createAnalytics(landing, demo)
   const root: PreBootRoot = {
     freshOrigin: createFreshOrigin(),
     demo,
-    analytics: createAnalytics(landing, demo),
+    analytics,
+    errors: createErrorModal(analytics.passkeys.tracker),
     bootScreen: createBootScreen(),
     dialogs: createDialogLayers(),
   }
+  reportUncaught(root.errors.report)
   // A demo page boots no PXE, so it skips the proving downloads.
   if (!(import.meta.env.DEV && demo.scenario())) void warmBoot(location.pathname, root.freshOrigin)
   markInAppBrowser()
@@ -108,20 +115,22 @@ function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoo
     <BootScreenContext.Provider value={root.bootScreen}>
       <DemoModeContext.Provider value={root.demo}>
         <AnalyticsContext.Provider value={root.analytics}>
-          <DialogLayersContext.Provider value={root.dialogs}>
-            {DemoBoot && scenario ? (
-              <Suspense fallback={null}>
-                <DemoBoot
-                  scenario={scenario}
-                  read={bootRead}
-                  preview={previewInput}
-                  real={(pace) => realBoot(pace, root)}
-                />
-              </Suspense>
-            ) : (
-              <RealBoot root={root} profileFetch={profileFetch} />
-            )}
-          </DialogLayersContext.Provider>
+          <ErrorModalContext.Provider value={root.errors}>
+            <DialogLayersContext.Provider value={root.dialogs}>
+              {DemoBoot && scenario ? (
+                <Suspense fallback={null}>
+                  <DemoBoot
+                    scenario={scenario}
+                    read={bootRead}
+                    preview={previewInput}
+                    real={(pace) => realBoot(pace, root)}
+                  />
+                </Suspense>
+              ) : (
+                <RealBoot root={root} profileFetch={profileFetch} />
+              )}
+            </DialogLayersContext.Provider>
+          </ErrorModalContext.Provider>
         </AnalyticsContext.Provider>
       </DemoModeContext.Provider>
     </BootScreenContext.Provider>

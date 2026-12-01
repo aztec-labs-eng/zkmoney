@@ -47,10 +47,10 @@ import {
   type ChainReads,
   type withdrawalReads,
   type TokenServices,
-  RAIL_REGISTERED,
   type ClaimSponsorDeps,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   buildBurnReleaseArgs,
   createWithdrawEventSource,
   nextOperationId,
