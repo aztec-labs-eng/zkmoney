@@ -52,6 +52,9 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
   log("inputs built", { merkle_root: inputs.merkle_root, owner: inputs.owner })
   const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
     wasm: initNoirWasm,
+    // A worker is its own realm with no Page, so its laps read the worker's own clock. For that
+    // reason the lint config exempts this file from local/wall-clock.
+    now: () => performance.now(),
     ios: data.ios,
   })
   log("proved", { publicInputs })

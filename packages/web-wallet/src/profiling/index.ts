@@ -18,6 +18,7 @@
 
 // eslint-disable-next-line local/barrel -- ZKM-1668
 import { service, type Service } from "@obsidion/front-core"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { appVersion } from "../lib/analytics"
 import type { WebWalletConfig } from "../config/env"
 import type { ScreenFlow } from "../ui/parts/useScreenFlow"
@@ -120,14 +121,13 @@ function collectMethods(target: object): string[] {
 function canObserveOwnWrites(target: Fields): boolean {
   const key = "__profilerProbe"
   const probe = () => {}
-  try {
+  const observe = () => {
     target[key] = probe
     const observed = target[key] === probe
     delete target[key]
     return observed
-  } catch {
-    return false
   }
+  return bestEffortSync("unknown", observe, false)
 }
 
 /**

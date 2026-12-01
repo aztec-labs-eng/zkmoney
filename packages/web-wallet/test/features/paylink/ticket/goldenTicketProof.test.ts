@@ -49,12 +49,15 @@ describe("browserGoldenTicketProver", () => {
       oom,
     )
     const telemetry = { onboardingEvent: h.fire }
-    await expect(browserGoldenTicketProver(async () => {}, telemetry).prove({})).rejects.toBe(oom)
+    const now = vi.fn().mockReturnValueOnce(10_000).mockReturnValue(11_250)
+    await expect(browserGoldenTicketProver(async () => {}, telemetry, now).prove({})).rejects.toBe(
+      oom,
+    )
     expect(sent()).toEqual({
       status: "failed",
       wasm_ms: 90,
       witness_ms: 910,
-      total_ms: expect.any(Number),
+      total_ms: 1_250,
     })
   })
 })

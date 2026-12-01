@@ -26,7 +26,8 @@ const cache = {
   credentialId: entry.credentialId,
   msk: `0x${"ef".repeat(32)}`,
 }
-const map = (rpId: string) => new WebPasskeyIdentityMap(deviceDb, rpId)
+const now = () => Date.now()
+const map = (rpId: string) => new WebPasskeyIdentityMap(deviceDb, rpId, now)
 const clearIdentity = (w: Write) =>
   stageIdentity(w, activeNamespace(testCore().device).prefix, null)
 
@@ -45,6 +46,7 @@ describe("discarding state before account restoration", () => {
       deviceDb,
       testCore().device,
       "auth.zk.money",
+      now,
       clearIdentity,
     )
     expect(committed().storageId).toBeNull()
@@ -66,7 +68,13 @@ describe("discarding state before account restoration", () => {
       msk: JSON.stringify(cache),
     })
     await walletStorage.flush()
-    await discardIncompatiblePasskeyState(deviceDb, testCore().device, "localhost", clearIdentity)
+    await discardIncompatiblePasskeyState(
+      deviceDb,
+      testCore().device,
+      "localhost",
+      now,
+      clearIdentity,
+    )
     expect(committed().storageId).toBe(cache.storageId)
     expect(cachedMsk(committed())).toEqual(cache)
   })
@@ -83,6 +91,7 @@ describe("discarding state before account restoration", () => {
           deviceDb,
           testCore().device,
           "auth.zk.money",
+          now,
           clearIdentity,
         ),
       ).resolves.toBeUndefined()
@@ -102,6 +111,7 @@ describe("discarding state before account restoration", () => {
       deviceDb,
       testCore().device,
       "auth.zk.money",
+      now,
       clearIdentity,
     )
     expect(committed().credentialId).toBe(entry.credentialId)

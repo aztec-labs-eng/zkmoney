@@ -2,6 +2,7 @@
 import {
   bestEffort,
   clearClaimStash,
+  clockPasses,
   committedProverTip,
   type LinkFunding,
   memoryStore,
@@ -399,14 +400,10 @@ export function openClaimFlow(
       shown = true
       set({ link, seedOnly: readBefore(session.page, fragment) })
       const detectEnds = session.page.seconds.get() + DETECT_BUDGET_MS
-      let detectPassed = false
-      const detected = () => {
-        if (detectPassed || session.page.seconds.get() < detectEnds) return
-        detectPassed = true
-        if (latest().detecting) set({ detectExpired: true })
-      }
+      void clockPasses(session.page.seconds, detectEnds, signal).then((passed) => {
+        if (passed && latest().detecting) set({ detectExpired: true })
+      })
       const stops = [
-        session.page.seconds.subscribe(detected),
         session.page.seconds.subscribe(stalled),
         session.withdrawals.list.subscribe(react),
         session.registrations.view.subscribe(react),

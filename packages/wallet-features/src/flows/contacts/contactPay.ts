@@ -7,6 +7,7 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort } from "@obsidion/core/errors"
 import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
@@ -68,11 +69,11 @@ export type TagResolutionPage = {
  * failed read answers true: the commit-time resolution is the guard.
  */
 export async function recipientUpgraded(session: TagResolutionPage, tag: string): Promise<boolean> {
-  try {
-    return (await session.page.chain.tagResolution(tag).read()).status !== "staleRollup"
-  } catch {
-    return true
-  }
+  const resolution = await bestEffort(
+    "contact.unavailable",
+    (async () => session.page.chain.tagResolution(tag).read())(),
+  )
+  return resolution?.status !== "staleRollup"
 }
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {

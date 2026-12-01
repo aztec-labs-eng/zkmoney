@@ -29,7 +29,7 @@ import {
   seedSavings,
 } from "./savings-seed"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario, boot, demo, errors, _primed, pace) => {
+export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pace } = {}) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
   const tuple = {
     ...DEMO_OXIDE_TUPLE,
@@ -52,21 +52,17 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, _pri
         },
       }
     : boot
-  const seeded = await actual(
-    scenario,
-    opened,
-    demo,
-    errors,
-    fixtureState() ? { tuple, deployment } : undefined,
+  const seeded = await actual(scenario, opened, demo, errors, {
+    primed: fixtureState() ? { tuple, deployment } : undefined,
     pace,
-  )
+  })
   if (seeded) captureOn(seeded)
   else captureDemo.disable()
   if (!seeded || !demo.active() || !fixtureState()) return seeded
   const session = captureSession()
   const { config } = boot
   if (scenario === "onboarding")
-    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
+    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId, seeded.now))
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)
@@ -104,7 +100,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, _pri
   // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()
   if (backup) {
-    const records = new WebPasskeyIdentityMap(seeded.database, config.rpId)
+    const records = new WebPasskeyIdentityMap(seeded.database, config.rpId, seeded.now)
     await writeDeviceKeys(seeded.database, { credentialId: DEMO_CREDENTIAL_ID })
     if (backup.oneDevice) await records.setBackupEligible(DEMO_CREDENTIAL_ID, false)
     if (typeof backup.keys === "object") {

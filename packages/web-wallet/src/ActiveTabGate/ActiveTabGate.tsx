@@ -2,6 +2,7 @@
  * Only the active tab mounts the wallet: the one holding the active-tab lock and its databases
  * (`activeTabLifecycle.ts`). Any other tab says so and can take over.
  */
+import { reloadPage } from "../platform/storage/pageExit"
 import { useState, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -31,7 +32,6 @@ import {
   closeWalletStore,
   isWalletOpenElsewhere,
   openWalletStore,
-  reloadPage,
 } from "../platform/storage/walletStorage"
 import { createWallet, pxeBoot, type PxeBootTarget } from "../platform/wallet"
 import { bootWaitsForStart, describeBootError, isPayPath, reportBootFailure } from "../app/pxeBoot"
@@ -97,9 +97,10 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   }
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
+    clock: page,
     // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
     open: async () => {
-      const startedAt = (page.activeTab.bootStartedAt ??= performance.now())
+      const startedAt = (page.activeTab.bootStartedAt ??= page.now())
       // None of these needs a store, so they load while the stores open: the chain reads the
       // identity check judges, and the PXE's warmup. Whether a pay page's boot waits reads the
       // session's identity, so its warmup waits for `prepare`.
@@ -152,8 +153,12 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
-      await discardIncompatiblePasskeyState(page.database, page.device, config.rpId, (w) =>
-        stageIdentity(w, activeNamespace(page.device).prefix, null),
+      await discardIncompatiblePasskeyState(
+        page.database,
+        page.device,
+        config.rpId,
+        page.now,
+        (w) => stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
       page.openWallet(
@@ -165,6 +170,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
           ),
           page.tabState,
           page.analytics,
+          page.now,
         ),
       )
       bindWalletAuth(page.auth, page.wallet, () => accountsOfSession(page.current))
@@ -303,7 +309,7 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 }
 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
-  const { config, activeTab, analytics, platform } = page
+  const { config, activeTab, analytics, now, platform } = page
   return (
     <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
@@ -316,7 +322,9 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
       />
       <ErrorModalHost network={config.network} />
       <Opened
-        fire={() => reportBootFailure(analytics, error, config, activeTab, platform.errors.report)}
+        fire={() =>
+          reportBootFailure(analytics, error, config, activeTab, now, platform.errors.report)
+        }
       />
     </>
   )

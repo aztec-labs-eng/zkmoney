@@ -121,6 +121,7 @@ export function FrozenDepositRefundModal({
                   onHelperOpened,
                   onStage,
                   pace,
+                  clock: session.page,
                 })
               : await injectedWalletChannel(config, { wagmi, from, onStage, pace })
             const result = await refundFrozenDeposit(session, frozen, to, channel, nextRequest)

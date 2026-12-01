@@ -27,7 +27,7 @@ const RP = "localhost"
 const CREDENTIAL = "cred-1"
 
 function map(rpId = RP) {
-  return new WebPasskeyIdentityMap(deviceDb, rpId)
+  return new WebPasskeyIdentityMap(deviceDb, rpId, () => Date.now())
 }
 
 async function seedBreadcrumb(rpId = RP) {

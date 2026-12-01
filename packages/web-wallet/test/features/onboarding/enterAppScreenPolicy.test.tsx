@@ -241,6 +241,7 @@ async function openPage() {
       async () => ({ wallet: true, node: {} } as never),
       page.tabState,
       page.analytics,
+      page.now,
     ),
   )
   page.wantWallet()

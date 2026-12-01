@@ -34,9 +34,10 @@ export function readStash<T = string>(
   key: string,
   parse = (raw: string) => raw as T,
 ) {
+  const raw = bestEffortSync("storage.unavailable", () => stash.get(key), null)
+  if (!raw) return undefined
   try {
-    const raw = stash.get(key)
-    return raw ? parse(raw) : undefined
+    return parse(raw)
   } catch {
     return undefined
   }

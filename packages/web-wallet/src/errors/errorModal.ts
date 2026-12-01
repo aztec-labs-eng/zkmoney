@@ -9,7 +9,7 @@ import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-featu
 import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
 import { createContext, useContext } from "react"
 import { LIMITS_DOCS_URL } from "../lib/links"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 
 /** What the error modal shows for one failure. */
 export type ErrorModalPayload = {
@@ -70,7 +70,7 @@ export function useReport(): PlatformErrors["report"] {
 
 /** The device and passkey provider a report sends; undefined when they can't be described. */
 export function reportEnv(tracker: PasskeyTelemetry): PasskeyReportEnv | undefined {
-  return bestEffortSync("unknown", () => passkeyReportEnvFor(tracker.snapshot()), undefined)
+  return bestEffortSync("invariant", () => passkeyReportEnvFor(tracker.snapshot()), undefined)
 }
 
 const reloadRetry = { label: reload, run: () => void reloadPage() }

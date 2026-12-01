@@ -3,6 +3,9 @@ import { memoryBackend, openDatabase } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { deviceState } from "../../src/platform/storage/deviceKeys"
 import { savePasskeyName } from "../../src/ui/backupPasskey/passkeyNames"
+import { installNodeWebStorage } from "../support/nodeWebStorage"
+
+installNodeWebStorage()
 
 describe("savePasskeyName", () => {
   it("keeps both of two renames saved one after the other without waiting", async () => {

@@ -40,7 +40,7 @@ export function DemoBoot({
     const load = async (pace: Pace): Promise<PageBoot> => {
       // Profile first, fixtures last: the seed builds its page over the resolved config.
       const resolved = await resolveBootConfig(await preview(demoBootInput()))
-      const seeded = await seedDemo(scenario, resolved, demo, errors, undefined, pace, analytics)
+      const seeded = await seedDemo(scenario, resolved, demo, errors, { pace, analytics })
       // A refusal (this origin holds a real wallet) boots the real app from the real profile.
       return seeded ? { ...resolved, page: seeded } : real(pace)
     }

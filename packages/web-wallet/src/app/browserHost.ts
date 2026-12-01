@@ -3,7 +3,7 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
+import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   bytesToBase64Url,
@@ -67,7 +67,7 @@ import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
-import { leavePage } from "../platform/storage/walletStorage"
+import { leavePage } from "../platform/storage/pageExit"
 import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"
@@ -218,17 +218,20 @@ export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
 /**
  * The page's L1 exits: the wallet connected over `wagmi` signs, except in the desktop launcher,
  * whose Chrome profile has no wallet extension, where a helper page in the user's browser does.
+ * `page` is the page the exits are built for, read once it exists: the helper page's waits read its
+ * clock.
  */
 export function browserL1Exits(
   config: WebWalletConfig,
   wagmi: Config,
   pace: Pick<Pace, "foreignMs">,
+  page: () => Pick<Page, "now" | "seconds">,
 ): L1Exits {
   return {
     viaHelperPage: () => isDesktopL1SubmitActive(),
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
-    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
-    helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer),
+    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace, clock: page() }),
+    helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer, page()),
     isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
     isTransferRefused: (error): error is Error =>
       error instanceof DesktopRecheckTimeoutError ||
