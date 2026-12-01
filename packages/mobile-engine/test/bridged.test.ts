@@ -8,6 +8,7 @@ import {
   openDatabase,
   type OperationEvent,
   type OperationRecord,
+  type PaylinkRecord,
   type RecordSet,
   type OnNetwork,
   type WithdrawalRecord,
@@ -33,6 +34,7 @@ const bridgedWith = (over: Partial<BridgedDeps> = {}, records?: OperationRecord[
     screener: passThroughScreener,
     decimals: 18,
     book: { upsertL1WalletContact: async () => ({} as never) },
+    madeLink: () => undefined,
     ...over,
   })
 
@@ -45,6 +47,17 @@ it("bridges the Session's user Operations without their flows' payloads", () => 
     records: [{ operationId: "a", flow: "send", state: "sent", startedAt: 1, txHash: "0x1" }],
     loaded: true,
     failed: false,
+  })
+})
+
+it("names a cancel by its link's amount, and refuses an id the activity lists no made link by", async () => {
+  const link = { id: "link", amountAtomic: 5n * 10n ** 18n, paylink: "https://wallet.test/link#a" }
+  const { cancelPaylink } = bridgedWith({
+    madeLink: (id) => (id === "0xl1" ? (link as PaylinkRecord) : undefined),
+  }).payments
+  expect(cancelPaylink.about?.({ id: "0xl1" })).toEqual({ amount: "5" })
+  await expect(cancelPaylink.run({ id: "0xother" }, () => {})).rejects.toMatchObject({
+    code: "invariant",
   })
 })
 
@@ -119,6 +132,7 @@ describe("the payment an earlier page left", () => {
       screener: passThroughScreener,
       decimals: 18,
       book: { upsertL1WalletContact: async () => ({} as never) },
+      madeLink: () => undefined,
     })
     /** A $25 send to @bob begun at `at`, then moved by `events`. */
     const send = async (at: number, ...events: OperationEvent[]) => {
@@ -225,6 +239,38 @@ describe("the payment an earlier page left", () => {
     const earlier = account()
     await earlier.send(PAGE, PROVED, SENT)
     expect(await earlier.lastPayment()).toBeUndefined()
+  })
+
+  it("rebuilds a cancel from the payout it records", async () => {
+    const earlier = account()
+    await earlier.operations.begin(
+      { operationId: "Refund-1", flow: "paylink-reclaim", summary: "$5 paylink" },
+      1_000,
+    )
+    await earlier.operations.apply("Refund-1", {
+      type: "transfer",
+      transfer: {
+        kind: "paylink-refund",
+        payload: {
+          networkId: "1",
+          token: TOKEN,
+          amountAtomic: units(5n).toString(),
+          flavor: "direct",
+          linkId: "link",
+        },
+      },
+    })
+    await earlier.operations.apply("Refund-1", PROVED)
+    await earlier.operations.apply("Refund-1", SENT)
+    expect(await earlier.lastPayment()).toEqual({
+      kind: "cancelPaylink",
+      flow: "paylink-reclaim",
+      amount: "5",
+      startedAt: 1_000,
+      step: "sending",
+      since: 2_000,
+      restored: true,
+    })
   })
 
   it("rebuilds a paylink from its link record", async () => {
