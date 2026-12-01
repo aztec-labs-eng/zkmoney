@@ -8,14 +8,14 @@ import {
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { truncateMiddle } from "../../../src/truncateMiddle"
+import { truncateMiddle } from "../../src/truncateMiddle"
 import { describe, expect, it } from "vitest"
-import { sponsorshipErrorCopy } from "../../../src/allowance/sponsorshipError"
-import { operationText } from "../../../src/operations/operationEntries"
-import { claimWindowRevertCopy } from "../../../src/paylink/claimWindowRevert"
-import { fmt } from "../../../src/fmt"
-import copy from "../../../src/notifications/notifications.copy"
-import { notificationText } from "../../../src/flows/notifications/notificationText"
+import { sponsorshipErrorCopy } from "../../src/allowance/sponsorshipError"
+import { operationText } from "../../src/operations/operationEntries"
+import { claimWindowRevertCopy } from "../../src/paylink/claimWindowRevert"
+import { fmt } from "../../src/fmt"
+import copy from "../../src/notifications/notifications.copy"
+import { notificationText } from "../../src/flows/notifications/notificationText"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)
