@@ -61,7 +61,7 @@ import {
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
 import { showReportableError } from "../../../errors/errorModal"
-import { BootSplash } from "../../shell/PxeBoot"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { useAnalytics } from "../../../lib/analytics"
 import {
   migrationSource,

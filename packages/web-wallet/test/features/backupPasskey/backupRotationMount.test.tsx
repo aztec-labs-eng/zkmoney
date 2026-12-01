@@ -13,7 +13,7 @@ const boot = vi.hoisted(() => ({
   made: undefined as unknown as ReturnType<typeof import("../../support/backupAdd").makeFlowDeps>,
 }))
 
-vi.mock("../../../src/ui/shell/PxeBoot", () => ({
+vi.mock("../../../src/ui/shell/PxeBoot/PxeBoot", () => ({
   usePxeBoot: () => ({ bootStatus: boot.status }),
 }))
 

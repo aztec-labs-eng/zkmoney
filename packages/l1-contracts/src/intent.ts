@@ -1,5 +1,6 @@
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
 
+import type { AuthKeyEntry } from './account.js';
 import type { UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
 
@@ -16,7 +17,7 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
 }
 
 /** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
- *  slice the controller decodes to claim the name and write the record, and the record half of the owner's consent
+ *  slice the SIPA decodes to claim the name and write the record, and the record half of the owner's consent
  *  digest, `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. `sipa` is the registration SIPA the
  *  payer funds: the digest authorizes one settling address, because a permissionless factory puts an unbounded
  *  family of clones behind a single intent hash. */
@@ -52,19 +53,17 @@ export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nam
 }
 
 /** The full registration intent a registration SIPA commits to: the registration record plus the payment the SIPA
- *  base performs. `fee` and `beneficiary` are the exact fee and funder the payer was quoted; `recipientCommitment` is
- *  the L2 recipient the deposit remainder bridges to; `namePortalRecipient` is the L2 address the name portal
- *  notifies of the claimed name — zero for none. All of it is committed in the SIPA address, the base pays exactly
- *  those values, and the controller only checks them against its schedule, so a swapped controller can refuse the
- *  sweep but cannot re-price or redirect it. */
+ *  base performs. `fee` is the exact fee the payer was quoted, which the SIPA pays to the forwarding table's
+ *  beneficiary; `recipientCommitment` is the L2 recipient the deposit remainder bridges to; `namePortalRecipient` is
+ *  the L2 address the name portal notifies of the claimed name — zero for none. All of it is committed in the SIPA
+ *  address, the base pays exactly those values, and the controller only checks them against its schedule, so a
+ *  swapped controller can refuse the sweep but cannot re-price it or redirect the remainder. */
 export interface RegistrationIntent {
   owner: Address;
   nameHash: Hex;
   record: UserRecordArg;
   /** The fee the sweep pays, in the pool's deposit token. Must equal the controller's schedule (or the signed terms' fee). */
   fee: bigint;
-  /** The allowlisted funder the fee goes to. Irrelevant when `fee` is zero. */
-  beneficiary: Address;
   recipientCommitment: Hex;
   namePortalRecipient: Hex;
 }
@@ -72,29 +71,27 @@ export interface RegistrationIntent {
 const REGISTRATION_INTENT_ABI = [
   { type: 'bytes' },
   { type: 'uint256' },
-  { type: 'address' },
   { type: 'bytes32' },
   { type: 'bytes32' },
 ] as const;
 
-/** The registration intent's `intentData`: `abi.encode(bytes recordData, uint256 fee, address beneficiary, bytes32
- *  recipientCommitment, bytes32 namePortalRecipient)`. */
+/** The registration intent's `intentData`: `abi.encode(bytes recordData, uint256 fee, bytes32 recipientCommitment,
+ *  bytes32 namePortalRecipient)`. */
 export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
   return encodeAbiParameters(REGISTRATION_INTENT_ABI, [
     encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record),
     intent.fee,
-    intent.beneficiary,
     intent.recipientCommitment,
     intent.namePortalRecipient,
   ]);
 }
 
 export function decodeRegistrationIntentData(intentData: Hex): RegistrationIntent {
-  const [recordData, fee, beneficiary, recipientCommitment, namePortalRecipient] = decodeAbiParameters(
+  const [recordData, fee, recipientCommitment, namePortalRecipient] = decodeAbiParameters(
     REGISTRATION_INTENT_ABI,
     intentData,
   );
-  return { ...decodeRegistrationRecord(recordData), fee, beneficiary, recipientCommitment, namePortalRecipient };
+  return { ...decodeRegistrationRecord(recordData), fee, recipientCommitment, namePortalRecipient };
 }
 
 /** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration
@@ -107,9 +104,15 @@ export interface SignedTermsArg {
   signature: Hex;
 }
 
-/** Mirrors `IRegistrationController.R1Install`: the P-256 key the sweep installs on the owner's account, and the
- *  bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
+/** Mirrors `R1Install` in `RegistrationSIPATypes.sol`: the P-256 keys the sweep installs on the owner's account, and
+ *  the bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
 export interface R1InstallArg {
+  keys: readonly AuthKeyEntry[];
+  signature: Hex;
+}
+
+/** The single-key r1 install of the registration controllers that predate the registration SIPA's install. */
+export interface LegacyR1InstallArg {
   qx: Hex;
   qy: Hex;
   metadata: Hex;
@@ -163,6 +166,28 @@ const SIGNED_TERMS_TUPLE = {
 const R1_INSTALL_TUPLE = {
   type: 'tuple',
   components: [
+    {
+      name: 'keys',
+      type: 'tuple[]',
+      components: [
+        {
+          name: 'key',
+          type: 'tuple',
+          components: [
+            { name: 'qx', type: 'bytes32' },
+            { name: 'qy', type: 'bytes32' },
+          ],
+        },
+        { name: 'metadata', type: 'bytes' },
+      ],
+    },
+    { name: 'signature', type: 'bytes' },
+  ],
+} as const;
+
+const LEGACY_R1_INSTALL_TUPLE = {
+  type: 'tuple',
+  components: [
     { name: 'qx', type: 'bytes32' },
     { name: 'qy', type: 'bytes32' },
     { name: 'metadata', type: 'bytes' },
@@ -188,9 +213,11 @@ export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
   ]);
 }
 
-export function encodeLegacyRegistrationProofs(proofs: Omit<RegistrationProofs, 'bootstrap'>): Hex {
+export function encodeLegacyRegistrationProofs(
+  proofs: Omit<RegistrationProofs, 'bootstrap' | 'r1Install'> & { r1Install: LegacyR1InstallArg },
+): Hex {
   return encodeAbiParameters(
-    [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, R1_INSTALL_TUPLE],
+    [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, LEGACY_R1_INSTALL_TUPLE],
     [proofs.consentSig, proofs.domainAuth, proofs.signedTerms ?? EMPTY_SIGNED_TERMS, proofs.r1Install],
   );
 }

@@ -16,6 +16,7 @@ import {
   isLogoutBlockedByRegistration,
   loadedRegistrations,
   registrationUiState,
+  sponsoredRailPending,
   within,
   type ReadonlyStore,
   type Usage,
@@ -199,9 +200,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       signerOver,
     })
     const { teeSigner } = session
-    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
+    // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
+    // first payment does not wait for it between its confirm and its passkey.
+    session.assetsWanted.set(true)
+    // The web's route gate asks this before a payment too. The answer for an account already
+    // subscribed stays known for the session, and the sponsor's contract stays registered.
+    void sponsoredRailPending({ session, wallet, account, contractService: contracts })
     const connected = async () => {
-      session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })

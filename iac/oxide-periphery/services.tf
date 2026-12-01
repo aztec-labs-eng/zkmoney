@@ -12,8 +12,8 @@ locals {
   relayer_allow_unprofitable = lookup(local.target.oxidePeriphery, "allowUnprofitableRelayer", false)
   # The target's oxidePeriphery.l1ObserverTokenSymbols; without them every token gets the alarms.
   l1_observer_token_symbols = lookup(local.target.oxidePeriphery, "l1ObserverTokenSymbols", [])
-  # The target's oxidePeriphery.globalOtelEndpoint; without it the collector stays CloudWatch-only.
-  global_otel_endpoint = lookup(local.target.oxidePeriphery, "globalOtelEndpoint", null)
+  # The target's oxidePeriphery.globalMetricsEnabled; without it the collector stays CloudWatch-only.
+  global_otel_endpoint = lookup(local.target.oxidePeriphery, "globalMetricsEnabled", false) ? "https://otel.aztec-labs.com" : null
 
   zone_name = {
     dev     = "dev.zk.money"

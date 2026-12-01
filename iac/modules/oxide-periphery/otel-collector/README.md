@@ -12,7 +12,7 @@ Self-observability is one heartbeat: the collector scrapes its own internal metr
 
 ## Global metrics forwarding
 
-Set `global_otel_endpoint` to `https://otel.aztec-labs.com` to render the `metrics/global` pipeline. The root passes the target's `oxidePeriphery.globalOtelEndpoint` from `targets/<target>.json`. The pipeline sends a copy of all application metrics to that URL. With the input null, the module renders no global pipeline, references no secret, and grants no SSM or KMS access, so the env stays CloudWatch-only. The CloudWatch application pipeline and internal heartbeat pipeline stay in place either way. The global copy keeps the original metric units, converts delta sums and histograms to cumulative (Prometheus does not ingest delta), adds `project=oxide`, and adds missing AWS account and region attributes. It does not label all producers as ECS workloads because producers can also run on EC2.
+Set `global_otel_endpoint` to `https://otel.aztec-labs.com` to render the `metrics/global` pipeline. The root sets it for a target whose `oxidePeriphery.globalMetricsEnabled` is `true` in `targets/<target>.json`. The pipeline sends a copy of all application metrics to that URL. With the input null, the module renders no global pipeline, references no secret, and grants no SSM or KMS access, so the env stays CloudWatch-only. The CloudWatch application pipeline and internal heartbeat pipeline stay in place either way. The global copy keeps the original metric units, converts delta sums and histograms to cumulative (Prometheus does not ingest delta), adds `project=oxide`, and adds missing AWS account and region attributes. It does not label all producers as ECS workloads because producers can also run on EC2.
 
 The global pipeline fills a missing `cloud.platform` from the service's deployed role:
 
@@ -28,7 +28,7 @@ Producer-supplied values take precedence. Unknown service names and the local `o
 
 Before the root apply, create `<ssmRoot>/<env>/secrets/global-otel-api-key` as an SSM `SecureString` in the collector's AWS account and region. Store the raw token supplied by the observability operator, without a `Bearer ` prefix or a trailing newline. Use the AWS-managed SSM key (`alias/aws/ssm`). Customer-managed keys are not supported.
 
-This parameter is an operator-managed exception to the non-secret `ssm-params` module. Do not add the token to that module, Terraform variables, or an SSM data source. ECS reads the parameter at startup through its execution role and injects `GLOBAL_OTEL_API_KEY`. Terraform holds only the parameter ARN and the collector's environment-variable reference. A missing parameter or denied access prevents new tasks from starting, including their CloudWatch pipeline. To recover, remove `globalOtelEndpoint` from the target's file and apply the root; that removes the secret reference and the task starts without the token.
+This parameter is an operator-managed exception to the non-secret `ssm-params` module. Do not add the token to that module, Terraform variables, or an SSM data source. ECS reads the parameter at startup through its execution role and injects `GLOBAL_OTEL_API_KEY`. Terraform holds only the parameter ARN and the collector's environment-variable reference. A missing parameter or denied access prevents new tasks from starting, including their CloudWatch pipeline. To recover, set the target's `globalMetricsEnabled` to `false` and apply the root; that removes the secret reference and the task starts without the token.
 
 After token rotation, force a new deployment and wait for replacement tasks to become stable. A parameter update does not change the environment of a running task:
 
@@ -41,7 +41,7 @@ The global exporter has a 16 MiB in-memory queue and retries transient failures 
 
 ## AWS metrics forwarding
 
-With global forwarding on, a [YACE](https://github.com/prometheus-community/yet-another-cloudwatch-exporter) sidecar sends the CloudWatch metrics of resources tagged `Environment=<env>` to the global collector only.
+With global forwarding on, a [YACE](https://github.com/prometheus-community/yet-another-cloudwatch-exporter) sidecar sends the CloudWatch metrics of resources whose `aws_metrics_search_tag` matches exactly to the global collector only. zk.money's root passes `peripheryTarget=<target>`, the tag its provider sets on every resource.
 
 ## Verification runbook
 
@@ -75,7 +75,7 @@ Change the `collector_image` default (or override): pull the new tag, read its d
 
 ## Inputs
 
-`env_name`, `account_id`, `ssm_prefix`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn` (required); `client_cidrs`, `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `aws_metrics_image`, `aws_metrics_interval_seconds` (default 300), `aws_metrics_jobs`, `tags`.
+`env_name`, `account_id`, `ssm_prefix`, `region`, `vpc_id`, `subnet_ids`, `producer_security_group_ids`, `alarm_sns_topic_arn`, `aws_metrics_search_tag` (required); `client_cidrs`, `peer_vpcs`, `collector_image`, `otlp_port` (default 4318), `desired_count` (default 1), `global_otel_endpoint` (default null, disables global forwarding), `aws_metrics_image`, `aws_metrics_interval_seconds` (default 300), `aws_metrics_jobs`, `tags`.
 
 ## Outputs
 
