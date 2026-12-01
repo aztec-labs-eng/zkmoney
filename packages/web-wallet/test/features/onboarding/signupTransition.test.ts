@@ -42,6 +42,39 @@ describe("signupTransition", () => {
     ],
     ["a free tag", [{ type: "checked", taken: false }], { step: "terms" }],
     [
+      "an account dropped for a new tag",
+      [
+        { type: "keys", keys: KEYS, address: "0xa", created: "0xa", recovered: false },
+        { type: "passkeyReady", passkey: { securityKey: false, deviceBound: false } },
+        { type: "accountDropped" },
+      ],
+      {
+        step: "invite",
+        keys: undefined,
+        address: undefined,
+        created: undefined,
+        rootPasskey: undefined,
+      },
+    ],
+    [
+      "an account dropped for another passkey, the sheet staying up",
+      [
+        { type: "keys", keys: KEYS, address: "0xa", created: "0xa", recovered: false },
+        { type: "passkeyReady", passkey: { securityKey: false, deviceBound: false } },
+        { type: "accountDropped", step: "create" },
+      ],
+      { step: "create", keys: undefined, rootPasskey: undefined },
+    ],
+    [
+      "a tag chosen after a refusal",
+      [
+        { type: "checking", handle: "bob" },
+        { type: "checked", taken: true },
+        { type: "settled", route: "random", handle: "carol", chosen: "carol" },
+      ],
+      { handle: "carol", chosenTag: "carol", inviteNote: undefined },
+    ],
+    [
       "a free tag with keys in hand",
       [
         { type: "keys", keys: KEYS, recovered: false },
@@ -82,6 +115,28 @@ describe("signupTransition", () => {
       "a claim handed off",
       [{ type: "claiming" }, { type: "claimLeft", left: true }],
       { claimLeft: true, modalBusy: false },
+    ],
+    [
+      "a backup in the sign-up passkey's manager goes back to the picker, refused",
+      [
+        { type: "backupPick" },
+        { type: "backupBusy", on: true },
+        { type: "backupRefused", refusal: "same-manager" },
+      ],
+      { step: "backup", backupRefused: "same-manager" },
+    ],
+    [
+      "another try clears the refusal",
+      [
+        { type: "backupRefused", refusal: "same-manager" },
+        { type: "backupBusy", on: true },
+      ],
+      { backupRefused: undefined, backupBusy: true },
+    ],
+    [
+      "a failed backup stays on the picker with its error",
+      [{ type: "backupPick" }, { type: "backupFailed", error: "boom" }],
+      { step: "backup", modalError: { kind: "passkey", error: "boom" } },
     ],
   ])("%s", (_, events, expected) => {
     expect(after(...events)).toMatchObject(expected)

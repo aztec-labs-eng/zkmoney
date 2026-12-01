@@ -11,7 +11,7 @@ const bootstrapIdentity = {
   identifier: "0x2222222222222222222222222222222222222222",
 }
 
-function fixture(cached: typeof messagingIdentity[], current: typeof messagingIdentity[]) {
+function fixture(cached: (typeof messagingIdentity)[], current: (typeof messagingIdentity)[]) {
   const preferences = {
     getInboxStates: vi.fn(async () => [{ accountIdentifiers: cached }]),
     fetchInboxStates: vi.fn(async () => [{ accountIdentifiers: current }]),

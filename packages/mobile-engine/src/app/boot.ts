@@ -31,7 +31,6 @@ import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
-import { pageMessaging } from "./messaging"
 import { heardTurns } from "./sendTurns"
 import { mobilePage } from "./session"
 
@@ -100,7 +99,6 @@ export async function bootWallet(
     saved,
   } = await openPageStores(identity.rollupAddress, await storeKey?.read())
   const linkOrigin = (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, "")
-  const messaging = pageMessaging({ visible: page.visible, env: profile.profile.shared.xmtpEnv })
   const engine = openPage(
     mobilePlatform({
       network,
@@ -109,7 +107,6 @@ export async function bootWallet(
       pace: page.pace,
       now: page.now,
       linkOrigin,
-      messaging,
       usage: page.usage,
       origin: page.origin,
     }),
@@ -141,7 +138,7 @@ export async function bootWallet(
     engine.openWallet((contractService) =>
       ObsidionWallet.create(
         node,
-        { proverEnabled: true, l1ChainId },
+        { proverEnabled: true, l1ChainId, concurrentContractSyncEnabled: true },
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
           store,
@@ -180,7 +177,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
-        messaging,
+        xmtpEnv: profile.profile.shared.xmtpEnv,
         page: shared,
       },
       page,

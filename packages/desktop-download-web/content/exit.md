@@ -28,6 +28,10 @@ In zk.money Desktop you can point the wallet at a different Ethereum RPC, a diff
 and a different enclave, from the wallet's settings or the app's own settings page. It is the local
 exit you can use today.
 
+For funds on the previous zk.money version, on Aztec v5, a copy of the old network is stored
+permanently on Arweave. You can serve it from your own computer and point zk.money Desktop at it.
+See [Funds on the old network](/docs/desktop#old-network).
+
 ## 4. If every operator stops operating, including every Oxide enclave
 
 You register your own enclave. The portal contract accepts a registration from any address.

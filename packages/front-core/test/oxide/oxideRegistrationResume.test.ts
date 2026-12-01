@@ -4,13 +4,15 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 
-import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import { WalletError } from "../../src/engine/errors"
 import {
   rebuildRegistrationBroadcast,
   resumeOxideRegistration,
   startOxideRegistrationSession,
 } from "../../src/oxide/oxideRegistration"
 import {
+  BACKUP,
+  BACKUP_CREDENTIAL,
   DERIVATION,
   FACTORY,
   NO_NAME,
@@ -233,15 +235,29 @@ describe("resumeOxideRegistration", () => {
 })
 
 describe("rebuildRegistrationBroadcast", () => {
-  it("rebuilds exactly the broadcast the session would have sent, counting the attempt", async () => {
-    const session = sessionDeps()
-    const out = await startOxideRegistrationSession(session.deps)
-    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
-    const { deps, at, record } = resumeDeps((await session.at(SIPA))!)
-    const result = await rebuildRegistrationBroadcast(deps, record, signDeps())
-    expect(result).toEqual({ kind: "payload", payload: out.payload })
-    expect((await at(SIPA))?.retries).toBe(1)
-  })
+  it.each([
+    ["one passkey", {}, {}],
+    ["a backup passkey", { backup: BACKUP }, {}],
+    [
+      "a backup passkey, from the backup's session",
+      { backup: BACKUP },
+      { r1Key: BACKUP.pubkey, credentialId: BACKUP_CREDENTIAL },
+    ],
+  ])(
+    "rebuilds exactly the broadcast the session would have sent with %s, counting the attempt",
+    async (_, over, signer) => {
+      const session = sessionDeps(over)
+      const out = await startOxideRegistrationSession(session.deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      const { deps, at, record } = resumeDeps((await session.at(SIPA))!)
+      const result = await rebuildRegistrationBroadcast(deps, record, {
+        ...signDeps(),
+        ...signer,
+      })
+      expect(result).toEqual({ kind: "payload", payload: out.payload })
+      expect((await at(SIPA))?.retries).toBe(1)
+    },
+  )
 
   it.each([
     [
@@ -255,7 +271,13 @@ describe("rebuildRegistrationBroadcast", () => {
   ])("closes the record when %s", async (_, body, status, outcome, phase) => {
     const { deps, at, record } = resumeDeps({ broadcast: false })
     const sign = signDeps(
-      vi.fn(async () => Promise.reject(new AccountServiceError(status, "no", body))),
+      vi.fn(async () =>
+        Promise.reject(
+          new WalletError("accountService.refused", "no", {
+            data: { status: String(status), ...body },
+          }),
+        ),
+      ),
     )
     expect(await rebuildRegistrationBroadcast(deps, record, sign)).toEqual({
       kind: "closed",
@@ -334,6 +356,13 @@ describe("rebuildRegistrationBroadcast", () => {
       payload: { sipaAddress: MOVED, sharedSecretSalt: seeded },
     })
     expect(seededSipaSalt).toHaveBeenCalledWith(MOVED)
+  })
+
+  it("refuses to rebuild a record from before #1643, which pins no passkey", async () => {
+    const { deps, record } = resumeDeps({ r1Key: undefined, credentialId: undefined })
+    await expect(rebuildRegistrationBroadcast(deps, record, signDeps())).rejects.toMatchObject({
+      code: "invariant",
+    })
   })
 
   it("has nothing to rebuild for a record that already ended", async () => {

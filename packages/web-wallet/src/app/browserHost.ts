@@ -3,7 +3,7 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import { xmtpUnavailableCode, type L1Exits, type PlatformL1Wallet } from "@obsidion/front-core"
+import type { L1Exits, Page, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   bytesToBase64Url,
@@ -66,8 +66,7 @@ import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
-import { getRequestBroadcaster, getXmtpUiState } from "../platform/xmtp/xmtpState"
-import { leavePage } from "../platform/storage/walletStorage"
+import { leavePage } from "../platform/storage/pageExit"
 import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"
@@ -81,7 +80,7 @@ import { servesAnotherAccount, stopSession, type CurrentSession } from "../sessi
 import { activeNamespace, handOffAccount, signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
-import { WalletPromptOpenError } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
@@ -192,10 +191,6 @@ export function browserHost(
       signingFlow: (flow) => analytics.passkeys.holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(analytics, outcome, facts),
     },
-    messaging: {
-      broadcaster: () => getRequestBroadcaster(),
-      unavailableCode: () => xmtpUnavailableCode(getXmtpUiState()),
-    },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
       get origin() {
@@ -215,24 +210,27 @@ export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
     isDisconnect: isWalletDisconnect,
     isRejection: isWalletRejection,
     isWrongNetwork,
-    isPromptOpen: (error) => error instanceof WalletPromptOpenError,
+    isPromptOpen: (error) => error instanceof WalletError && error.code === "wallet.promptOpen",
   }
 }
 
 /**
  * The page's L1 exits: the wallet connected over `wagmi` signs, except in the desktop launcher,
  * whose Chrome profile has no wallet extension, where a helper page in the user's browser does.
+ * `page` is the page the exits are built for, read once it exists: the helper page's waits read its
+ * clock.
  */
 export function browserL1Exits(
   config: WebWalletConfig,
   wagmi: Config,
   pace: Pick<Pace, "foreignMs">,
+  page: () => Pick<Page, "now" | "seconds">,
 ): L1Exits {
   return {
     viaHelperPage: () => isDesktopL1SubmitActive(),
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
-    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
-    helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer),
+    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace, clock: page() }),
+    helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer, page()),
     isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
     isTransferRefused: (error): error is Error =>
       error instanceof DesktopRecheckTimeoutError ||

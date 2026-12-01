@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   chainOf,
   LINK_REREAD_MS,
@@ -223,7 +223,7 @@ export async function openStashedLink(deps: StashLinkDeps): Promise<string | nul
   const { page } = deps.session
   const fragment = peekClaimStash(page.platform.storage.tabStash)
   if (!fragment) return null
-  try {
+  const open = async () => {
     const [fresh, chainNow] = await Promise.all([
       viewLink(deps, fragment),
       latestChainSeconds(deps.wallet.node),
@@ -232,7 +232,6 @@ export async function openStashedLink(deps: StashLinkDeps): Promise<string | nul
     const missed = fresh.claimableFrom == null && known
     const link = withExpiry(missed ? { ...fresh, ...known } : fresh, chainNow)
     return link.status === "unclaimed" ? fragment : null
-  } catch {
-    return null
   }
+  return (await bestEffort("paylink.statusUnread", open())) ?? null
 }

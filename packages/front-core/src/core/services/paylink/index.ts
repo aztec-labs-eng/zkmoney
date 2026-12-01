@@ -32,7 +32,6 @@ export {
   isPaylinkWindowRevert,
   isPaylinkWindowNotOpenRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
-  PaylinkWindowClosedError,
 } from "./refundRevert"
 export {
   checkSpentViaPaylinkService,

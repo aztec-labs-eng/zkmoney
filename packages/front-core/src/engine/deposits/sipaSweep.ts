@@ -50,17 +50,6 @@ import { settlementOf, type DepositTokens } from "./depositTokens"
 import { originDeployArgs, type SipaDeposit, type SipaDeposits } from "./sipaDeposits"
 
 /**
- * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
- * shows it beside the action instead of reporting it as a fault.
- */
-export class SweepRefusedError extends WalletError {
-  constructor(code: ErrorCode, data?: Record<string, string>) {
-    super(code, undefined, { data })
-    this.name = "SweepRefusedError"
-  }
-}
-
-/**
  * The address is already empty: the relayer won the race and the funds are on their way. Not a
  * fault. A zero read on a record without its own token was against the current deployment's token,
  * so it proves nothing.
@@ -80,12 +69,28 @@ const REFUSED: Record<PortalCapErrorKind, ErrorCode> = {
   "frozen": "sweep.frozen",
 }
 
+const REFUSALS: ReadonlySet<ErrorCode> = new Set([
+  ...Object.values(BLOCKED),
+  ...Object.values(REFUSED),
+  "sweep.belowFee",
+  "sweep.noRoute",
+  "sweep.noRouteUnnamed",
+])
+
+/**
+ * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling, a frozen portal, a balance
+ * under the fee or a token with no sweep route. The sheet shows it beside the action instead of reporting it as a
+ * fault.
+ */
+export const isSweepRefusal = (e: unknown): e is WalletError =>
+  e instanceof WalletError && REFUSALS.has(e.code)
+
 /** Re-reads the deposit's portal before a manual sweep and stops it while a blocker is confirmed. */
 export async function assertSweepCapacity(
   check: (() => Promise<SipaProcessingState | undefined>) | undefined,
 ): Promise<void> {
   const state = await check?.()
-  if (!sipaSweepAllowed(state)) throw new SweepRefusedError(BLOCKED[state!.blocker!.kind])
+  if (!sipaSweepAllowed(state)) throw new WalletError(BLOCKED[state!.blocker!.kind])
 }
 
 /**
@@ -97,7 +102,7 @@ export async function submitSweep(channel: L1ExitChannel, to: Address, data: Hex
     return await channel.sendTransaction(to, data)
   } catch (err) {
     const kind = classifyPortalCapError(err)
-    throw kind ? new SweepRefusedError(REFUSED[kind]) : err
+    throw kind ? new WalletError(REFUSED[kind]) : err
   }
 }
 
@@ -195,7 +200,7 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
   if (!funding.sweepable) {
     // The fee comes off first, and the ceiling measures what is forwarded after it. `scaledBalance`
     // is the balance in the fee's denomination.
-    throw new SweepRefusedError(
+    throw new WalletError(
       funding.scaledBalance - funding.fee > deps.txAmountCap
         ? BLOCKED["operation-cap"]
         : "sweep.belowFee",

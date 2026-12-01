@@ -1,7 +1,16 @@
 import AuthenticationServices
 import CryptoKit
 import ExpoModulesCore
+import LocalAuthentication
 import UIKit
+
+/// The phone has no passcode, which iOS needs to create or use a passkey, so no passkey sheet came
+/// up. The app's JavaScript reads it by its code, and a sign-up answers the page with
+/// `PasskeyCreator.noScreenLock`.
+final class NoScreenLockException: Exception, @unchecked Sendable {
+  override var code: String { "WalletEngineNoScreenLock" }
+  override var reason: String { "This phone has no passcode, which a passkey needs." }
+}
 
 /// Asks iOS for a passkey of the build's domain, or for a new one, and gives the passkey's answer
 /// as the page reads it, in JSON.
@@ -22,10 +31,12 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
 
   /// A sign-in: the passkey's answer as the page's `PasskeyAssertion`, with the passkey's id, or
   /// nil when the user dismissed the sheet. With `credential`, iOS offers that passkey alone;
-  /// without, every passkey of the domain, another device's included.
+  /// without, every passkey of the domain, another device's included. Throws
+  /// `NoScreenLockException` on a phone with no passcode.
   func ask(
     _ request: PasskeyRequest, allowing credential: Data? = nil
   ) async throws -> (answer: String, credential: Data)? {
+    try Self.requirePasscode()
     let assertion = Self.assertion(for: request, over: Self.challenge())
     if let credential {
       assertion.allowedCredentials = [
@@ -33,16 +44,18 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
       ]
     }
     assertion.prf = .inputValues(Self.salts(of: request))
-    guard let passkey: Passkey = try await perform(assertion) else { return nil }
+    guard let passkey: Passkey = try await performNeedingPasscode(assertion) else { return nil }
     return (try Self.json(passkey), passkey.credentialID)
   }
 
   /// A new passkey for `userName`, as the page's `PasskeyRegistration`, with the passkey's id, or
   /// nil when the user dismissed the sheet. The page wrote `userHandle`; iOS stores it with the
-  /// passkey and hands it back at each sign-in.
+  /// passkey and hands it back at each sign-in. Throws `NoScreenLockException` on a phone with no
+  /// passcode.
   func create(
     userName: String, userHandle: Data, for request: PasskeyRequest
   ) async throws -> (answer: String, credential: Data)? {
+    try Self.requirePasscode()
     let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(
       relyingPartyIdentifier: request.rpId)
     // Random, as for a sign-in: the page never picks what a passkey signs.
@@ -52,7 +65,9 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     // A PRF read without user verification is another secret.
     registration.userVerificationPreference = .required
     registration.prf = .inputValues(Self.salts(of: request))
-    guard let passkey: NewPasskey = try await perform(registration) else { return nil }
+    guard let passkey: NewPasskey = try await performNeedingPasscode(registration) else {
+      return nil
+    }
     return (try Self.json(created: passkey), passkey.credentialID)
   }
 
@@ -79,6 +94,31 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     ]
     guard let passkey: Passkey = try await perform(assertion) else { return nil }
     return try Self.text(Self.signature(of: passkey))
+  }
+
+  /// Refuses before any sheet comes up on a phone with no passcode, where iOS would ask the person
+  /// to set one up in place of the passkey sheet.
+  private static func requirePasscode() throws {
+    if passcodeMissing() { throw NoScreenLockException() }
+  }
+
+  private static func passcodeMissing() -> Bool {
+    var error: NSError?
+    if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) { return false }
+    return (error as? LAError)?.code == .passcodeNotSet
+  }
+
+  /// `request`'s answer, as `perform` gives it. A failure on a phone with no passcode is the
+  /// refusal for it: the check before the sheet and the sheet itself can disagree.
+  private func performNeedingPasscode<Answer: ASAuthorizationCredential>(
+    _ request: ASAuthorizationRequest
+  ) async throws -> Answer? {
+    do {
+      return try await perform(request)
+    } catch {
+      if Self.passcodeMissing() { throw NoScreenLockException() }
+      throw error
+    }
   }
 
   /// Random: an account accepts a passkey's signature over a transaction's hash, so a challenge

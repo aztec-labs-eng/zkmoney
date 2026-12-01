@@ -8,7 +8,6 @@ import {
   type DatabaseBackend,
   type PlatformErrors,
   type PlatformTelemetry,
-  type PlatformMessaging,
   type ReadonlyStore,
   type TabStash,
   type Usage,
@@ -106,6 +105,24 @@ const registrationAsks = frontAskRules({
   },
 })
 
+/**
+ * The web's passkey records, which the page keeps none of. Each member is named, so a member a
+ * sync adds to front-core's `IdentityMap` fails the typecheck until the page answers or refuses it.
+ */
+const identityMap: WalletPlatform["identityMap"] = {
+  candidates: refuse("identityMap.candidates"),
+  retiredCandidates: refuse("identityMap.retiredCandidates"),
+  usertagFor: refuse("identityMap.usertagFor"),
+  walletKeysFor: refuse("identityMap.walletKeysFor"),
+  authenticatorFor: refuse("identityMap.authenticatorFor"),
+  backupRecordFor: refuse("identityMap.backupRecordFor"),
+  // The app makes no backup passkey, so a registration installs the account's passkey alone.
+  accountBackupFor: () => undefined,
+  hasOpeningBreadcrumb: refuse("identityMap.hasOpeningBreadcrumb"),
+  userHandleFor: refuse("identityMap.userHandleFor"),
+  rememberUsertag: refuse("identityMap.rememberUsertag"),
+}
+
 export interface MobilePlatformDeps {
   network: Network
   /** The wallet database the page opened beside the PXE's. */
@@ -115,8 +132,6 @@ export interface MobilePlatformDeps {
   now: () => number
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
-  /** Sends a request to a contact over the open account's XMTP client. */
-  messaging: PlatformMessaging
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
@@ -125,8 +140,7 @@ export interface MobilePlatformDeps {
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
-  const { network, databaseBackend, visible, pace, now, linkOrigin, messaging, usage, origin } =
-    deps
+  const { network, databaseBackend, visible, pace, now, linkOrigin, usage, origin } = deps
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -155,14 +169,13 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     startProver: refuse("startProver"),
     errors: pageErrors(usage, origin),
     telemetry: pageTelemetry(usage),
-    messaging,
     provers: absent("provers"),
     links: {
       origin: linkOrigin,
       linkHost: false,
       requestOrigin: () => linkOrigin,
     },
-    identityMap: absent("identityMap"),
+    identityMap,
     authErrors: absent("authErrors"),
     l1Wallet: absent("l1Wallet"),
     l1: absent("l1"),

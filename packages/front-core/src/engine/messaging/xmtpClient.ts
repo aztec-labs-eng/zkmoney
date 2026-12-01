@@ -1,21 +1,7 @@
-import type { ErrorCode } from "@obsidion/core/errors"
 import { bestEffort, WalletError } from "../errors"
 import { within } from "../runtime/runtime"
-import { service, type Backoff, type Service, type ServiceState } from "../runtime/service"
+import { service, type Backoff, type Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
-
-/** Where messaging stands, as the messaging banner and the send paths read it. */
-export type XmtpState = "off" | "starting" | "ready" | "unsupported" | "error"
-
-/** The code per unusable messaging state. The banner renders its copy; send paths throw it. */
-export const XMTP_STATE_CODE = {
-  unsupported: "messaging.unsupported",
-  error: "messaging.failed",
-} as const satisfies Partial<Record<XmtpState, ErrorCode>>
-
-export function xmtpUnavailableCode(state: XmtpState): ErrorCode {
-  return (XMTP_STATE_CODE as Partial<Record<XmtpState, ErrorCode>>)[state] ?? "messaging.starting"
-}
 
 /** Bound on building the client: past it the build fails, and backs off. */
 export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000
@@ -27,8 +13,12 @@ export interface XmtpClientHandle {
 }
 
 export interface XmtpClientDeps<C extends XmtpClientHandle> {
-  /** Builds only while true, such as once the account's first balance is read. Always by default. */
-  when?: ReadonlyStore<boolean>
+  /** The account whose keys the client derives from: it builds once the account is ready. */
+  account: Service<unknown>
+  /** Builds only while true, such as while the page shows and the first balance is read. */
+  when: ReadonlyStore<boolean>
+  /** Whether this browser can run the client at all: an unsupported one never builds it. */
+  supported: boolean
   /** The shared `deriveKeyFromSecret(msk, "xmtp-store")` key. Must yield 32 bytes. */
   deriveDbKey(): Promise<Uint8Array>
   /** `signal` fires once the build times out, fails or is given up: start no further SDK work. */
@@ -36,18 +26,25 @@ export interface XmtpClientDeps<C extends XmtpClientHandle> {
 }
 
 /**
- * The account's XMTP client while messaging may run: built once `when` holds, closed when it stops
- * holding or the service closes (a lock or a sign-out), bounded while it builds, and built again
- * after a failure on the service's backoff. The wallet runs in one page, so one client.
+ * The account's XMTP client while messaging may run: built once the account is ready and `when`
+ * holds, closed when `when` stops holding or the service closes (a lock or a sign-out), bounded
+ * while it builds, and built again after a failure on the service's backoff. The wallet runs in
+ * one tab, so one client. An unsupported browser's build fails at once, and never again.
  */
 export function openXmtpClient<C extends XmtpClientHandle>({
+  account,
   when,
+  supported,
   deriveDbKey,
   createClient,
 }: XmtpClientDeps<C>): Service<C> {
+  if (!supported)
+    return service("xmtpClient", { from: [], retry: "manual" }, async () => {
+      throw new WalletError("messaging.unsupported", "this browser cannot run the xmtp client")
+    })
   return service(
     "xmtpClient",
-    { from: [], ...(when && { when }), retry: RETRY, dispose: (client) => client.close() },
+    { from: [account], when, retry: RETRY, dispose: (client) => client.close() },
     async (_, signal) => {
       const attempt = new AbortController()
       const giveUp = () => attempt.abort()
@@ -71,17 +68,12 @@ export function openXmtpClient<C extends XmtpClientHandle>({
             "unknown",
             pending.then((client) => client.close()),
           )
-        throw err
+        throw new WalletError("messaging.failed", "xmtp client construction failed", {
+          cause: err,
+        })
       } finally {
         signal.removeEventListener("abort", giveUp)
       }
     },
   )
-}
-
-/** Where messaging stands: off until it may run, then wherever its client's build is. */
-export function xmtpState(client: ServiceState<unknown>, on: boolean): XmtpState {
-  if (!on) return "off"
-  if (client.status === "ready") return "ready"
-  return client.status === "failed" ? "error" : "starting"
 }

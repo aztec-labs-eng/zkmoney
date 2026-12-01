@@ -9,6 +9,8 @@ export const copy: FailureCopy = {
     "operation.running": "Another payment is on its way. Wait for it to finish.",
     "passkey.unasked": "Another passkey signed. Use the one you signed in with.",
     "passkey.none": "There's no zk.money passkey on this phone.",
+    "passkey.noScreenLock":
+      "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
     "contact.unregistered": "No account uses that @tag.",
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
     "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",
@@ -19,8 +21,6 @@ export const copy: FailureCopy = {
     "contact.cannotReceive":
       "This contact can't receive requests yet. Share a request link from Receive instead.",
     "request.undelivered": "Your request didn't reach them. Try again.",
-    "messaging.starting":
-      "zk.money is still getting ready to send requests. Try again in a moment.",
     "messaging.failed": "zk.money couldn't get ready to send requests yet. Try again in a minute.",
     "messaging.unsupported":
       "This phone can't send requests to contacts. Share a request link from Receive instead.",

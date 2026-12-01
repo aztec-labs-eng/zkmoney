@@ -21,6 +21,7 @@ import {
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
+import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   TokenService,
@@ -45,7 +46,6 @@ import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { ClaimAccount } from "./linkClaim"
-import type { PageMessaging } from "./messaging"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
@@ -69,8 +69,8 @@ export interface WalletContext {
   rollupVersion: string
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
-  /** Runs the open account's XMTP client, which sends its requests to contacts. */
-  messaging: PageMessaging
+  /** The XMTP network the config profile names, which each account's client joins. */
+  xmtpEnv: WebXmtpEnv
   /** What each account's Session reads of the page. */
   page: MobilePage
 }
@@ -210,6 +210,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
       signerOver,
+      xmtpEnv: ctx.xmtpEnv,
     })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
@@ -235,11 +236,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       requests: session.requests,
       askContact: async (request) => {
         if (session.token) await within(session.token.ready(), "token", { ms: TOKEN_READY_MS })
-        await requestFromContact(session, request)
+        // No screen closes under the app's request, as a web screen's does: the client's build,
+        // bounded and failing to its code, ends the wait.
+        await requestFromContact(session, request, new AbortController().signal)
       },
       now: page.now,
     })
-    const stopMessaging = ctx.messaging.open(session, wallet.networkId)
 
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
@@ -345,10 +347,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         const owed = currentRegistration(loadedRegistrations(session.registrations))
         if (owed) await session.confirmTag(owed)
       },
-      close: () => {
-        stopMessaging()
-        session.close()
-      },
+      close: session.close,
     }
   }
 

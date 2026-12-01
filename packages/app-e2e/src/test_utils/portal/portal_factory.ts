@@ -16,7 +16,7 @@ import { deployStablecoinWithdrawalExecutor } from '@obsidion/l1-contracts/deplo
 import { deployStablecoinWithdrawalSubsidy } from '@obsidion/l1-contracts/deploy/deploy_stablecoin_withdrawal_subsidy.js';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
-import type { RollupSetup } from '../rollup/rollup_setup.js';
+import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 import { type Portal, bridgeOf, withPeriphery } from './portal.js';
 
 export interface SubsidyPricing {
@@ -131,7 +131,7 @@ export class PortalFactory {
   private readonly _portals: Portal[] = [];
 
   constructor(
-    public readonly rollupSetup: RollupSetup,
+    public readonly rollupSetup: AppRollupRoot,
     defaultPortalOpts?: ConstructorParameters<typeof BridgePortalFactory>[1],
   ) {
     this.bridges = new BridgePortalFactory(rollupSetup, defaultPortalOpts);

@@ -16,6 +16,8 @@ const record = {
   account: "0xACC",
   nameHash: "0xNH",
   l2Address: "0xL2",
+  r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+  credentialId: "Y3JlZC1pZC0wMDE",
   sipaAddress: SIPA,
   tag: "ada",
   phase: "awaiting_deposit",

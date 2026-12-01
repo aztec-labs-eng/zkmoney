@@ -49,7 +49,7 @@ function connectBackContent(version: number, uuid: string, ownTag?: string): Con
  *                       address was available from the packet or registry yet.
  *                       `connectBack` was still kicked off fire-and-forget.
  *   • `error`        — clean failure (malformed/tampered packet, unknown
- *                       version/kind); NO partial contact, NO connect-back.
+ *                       version/kind, a failed add); NO partial contact, NO connect-back.
  */
 export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
@@ -380,9 +380,9 @@ export async function commitQRHandshake(
     contact = await deps.addOrMergeContact(preview.contact)
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
-    // it as a generic error so no half-state navigation happens.
+    // it as its own error so no half-state navigation happens.
     log("[useQRHandshakeScan] addOrMergeContact failed", err)
-    return { kind: "error", code: "connect.invalid" }
+    return { kind: "error", code: "contact.unsaved" }
   }
 
   const scannedTag = preview.contact.tag?.toLowerCase()
