@@ -30,7 +30,9 @@ import {
   installedPasskeyOf,
   credentialIdToMetadata,
   type InstalledPasskey,
-  type RecoveryReads,
+  type RecoveryLogs,
+  pointerUnder,
+  recordUnder,
   type OnboardingKeys,
   type Page,
   type KeyedSession,
@@ -125,7 +127,7 @@ export type SignInPage = RegistrationPage &
     | "query"
     | "readAuthKeys"
     | "readInstalledPasskeyKey"
-    | "recoveryReads"
+    | "recoveryLogs"
     | "registrationTurn"
   > & {
     config: Pick<PageIdentityConfig, "rpId">
@@ -322,11 +324,12 @@ const installedKeys = (record: AccountRecord): InstalledPasskey[] =>
  */
 async function recordedKeyFor(
   recovered: UnsettledRecovery,
-  reads: RecoveryReads,
+  logs: RecoveryLogs,
+  signal?: AbortSignal,
 ): Promise<InstalledKey | undefined> {
   const wanted = new Set(recovered.pubkeyCandidates.map(normalKey))
   for (const msk of candidateKeys(recovered)) {
-    const record = await reads.record(msk)
+    const record = await recordUnder(logs, msk, signal)
     if (!record) continue
     const passkeys = [...new Set(installedKeys(record).map((key) => key.pubkeyHex))]
     const matched = passkeys.filter((hex) => wanted.has(hex))
@@ -344,11 +347,12 @@ async function recordedKeyFor(
  */
 async function backupFromPointer(
   recovered: UnsettledRecovery,
-  reads: RecoveryReads,
+  logs: RecoveryLogs,
+  signal?: AbortSignal,
 ): Promise<RecoverResult | undefined> {
   const wanted = new Set(recovered.pubkeyCandidates.map(normalKey))
   for (const candidate of candidateKeys(recovered)) {
-    const pointer = await reads.pointer(candidate)
+    const pointer = await pointerUnder(logs, candidate, signal)
     if (!pointer) continue
     const backup = installedPasskeyOf(
       backupKeyEntry({
@@ -365,7 +369,7 @@ async function backupFromPointer(
       source,
     )
     const msk = opened && candidateKeys(opened)[0]
-    const record = msk && (await reads.record(msk))
+    const record = msk && (await recordUnder(logs, msk, signal))
     if (!record) return undefined
     return adoptedUnlessRefused(
       recovered,
@@ -558,7 +562,7 @@ export function claimTag(
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(
         session.page.platform.storage.deviceStash,
-        accountServiceFor(config, keys),
+        accountServiceFor(config, keys, session.page.now),
         session.page.now(),
       )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
@@ -596,10 +600,11 @@ export const claimChosenName =
 type EnterPage = RegistrationPage &
   Pick<
     SignInPage,
-    "config" | "oxideGenerations" | "readAuthKeys" | "readInstalledPasskeyKey" | "recoveryReads"
+    "config" | "oxideGenerations" | "readAuthKeys" | "readInstalledPasskeyKey" | "recoveryLogs"
   > & {
     platform: Pick<WalletPlatform, "passkey" | "errors" | "identityMap" | "telemetry">
-  } & Pick<TagPage, "chain">
+  } & Pick<TagPage, "chain"> &
+  Pick<Page, "now">
 
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
@@ -698,7 +703,7 @@ async function enterOnce(
   // A hinted sign-in arrives with its key settled; otherwise the key is settled before any
   // candidate is derived, because the address depends on it.
   const generations = await generationsRead
-  const reads = page.recoveryReads(wallet, options.contractService)
+  const logs = page.recoveryLogs
   let installedKey: InstalledKey | undefined
   let backupKey: RecoverResult | undefined
   if (isUnsettled(begun)) {
@@ -718,7 +723,7 @@ async function enterOnce(
     // names its key and the whole set.
     if (installed === "none") {
       installedKey = await recoveryWithinBudget(
-        () => recordedKeyFor(begun, reads),
+        () => recordedKeyFor(begun, logs, options.signal),
         "recorded key",
         cancels,
       )
@@ -732,10 +737,11 @@ async function enterOnce(
       backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
-    // A backup the sweep has yet to install, which a Ledger also reaches with no user handle.
+    // A backup the sweep has yet to install, which a non-discoverable passkey also reaches with no
+    // user handle.
     if (installed === "none" && !installedKey && !backupKey) {
       backupKey = await recoveryWithinBudget(
-        () => backupFromPointer(begun, reads),
+        () => backupFromPointer(begun, logs, options.signal),
         "recovery pointer",
         cancels,
       )
@@ -772,7 +778,11 @@ async function enterOnce(
     // A record the chain's list has moved past still picks the key, by the set it was written with;
     // the entry then derives under the chain's set and rewrites the record to it.
     ...(recovered.staleSet ? { recordAddress: deriveAddressWith(wallet, recovered.staleSet) } : {}),
-    tiers: options.tiers ?? enterTiers(config, generations, grant, addressesFor, reads.record),
+    tiers:
+      options.tiers ??
+      enterTiers(config, page.now, generations, grant, addressesFor, (msk) =>
+        recordUnder(logs, msk),
+      ),
     identity: generations,
     retiredAddress: addressesFor,
     ensDomain,
@@ -889,7 +899,10 @@ async function enterOnce(
   }
   if (!identity) {
     // The tag the account record names, when the registration it was written for never landed.
-    const recorded = await bestEffort("unknown", reads.record(msk))
+    const recorded = await bestEffort(
+      "recovery.recordUnread",
+      recordUnder(logs, msk, options.signal),
+    )
     return {
       entered: false,
       reason: "unclaimed",

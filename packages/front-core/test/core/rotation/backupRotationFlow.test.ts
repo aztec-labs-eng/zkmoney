@@ -61,6 +61,7 @@ import {
 } from "./rotationFlowHarness"
 
 describe("txOutcome", () => {
+  const AFTER_EXPIRY = 11
   const node = (r: ReturnType<typeof receipt> | Error, finalizedAt = 0) => ({
     getTxReceipt: async () => {
       if (r instanceof Error) throw r
@@ -72,7 +73,7 @@ describe("txOutcome", () => {
   it.each([TxStatus.PROPOSED, TxStatus.CHECKPOINTED, TxStatus.PROVEN])(
     "%s with success is included, with its block kept",
     async (status) => {
-      expect(await txOutcome(node(receipt(status)), "0x1", 10)).toEqual({
+      expect(await txOutcome(node(receipt(status)), "0x1", 10, AFTER_EXPIRY)).toEqual({
         kind: "included",
         blockNumber: 9,
         blockHash: "0xb9",
@@ -83,34 +84,44 @@ describe("txOutcome", () => {
   )
 
   it("finalized is mined, or reverted", async () => {
-    expect(await txOutcome(node(receipt(TxStatus.FINALIZED)), "0x1", 10)).toEqual({ kind: "mined" })
-    expect(await txOutcome(node(receipt(TxStatus.FINALIZED, true)), "0x1", 10)).toEqual({
+    expect(await txOutcome(node(receipt(TxStatus.FINALIZED)), "0x1", 10, AFTER_EXPIRY)).toEqual({
+      kind: "mined",
+    })
+    expect(
+      await txOutcome(node(receipt(TxStatus.FINALIZED, true)), "0x1", 10, AFTER_EXPIRY),
+    ).toEqual({
       kind: "reverted",
     })
   })
 
   it("reverted at a reorgable tier is included with the effect, authorizing nothing", async () => {
-    expect(await txOutcome(node(receipt(TxStatus.PROVEN, true)), "0x1", 10)).toMatchObject({
+    expect(
+      await txOutcome(node(receipt(TxStatus.PROVEN, true)), "0x1", 10, AFTER_EXPIRY),
+    ).toMatchObject({
       kind: "included",
       effect: "reverted",
     })
   })
 
   it("pending stays pending", async () => {
-    expect(await txOutcome(node(receipt(TxStatus.PENDING)), "0x1", 10)).toEqual({ kind: "pending" })
+    expect(await txOutcome(node(receipt(TxStatus.PENDING)), "0x1", 10, AFTER_EXPIRY)).toEqual({
+      kind: "pending",
+    })
   })
 
   it("a missing transaction with no expiry known stays pending", async () => {
-    expect(await txOutcome(node(receipt(TxStatus.DROPPED), 11), "0x1", undefined)).toEqual({
+    expect(
+      await txOutcome(node(receipt(TxStatus.DROPPED), 11), "0x1", undefined, AFTER_EXPIRY),
+    ).toEqual({
       kind: "pending",
     })
   })
 
   it("dropped is pending until the finalized tip passes the expiry, then dead", async () => {
-    expect(await txOutcome(node(receipt(TxStatus.DROPPED), 10), "0x1", 10)).toEqual({
+    expect(await txOutcome(node(receipt(TxStatus.DROPPED), 10), "0x1", 10, AFTER_EXPIRY)).toEqual({
       kind: "pending",
     })
-    expect(await txOutcome(node(receipt(TxStatus.DROPPED), 11), "0x1", 10)).toEqual({
+    expect(await txOutcome(node(receipt(TxStatus.DROPPED), 11), "0x1", 10, AFTER_EXPIRY)).toEqual({
       kind: "dead",
     })
   })
@@ -130,17 +141,19 @@ describe("txOutcome", () => {
       getTxReceipt: async () => receipts.shift()!,
       finalizedTimestampMs: async () => 11,
     }
-    expect(await txOutcome(racing, "0x1", 10)).toEqual({ kind: "mined" })
+    expect(await txOutcome(racing, "0x1", 10, AFTER_EXPIRY)).toEqual({ kind: "mined" })
     expect(receipts).toHaveLength(0)
   })
 
   it("a read that fails is unknown", async () => {
-    expect(await txOutcome(node(new Error("down")), "0x1", 10)).toEqual({ kind: "unknown" })
+    expect(await txOutcome(node(new Error("down")), "0x1", 10, AFTER_EXPIRY)).toEqual({
+      kind: "unknown",
+    })
     const tipDown = {
       ...node(receipt(TxStatus.DROPPED)),
       finalizedTimestampMs: async () => Promise.reject(new Error("down")),
     }
-    expect(await txOutcome(tipDown, "0x1", 10)).toEqual({ kind: "unknown" })
+    expect(await txOutcome(tipDown, "0x1", 10, AFTER_EXPIRY)).toEqual({ kind: "unknown" })
   })
 })
 

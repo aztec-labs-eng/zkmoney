@@ -84,7 +84,7 @@ import { sessionLock, type SessionLock } from "../../src/platform/storage/active
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
 import { testPageChain } from "./pageChain"
-import { noRecoveryReads } from "./recoveryReads"
+import { recoveryLogsHolding } from "./recoveryLogs"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
@@ -291,6 +291,7 @@ export function testPage(
       },
       pageAuth,
       config,
+      now,
       { isRejection: isWalletRejection },
     ),
     claims: createClaims(),
@@ -309,7 +310,7 @@ export function testPage(
         ...deps,
         reader: createOxideL1Reader(chain.l1Client()),
       }),
-    recoveryReads: () => noRecoveryReads,
+    recoveryLogs: recoveryLogsHolding(),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
@@ -351,6 +352,7 @@ export function testPage(
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
         sandbox: config.network === Network.SANDBOX,
+        now,
       },
       wallet.wallet,
       query,

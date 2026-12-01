@@ -73,6 +73,7 @@ function start(records: BackupRotationRecord[], over: Partial<RotationDriveSourc
     report: vi.fn(),
     pollMs: POLL,
     pace: createPace(),
+    now: () => Date.now(),
     ...over,
   }
   driver.start(source)
@@ -331,7 +332,14 @@ describe("RotationDriver", () => {
   it("starts no lane over records that never read", async () => {
     const store = fakeStore([funded()])
     store.fail()
-    driver.start({ store, deps: vi.fn(async () => DEPS), owns: () => true, pollMs: POLL })
+    driver.start({
+      store,
+      deps: vi.fn(async () => DEPS),
+      owns: () => true,
+      pollMs: POLL,
+      pace: createPace(),
+      now: () => Date.now(),
+    })
     await vi.advanceTimersByTimeAsync(POLL)
     expect(resume).not.toHaveBeenCalled()
     expect(driver.drive(OWNER)).toBeUndefined()

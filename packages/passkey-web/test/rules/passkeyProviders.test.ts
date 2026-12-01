@@ -27,7 +27,8 @@ import {
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
-  storesNothing,
+  isNonDiscoverable,
+  NEVER_STORES_CREDENTIAL_AAGUIDS,
 } from "../../src/rules/passkeyProviders.js"
 import type { OsFamily } from "../../src/browser/userAgentInfo.js"
 
@@ -361,13 +362,14 @@ describe("providerNameFor", () => {
   })
 })
 
-describe("storesNothing", () => {
-  it("lists a passkey whose authenticator did not report storing it, and every Ledger", () => {
-    expect(storesNothing({ discoverable: true, aaguid: APPLE_ICLOUD_AAGUID })).toBe(false)
-    expect(storesNothing({ discoverable: false, aaguid: APPLE_ICLOUD_AAGUID })).toBe(true)
-    expect(storesNothing({ aaguid: GPM_AAGUID })).toBe(true)
-    for (const id of LEDGER_AAGUIDS) {
-      expect(storesNothing({ discoverable: true, aaguid: id.toUpperCase() })).toBe(true)
+describe("isNonDiscoverable", () => {
+  it("is a passkey its authenticator did not report storing, or one from an authenticator that never stores any", () => {
+    expect(isNonDiscoverable({ discoverable: true, aaguid: APPLE_ICLOUD_AAGUID })).toBe(false)
+    expect(isNonDiscoverable({ discoverable: false, aaguid: APPLE_ICLOUD_AAGUID })).toBe(true)
+    expect(isNonDiscoverable({ aaguid: GPM_AAGUID })).toBe(true)
+    expect(NEVER_STORES_CREDENTIAL_AAGUIDS.size).toBeGreaterThan(0)
+    for (const id of NEVER_STORES_CREDENTIAL_AAGUIDS) {
+      expect(isNonDiscoverable({ discoverable: true, aaguid: id.toUpperCase() })).toBe(true)
     }
   })
 })

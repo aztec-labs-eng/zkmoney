@@ -1,6 +1,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   DOMAIN_SEPARATORS,
   PasskeyEnvelopeError,
@@ -479,9 +480,10 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   ): Promise<void> {
     const where = this.answerOf(evidence)
     if (!where || (owns && !owns())) return
-    await this.identityMap
-      .setAnswered(evidence.credentialId, where, owns)
-      .catch((err) => console.warn("passkey answer not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setAnswered(evidence.credentialId, where, owns),
+    )
     if (owns && !owns()) return
     this.answers.set(evidence.credentialId, { where, owns })
   }
@@ -499,9 +501,10 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     if (backupEligible === undefined || (owns && !owns())) return
     const kept = !this.backupFlags.has(credentialId)
     if (kept) this.backupFlags.set(credentialId, backupEligible)
-    await this.identityMap
-      .setBackupEligible(credentialId, backupEligible, owns)
-      .catch((err) => console.warn("passkey backup flag not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setBackupEligible(credentialId, backupEligible, owns),
+    )
     if (kept && owns && !owns()) this.backupFlags.delete(credentialId)
   }
 
@@ -527,9 +530,10 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     if (!transports) return
     if (owns && !owns()) return
     this.implied.set(evidence.credentialId, transports)
-    await this.identityMap
-      .setInferredTransports(evidence.credentialId, transports, owns)
-      .catch((err) => console.warn("passkey transports not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setInferredTransports(evidence.credentialId, transports, owns),
+    )
   }
 
   /**
@@ -586,9 +590,10 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       learned: (assertion) => void this.learn(assertion),
       refused: () => {
         this.implied.set(credentialId, "refused")
-        void this.identityMap
-          .setInferredTransports(credentialId, undefined)
-          .catch((err) => console.warn("passkey transports not cleared", err))
+        void bestEffort(
+          "storage.unavailable",
+          this.identityMap.setInferredTransports(credentialId, undefined),
+        )
       },
     }
   }
@@ -1326,15 +1331,17 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   async recordLearned(credentialId: string, stillOwns?: () => boolean): Promise<void> {
     const where = this.answerSeen(credentialId)
     if (where) {
-      await this.identityMap
-        .setAnswered(credentialId, where, stillOwns)
-        .catch((err) => console.warn("passkey answer not recorded", err))
+      await bestEffort(
+        "storage.unavailable",
+        this.identityMap.setAnswered(credentialId, where, stillOwns),
+      )
     }
     const implied = this.implied.get(credentialId)
     if (!implied || implied === "refused") return
-    await this.identityMap
-      .setInferredTransports(credentialId, implied, stillOwns)
-      .catch((err) => console.warn("passkey transports not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setInferredTransports(credentialId, implied, stillOwns),
+    )
   }
 
   /**
@@ -1484,9 +1491,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     })
     // The sign-in screens mark the key that last opened the wallet here.
     if (committed !== false && credentialId) {
-      void this.identityMap
-        .setUsed(credentialId)
-        .catch((err) => console.warn("passkey use not recorded", err))
+      void bestEffort("storage.unavailable", this.identityMap.setUsed(credentialId))
     }
     // What a sign-in reads next is the new session's, loaded.
     await followed
@@ -1584,14 +1589,17 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       // The stored signer follows the session. Already committed: if this write fails, the restore
       // still accepts the stored key as another of the wallet's.
       if (credentialId !== sessionId) {
-        await this.withSessionLock(async () => {
-          if (!this.sessionHeld(committed)) return
-          await this.writeSigner?.({
-            credentialId,
-            pubkey: record.pubkey,
-            authenticatorType: record.authenticatorType ?? "platform",
-          })
-        }).catch((err) => console.warn("stored signer not moved", err))
+        await bestEffort(
+          "storage.unavailable",
+          this.withSessionLock(async () => {
+            if (!this.sessionHeld(committed)) return
+            await this.writeSigner?.({
+              credentialId,
+              pubkey: record.pubkey,
+              authenticatorType: record.authenticatorType ?? "platform",
+            })
+          }),
+        )
       }
     } catch (err) {
       if (backupFacts && !(err instanceof PasskeyEnvelopeError)) {

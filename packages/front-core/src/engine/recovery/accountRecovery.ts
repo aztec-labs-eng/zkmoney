@@ -8,60 +8,21 @@ import {
   accountRecordEntries,
   backupKeyEntry,
   credentialListEntries,
-  readAccountRecord,
-  readBackupPointer,
-  readCredentialList,
   recoveryEntryFromHex,
   type AccountRecord,
-  type BackupPointer,
-  type ContractClasses,
-  type ObsidionWallet,
   type PersistedRotation,
   type RecoveryEntry,
 } from "@obsidion/sdk"
 import { type Address, type Hex, hexToBytes, pad } from "viem"
-import { composeWireNameHash } from "../core/services/wireDomain"
-import type { BackupRotationRecord } from "../engine/backup/backupRotations"
-import type { PendingRegistrationRecord } from "../engine/registration/registrationRecord"
-import type { RecordRead } from "../engine/registration/recoveryProbes"
-import type { FieldLike } from "./oxideAccountKeys"
-import type { OxideRegistrationEnv } from "./oxideRegistration"
-import { credentialIdToMetadata, metadataToCredentialId } from "./oxideWebAuthn"
+import { composeWireNameHash } from "../../core/services/wireDomain"
+import type { FieldLike } from "../../oxide/oxideAccountKeys"
+import { credentialIdToMetadata } from "../../oxide/oxideWebAuthn"
+import type { BackupRotationRecord } from "../backup/backupRotations"
+import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 
 /** The master secret's bytes, which the account record's tag and key derive from. */
 export const recoverySecret = (masterSecret: FieldLike): Uint8Array =>
   hexToBytes(pad(masterSecret.toString() as Hex, { size: 32 }))
-
-/** What a sign-in reads of the recovery entries under its master key candidates. */
-export interface RecoveryReads {
-  /** Read once per key: the key settle and the anchors ask the same record. */
-  record: RecordRead
-  /** The backup pointer sealed under a passkey's own candidate. */
-  pointer(candidate: FieldLike): Promise<BackupPointer | undefined>
-  /** The credential ids the credential list under a tag's `nameHash` names, oldest first. */
-  credentials(nameHash: Hex): Promise<string[]>
-}
-
-/** The recovery entries over `wallet`'s node, whose tags silo under `classes`' noticeboard. */
-export function createRecoveryReads(
-  wallet: Pick<ObsidionWallet, "node">,
-  classes: ContractClasses,
-): RecoveryReads {
-  const records = new Map<string, Promise<AccountRecord | undefined>>()
-  return {
-    record: (msk) => {
-      const key = msk.toString()
-      const read = records.get(key) ?? readAccountRecord(wallet.node, classes, recoverySecret(msk))
-      records.set(key, read)
-      return read
-    },
-    pointer: (candidate) => readBackupPointer(wallet.node, classes, recoverySecret(candidate)),
-    credentials: async (nameHash) =>
-      (await readCredentialList(wallet.node, classes, nameHash))
-        .filter((id) => id.length > 2)
-        .map(metadataToCredentialId),
-  }
-}
 
 /**
  * The account record as a snapshot, then the backup's stored `pointer`, then the credential list
@@ -92,7 +53,7 @@ export function registrationRecoveryEntries(input: {
     PendingRegistrationRecord,
     "tag" | "nameHash" | "fee" | "credentialId" | "nonDiscoverable" | "backup" | "startTime"
   >
-  env: Pick<OxideRegistrationEnv, "factory" | "rollupVersion">
+  env: Pick<AccountRecord, "factory" | "rollupVersion">
   keys: Readonly<AccountRecord["keys"]>
   /** The shared secret salt the record's deposit address was derived under. */
   salt: Hex

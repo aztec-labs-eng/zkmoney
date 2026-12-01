@@ -15,6 +15,8 @@
  * These are best-effort and never throw. The `local` env has no history server.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
+
 export interface DeviceSyncPort {
   readonly installationId?: string | null
   sendSyncRequest(): Promise<void>
@@ -52,15 +54,12 @@ export async function importHistory(port: DeviceSyncPort, log: DeviceSyncLogger)
 /** Push an archive now and every `intervalMs`; returns the stop function. */
 export function startArchivePublisher(
   port: DeviceSyncPort,
-  log: DeviceSyncLogger,
   intervalMs = ARCHIVE_PUBLISH_INTERVAL_MS,
 ): () => void {
   // ponytail: full-history archive each time; add a time window if it grows past what the
   // history server tolerates (browser-sdk takes no startNs/endNs yet).
   const publish = () =>
-    port
-      .sendSyncArchive(`${archivePinPrefix(port)}${Date.now()}`)
-      .catch((err) => log.warn("[xmtp deviceSync] archive push failed", err))
+    bestEffort("messaging.failed", port.sendSyncArchive(`${archivePinPrefix(port)}${Date.now()}`))
   void publish()
   const timer = setInterval(publish, intervalMs)
   return () => clearInterval(timer)

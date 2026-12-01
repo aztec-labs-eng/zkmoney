@@ -520,7 +520,8 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
     prefix: PREFIX,
     version: 4,
     id: (record) => sipaDepositId(record.sipaAddress),
-    migrate: (from, w) => migrateSipaDeposits(from, w, { db, prefix: PREFIX, legacy: deps.legacy }),
+    migrate: (from, w) =>
+      migrateSipaDeposits(from, w, { db, prefix: PREFIX, legacy: deps.legacy, now: deps.now }),
     indexes: {
       recipient: (record) =>
         record.recipientL2Address ? [record.recipientL2Address.toLowerCase()] : [],

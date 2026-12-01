@@ -113,7 +113,6 @@ const failed: PortalCapacityState = {
   status: "unavailable",
   key,
   error: new Error("rpc"),
-  failedAt: NOW,
   lastSnapshot: snapshot({ availableAtomic: 0n }),
   lastFetchedAt: NOW - 50_000,
 }
@@ -122,7 +121,6 @@ const referenceFailed = (reason: PortalCapacityReferenceFailure): PortalCapacity
   status: "unavailable",
   key,
   error: new WalletError("deposit.capacityUnbounded", "reference", { data: { reason } }),
-  failedAt: NOW,
 })
 const unsupported: PortalCapacityState = {
   status: "unsupported",
@@ -241,7 +239,6 @@ describe("fundingCapacityView", () => {
       status: "unavailable",
       key,
       error: new Error("rpc"),
-      failedAt: NOW,
       lastSnapshot: snapshot(),
       lastFetchedAt: NOW - 50_000,
     }
@@ -407,7 +404,6 @@ describe("fundingEligibility", () => {
     status: "unavailable",
     key,
     error: new Error("rpc"),
-    failedAt: NOW,
     lastSnapshot: snapshot(over),
     lastFetchedAt: NOW - age,
     lastWasFresh,

@@ -21,6 +21,7 @@ import {
   signInDeps,
   signInHooks,
 } from "../../support/freshBrowserSignIn"
+import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { openTestSession } from "../../support/session"
 import type { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 
@@ -292,16 +293,21 @@ describe("a backup L1 does not hold yet settles through the pointer its broadcas
     openTestSession({ auth: service })
     ceremony.asserts.length = 0
     ceremony.opts.assertOverride = () => backup.credentialId
+    const { accountRecordEntries, backupPointerEntry, deriveMskFromPrfOutput } = await import(
+      "@obsidion/sdk"
+    )
+    const { recoverySecret } = await import("@obsidion/front-core")
+    const backupCandidate = deriveMskFromPrfOutput(ceremony.prfFor(backup.credentialId, "first"))
     const recorded = {
       ...(page as object),
-      recoveryReads: () => ({
-        record: async (msk: Fr) => (msk.equals(root.secretKey) ? record : undefined),
-        pointer: async () => ({
+      recoveryLogs: recoveryLogsHolding([
+        ...(await accountRecordEntries(recoverySecret(root.secretKey), record)),
+        await backupPointerEntry(recoverySecret(backupCandidate), {
           account: OXIDE_ACCOUNT,
           envelope: envelopeHex,
           key: keyOf(backup.pubkey),
         }),
-      }),
+      ]),
     } as never
     const result = await enterWithPasskey(wallet as never, recorded, undefined, {
       signIn: signInDeps,

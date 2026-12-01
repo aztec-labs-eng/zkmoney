@@ -15,7 +15,7 @@ import { testPage, pageOver, testCore, testPlatform, closeTestSession } from "..
 import { openTestSession } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
-import { noRecoveryReads } from "../../support/recoveryReads"
+import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
@@ -135,7 +135,7 @@ const page = {
   oxideGenerations: loadOxideGenerations,
   platform: testPlatform(),
   ...l1Reads,
-  recoveryReads: () => noRecoveryReads,
+  recoveryLogs: recoveryLogsHolding(),
 } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
@@ -1782,10 +1782,10 @@ describe("lookupPasskeyByTag", () => {
   })
 
   it("a tag no account holds yet carries the ids its credential list names; an account's tag reads no list", async () => {
-    const listed = vi.fn(async (tag: string) => (tag === "ledger" ? [id(7)] : []))
+    const listed = vi.fn(async (tag: string) => (tag === "dana" ? [id(7)] : []))
     const withList = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage, listed })
     h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
-    expect(await withList("ledger")).toEqual({ kind: "notFound", listed: [id(7)] })
+    expect(await withList("dana")).toEqual({ kind: "notFound", listed: [id(7)] })
     expect(await withList("nobody")).toEqual({ kind: "notFound" })
     listed.mockClear()
     resolved()

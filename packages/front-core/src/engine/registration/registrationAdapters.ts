@@ -60,6 +60,7 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
 export function accountServiceFor(
   config: Pick<RegistrationConfig, "accountServiceUrl" | "accountServiceTestMode">,
   keys: Pick<OnboardingKeys, "secretKey">,
+  now: () => number,
   grantToken?: string,
 ): AccountServiceClient {
   // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
@@ -70,6 +71,7 @@ export function accountServiceFor(
     // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken,
+    now,
   })
 }
 
@@ -107,7 +109,8 @@ export async function registrationAddressDeps(
     env,
     masterSecret: secretKey,
     l2Address,
-    accountService: accountServiceFor(page.config, { secretKey }, grantToken),
+    now: page.now,
+    accountService: accountServiceFor(page.config, { secretKey }, page.now, grantToken),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationSchedule(page).then((schedule) => schedule.fee),
@@ -204,7 +207,7 @@ export async function buildRetrySignDeps(
   const { tuple, env, publicClient } = await page.chain.oxideEnv.read()
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(page.config, keys, grantToken),
+    accountService: accountServiceFor(page.config, keys, page.now, grantToken),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(account),

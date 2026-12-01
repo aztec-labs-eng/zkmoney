@@ -31,29 +31,30 @@ describe("enterTiers", () => {
 
   it("is the outside records with no campaign among them", async () => {
     expect(
-      enterTiers({ accountServiceTestMode: false } as never, GENERATIONS).map((t) => t.name),
+      enterTiers({ accountServiceTestMode: false } as never, Date.now, GENERATIONS).map(
+        (t) => t.name,
+      ),
     ).toEqual(["registry", "reservation"])
     expect(
-      enterTiers({ accountServiceTestMode: true } as never, GENERATIONS).map((t) => t.name),
+      enterTiers({ accountServiceTestMode: true } as never, Date.now, GENERATIONS).map(
+        (t) => t.name,
+      ),
     ).toEqual(["registry"])
     expect(
-      enterTiers({ accountServiceTestMode: false } as never, GENERATIONS, {
+      enterTiers({ accountServiceTestMode: false } as never, Date.now, GENERATIONS, {
         nameHash: `0x${"ab".repeat(32)}`,
         token: "grant-token",
       }).map((t) => t.name),
     ).toEqual(["registry", "name-grant", "reservation"])
   })
 
-  it("asks the account record after the Registry and before the grant and the claim ledger", async () => {
+  it("asks the account record after the Registry, before the grant and account-service's claim records", async () => {
     const records = async () => undefined
     const grant = { nameHash: `0x${"ab".repeat(32)}` as Hex, token: "grant-token" }
     const config = { accountServiceTestMode: false } as never
-    expect(enterTiers(config, GENERATIONS, grant, undefined, records).map((t) => t.name)).toEqual([
-      "registry",
-      "record",
-      "name-grant",
-      "reservation",
-    ])
+    expect(
+      enterTiers(config, Date.now, GENERATIONS, grant, undefined, records).map((t) => t.name),
+    ).toEqual(["registry", "record", "name-grant", "reservation"])
   })
 })
 
@@ -106,7 +107,7 @@ describe("reservationCandidateProbe", () => {
   const H = `0x${"ab".repeat(32)}` as Hex
 
   it("a lookup that cannot answer aborts instead of reading as absent", async () => {
-    const probe = reservationCandidateProbe(CONFIG, async () => {
+    const probe = reservationCandidateProbe(CONFIG, Date.now, async () => {
       throw new WalletError("timeout", "/domain/reservation")
     })
     await expect(probe(Fr.random(), "0xignored")).rejects.toMatchObject({ code: "timeout" })
@@ -123,13 +124,13 @@ describe("reservationCandidateProbe", () => {
     const tiers = [
       { name: "registry", probes: [absent] },
       { name: "campaign", probes: [absent] },
-      { name: "reservation", probes: [reservationCandidateProbe(CONFIG, lookup)] },
+      { name: "reservation", probes: [reservationCandidateProbe(CONFIG, Date.now, lookup)] },
     ]
     const recovered = { candidates: { first, second }, preferredSlot: "first" } as never
     const result = await resolveRecoveredMsk(recovered, async (m) => m.toString(), tiers)
     expect(result).toMatchObject({ kind: "resolved", slot: "second", tier: "reservation" })
 
-    const both = reservationCandidateProbe(CONFIG, async () => [H])
+    const both = reservationCandidateProbe(CONFIG, Date.now, async () => [H])
     const ambiguous = await resolveRecoveredMsk(recovered, async (m) => m.toString(), [
       ...tiers.slice(0, 2),
       { name: "reservation", probes: [both] },
@@ -149,7 +150,7 @@ describe("reservedNameHashes", () => {
     vi.stubGlobal("fetch", fetchMock)
     const bootstrap = deriveBootstrapKey(Fr.random())
 
-    expect(await reservedNameHashes(bootstrap, CONFIG)).toEqual([`0x${"cd".repeat(32)}`])
+    expect(await reservedNameHashes(bootstrap, CONFIG, Date.now)).toEqual([`0x${"cd".repeat(32)}`])
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe("https://as.test.invalid/domain/reservation")
     const body = JSON.parse(init.body as string) as { keyId: string; timestamp: number }

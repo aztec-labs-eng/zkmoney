@@ -32,7 +32,7 @@ export type RecordRead = (msk: Fr) => Promise<AccountRecord | undefined>
 
 /**
  * The account record a registration or rotation broadcast sealed under the master key: only the
- * key's holder can have written it, and it outlives the claim ledger's retention.
+ * key's holder can have written it, and it outlives account-service's claim records.
  */
 export function recordCandidateProbe(read: RecordRead): CandidateProbe {
   return async (msk) => ((await read(msk)) ? "anchored" : "absent")
@@ -40,14 +40,15 @@ export function recordCandidateProbe(read: RecordRead): CandidateProbe {
 
 /**
  * A sign-in's anchors, in trust order: the Registry, then the account record, then
- * account-service's claim ledger. A passkey that signed up and never paid has no Registry record;
+ * account-service's claim records. A passkey that signed up and never paid has no Registry record;
  * its registration broadcast sealed an account record under its master key, and its tag was
- * reserved through account-service under the same bootstrap key, so the ledger names it too. The
- * Registry decides first, so an anchor that cannot answer only ever reaches the keys it has never
- * seen registered.
+ * reserved through account-service under the same bootstrap key, so the claim records name it too.
+ * The Registry decides first, so an anchor that cannot answer only ever reaches the keys it has
+ * never seen registered.
  */
 export function anchorTiers(
   config: ProbeConfig,
+  now: () => number,
   generations: OxideIdentityDeps,
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
   records?: RecordRead,
@@ -55,7 +56,7 @@ export function anchorTiers(
   const tiers = registryTier(generations, addressesFor)
   if (records) tiers.push({ name: "record", probes: [recordCandidateProbe(records)] })
   if (!config.accountServiceTestMode) {
-    tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config)] })
+    tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config, now)] })
   }
   return tiers
 }
@@ -67,9 +68,11 @@ const RESERVATION_TIMEOUT_MS = 15_000
 export function reservedNameHashes(
   bootstrap: PrivateKeyAccount,
   config: ProbeConfig,
+  now: () => number,
 ): Promise<Hex[]> {
   return new AccountServiceClient(config.accountServiceUrl, {
     bootstrapProvider: bootstrapKeyProvider(bootstrap),
+    now,
   }).claimedNames({ timeoutMs: RESERVATION_TIMEOUT_MS })
 }
 
@@ -81,10 +84,11 @@ export function reservedNameHashes(
  */
 export function reservationCandidateProbe(
   config: ProbeConfig,
+  now: () => number,
   lookup = reservedNameHashes,
 ): CandidateProbe {
   return async (msk) =>
-    (await lookup(deriveBootstrapKey(msk), config)).length > 0 ? "anchored" : "absent"
+    (await lookup(deriveBootstrapKey(msk), config, now)).length > 0 ? "anchored" : "absent"
 }
 
 /** A bound grant names only the bootstrap key that first used it. */
@@ -111,15 +115,16 @@ export function boundGrantCandidateProbe(
     (await lookup(nameHash, token, deriveBootstrapKey(msk), config)) ? "anchored" : "absent"
 }
 
-/** A sign-in's outside anchors, with a presented bound grant just before the claim ledger. */
+/** A sign-in's outside anchors, with a presented bound grant before the claim ledger. */
 export function enterTiers(
   config: ProbeConfig,
+  now: () => number,
   generations: OxideIdentityDeps,
   grant?: { nameHash: Hex; token: string },
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
   records?: RecordRead,
 ): AnchorTier[] {
-  const tiers = anchorTiers(config, generations, addressesFor, records)
+  const tiers = anchorTiers(config, now, generations, addressesFor, records)
   if (grant && !config.accountServiceTestMode)
     tiers.splice(tiers.length - 1, 0, {
       name: "name-grant",

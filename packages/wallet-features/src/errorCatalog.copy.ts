@@ -71,6 +71,9 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
+  "request.undeclined": "We couldn't decline this request, so it's still open.",
+  "request.unread": "We couldn't open this request, so no funds were sent.",
+  "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":
@@ -139,6 +142,8 @@ export default {
   "recovery.otherNetwork":
     "This deposit address is on another network. Switch networks and try again.",
   "recovery.notErc20": "That address is not an ERC-20 token on this network.",
+  "recovery.tokenUnread":
+    "Couldn't read this deposit address, so nothing moved. Check your connection and try again.",
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
@@ -242,6 +247,8 @@ export default {
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimTimedOut":
+    "The claim took too long to prepare. Nothing was sent, so you can try again.",
   "paylink.windowNotOpen": "This link isn't claimable yet. Try again in a moment.",
   "paylink.windowClosed":
     "The window for this action has closed. Refresh the link to see what it offers now.",
@@ -310,6 +317,8 @@ export default {
   "withdraw.oldVersionPending":
     "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
   "withdraw.nothingToSend": "Nothing is left to send. A withdrawal on its way shows in Activity.",
+  "withdraw.recordsUnread":
+    "Couldn't load your withdrawals from the old version, so nothing was sent. Try again.",
   "withdraw.limitUnvalued": "This token can't be checked against the {limit} withdrawal limit.",
   "withdraw.overPublicLimit": "This withdrawal is over the {limit} limit, fees included.",
   "withdraw.overNetworkMax": "This withdrawal is over the network's maximum per withdrawal.",

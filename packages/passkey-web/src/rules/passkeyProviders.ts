@@ -1,6 +1,7 @@
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
+  LEDGER_AAGUIDS,
   LEDGER_FLEX_AAGUID,
   LEDGER_NANO_GEN5_AAGUID,
   LEDGER_NANO_S_AAGUID,
@@ -122,11 +123,18 @@ export function providerNameFor(aaguid: string | undefined): string | undefined 
 }
 
 /**
- * Whether a new passkey's authenticator keeps nothing a browser can find without its credential id:
- * it did not report storing the passkey (`credProps.rk`), or it is a Ledger, which never does.
+ * Authenticators known never to store the credential they create: each answers only a request that
+ * names the credential id.
  */
-export function storesNothing(created: { discoverable?: boolean; aaguid?: string }): boolean {
-  return created.discoverable !== true || providerSlugFor(created.aaguid) === "ledger"
+export const NEVER_STORES_CREDENTIAL_AAGUIDS: ReadonlySet<string> = new Set(LEDGER_AAGUIDS)
+
+/**
+ * Whether a new passkey is non-discoverable: a browser finds it only by its credential id, because
+ * its authenticator did not report storing it (`credProps.rk`) or is known never to store one.
+ */
+export function isNonDiscoverable(created: { discoverable?: boolean; aaguid?: string }): boolean {
+  if (created.discoverable !== true) return true
+  return NEVER_STORES_CREDENTIAL_AAGUIDS.has(created.aaguid?.toLowerCase() ?? "")
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

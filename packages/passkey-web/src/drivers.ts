@@ -44,7 +44,7 @@ import {
   providerAllowed,
   providerNameFor,
   providerSlugFor,
-  storesNothing,
+  isNonDiscoverable,
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
@@ -390,7 +390,7 @@ export async function runPasskeyCreation(
       }),
       // Read after the gate above, so false is a device-bound passkey the gate exempted.
       backupEligible: evidence.backupEligible === true,
-      ...(storesNothing(created) && { nonDiscoverable: true as const }),
+      ...(isNonDiscoverable(created) && { nonDiscoverable: true as const }),
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)
@@ -603,7 +603,7 @@ export async function runBackupPasskeyCreation(
       prfOutput: read.prfOutput,
       securityKey,
       facts: backupCreationFacts(created),
-      ...(storesNothing(created) && { nonDiscoverable: true as const }),
+      ...(isNonDiscoverable(created) && { nonDiscoverable: true as const }),
     }
   } catch (err) {
     forgetCredential(rpId, created.credentialId)
@@ -671,9 +671,12 @@ export function renamePasskey(rpId: string, userHandle: Uint8Array, name: string
       return
     }
     const userId = bytesToBase64Url(userHandle)
-    void Promise.resolve(api.signalCurrentUserDetails({ rpId, userId, name, displayName: name }))
-      .then(() => console.info("[passkey] rename signalled", { rpId, name }))
-      .catch((err: unknown) => console.warn("[passkey] rename refused", err))
+    void bestEffort(
+      "passkey.renameRefused",
+      Promise.resolve(api.signalCurrentUserDetails({ rpId, userId, name, displayName: name })).then(
+        () => console.info("[passkey] rename signalled", { rpId, name }),
+      ),
+    )
   } catch (err) {
     // The label is cosmetic; nothing here may fail the caller.
     console.warn("[passkey] rename failed", err)

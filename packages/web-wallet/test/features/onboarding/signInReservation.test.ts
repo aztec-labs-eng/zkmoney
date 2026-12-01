@@ -38,6 +38,7 @@ describe("the reservation step", () => {
     expect(io.reservedNameHashes).toHaveBeenCalledWith(
       expect.objectContaining({ address: BOOTSTRAP }),
       expect.anything(),
+      expect.any(Function),
     )
     expect(flow.state.get()).toMatchObject({ confirming: true, reserved: { tag: "" } })
     flow.confirm("cris")
@@ -92,13 +93,13 @@ describe("the tag the account record names", () => {
     expect(io.claimTag.mock.calls[0]![2]).toBe("dana")
   })
 
-  it("is claimed again once the ledger holds no claim for the key", async () => {
+  it("is claimed again once account-service's claim records hold nothing for the key", async () => {
     const { flow, io } = await arrive("", [], false, { recordTag: "dana" })
     expect(io.claimTag.mock.calls[0]![2]).toBe("dana")
     expect(flow.state.get().refusal?.resumeTag).toBe("dana")
   })
 
-  it("yields to the confirm step when the ledger holds other claims", async () => {
+  it("yields to the confirm step when account-service's claim records hold other claims", async () => {
     const { flow, io } = await arrive("", hashes("cris"), false, { recordTag: "dana" })
     expect(flow.state.get()).toMatchObject({ confirming: true })
     expect(io.claimTag).not.toHaveBeenCalled()
