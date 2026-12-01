@@ -37,7 +37,6 @@ function pastUserOf(
     { sessionKeys: async () => undefined },
     { accountServiceUrl: "", accountServiceTestMode: false },
     () => Date.now(),
-    { sessionChanged: () => new Error("session changed") },
     { isRejection: () => false },
   )
 }

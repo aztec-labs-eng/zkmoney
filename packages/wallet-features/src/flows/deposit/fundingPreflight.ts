@@ -31,6 +31,13 @@ export const isFundingRefusal = (e: unknown): e is WalletError =>
   e instanceof WalletError &&
   (e.code === "deposit.feeChanged" || e.code === "deposit.capacityChanged")
 
+/** The desktop helper refused the transfer before anything was sent; its code words it. */
+export const isDesktopRefusal = (e: unknown): e is WalletError =>
+  e instanceof WalletError &&
+  (e.code === "desktop.recheckTimeout" ||
+    e.code === "desktop.updateRequired" ||
+    e.code === "desktop.sendOpen")
+
 export async function runFundingPreflight(input: {
   /** Unset: the deployment's bucket is not known, so neither is its capacity. */
   store?: PortalCapacityStore

@@ -21,6 +21,7 @@ import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import {
@@ -245,7 +246,7 @@ export function ClaimLinkSheet({
     windowState === "checking"
       ? copy.windowChecking
       : windowState === "notYet"
-      ? claimWindowCopy.notClaimableYet
+      ? claimWindowRevertCopy("notOpen")?.message
       : undefined
   // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>

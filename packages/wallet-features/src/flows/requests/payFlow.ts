@@ -10,9 +10,6 @@ export interface PayInputs {
   /** A send can open: a wallet is connected, or the desktop launcher approves it elsewhere. */
   canFund: boolean
   connected: boolean
-  /** The connect picker's opener and whether it is up, from the latest render. */
-  openPicker: () => Promise<void>
-  pickerShown: () => boolean
 }
 
 export interface PayFlow {
@@ -40,12 +37,12 @@ export function openPayFlow(
     state: state.readonly,
     dispatch,
     async pay(sheet) {
-      const { over, canFund, connected, openPicker, pickerShown } = latest()
+      const { over, canFund, connected } = latest()
       if (over) return
       if (sheet === "fund" ? canFund : connected) return dispatch({ type: "open", sheet })
       const id = ++attempts
       dispatch({ type: "connecting", sheet })
-      const wallet = await deps.l1Wallet.connectAnother(openPicker, pickerShown, ended)
+      const wallet = await deps.l1Wallet.connectAnother(ended)
       // A later click replaced this wait.
       if (ended?.aborted || id !== attempts) return
       dispatch({ type: "connected", wallet: !!wallet, over: latest().over })

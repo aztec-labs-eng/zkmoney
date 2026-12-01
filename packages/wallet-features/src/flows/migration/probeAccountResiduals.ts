@@ -5,7 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -46,7 +46,6 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { readSourceHistory } from "./sourceHistoryReplay"
 import { sourceSipaSources, type SipaDerivation } from "./sourceSipaSources"
-import { ManifestUnavailableError } from "./freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
 const REFUNDED_AFTER: After = {
@@ -213,12 +212,11 @@ export async function probeAccountResiduals(
   // sources would read as no history too. Only a reload reads its profile again.
   const unread = config.sourceRollupIssues ?? []
   if (unread.length)
-    throw new ManifestUnavailableError(
-      new Error(
-        `previous-generation profile unread: ${unread
-          .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
-          .join(", ")}`,
-      ),
+    throw new WalletError(
+      "config.unread",
+      `previous-generation profile unread: ${unread
+        .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
+        .join(", ")}`,
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = pageChain.l1MulticallClient()
@@ -229,7 +227,7 @@ export async function probeAccountResiduals(
     pageChain.otherManifestSources.read(),
     pageChain.holdings.read(),
   ]).catch((error: unknown) => {
-    throw new ManifestUnavailableError(error)
+    throw new WalletError("config.unread", "The oxide manifest could not be read", { cause: error })
   })
   const products = holdings.holdings
     .filter((h) => h.rail === "skyEscrow")
@@ -368,8 +366,8 @@ export async function probeAccountResiduals(
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
         // Another generation's deployment is read only once frozen, and a frozen scan skips this.
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        if (chain.kind !== "pxe") throw new Error("A live source of another generation is not read")
+        if (chain.kind !== "pxe")
+          throw new WalletError("invariant", "A live source of another generation is not read")
         return readSipaDepositsConsumed(
           chain.wallet.node as never,
           {
@@ -437,8 +435,8 @@ export async function probeAccountResiduals(
     awaiting.map(async (tuple) => {
       try {
         const chain = await chainFor(tuple)
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        if (chain.kind !== "generation") throw new Error("A live source of this generation is read")
+        if (chain.kind !== "generation")
+          throw new WalletError("invariant", "A live source of this generation is read")
         return awaitingFreezeResidual(tuple, BigInt(await chain.session.balance({ tuple })), false)
       } catch (error) {
         console.warn(`[migration] balance probe failed for live portal ${tuple.portal}:`, error)
@@ -455,7 +453,9 @@ export async function probeAccountResiduals(
       .then(() => pageChain.oxideDeployment.read())
       .then(({ deployment }) => deployment)
       .catch((error) => {
-        throw new ManifestUnavailableError(error)
+        throw new WalletError("config.unread", "The oxide manifest could not be read", {
+          cause: error,
+        })
       }))
   const withFeatures = await Promise.all(
     found.map(async (r) => {

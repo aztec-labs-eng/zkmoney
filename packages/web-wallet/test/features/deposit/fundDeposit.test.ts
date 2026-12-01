@@ -20,7 +20,7 @@ import {
   type FundDepositDeps,
   type FundDepositParams,
 } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
-import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
+import { WalletError } from "@obsidion/core/errors"
 import {
   isFundingRefusal,
   runFundingPreflight,
@@ -171,12 +171,7 @@ describe("fundDeposit hold before the wallet prompt", () => {
       false,
     ],
     ["a desktop submission that failed", "desk-1", new Error("rpc"), true],
-    [
-      "a desktop send left unresolved",
-      "desk-1",
-      new DesktopSendUnresolvedError(new Error("lost")),
-      false,
-    ],
+    ["a desktop send left unresolved", "desk-1", new WalletError("desktop.sendUnresolved"), false],
   ])("ends on %s: %s", (_, submission, error, ends) => {
     expect(holdEnds(submission, error, testPlatform())).toBe(ends)
   })

@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import {
   upgradeApprovals,
   type MigrationQueueJob,
@@ -82,7 +83,6 @@ import {
 } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import {
   FREEZE_POLL_MS,
-  ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
 } from "@obsidion/wallet-features/flows/migration/freezeWatch"
@@ -204,9 +204,6 @@ const LOCK_RETRY_MS = 12_000
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
-
-/** The upgrade stopped for the user: the dialog and the bell say why. */
-class UpgradeStopped extends Error {}
 
 function useProfileRepoint({ config, liveProfilePortal }: Session["page"]): boolean {
   const booted = config.oxideProfile.portal.toLowerCase()
@@ -451,7 +448,11 @@ export function MigrationDetectionMount({
         )
       } catch (error) {
         console.warn("[migration] re-probe failed:", error)
-        if (error instanceof ManifestUnavailableError && scan === scans.current) {
+        if (
+          error instanceof WalletError &&
+          error.code === "config.unread" &&
+          scan === scans.current
+        ) {
           clearTimeout(probeRetry.current)
           // eslint-disable-next-line local/timer-in-view -- ZKM-1625
           probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
@@ -525,7 +526,7 @@ export function MigrationDetectionMount({
         if (cancelled) return
         // A manifest that cannot be read is no failed check: the check runs again soon, and
         // nothing shows meanwhile.
-        if (error instanceof ManifestUnavailableError) {
+        if (error instanceof WalletError && error.code === "config.unread") {
           setManifestUnread(true)
           // eslint-disable-next-line local/timer-in-view -- ZKM-1625
           retry = setTimeout(() => setChecks((n) => n + 1), FREEZE_POLL_MS)
@@ -1748,7 +1749,12 @@ export function MigrationDetectionMount({
                 return beforeApproval(approved, total, run.signal)
               },
               onEnd: (sent) => {
-                if (!sent) throw new UpgradeStopped("Upgrade stopped before every source was sent")
+                if (!sent) {
+                  throw new WalletError(
+                    "migration.stopped",
+                    "Upgrade stopped before every source was sent",
+                  )
+                }
               },
             },
           )
@@ -1812,7 +1818,7 @@ export function MigrationDetectionMount({
               run.signal.throwIfAborted()
               if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
                 console.warn("[migration] stopped:", record.error)
-                throw new UpgradeStopped(record.error)
+                throw new WalletError("migration.stopped", record.error)
               }
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
@@ -1879,7 +1885,7 @@ export function MigrationDetectionMount({
         !left.current &&
         !run.signal.aborted &&
         !flowCancelled(session.page.platform)(error) &&
-        !(error instanceof UpgradeStopped)
+        !(error instanceof WalletError && error.code === "migration.stopped")
       ) {
         reportMigrationError(
           session.page.platform,

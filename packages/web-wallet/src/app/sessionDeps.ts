@@ -352,7 +352,6 @@ export function openPage(
       auth,
       config,
       now,
-      platform.errors,
       platform.l1Wallet,
     ),
     claims: createClaims(),
