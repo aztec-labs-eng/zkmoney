@@ -4,7 +4,6 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Pace } from "@obsidion/core/cadence"
-import type { ErrorCode } from "@obsidion/core/errors"
 import type {
   PasskeyChoice,
   PasskeyCreation,
@@ -29,7 +28,6 @@ import type {
   RecoveryMetadata,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
-import type { RequestBroadcaster } from "../../xmtp/RequestBroadcaster"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import {
@@ -375,14 +373,6 @@ export interface PlatformErrors {
   message(error: unknown): string
   /** A `WalletError`'s words, its data filled in; undefined for any other error. */
   words(error: unknown): string | undefined
-}
-
-/** How the front sends a payment request between contacts. */
-export interface PlatformMessaging {
-  /** A broadcaster over the front's live sender, or null while it cannot send. */
-  broadcaster(): RequestBroadcaster | null
-  /** The code a send fails with while the front cannot send. */
-  unavailableCode(): ErrorCode
 }
 
 /** An analytics event's properties: flat values only. */
@@ -848,7 +838,6 @@ export interface WalletPlatform {
   startProver(): Promise<unknown>
   errors: PlatformErrors
   telemetry: PlatformTelemetry
-  messaging: PlatformMessaging
   provers: PlatformProvers
   links: LinkOrigins
   identityMap: IdentityMap<SignInKey>

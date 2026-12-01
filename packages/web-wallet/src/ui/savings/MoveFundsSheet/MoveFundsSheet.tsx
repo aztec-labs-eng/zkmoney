@@ -49,7 +49,7 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"

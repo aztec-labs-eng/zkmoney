@@ -28,7 +28,12 @@ vi.mock("../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () =
 }))
 
 const { ActionGate, ContactRoute } = await import("../../../src/App")
-const { useActionGuard } = await import("@obsidion/wallet-features/flows/useActionGate")
+const { useActionState } = await import("@obsidion/wallet-features/flows/useActionGate")
+const { openActionGuard } = await import("@obsidion/wallet-features/flows/actionGuard")
+const { openMigrationDialog } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+)
+const { useScreenFlow } = await import("../../../src/ui/parts/useScreenFlow")
 const { useBalanceMovingPause } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 )
@@ -129,9 +134,13 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   it("says why at the press and starts nothing", async () => {
     await save(moving())
-    let guard!: ReturnType<typeof useActionGuard>
+    let guard!: ReturnType<typeof openActionGuard>["press"]
     function Probe() {
-      guard = useActionGuard(useSession(), false)
+      const session = useSession()
+      guard = useScreenFlow(
+        { state: useActionState(session, false), page: session.page, openMigrationDialog },
+        openActionGuard,
+      ).press
       return null
     }
     await render(<Probe />)
@@ -153,9 +162,13 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     // A move started now would land for the one-key account after the switch, unclaimed.
     await save(record({ phase: "funded" }))
     await setIdentity({ address: ONE_KEY, handle: "taga" })
-    let guard!: ReturnType<typeof useActionGuard>
+    let guard!: ReturnType<typeof openActionGuard>["press"]
     function Probe() {
-      guard = useActionGuard(useSession(), false)
+      const session = useSession()
+      guard = useScreenFlow(
+        { state: useActionState(session, false), page: session.page, openMigrationDialog },
+        openActionGuard,
+      ).press
       return null
     }
     await render(<Probe />)

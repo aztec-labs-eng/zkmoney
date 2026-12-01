@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { errorCatalog, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
+import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
 import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
 import { LIMITS_DOCS_URL } from "../../src/lib/links"
 import { createErrorModal, errorPayload } from "../../src/errors/errorModal"
 import { testAnalytics } from "../support/analytics"
-
-const WEDGED_TAB_MESSAGE =
-  "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
-  "reload this page, and try again."
 
 const oom = () => Object.assign(new Error("Out of memory"), { name: "RangeError" })
 const step = { label: "Try the step", run: () => {} }
@@ -56,9 +52,10 @@ describe("errorPayload", () => {
   it("shows a wedged passkey request as a known error with a reload, not a report", async () => {
     const reloadPage = vi.fn()
     vi.stubGlobal("location", { reload: reloadPage })
-    const payload = errorPayload(new Error(WEDGED_TAB_MESSAGE), "paylink:create")
+    const wedged = new WalletError("passkey.tabWedged")
+    const payload = errorPayload(wedged, "paylink:create")
 
-    expect(payload).toMatchObject({ message: WEDGED_TAB_MESSAGE, context: "paylink:create" })
+    expect(payload).toMatchObject({ message: errorCopy(wedged), context: "paylink:create" })
     expect(payload.title).toBe("Passkey request still open")
     expect(payload.showReport).toBeFalsy()
     expect(payload.retry?.label).toBe(reload)

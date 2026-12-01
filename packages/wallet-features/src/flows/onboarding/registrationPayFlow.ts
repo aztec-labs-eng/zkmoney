@@ -10,7 +10,6 @@ import {
   registrationPayment,
   submissionGone,
   unresolvedSendState,
-  WalletPromptOpenError,
   type DepositAdmission,
   type DepositTokenOption,
   type FixedAmountLimits,
@@ -113,9 +112,8 @@ export function openRegistrationPayFlow(
     let hash = row === "check" ? run?.hash ?? record?.submittedFunding?.txHash : undefined
     let saved = hash === record?.submittedFunding?.txHash ? record?.submittedFunding : undefined
     if (!hash && (overLimit || !funding.canFund || !account || !cleared || total <= 0n)) return
-    const openElsewhere = session.page.walletPrompt.openElsewhere()
-    if (!hash && openElsewhere) {
-      set({ refusal: openElsewhere })
+    if (!hash && session.page.walletPrompt.openElsewhere()) {
+      set({ refusal: session.page.platform.errors.words(new WalletError("wallet.promptOpen")) })
       return
     }
     const amount = pickedAmount(total, i.feeToken.decimals, pick)
@@ -225,7 +223,8 @@ export function openRegistrationPayFlow(
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       set({ run: hash && !failed ? { stage: "check", hash } : undefined })
       const { errors, l1Wallet } = session.page.platform
-      if (e instanceof WalletPromptOpenError) set({ refusal: e.message })
+      if (e instanceof WalletError && e.code === "wallet.promptOpen")
+        set({ refusal: errors.words(e) })
       else if (session.page.walletPrompt.cancelled(request)) return
       else if (isFundingRefusal(e)) set({ refusal: errors.words(e) })
       else if (isHoldRefusal(e)) set({ refusal: errors.words(e) })

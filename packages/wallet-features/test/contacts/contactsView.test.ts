@@ -8,10 +8,12 @@ import type {
 } from "@obsidion/front-core/headless"
 import {
   contactSaveError,
+  inlinePanelState,
   inlineResolution,
   reservedAnswer,
   selectRecipientUpgraded,
 } from "../../src/contacts/contactsView"
+import { errorCatalog } from "../../src/errorCatalog"
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
@@ -56,7 +58,7 @@ describe("inlineResolution", () => {
       "alice",
       { status: "failed", error: new Error("down") },
       undefined,
-      { tag: "alice", status: "not_found" },
+      { tag: "alice", status: "failed" },
     ],
     [
       "a read again",
@@ -86,15 +88,28 @@ describe("reservedAnswer", () => {
     [probe("reserved"), true],
     [probe("blocked-reserved"), true],
     [probe("available"), false],
-    [{ status: "failed", error: new Error("down") }, false],
+    [{ status: "failed", error: new Error("down") }, "failed"],
     [{ status: "waiting", late: false }, null],
   ] as const)("answers %j as %s", (read, expected) => {
     expect(reservedAnswer(read)).toBe(expected)
   })
 })
 
+describe("inlinePanelState", () => {
+  it.each([
+    ["the Registry's read", { tag: "alice", status: "failed" }, false],
+    ["the claim server's read", { tag: "alice", status: "not_found" }, "failed"],
+  ] as const)("shows a failed %s as unavailable, not as nobody", (_, resolved, held) => {
+    expect(inlinePanelState([], "alice", resolved, undefined, held)).toEqual({
+      kind: "failed",
+      tag: "alice",
+      code: "contact.unavailable",
+    })
+  })
+})
+
 describe("contactSaveError", () => {
-  const failed = { code: "changed", query: "alice", generation: 1 } as const
+  const failed = { code: "contact.changed", query: "alice", generation: 1 } as const
   it.each([
     ["no failure", { generation: 1, saving: false }, "alice", false],
     ["its own query", { generation: 1, saving: false, failure: failed }, "alice", true],
@@ -103,6 +118,14 @@ describe("contactSaveError", () => {
   ] as const)("shows a failure for %s: %s", (_, s, query, shown) => {
     expect(contactSaveError(s, query) !== "").toBe(shown)
   })
+
+  it.each(["contact.changed", "contact.unverified", "contact.unsaved"] as const)(
+    "words a %s failure as its code's catalog entry",
+    (code) => {
+      const s = { generation: 1, saving: false, failure: { code, query: "alice", generation: 1 } }
+      expect(contactSaveError(s, "alice")).toBe(errorCatalog[code].words)
+    },
+  )
 })
 
 describe("selectRecipientUpgraded", () => {

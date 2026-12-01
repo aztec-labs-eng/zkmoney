@@ -133,7 +133,10 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, _pri
   }
   const entry = query.get("flowEntry")
   if (entry) {
-    const destination = new URL(entryPath(entry), location.origin)
+    const destination = new URL(
+      entryPath(entry, session.page.config.profileRollupVersion),
+      location.origin,
+    )
     query.delete("flowEntry")
     destination.search = query.toString()
     history.replaceState(history.state, "", destination)

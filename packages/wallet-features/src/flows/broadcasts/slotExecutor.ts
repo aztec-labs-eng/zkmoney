@@ -30,7 +30,7 @@ import {
 import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
-  BroadcastDeferred,
+  broadcastDeferredError,
   sipaDeployArgCandidates,
   WalletError,
   type BroadcastExecutor,
@@ -43,7 +43,6 @@ import {
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
-  RegistrationPendingError,
   noteSubscribed,
   getOxideToken,
   requireTupleField,
@@ -304,10 +303,10 @@ export function slotExecutor(
       if (!record) throw new WalletError("deposit.addressRetired")
       const keys = sipaKeys?.get()
       if (keys?.status !== "ready")
-        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "unlock")
+        throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "unlock")
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
-        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
+        throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
       const tuple = await session.page.chain.oxideTuple.read()
 
       const contractService = await session.contractService.ready()
@@ -318,8 +317,8 @@ export function slotExecutor(
           RAIL_REGISTERED,
         )
       } catch (err) {
-        if (!(err instanceof RegistrationPendingError)) throw err
-        throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "registration")
+        if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
+        throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "registration")
       }
       // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
       if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))

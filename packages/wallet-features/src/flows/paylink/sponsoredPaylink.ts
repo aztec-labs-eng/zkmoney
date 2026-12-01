@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -123,7 +123,6 @@ import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runLinkBurn } from "./linkBurn"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
-  burnFailure,
   burnPayout,
   currentDeployment,
   payoutOptions,
@@ -1411,7 +1410,7 @@ async function seedRegistrationBurn(
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
-          const failed = { phase: "failed", failure: burnFailure(err) } as const
+          const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
           await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
         }
         return null

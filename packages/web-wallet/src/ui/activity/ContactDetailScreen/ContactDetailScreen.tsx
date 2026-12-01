@@ -1,8 +1,10 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
-import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import {
   requestAmountBucket,
   accountContacts,
@@ -28,6 +30,7 @@ import {
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
+import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../parts/keyboardInset"
@@ -37,12 +40,7 @@ import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../useFeed"
-import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import {
-  getRequestBroadcaster,
-  getXmtpInboxState,
-  subscribeXmtpInboxState,
-} from "../../../platform/xmtp/xmtpLifecycle"
+import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../../contacts/ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
@@ -68,6 +66,7 @@ import {
   declineRequestById,
   resolveXmtpAddress,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { requestBroadcaster } from "@obsidion/wallet-features/flows/contacts/inbox"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import {
@@ -107,7 +106,14 @@ function ContactDetail() {
   const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
@@ -175,7 +181,7 @@ function ContactDetail() {
     record: SipaDeposit
     amount: string
   }>()
-  const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
+  const inboxState = useStore(session.xmtpCatchUp)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
   // Only a new message scrolls the chat to its end.
@@ -212,9 +218,8 @@ function ContactDetail() {
     try {
       const result = await saveUnsavedContact(session, accountContacts(session), entry)
       if (result === "changed") setAddError(copy.errors.changed)
-    } catch (e) {
-      console.warn(e)
-      setAddError(copy.errors.addFailed)
+    } catch {
+      setAddError(errorMessage(new WalletError("contact.unsaved")))
     } finally {
       setAdding(false)
     }
@@ -298,7 +303,7 @@ function ContactDetail() {
         amount_bucket: requestAmountBucket(row.amount),
       })
       setRequestDraft(undefined)
-      const broadcaster = getRequestBroadcaster()
+      const broadcaster = requestBroadcaster(session)
       const requesterTag = session.identity.get().value?.handle
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {

@@ -3,7 +3,6 @@ import { errorQueue, type PlatformErrors, type ReadonlyStore } from "@obsidion/f
 import {
   type PasskeyReportEnv,
   type PasskeyTelemetry,
-  isWedgedTabError,
   passkeyReportEnvFor,
 } from "@obsidion/passkey-web"
 import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
@@ -87,14 +86,6 @@ export function errorPayload(
   options: Parameters<PlatformErrors["report"]>[2] = {},
 ): Omit<ErrorModalPayload, "env"> {
   const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
-  if (isWedgedTabError(raw)) {
-    return {
-      title: "Passkey request still open",
-      message: (raw as Error).message,
-      context,
-      retry: reloadRetry,
-    }
-  }
   const code = toFailure(raw).code
   const entry: ErrorEntry = errorCatalog[code]
   const words = errorCopy(raw) ?? (code === "unknown" ? undefined : entry.words)

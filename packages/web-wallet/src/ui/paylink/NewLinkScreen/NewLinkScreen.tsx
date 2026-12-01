@@ -40,8 +40,8 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
-import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
+import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,

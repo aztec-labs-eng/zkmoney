@@ -36,7 +36,7 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession, useSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../operations/OperationHandOff"
+import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 
 const ACTION_TAG: Record<CreatorLinkAction, string> = {
   reclaim: "paylink:reclaim",
@@ -79,7 +79,7 @@ export function LinkRecoverModal({
 
   const submit = async () => {
     if (!deps) {
-      errors.report(new WalletError("paylink.recoverLoading"), ACTION_TAG[action])
+      errors.report(new WalletError("wallet.notReady"), ACTION_TAG[action])
       return
     }
     setPhase("working")

@@ -11,7 +11,7 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { isSponsorshipRefusal, toFailure, type Failure } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure } from "@obsidion/core/errors"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
@@ -54,7 +54,6 @@ import {
   task,
   within,
   WalletError,
-  withdrawalFailure,
   accountKitOf,
   type AccountKit,
   type ExecutorReads,
@@ -371,17 +370,6 @@ export interface BurnInput<R extends BurnResult> {
 }
 
 /**
- * What a burn that never went out records: the ClaimFPC's refusal keeps its code, and any other
- * failure is read from its message.
- */
-export function burnFailure(err: unknown): Failure {
-  const refusal = toFailure(err)
-  return isSponsorshipRefusal(refusal.code)
-    ? refusal
-    : withdrawalFailure(err instanceof Error ? err.message : "Withdrawal failed")
-}
-
-/**
  * The one burn sequence behind every L2→L1 exit. Seeds the withdrawal record and runs the burn,
  * which saves its hash on the record before the node takes it. A burn that may still land is
  * returned unmined, left to the chain and the tracker (`result` absent). One a node refused because
@@ -441,7 +429,7 @@ export async function runBurn<R extends BurnResult>(
     if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
-      const failed = { phase: "failed", failure: burnFailure(err) } as const
+      const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
       await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
     }
     throw err
@@ -449,21 +437,22 @@ export async function runBurn<R extends BurnResult>(
     submission.stop()
   }
   const figures = input.minedFigures && (await bestEffort("unknown", input.minedFigures(result)))
-  let mined: WithdrawalRecord
-  try {
-    const marked = await store.apply(localId, {
-      type: "mined",
-      l2TxHash: result.txHash,
-      blockNumber: result.blockNumber,
-      rawAmount: figures?.amount ?? record.rawAmount ?? "0",
-      relayerTip: figures?.relayerTip ?? record.relayerTip,
-    })
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!marked) throw new Error(`no withdrawal record ${localId}`)
-    mined = marked
-  } catch (err) {
+  const mined = await bestEffort(
+    "storage.unavailable",
+    (async () => {
+      const marked = await store.apply(localId, {
+        type: "mined",
+        l2TxHash: result.txHash,
+        blockNumber: result.blockNumber,
+        rawAmount: figures?.amount ?? record.rawAmount ?? "0",
+        relayerTip: figures?.relayerTip ?? record.relayerTip,
+      })
+      if (!marked) throw new WalletError("withdraw.recordMissing", localId)
+      return marked
+    })(),
+  )
+  if (!mined) {
     // Mined but not recorded as such: the tracker picks it up from the stamped hash.
-    console.warn("[withdrawGateway] burn mined; its record could not be updated:", err)
     op.leaveToChain(result.txHash)
     return { record: (await store.get(localId)) ?? record }
   }
@@ -509,8 +498,7 @@ export async function planSwapLeg(
   proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", receiveAsset)
   const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
@@ -728,8 +716,10 @@ export async function burnContext(deps: WithdrawKit, recipient: Address, chainId
   // swap-output recipient is the only meaningful one.
   const verdict = await deps.screener.screen(recipient, chainId)
   if (!verdict.compliant) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+    const reason = verdict.reason?.message
+    throw reason
+      ? new WalletError("withdraw.addressRefused", reason, { data: { reason } })
+      : new WalletError("withdraw.addressBlocked")
   }
 
   const token = await deps.tokenService.fetchTokenInformation()
@@ -833,7 +823,7 @@ export async function runSponsoredBurn(
   })
   if (!result) return { record, mined: false }
   onStage("submitting")
-  noteSponsoredMine(deps, sponsor, "withdrawal")
+  noteSponsoredMine(deps, sponsor)
   return { record, mined: true }
 }
 
@@ -844,14 +834,15 @@ export function noteSponsoredMine(
       session: Pick<WithdrawSession, "oweFpcRefuel">
     },
   sponsor: ClaimSponsorContext,
-  what: string,
 ): void {
-  try {
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-  } catch (err) {
-    console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)
-  }
+  bestEffortSync(
+    "sponsorship.unnoted",
+    () => {
+      if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+      deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+    },
+    undefined,
+  )
 }
 
 /** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
@@ -864,8 +855,7 @@ export async function sessionSwapRecoverer(
   secret?: Fr,
 ): Promise<SwapRecoverer> {
   const msk = secret ?? (await session.auth.getSecretKey())
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  if (!msk) throw new WalletError("account.unlockWithPasskey")
   const account = await predictAccountAddress(
     session.page.chain.l1Client(),
     requireTupleField(tuple, "accountFactory") as Address,

@@ -371,7 +371,7 @@ function browserAccount(
       })
       // Sent, not yet mined: the chain settles it, and the move follows its record.
       if (!result) throw new TxInFlightError(record.l2TxHash ?? "", "burn sent, not yet mined")
-      noteSponsoredMine(kit, sponsor, "move")
+      noteSponsoredMine(kit, sponsor)
       return { txHash: result.txHash, blockNumber: result.blockNumber }
     })
   }

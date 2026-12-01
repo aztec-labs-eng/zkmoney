@@ -344,7 +344,7 @@ describe("Home's claim sheet", () => {
     const h = await sheet({ claimDeps: undefined })
     await h.reads.answer(fresh())
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
-    expect(shown).toEqual([expect.objectContaining({ code: "paylink.claimLoading" })])
+    expect(shown).toEqual([expect.objectContaining({ code: "wallet.notReady" })])
     expect(h.claim.calls).toBe(0)
     off()
   })
@@ -353,7 +353,7 @@ describe("Home's claim sheet", () => {
     const h = await sheet({ claimDeps: undefined })
     await h.reads.answer(fresh())
     await expect(h.flow.claimToL1({} as never, () => {})).rejects.toMatchObject({
-      code: "paylink.claimLoading",
+      code: "wallet.notReady",
     })
   })
 

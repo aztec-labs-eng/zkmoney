@@ -1,7 +1,7 @@
 /**
  * The connect landing's flow: it takes the tab's connect stash once, previews its packet, and adds
- * the contact only on the user's explicit "Add contact" (AE10). The stash and the messaging client
- * are the web's, so they reach it as deps.
+ * the contact only on the user's explicit "Add contact" (AE10). The stash is the web's, so it reaches
+ * it as a dep, and the connect-back goes out on the account's messaging client.
  */
 import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
@@ -19,7 +19,6 @@ import {
   confirmConnect,
   previewConnect,
   stashToPayload,
-  type ConnectConfirmDeps,
   type ConnectConfirmResult,
   type ConnectPreview,
   type ConnectPreviewResult,
@@ -29,6 +28,7 @@ import {
   type ConnectReceiveEvent,
   type ConnectReceiveState,
 } from "./connectReceiveTransition"
+import { messagingClient } from "./inbox"
 import { verifyTag } from "./registryResolution"
 
 export interface ConnectReceiveDeps {
@@ -39,16 +39,14 @@ export interface ConnectReceiveDeps {
   platform: Pick<WalletPlatform, "errors">
 }
 
-/** What only the web has: the tab's stash, and the live messaging client's connect-back. */
+/** What only the web has: the tab's stash. */
 export interface ConnectReceiveWeb {
   takeStash(): ConnectStash | null
-  /** Absent while this tab holds no client: no connect-back goes. */
-  sendConnectBack(): ConnectConfirmDeps["sendConnectBack"]
 }
 
 /** The flow's services from the session it runs in. */
 export function connectReceiveFlowDeps(
-  session: Pick<Session, "contacts" | "identity"> & { page: Page },
+  session: Pick<Session, "contacts" | "identity" | "xmtpClient"> & { page: Page },
   web: ConnectReceiveWeb,
 ): ConnectReceiveDeps {
   const own = () => session.identity.get().value
@@ -64,7 +62,10 @@ export function connectReceiveFlowDeps(
     confirm: (preview) =>
       confirmConnect(preview, {
         addOrMergeContact: (entry) => accountContacts(session).addOrMergeContact(entry),
-        sendConnectBack: web.sendConnectBack(),
+        // Goes once the client is built; a session that runs no messaging sends none.
+        sendConnectBack: session.xmtpClient
+          ? async (peer, content) => (await messagingClient(session)).sendConnectBack(peer, content)
+          : undefined,
         connectBackVersion: CONNECT_BACK_VERSION,
         ownTag: own()?.handle,
       }),
