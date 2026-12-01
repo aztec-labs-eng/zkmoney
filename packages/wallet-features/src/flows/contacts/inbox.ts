@@ -252,15 +252,18 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
 }
 
 /**
- * The account's client once it is built. Rejects with its build's code, and with
- * `messaging.unsupported` in a session that runs no messaging.
+ * The account's client once it is built. Rejects with its build's code, with
+ * `messaging.unsupported` in a session that runs no messaging, and once `signal` aborts.
  */
-export function messagingClient(session: Pick<Session, "xmtpClient">): Promise<MessagingClient> {
+export function messagingClient(
+  session: Pick<Session, "xmtpClient">,
+  signal?: AbortSignal,
+): Promise<MessagingClient> {
   if (!session.xmtpClient)
     return Promise.reject(
       new WalletError("messaging.unsupported", "this session runs no messaging"),
     )
-  return session.xmtpClient.ready()
+  return session.xmtpClient.ready(signal)
 }
 
 /**

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
 import { TxInFlightError } from "@obsidion/core/errors"
-import { operationRows, type Session } from "@obsidion/front-core"
+import { memoryStore, operationRows, service, type Session } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
@@ -189,11 +189,39 @@ describe("contact pay note", () => {
         senderTag: "bob",
         amountDisplay: "5",
         note: "dinner",
+        signal: new AbortController().signal,
       },
       () => {},
     )
     expect(sent[0]?.content).toMatchObject({ note: "dinner" })
     expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ note: "dinner" })
+  })
+
+  it("stops a request whose screen closes while the client builds: nothing goes and no row is stored", async () => {
+    const building = service(
+      "xmtpClient",
+      { from: [], when: memoryStore(false).readonly, retry: "manual" },
+      async () => xmtpClient,
+    )
+    Object.defineProperty(session, "xmtpClient", { configurable: true, value: building })
+    const screen = new AbortController()
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: screen.signal,
+      },
+      () => {},
+    )
+    screen.abort()
+
+    await expect(requested).rejects.toMatchObject({ code: "aborted" })
+    expect(sent).toEqual([])
+    expect(h.requestAdd).not.toHaveBeenCalled()
   })
 
   it("persists a send note in the same write as the transaction row", async () => {

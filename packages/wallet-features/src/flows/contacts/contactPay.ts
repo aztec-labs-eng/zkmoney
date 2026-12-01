@@ -249,14 +249,26 @@ async function sendResolved(
   return { txHash }
 }
 
-/** Announce a payment request over XMTP and persist the outgoing row on delivery. */
+/** A payment request to a contact, as its screen typed it. */
+export interface ContactRequest {
+  tag: string
+  requesterTag: string
+  amountDisplay: string
+  note?: string
+}
+
+/**
+ * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
+ * account's client and services until `signal`, the screen's, aborts.
+ */
 export async function requestFromContact(
   session: ContactSession,
-  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
+  args: ContactRequest,
+  signal: AbortSignal,
 ): Promise<void> {
-  const broadcaster = new RequestBroadcaster(await messagingClient(session))
+  const broadcaster = new RequestBroadcaster(await messagingClient(session, signal))
   const resolved = await resolveContact(session, args.tag)
-  const { tokenService, wallet } = await accountKitOf(session)
+  const { tokenService, wallet } = await accountKitOf(session, signal)
   const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
@@ -319,6 +331,8 @@ type RunContactPayArgs =
       senderTag: string
       amountDisplay: string
       note?: string
+      /** The screen's: the request stops waiting for its client once it aborts. */
+      signal: AbortSignal
     }
 
 /** Confirm-CTA body: send or request, then fulfill if this send closes a request. */
@@ -346,11 +360,15 @@ export async function runContactPay(
     return { txHash }
   }
   onStage("submitting")
-  await requestFromContact(args.session, {
-    tag: args.tag,
-    requesterTag: args.senderTag,
-    amountDisplay: args.amountDisplay,
-    note: args.note,
-  })
+  await requestFromContact(
+    args.session,
+    {
+      tag: args.tag,
+      requesterTag: args.senderTag,
+      amountDisplay: args.amountDisplay,
+      note: args.note,
+    },
+    args.signal,
+  )
   return {}
 }
