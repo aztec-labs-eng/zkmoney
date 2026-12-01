@@ -6,7 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
 import { TxInFlightError } from "@obsidion/core/errors"
-import { memoryStore, operationRows, service, type Session } from "@obsidion/front-core"
+import {
+  createPageWallet,
+  memoryStore,
+  operationRows,
+  service,
+  type Session,
+} from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
@@ -251,6 +257,35 @@ describe("contact pay note", () => {
     await expect(requested).rejects.toMatchObject({ code: "aborted" })
     expect(sent).toEqual([])
     expect(h.requestAdd).not.toHaveBeenCalled()
+  })
+
+  it("asks for the wallet before it waits for the client, so a request goes on a page that never asked", async () => {
+    const page = createPageWallet({ contractService: {} as never })
+    page.openWallet(async () => ({ networkId: "0xnet", pxe: { stop() {} } } as never))
+    const client = service(
+      "xmtpClient",
+      { from: [page.wallet], retry: "manual" },
+      async () => xmtpClient,
+    )
+    Object.defineProperty(session, "wallet", { configurable: true, value: page.wallet })
+    Object.defineProperty(session, "xmtpClient", { configurable: true, value: client })
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: new AbortController().signal,
+      },
+      () => {},
+    )
+
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await requested
+    expect(page.walletWanted.get()).toBe(true)
+    expect(h.requestAdd).toHaveBeenCalledOnce()
   })
 
   it("persists a send note in the same write as the transaction row", async () => {

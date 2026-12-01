@@ -259,16 +259,18 @@ export interface ContactRequest {
 
 /**
  * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
- * account's client and services until `signal`, the screen's, aborts.
+ * account's services, then its client, until `signal`, the screen's, aborts. The services come
+ * first because waiting for them asks for the wallet, and the client builds only from a built
+ * account.
  */
 export async function requestFromContact(
   session: ContactSession,
   args: ContactRequest,
   signal: AbortSignal,
 ): Promise<void> {
+  const { tokenService, wallet } = await accountKitOf(session, signal)
   const broadcaster = new RequestBroadcaster(await messagingClient(session, signal))
   const resolved = await resolveContact(session, args.tag)
-  const { tokenService, wallet } = await accountKitOf(session, signal)
   const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
