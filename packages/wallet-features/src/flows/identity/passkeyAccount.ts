@@ -14,7 +14,7 @@ import {
   type SignInDeps as EngineSignIn,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { GateCancelledError, type AttemptGate } from "./ceremonyGate"
+import { gateCancelled, type AttemptGate } from "./ceremonyGate"
 
 type Fr = AnchoredKey["msk"]
 type ObsidionWallet = Parameters<EngineSignIn["auth"]>[0]
@@ -194,22 +194,22 @@ export async function adoptRecoveredAccount<S extends AdoptedSession, Scope exte
   const { platform } = start.page
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
-  if (ended()) throw new GateCancelledError()
+  if (ended()) throw gateCancelled()
   const writeRecord = (stillOwns?: () => boolean) =>
     auth.recordRecoveryMetadata(recoveryRecord(recovered, derived, slot), stillOwns)
   const staleRecord = recovered.staleSet !== undefined
   if (!staleRecord) {
     await writeRecord(owns)
-    if (ended()) throw new GateCancelledError()
+    if (ended()) throw gateCancelled()
   }
   await beforeCommit?.()
   // The session switches here; a cancel that landed during the awaits above must not switch it.
-  if (ended()) throw new GateCancelledError()
+  if (ended()) throw gateCancelled()
   // The address the page's stores were loaded for, read while that session is still the one.
   const before = await auth.sessionAddress()
   const input = { secretKey: msk, authProvider: recovered.authProvider }
   const committed = await signIn.commit(start, input, owns)
-  if (committed === false) throw new GateCancelledError()
+  if (committed === false) throw gateCancelled()
   const { generation, session } = committed
   platform.telemetry.keyCommitted(recovered)
   // The address moved under the same key: the page's stores still hold the old one. The session's
@@ -389,9 +389,9 @@ export async function ceremonyPath<R extends RecoveredKey, B extends R | Unsettl
   cancel?: AbortSignal,
   own?: O,
 ) {
-  if (cancel?.aborted) throw new GateCancelledError()
+  if (cancel?.aborted) throw gateCancelled()
   const { signal } = await gate()
-  if (cancel?.aborted) throw new GateCancelledError()
+  if (cancel?.aborted) throw gateCancelled()
   const attempt = attemptFrom(signal)
   try {
     return { recovered: await ceremonyFor(auth, request, signal, own), attempt }
@@ -420,7 +420,7 @@ async function keyMaterial<R extends RecoveredKey, B extends R | UnsettledKey<R>
 }
 
 const throwIfCancelled = (attempt: AbortSignal) => {
-  if (attempt.aborted) throw new GateCancelledError()
+  if (attempt.aborted) throw gateCancelled()
 }
 
 /** A signing key the L1 read settled, with every key of the account that installed it. */
@@ -478,9 +478,9 @@ async function keysFor(
   // caller. A scope cancelled, or a session replaced, in that window (a modal closed, the gate
   // cancelled, a newer commit), before or during the key read, stops here, so no sweep or pending
   // step runs against a session the user walked away from.
-  if (active && !active()) throw new GateCancelledError()
+  if (active && !active()) throw gateCancelled()
   const [x, y] = await recovered.authProvider.getPubkeys()
-  if (active && !active()) throw new GateCancelledError()
+  if (active && !active()) throw gateCancelled()
   return {
     account,
     secretKey,
@@ -530,7 +530,7 @@ export async function reusePasskeyAccount<
   // The attempt owns the prompt; the caller's cancel owns everything after it.
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
-  if (!owns()) throw new GateCancelledError()
+  if (!owns()) throw gateCancelled()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(settled)))
   const picked = await candidateDeriving(settled, expectedL2Address, deriver.derive)
   if (!picked) throw platform.errors.passkeyMismatch()

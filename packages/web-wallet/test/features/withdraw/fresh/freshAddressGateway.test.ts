@@ -271,9 +271,7 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
       { ...INPUT, burnAtomic: LIMIT_ATOMIC + 1n },
       vi.fn(),
     )
-    await expect(run).rejects.toThrow(
-      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
-    )
+    await expect(run).rejects.toMatchObject({ code: "withdraw.overPublicLimit" })
     expect(d.screener.screen).not.toHaveBeenCalled()
     expect(exitCalls(d)).toHaveLength(0)
     expect(withdrawals().list.get().records).toHaveLength(0)

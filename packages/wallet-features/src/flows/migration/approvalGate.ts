@@ -2,6 +2,7 @@
  * Each passkey prompt of an upgrade opens from the user's tap on "Use passkey" (Figma 2b and 3c).
  * A tap grants one prompt. A prompt with no grant asks for the next one and waits.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 
 export interface ApprovalAsk {
@@ -38,8 +39,7 @@ export function resetApprovals(): void {
   const pending = waiter
   waiter = undefined
   asked.set(null)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  pending?.reject(new Error("Cancelled"))
+  pending?.reject(new WalletError("aborted", "Cancelled"))
 }
 
 /** The run's `beforeApproval`. An abort of `signal` rejects the wait. */
@@ -53,8 +53,7 @@ export function beforeApproval(
     grants--
     return Promise.resolve()
   }
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  waiter?.reject(new Error("Cancelled"))
+  waiter?.reject(new WalletError("aborted", "Cancelled"))
   return new Promise((resolve, reject) => {
     const entry = { resolve, reject }
     waiter = entry
