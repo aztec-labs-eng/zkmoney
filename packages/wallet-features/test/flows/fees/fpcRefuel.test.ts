@@ -155,6 +155,19 @@ describe("the FPC refuel task", () => {
     expect(log).toEqual(["0xa", "0xa"])
   })
 
+  it("lets go of the page's clock when the session stops during the cooldown", async () => {
+    const { log, owe, checked, started } = await refuels()
+    checked.resolve()
+    owe()
+    await settle()
+    owe()
+    await settle()
+    started.stop()
+    await settle()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(log).toEqual(["0xa"])
+  })
+
   it("keeps a failed check's FPC, and the ones after it, owed for the check the next owe runs", async () => {
     const { log, owe, checked } = await refuels(new Set(["0xa"]))
     checked.resolve()
