@@ -6,13 +6,9 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { TxInFlightError, type Session, type ClaimSponsorDeps } from "@obsidion/front-core"
 import {
-  TxInFlightError,
-  type Session,
   RAIL_REGISTERED,
-  type ClaimSponsorDeps,
-} from "@obsidion/front-core"
-import {
   bundledLinkLocator,
   bytesToBase64Url,
   claimFpcSponsoredFee,
@@ -301,10 +297,14 @@ describe("publishCode", () => {
 
     it("rejects once the chain fails it", async () => {
       const { done, settled, failed, id } = await inFlight()
-      await session.operations.apply(id, { type: "failed", error: "reverted", at: Date.now() })
+      await session.operations.apply(id, {
+        type: "failed",
+        failure: { code: "timeout" },
+        at: Date.now(),
+      })
       await done
       expect(settled).not.toHaveBeenCalled()
-      expect(failed).toHaveBeenCalledWith(new WalletError("tx.failed", "reverted"))
+      expect(failed).toHaveBeenCalledWith(new WalletError("tx.failed", "timeout"))
     })
   })
 })

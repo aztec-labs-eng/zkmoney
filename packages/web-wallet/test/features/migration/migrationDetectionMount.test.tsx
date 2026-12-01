@@ -21,6 +21,7 @@ const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
 
 const h = vi.hoisted(() => ({
   networkReady: true,
+  report: vi.fn(),
   probe: vi.fn(),
   reconcile: vi.fn(),
   live: vi.fn(),
@@ -169,6 +170,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
       platform: {
         passkey: { isCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled },
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
+        errors: { report: h.report },
         telemetry: {
           event: h.event,
           firstInTab: (await import("../../support/analytics")).testAnalytics().firstInTab,
@@ -269,7 +271,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   PaylinkService: class {},
   TokenService: { create: h.tokenCreate },
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
@@ -326,7 +327,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (im
   },
 }))
 
-const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 const { useSession: mockedSession } = await import("../../../src/session/session")
@@ -1510,7 +1510,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       { prepare: true, prompts: undefined },
       { prepare: false, prompts: false },
     ])
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
   })
 
   it("is done only once the sUSDS run lands after the DAI run", async () => {
@@ -2119,7 +2119,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Stop upgrade")!.click())
     expect(signal.aborted).toBe(true)
     expect(operation()).toBeUndefined()
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
     expect(detectedModal()?.textContent).not.toContain("Upgrading...")
   })
 
@@ -2161,7 +2161,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Stop upgrade")!.click())
     expect(signal.aborted).toBe(true)
     expect(detectedModal()?.textContent).not.toContain("Leave upgrade?")
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
   })
 
   it("hands the run to the bell once everything is approved, and keeps it running", async () => {
@@ -2233,18 +2233,17 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(runRow()).toMatchObject({ title: "Your upgrade needs you" })
   })
 
-  it("fails the bell's operation with the stop's detail", async () => {
-    const detail = "The relayer is down"
+  it("fails the bell's operation as a stopped upgrade", async () => {
     prepares()
     runTo({
       phase: "needsAttention",
       plan: "p",
-      error: { code: "migration.stepUnfinished", detail },
+      error: { code: "migration.stepUnfinished", detail: "The relayer is down" },
     })
     await render()
     await startUpgrade()
     expect(operation()?.state).toBe("failed")
-    expect(operation()?.error).toBe(detail)
+    expect(operation()?.failure).toEqual({ code: "migration.stopped" })
   })
 
   it("shows a refused approval while the scan after it is still running", async () => {

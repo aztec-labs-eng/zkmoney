@@ -571,7 +571,7 @@ describe("contact send cancellation and failure identity", () => {
     await expect(runContactPay(send, () => {})).rejects.toBe(rejection)
     expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({ operationId: "op" })
     // Failed before its proof: kept as the send's history, with no notification.
-    expect(sendOp()).toMatchObject({ kind: "send", state: "failed", error: rejection.message })
+    expect(sendOp()).toMatchObject({ kind: "send", state: "failed", failure: { code: "unknown" } })
     expect(sendOp()?.readAt).toBeDefined()
     expect(operationRows(testOperations().view.get()).records).toEqual([
       expect.objectContaining({ id: "op", status: "failed", failure: { code: "tx.failed" } }),

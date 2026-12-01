@@ -9,7 +9,8 @@ import { memoryStore, type StoredRequest } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 import { NonContactRequestsScreen } from "../../../src/ui/requests/NonContactRequestsScreen"
 import { errorMessage } from "../../../src/errors/catalog"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { openTestSession } from "../../support/session"
 import { closeTestSession, pageRoot } from "../../support/page"
 
@@ -63,7 +64,7 @@ describe("declining a request from someone outside the contact book", () => {
   let unsubscribe: () => void
   beforeEach(() => {
     sheets = []
-    unsubscribe = subscribeErrorModal((sheet) => sheets.push(sheet))
+    unsubscribe = onReported((sheet) => sheets.push(sheet))
   })
   afterEach(() => unsubscribe())
 

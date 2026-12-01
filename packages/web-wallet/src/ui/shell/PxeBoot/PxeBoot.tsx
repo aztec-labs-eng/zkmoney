@@ -6,7 +6,6 @@ import { createContext, useContext, useMemo } from "react"
 import { useBootScreen } from "../../../app/bootScreen"
 import { bootWaitsForStart, describeBootError, reportBootFailure } from "../../../app/pxeBoot"
 import type { BootError } from "../../../app/pxeBoot"
-import { showReportableError } from "../../../errors/errorModal"
 import { useOpenIdentity, useOpenSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import type { PxeBootTarget } from "../../../platform/wallet"
@@ -57,11 +56,11 @@ export function usePxeBoot({ config, wallet, walletWanted, wantWallet }: BootPag
 /** Reports a failed boot of the page wallet once; `pxeBoot` is the store the active tab opened. */
 export function PxeBootProvider({
   pxeBoot,
-  page: { config, wallet, analytics, now },
+  page: { config, wallet, analytics, now, platform },
   children,
 }: {
   pxeBoot: PxeBootTarget
-  page: BootPage & Pick<Session["page"], "analytics" | "now">
+  page: BootPage & Pick<Session["page"], "analytics" | "now" | "platform">
   children: ReactNode
 }) {
   const state = useStore(wallet)
@@ -71,7 +70,7 @@ export function PxeBootProvider({
       {state.status === "failed" && pxeBoot.kind === "pxe" && (
         <Opened
           fire={() =>
-            reportBootFailure(analytics, state.error, config, pxeBoot, now, showReportableError)
+            reportBootFailure(analytics, state.error, config, pxeBoot, now, platform.errors.report)
           }
         />
       )}

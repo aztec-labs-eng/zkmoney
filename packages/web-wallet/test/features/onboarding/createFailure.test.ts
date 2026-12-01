@@ -1,5 +1,6 @@
 // @vitest-environment node
 // How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   LaptopPasskeyRefusedError,
@@ -22,7 +23,7 @@ import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionSt
 import { testAnalytics } from "../../support/analytics"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 }
 
