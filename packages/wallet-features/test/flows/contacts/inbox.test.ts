@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createContacts,
   createRequests,
+  createXmtpCatchUp,
   createXmtpCursors,
   createXmtpInbox,
   fixed,
@@ -335,6 +336,24 @@ describe("startInbox", () => {
     expect(client.timeline.slice(closed)).toEqual([])
     expect(client.closed).toBe(false)
   })
+
+  it("an inbox whose run aborts while it catches up never reads ready, and its catch-up wait ends with the run", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ wedged: true })
+    const { input } = inputFor(client, { deviceSync: false })
+    const run = new AbortController()
+
+    const inbox = await startInbox(client, run.signal, input)
+    run.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states(client)).toEqual(["state:catching-up"])
+
+    inbox.close()
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+    const logged = warn.mock.calls.flat().map(String)
+    expect(logged.some((line) => line.includes("catch-up drain timed out"))).toBe(false)
+  })
 })
 
 /**
@@ -348,6 +367,7 @@ function messagingFor(
   const first = fakeClient({ messages: [aliceRequest] })
   const { input } = inputFor(first, { deviceSync: false })
   const shown = memoryStore(true)
+  const catchUp = createXmtpCatchUp()
   let built = 0
   const messaging = openMessaging(
     {
@@ -362,6 +382,7 @@ function messagingFor(
       account: fixed("account", {}),
       wallet: fixed("wallet", { networkId: "aztec-dev" }),
       when: shown.readonly,
+      xmtpCatchUp: catchUp,
       xmtpInbox: createXmtpInbox({ db: openDatabase(memoryBackend()) }),
       identity: input.identity,
       contacts: input.contacts,
@@ -378,18 +399,18 @@ function messagingFor(
     runtime.end()
     messaging.client.close()
   })
-  return { messaging, shown, requests: input.requests }
+  return { messaging, shown, catchUp: catchUp.readonly, requests: input.requests }
 }
 
 describe("openMessaging", () => {
   it("runs the inbox once the client is built, and catches up", async () => {
     vi.useFakeTimers()
     const client = fakeClient({ messages: [aliceRequest] })
-    const { messaging, requests } = messagingFor([async () => client])
+    const { catchUp, requests } = messagingFor([async () => client])
 
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(messaging.catchUp.get()).toBe("ready")
+    expect(catchUp.get()).toBe("ready")
     expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
   })
 
@@ -397,14 +418,14 @@ describe("openMessaging", () => {
     vi.useFakeTimers()
     const first = fakeClient()
     const second = fakeClient()
-    const { messaging, shown } = messagingFor([async () => first, async () => second])
+    const { catchUp, shown } = messagingFor([async () => first, async () => second])
     await vi.advanceTimersByTimeAsync(0)
-    expect(messaging.catchUp.get()).toBe("ready")
+    expect(catchUp.get()).toBe("ready")
 
     shown.set(false)
     await vi.advanceTimersByTimeAsync(0)
     expect(first.closed).toBe(true)
-    expect(messaging.catchUp.get()).toBe("idle")
+    expect(catchUp.get()).toBe("idle")
     const stopped = first.timeline.length
     await vi.advanceTimersByTimeAsync(20 * 60_000)
     expect(first.timeline.slice(stopped)).toEqual([])
@@ -412,8 +433,32 @@ describe("openMessaging", () => {
 
     shown.set(true)
     await vi.advanceTimersByTimeAsync(0)
-    expect(messaging.catchUp.get()).toBe("ready")
+    expect(catchUp.get()).toBe("ready")
     expect(second.timeline).toContain("listConversations")
+  })
+
+  it("starts a failed inbox again after its backoff, and not before", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient()
+    let starts = 0
+    Object.defineProperty(client, "isFirstInstallation", {
+      get() {
+        if (++starts === 1) throw new Error("installation unreadable")
+        return false
+      },
+    })
+    const { catchUp } = messagingFor([async () => client], { deviceSync: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toBe(1)
+    expect(catchUp.get()).toBe("idle")
+
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(starts).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(starts).toBe(2)
+    expect(catchUp.get()).toBe("ready")
   })
 
   it("a request sent while the client builds goes once it is built", async () => {

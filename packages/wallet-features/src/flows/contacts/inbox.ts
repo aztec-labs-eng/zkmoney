@@ -12,7 +12,6 @@ import {
   RequestReceiver,
   XmtpInboxReceiverDriver,
   importHistory,
-  memoryStore,
   openXmtpClient,
   startArchivePublisher,
   startHistoryImporter,
@@ -20,11 +19,13 @@ import {
   within,
   type Contacts,
   type DeviceSyncPort,
+  type InboxState,
   type IXmtpSender,
   type ReadonlyStore,
   type Requests,
   type Service,
   type Session,
+  type Store,
   type Task,
   type XmtpClientManagerLike,
   type XmtpCursors,
@@ -42,8 +43,6 @@ const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
 /** A failed inbox start runs again after this, doubling, as the client's build does. */
 const INBOX_BACKOFF = { baseMs: 5_000, maxMs: 300_000 }
-
-export type InboxState = "idle" | "catching-up" | "ready"
 
 /** What the inbox runs over: the account's client, which its service owns and closes. */
 export type InboxClient = XmtpClientManagerLike &
@@ -143,9 +142,9 @@ export async function startInbox(
   const drain = bestEffort("unknown", driver.pollNow())
   void bestEffort(
     "timeout",
-    within(drain, "xmtp catch-up drain", { ms: XMTP_CATCH_UP_TIMEOUT_MS }),
+    within(drain, "xmtp catch-up drain", { ms: XMTP_CATCH_UP_TIMEOUT_MS, signal }),
   ).then(() => {
-    if (disposed) return
+    if (disposed || signal.aborted) return
     onState("ready")
     // Publish history for other installations that can access the sync group.
     if (deviceSync) stopPublisher = startArchivePublisher(client, console)
@@ -186,6 +185,8 @@ export interface MessagingSession {
   wallet: Service<{ networkId: string }>
   /** Messaging runs only while true: the page shows and the first balance is read. */
   when: ReadonlyStore<boolean>
+  /** Where the inbox's catch-up stands, which only the inbox Task writes. */
+  xmtpCatchUp: Pick<Store<InboxState>, "set">
   xmtpInbox: XmtpInbox
   identity: Session["identity"]
   contacts: Contacts
@@ -198,8 +199,6 @@ export interface MessagingSession {
 /** The account's messaging: its client service, and the inbox Task that runs over it. */
 export interface Messaging {
   client: Service<MessagingClient>
-  /** Where the inbox's catch-up stands, which the inbox Task writes. */
-  catchUp: ReadonlyStore<InboxState>
   inbox: Task
 }
 
@@ -223,7 +222,6 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
     deriveDbKey: port.deriveDbKey,
     createClient: (key, signal) => port.createClient(key, session.xmtpInbox, signal),
   })
-  const catchUp = memoryStore<InboxState>("idle")
   const inbox = task("xmtpInbox", {
     needs: { client, wallet: session.wallet },
     every: "once",
@@ -238,7 +236,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
         deviceSync: port.deviceSync,
         verifyTag: session.verifyTag,
         allowNonContactRequests: port.allowNonContactRequests,
-        onState: catchUp.set,
+        onState: session.xmtpCatchUp.set,
         now: session.now,
       })
       try {
@@ -248,7 +246,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
       }
     },
   })
-  return { client, catchUp: catchUp.readonly, inbox }
+  return { client, inbox }
 }
 
 /**

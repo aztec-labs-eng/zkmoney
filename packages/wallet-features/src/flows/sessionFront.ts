@@ -15,6 +15,7 @@ import {
   createCatchUp,
   createRequests,
   createTagForwardResolver,
+  createXmtpCatchUp,
   backupAddEndingReports,
   claimReversalReports,
   derived,
@@ -166,7 +167,7 @@ import { withdrawReports } from "./withdraw/withdrawReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
-import { openMessaging, type InboxState, type MessagingPort } from "./contacts/inbox"
+import { openMessaging, type MessagingPort } from "./contacts/inbox"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
 import { sessionInvite, type Invite } from "./invite/loadInvite"
@@ -206,8 +207,6 @@ const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<M
 const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = memoryStore<
   ReadonlyMap<string, readonly string[]>
 >(new Map()).readonly
-
-const NO_CATCH_UP: ReadonlyStore<InboxState> = memoryStore<InboxState>("idle").readonly
 
 /** Whether `milestone` is reached, or its wait ran out. */
 const passed = (milestones: Milestones, milestone: Milestone): ReadonlyStore<boolean> =>
@@ -523,6 +522,8 @@ export function sessionFront(
     return built
   }
   const signedIn = signIn ? open() : undefined
+  /** Where the account's inbox stands in its catch-up: "idle" while none runs. */
+  const xmtpCatchUp = createXmtpCatchUp()
   /** The account's XMTP client and its inbox, while the page shows and once the first balance is read. */
   const messaging =
     front.messaging && signedIn && account && contacts && core.xmtpCursors && core.xmtpInbox
@@ -533,6 +534,7 @@ export function sessionFront(
             [deps.visible, passed(milestones, "firstBalance")],
             (shown, read) => shown && read,
           ),
+          xmtpCatchUp,
           xmtpInbox: core.xmtpInbox,
           identity: core.identity,
           contacts,
@@ -1096,7 +1098,7 @@ export function sessionFront(
     parts: {
       holdBroadcast,
       xmtpClient: messaging?.client ?? null,
-      xmtpCatchUp: messaging?.catchUp ?? NO_CATCH_UP,
+      xmtpCatchUp: xmtpCatchUp.readonly,
       ...registration.parts,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
