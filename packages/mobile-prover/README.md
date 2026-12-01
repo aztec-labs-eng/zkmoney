@@ -12,6 +12,8 @@ pnpm --filter @obsidion/mobile-prover test:parity v6 --android    # prove on Lin
 
 The iOS commands need an Apple silicon Mac with Xcode. The Android commands need Linux x86_64 with Node, pnpm, git, curl, tar, xz and unzip. Every other tool, the NDK among them, is fetched into the build cache and checked against the pin.
 
+Both builds also write `dist/zkm-prover-v6-crs/bn254_g1_compressed.dat`: the first 2^18 points of the BN254 CRS, 8 MiB, checked against the pin's `crs.sha256`. `pnpm prover:sync` ships it with the prover, and the app copies it into the prover's CRS folder before the first proof. Barretenberg reads that file before it downloads, so a proof of up to 2^18 points downloads no CRS.
+
 With several simulators booted, `SIMULATOR=<name or UDID>` picks the one the parity test uses.
 
 [The native Chonk prover for mobile](../../docs/mobile/native-prover.md) gives the pin and its reason, what each build needs and where it departs from upstream, the tests' measurements, and the steps to move to a new Aztec version.

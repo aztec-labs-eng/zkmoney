@@ -192,6 +192,7 @@ jobs:
             packages/mobile-prover/dist/ZkmProverV6.xcframework
             packages/mobile-prover/dist/ZkmProverV6.json
             packages/mobile-prover/dist/ios.origin
+            packages/mobile-prover/dist/zkm-prover-v6-crs
           key:
             mobile-prover-ios-xcode-${{ steps.xcode.outputs.version }}-${{
             hashFiles('packages/mobile-prover/pins/v6.json', 'packages/mobile-prover/scripts/**',
@@ -214,6 +215,7 @@ jobs:
         working-directory: packages/mobile-prover
         run:
           tar -czf prover-ios.tgz dist/ZkmProverV6.xcframework dist/ZkmProverV6.json dist/ios.origin
+          dist/zkm-prover-v6-crs
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -240,6 +242,7 @@ jobs:
             packages/mobile-prover/dist/android
             packages/mobile-prover/dist/ZkmProverV6.android.json
             packages/mobile-prover/dist/android.origin
+            packages/mobile-prover/dist/zkm-prover-v6-crs
           key:
             mobile-prover-android-${{ hashFiles('packages/mobile-prover/pins/v6.json',
             'packages/mobile-prover/scripts/**', 'packages/mobile-prover/src/**') }}
@@ -260,6 +263,7 @@ jobs:
         working-directory: packages/mobile-prover
         run:
           tar -czf prover-android.tgz dist/android dist/ZkmProverV6.android.json dist/android.origin
+          dist/zkm-prover-v6-crs
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
