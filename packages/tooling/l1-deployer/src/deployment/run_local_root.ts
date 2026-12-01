@@ -31,7 +31,7 @@ import { accountsInputsFor } from '../names/accounts.js';
 import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
 import { prepareOwnerCallInputs } from './owner_call_inputs.js';
-import { anvilKey, forwardingTableAddresses, measureRootPins } from './prepare_root_bindings.js';
+import { anvilKey, measureRootPins, moduleContractAddresses } from './prepare_root_bindings.js';
 import { commonVariables, operationExecutorRuntimeHash, rootResources } from './prepare_root_inputs.js';
 
 const environment = 'local';
@@ -384,7 +384,9 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const rootPins = await withPinFork(rpc, fork => measureRootPins(unpinned.spec, unpinned.resources, owner, fork));
   const names = await nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store, {
     pins: rootPins.nameCores.main ?? {},
-    forwardingTable: forwardingTableAddresses(unpinned.spec, unpinned.resources).main!,
+    forwardingTable: moduleContractAddresses(unpinned.spec, unpinned.resources, 'forwardingTable', 'forwardingTable')
+      .main!,
+    depositSubsidies: moduleContractAddresses(unpinned.spec, unpinned.resources, 'nameRow', 'depositSubsidy'),
   });
   const variables = rootVariables(names);
   writeFileSync(vars, ethpvars(variables), { mode: 0o600 });

@@ -7,13 +7,13 @@ import { receiveCodeId, type CodeDeps } from "@obsidion/wallet-features/receive/
 import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
 import { demoDepositAddress } from "./demoDeposit"
 
-export function demoCodeDeps(tag: string, codes: ReceiveCodes): CodeDeps {
+export function demoCodeDeps(tag: string, codes: ReceiveCodes, now: () => number): CodeDeps {
   return {
     codes,
     id: receiveCodeId("demo", tag),
     readyAddress: async () => ({
       address: demoDepositAddress(tag).address,
-      day: Math.floor(Date.now() / 86_400_000),
+      day: Math.floor(now() / 86_400_000),
     }),
     mint: async (args) =>
       mintRequestLink({

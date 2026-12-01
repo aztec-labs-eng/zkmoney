@@ -14,6 +14,7 @@ import {
   chainClock,
   claimReversalReports,
   createClaims,
+  createXmtpCatchUp,
   derived,
   fixed,
   highFees,
@@ -554,6 +555,9 @@ const mobileFront =
         linkStatus: page.linkStatus,
         // The app's claim funds no registration, so no claim holds its broadcast.
         holdBroadcast: refuse("registration broadcast"),
+        // The page runs no XMTP client, so a contact request fails as messaging.unsupported.
+        xmtpClient: null,
+        xmtpCatchUp: createXmtpCatchUp().readonly,
         reads,
         feedBase: base,
         homeRows,

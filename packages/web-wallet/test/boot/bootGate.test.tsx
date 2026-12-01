@@ -52,7 +52,7 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../src/platform/storage/walletStorage", async (importOriginal) => ({
+vi.mock("../../src/platform/storage/pageExit", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   reloadPage: h.reload,
 }))
@@ -125,8 +125,11 @@ const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 /** How the OPFS pool refuses a database another tab holds. */
 const busyError = () => Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
 
-/** A page from this test's module graph, on this test's node and profile rollup, claiming the tab. */
-async function testPage() {
+/**
+ * A page from this test's module graph, on this test's node and profile rollup and on `now` if
+ * given, claiming the tab.
+ */
+async function testPage(now?: () => number) {
   const { defaultConfig } = await import("../support/page")
   const config = {
     ...defaultConfig,
@@ -134,13 +137,16 @@ async function testPage() {
     nodeEndpointDigest: h.nodeDigest,
     profileRollupVersion: h.profileRollup,
   }
-  const page = (await import("../support/session")).sessionPage(undefined, { config })
+  const page = (await import("../support/session")).sessionPage(undefined, { config, ...(now && { now }) })
   ;(await import("../../src/ActiveTabGate/ActiveTabGate")).claimActiveTab(page)
   return page
 }
 
-/** The boot over a page from this test's module graph. */
-const booted = async (): Promise<PageBoot> => ({ ...boot, page: await testPage() })
+/** The boot over a page from this test's module graph, on `now` if given. */
+const booted = async (now?: () => number): Promise<PageBoot> => ({
+  ...boot,
+  page: await testPage(now),
+})
 
 async function render(resolveBoot?: () => Promise<PageBoot>) {
   const { BootGate } = await import("../../src/BootGate")
@@ -238,6 +244,20 @@ describe("BootGate", () => {
     await render(async () => ready)
     expect(container.querySelector('[data-testid="boot-error"]')).not.toBeNull()
     expect(fireEvent.mock.calls.filter(([event]) => event === "pxe_boot_failed")).toHaveLength(1)
+  })
+
+  it("times a failed boot from its start on the page's clock", async () => {
+    stubLocks(new FakeLocks())
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    h.nodeRollup = `${ROLLUP}9`
+    // The page's clock stands still, so the boot took no time on it, whatever the system's did.
+    const ready = await booted(() => 1_700_000_000_000)
+    const fireEvent = vi.spyOn(ready.page.analytics, "fireEvent")
+    await render(async () => ready)
+    expect(fireEvent).toHaveBeenCalledWith(
+      "pxe_boot_failed",
+      expect.objectContaining({ duration_ms: 0 }),
+    )
   })
 
   it("offers the reset page, without a retry, when the PXE store is damaged", async () => {

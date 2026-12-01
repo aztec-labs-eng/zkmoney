@@ -28,8 +28,12 @@ export function createFakeEthereum(handle: RpcHandler): FakeEthereumProvider {
 }
 
 /** Returns the handler so the app's own HTTP L1 client can share it. */
-export function installFakeEthereum(chainId: number, predictions?: SipaPredictions): RpcHandler {
-  const handle = createL1RpcHandler(chainId, predictions)
+export function installFakeEthereum(
+  chainId: number,
+  now: () => number,
+  predictions?: SipaPredictions,
+): RpcHandler {
+  const handle = createL1RpcHandler(chainId, now, predictions)
   Object.defineProperty(window, "ethereum", {
     value: createFakeEthereum(handle),
     configurable: true,

@@ -1,5 +1,6 @@
 import { parseUnits } from "viem"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
+import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import { demoClaimFragments, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 
 export const field = (byte: string) => `0x${byte.repeat(32)}`
@@ -28,11 +29,20 @@ export function requestPacket(kind = "request"): RequestInlinePacket {
   }
 }
 
-export function entryPath(kind: string): string {
-  if (kind === "visitor" || kind === "visitor-email") {
-    const fragments = demoClaimFragments()
-    return `/link#${kind === "visitor-email" ? fragments.email : fragments.direct}`
-  }
+/**
+ * The demo's direct link on the capture profile's rollup: the profile retires a link from another
+ * rollup, and the demo's names rollup 1.
+ */
+export function captureClaimFragment(rollupVersion: string): string {
+  return encodePaylinkInline({
+    ...decodePaylinkInline(demoClaimFragments().direct),
+    rollupVersion: Number(rollupVersion),
+  })
+}
+
+export function entryPath(kind: string, rollupVersion: string): string {
+  if (kind === "visitor") return `/link#${captureClaimFragment(rollupVersion)}`
+  if (kind === "visitor-email") return `/link#${demoClaimFragments().email}`
   // Frozen v1 vector built with the codec test map; the current encoder intentionally writes only v3.
   if (kind === "request-legacy")
     return "/request#2QEDpQEBAmpyZXEtbGVnYWN5A2NhZGEEUAAAAAAAAAAAAAAAAAFuNgAIeCwweDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwY2FmZQ"

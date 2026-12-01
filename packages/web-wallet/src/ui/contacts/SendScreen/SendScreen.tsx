@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
-import type { ContactRow as ContactRowData } from "@obsidion/front-core"
+import { UNREAD, type ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
-import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { selectNewLinkVoucher } from "@obsidion/wallet-features/paylink/newLinkVoucher"
 import { StableCopy } from "../../parts/StableCopy"
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
@@ -23,7 +23,7 @@ export function SendScreen() {
   const navigate = useNavigate()
   const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
-  const { contactActivity, device } = session
+  const { contactActivity, device, voucherAvailable } = session
   const sources = useStore(contactActivity)
   const latest = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
   const ready = (hydrated || failed) && !!sources.hydrated
@@ -39,18 +39,8 @@ export function SendScreen() {
   const [info, setInfo] = useState<"first-use" | "explain">()
   const newLink = () => navigate("/links/new")
   const deps = usePaylinkDeps(session)
-  // Undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    setVoucher(undefined)
-    if (!deps) return
-    let stale = false
-    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
-    return () => {
-      stale = true
-    }
-  }, [deps])
+  // Undefined while this visit's allowance read is in flight.
+  const voucher = useStore(deps ? voucherAvailable : UNREAD, selectNewLinkVoucher)
 
   return (
     <div className={`ww-panel ${styles.panelEntry}`}>

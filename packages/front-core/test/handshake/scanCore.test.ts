@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { createContacts } from "../../src/engine/contacts/contacts"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { WalletError } from "../../src/engine/errors"
 import {
   runQRHandshakeScan,
   buildScannedContact,
@@ -335,7 +336,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
 
   it("error: a tampered / garbage packet → decode throws → Invalid QR, no add, no connect-back", async () => {
     const decodeInline = vi.fn(() => {
-      throw new Error("Invalid handshake packet")
+      throw new WalletError("connect.invalid", "Invalid handshake packet")
     })
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       decodeInline: decodeInline as unknown as QRHandshakeScanDeps["decodeInline"],
@@ -377,6 +378,20 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
 
     expect(result).toEqual({ kind: "error", code: "connect.invalid" })
     expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(sendConnectBack).not.toHaveBeenCalled()
+  })
+
+  it("error: a failed contact-book write → its own code, not Invalid QR, and no connect-back", async () => {
+    const { deps, sendConnectBack } = makeDeps({
+      addOrMergeContact: async () => {
+        throw new Error("contact book closed")
+      },
+    })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 

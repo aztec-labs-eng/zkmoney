@@ -10,6 +10,8 @@
  * passkey already shows in every picker, nothing here is secret, and nothing is signed.
  */
 
+import { WalletError } from "@obsidion/core/errors"
+
 const SEPARATOR = 0x00
 const RANDOM_BYTES = 16
 const TAIL_VERSION = 0x01
@@ -104,8 +106,10 @@ export function encodeUserHandle(
 ): Uint8Array {
   const encoded = new TextEncoder().encode(name)
   if (encoded.length === 0 || encoded.length > MAX_USER_HANDLE_NAME_BYTES) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`passkey user name must be 1 to ${MAX_USER_HANDLE_NAME_BYTES} bytes`)
+    throw new WalletError(
+      "invariant",
+      `passkey user name must be 1 to ${MAX_USER_HANDLE_NAME_BYTES} bytes`,
+    )
   }
   const handle = new Uint8Array(encoded.length + 1 + TAIL_BYTES)
   handle.set(encoded, 0)
