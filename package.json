@@ -13,6 +13,7 @@
     "build-contracts": "packages/contracts/scripts/build_contracts.sh",
     "bootstrap": "scripts/bootstrap-worktree.sh",
     "bootstrap:mobile:staging": "packages/mobile/scripts/bootstrap.sh staging",
+    "bootstrap:mobile:android:staging": "packages/mobile/scripts/bootstrap.sh staging --android",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node packages/tooling/package-graph/check-package-graph.mjs",

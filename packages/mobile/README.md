@@ -205,7 +205,7 @@ These steps hold secrets, so the person who holds the team's Apple and Google ac
 You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../docs/mobile/android.md) explains how the Android side differs.
 
 1. Build the page and copy it into the app, as in [Run it on a simulator](#run-it-on-a-simulator). `pnpm engine:sync` copies it into both sides of the native module.
-   To prove natively, build the prover's Android libraries and copy them in too. The build needs Linux on x86_64, and a first build takes about 14 minutes. Without them the page proves with bb.js.
+   To prove natively, build the prover's Android libraries and copy them in too. The build needs an Apple silicon Mac or Linux on x86_64. Without them the page proves with bb.js.
 
    ```sh
    pnpm --filter @obsidion/mobile-prover build:android v6
@@ -231,6 +231,8 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
    ```
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
+
+From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on staging. The command asks for the keystore's password.
 
 Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
 

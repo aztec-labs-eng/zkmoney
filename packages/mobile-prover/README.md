@@ -6,11 +6,11 @@ The native Chonk prover of the mobile app: barretenberg at a pinned commit behin
 pnpm --filter @obsidion/mobile-prover build:xcframework v6        # dist/ZkmProverV6.xcframework
 pnpm --filter @obsidion/mobile-prover test:parity v6              # prove on this Mac, verify with bb 6.0.0
 pnpm --filter @obsidion/mobile-prover test:parity v6 --simulator  # the built framework, in the booted iOS simulator
-pnpm --filter @obsidion/mobile-prover build:android v6            # dist/android/<abi>/libzkm_prover_v6.so, on Linux x86_64
+pnpm --filter @obsidion/mobile-prover build:android v6            # dist/android/<abi>/libzkm_prover_v6.so
 pnpm --filter @obsidion/mobile-prover test:parity v6 --android    # prove on Linux, verify with bb 6.0.0, check the built Android libraries
 ```
 
-The iOS commands need an Apple silicon Mac with Xcode. The Android commands need Linux x86_64 with Node, pnpm, git, curl, tar, xz and unzip. Every other tool, the NDK among them, is fetched into the build cache and checked against the pin.
+The iOS commands need an Apple silicon Mac with Xcode. The Android build needs an Apple silicon Mac or Linux x86_64, and the Android parity test needs Linux x86_64, each with Node, pnpm, git, curl, tar, xz and unzip. Every other tool, the NDK among them, is fetched into the build cache and checked against the pin.
 
 With several simulators booted, `SIMULATOR=<name or UDID>` picks the one the parity test uses.
 
