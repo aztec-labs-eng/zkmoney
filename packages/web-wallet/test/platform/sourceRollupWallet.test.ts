@@ -28,7 +28,7 @@ vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()
 const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
 const { SessionChangedError } = await import("../../src/platform/auth/sessionErrors")
-const { leavePage } = await import("../../src/platform/storage/walletStorage")
+const { leavePage } = await import("../../src/platform/storage/pageExit")
 
 const A = "a1".repeat(64)
 const signerOf = (key: string) => ({

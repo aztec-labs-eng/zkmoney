@@ -11,7 +11,7 @@ import type { SourceChainKeys } from "@obsidion/front-core"
 import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
 import { SESSION_ERRORS } from "./auth/sessionErrors"
 import { createPxeStore } from "@obsidion/front-core/opfs"
-import { beforePageExit } from "./storage/walletStorage"
+import { beforePageExit } from "./storage/pageExit"
 
 export interface SourceRollupWallet {
   wallet: ObsidionWallet

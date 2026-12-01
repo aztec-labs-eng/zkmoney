@@ -35,13 +35,13 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
-const demoCode = (tag: string, codes: ReceiveCodes) =>
+const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
   import("../../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => ({
-    deps: demoCodeDeps(tag, codes),
+    deps: demoCodeDeps(tag, codes, now),
     payment: demoPayment(location.search),
   }))
 
@@ -63,7 +63,7 @@ export function ReceiveScreen() {
   const codes = session.receiveCodes
   const demo =
     import.meta.env.DEV && session.page.demo.active() && codes
-      ? (demoTag: string) => demoCode(demoTag, codes)
+      ? (demoTag: string) => demoCode(demoTag, codes, session.page.now)
       : undefined
   const openRequests = () => navigate(REQUESTS_PATH)
   const flow = useScreenFlow({ contacts: contacts.contacts, openRequests }, (latest) =>

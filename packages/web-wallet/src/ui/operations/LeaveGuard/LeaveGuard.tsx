@@ -7,7 +7,7 @@
 import type { ReadonlyStore } from "@obsidion/front-core"
 import { useAnalytics } from "../../../lib/analytics"
 import { isActiveTab, type TabState } from "../../../platform/storage/activeTab"
-import { confirmPageExit } from "../../../platform/storage/walletStorage"
+import { confirmPageExit } from "../../../platform/storage/pageExit"
 import copy from "@obsidion/wallet-features/operations/LeaveGuard.copy"
 import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../../session/session"

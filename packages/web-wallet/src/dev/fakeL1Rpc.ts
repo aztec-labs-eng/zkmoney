@@ -203,12 +203,12 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
 
 export type RpcHandler = (method: string, params?: readonly unknown[]) => Promise<unknown>
 
-function block(hash: Hex, number: bigint) {
+function block(hash: Hex, number: bigint, now: number) {
   return {
     number: quantity(number),
     hash,
     parentHash: `0x${"00".repeat(32)}` as Hex,
-    timestamp: quantity(BigInt(Math.floor(Date.now() / 1000))),
+    timestamp: quantity(BigInt(Math.floor(now / 1000))),
     baseFeePerGas: quantity(GAS_PRICE),
     gasLimit: quantity(30_000_000),
     gasUsed: quantity(21_000),
@@ -231,21 +231,22 @@ function block(hash: Hex, number: bigint) {
 /**
  * A demo L1 whose every transaction succeeds, `DEMO_RECEIPT_DELAY_MS` after it was sent. Only the
  * transactions this handler minted are held pending — a hash it never saw (a reload mid-flow)
- * resolves at once. `predictSIPA` answers from `predictions`.
+ * resolves at once. `predictSIPA` answers from `predictions`. Its chain's time is `now`.
  */
 export function createL1RpcHandler(
   chainId: number,
+  now: () => number,
   predictions: SipaPredictions = new Map(),
 ): RpcHandler {
   const blockHash = randomHex(32)
-  const openedAt = Date.now()
+  const openedAt = now()
   const sentAt = new Map<string, number>()
 
-  const head = () => BLOCK_NUMBER + BigInt(Math.floor((Date.now() - openedAt) / BLOCK_TIME_MS))
+  const head = () => BLOCK_NUMBER + BigInt(Math.floor((now() - openedAt) / BLOCK_TIME_MS))
 
   const isPending = (hash: Hex) => {
     const sent = sentAt.get(hash.toLowerCase())
-    return sent !== undefined && Date.now() - sent < DEMO_RECEIPT_DELAY_MS
+    return sent !== undefined && now() - sent < DEMO_RECEIPT_DELAY_MS
   }
 
   const receipt = (hash: Hex) => ({
@@ -283,7 +284,7 @@ export function createL1RpcHandler(
         return quantity(head())
       case "eth_getBlockByNumber":
       case "eth_getBlockByHash":
-        return block(blockHash, head())
+        return block(blockHash, head(), now())
       case "eth_gasPrice":
       case "eth_maxPriorityFeePerGas":
         return quantity(GAS_PRICE)
@@ -310,7 +311,7 @@ export function createL1RpcHandler(
       case "eth_sendTransaction":
       case "eth_sendRawTransaction": {
         const hash = randomHex(32)
-        sentAt.set(hash, Date.now())
+        sentAt.set(hash, now())
         return hash
       }
       case "eth_getTransactionByHash": {

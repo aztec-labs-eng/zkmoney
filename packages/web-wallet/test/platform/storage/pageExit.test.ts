@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   beforePageExit,
-  closeWalletStore,
   confirmPageExit,
   leavePage,
-  openWalletStore,
   reloadPage,
+} from "../../../src/platform/storage/pageExit"
+import {
+  closeWalletStore,
+  openWalletStore,
   walletStorage,
 } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
