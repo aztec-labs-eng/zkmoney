@@ -249,9 +249,7 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
       const frames = stacks.length
         ? await bestEffort(
             "unknown",
-            import("./stackFrames").then((m) =>
-              stacks.flatMap((stack) => m.stackFrames(stack, origin)),
-            ),
+            import("./stackFrames").then((m) => m.reportFrames(stacks, origin)),
           )
         : undefined
       try {

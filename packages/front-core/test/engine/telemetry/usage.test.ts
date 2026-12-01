@@ -81,4 +81,31 @@ describe("createUsage", () => {
     const { frames } = JSON.parse(sent[0].init.body as string) as { frames: { function: string }[] }
     expect(frames.map((frame) => frame.function)).toEqual(["logout", "fetchNode", "read"])
   })
+
+  it("sends at most 64 frames, and each stack keeps the frame it threw from", async () => {
+    const sent = posts()
+    const deep = (error: Error, fn: string) =>
+      Object.assign(error, {
+        stack: [
+          "Error",
+          ...Array.from(
+            { length: 60 },
+            (_, n) => `    at ${fn}${n} (https://wallet.example/assets/${fn}.js:${n + 1}:1)`,
+          ),
+        ].join("\n"),
+      })
+    const cause = deep(new Error("down"), "cause")
+    const failed = deep(new Error("failed", { cause }), "wrapper")
+    await consentedUsage().report({
+      title: "t",
+      message: "m",
+      error: failed,
+      origin: "https://wallet.example",
+    })
+    const { frames } = JSON.parse(sent[0].init.body as string) as { frames: { function: string }[] }
+    const sentFunctions = frames.map((frame) => frame.function)
+    expect(sentFunctions.length).toBeLessThanOrEqual(64)
+    expect(sentFunctions).toContain("wrapper0")
+    expect(sentFunctions).toContain("cause0")
+  })
 })
