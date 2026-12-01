@@ -15,8 +15,6 @@ export default {
     walletHolding: "Your wallet still holds this payment. Approve or reject it there.",
     lowBalance: (held: string, needed: string, symbol: string) =>
       `This wallet holds ${held}, and this payment needs ${needed} ${symbol}. Add ${symbol} to it, or send from another wallet to the address above.`,
-    disconnectedTitle: "Wallet disconnected",
-    disconnectedMessage: "Your wallet disconnected during the payment. Connect it again to pay.",
     wrongNetwork: (network: string) =>
       `Your wallet is on another network. Switch it to ${network} and try again.`,
     title: {

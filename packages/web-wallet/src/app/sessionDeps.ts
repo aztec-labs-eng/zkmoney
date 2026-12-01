@@ -64,6 +64,7 @@ import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
+import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
@@ -261,6 +262,7 @@ export function openPage(
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
     analytics = createAnalytics(captureLanding(), demo),
+    errors,
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
@@ -276,6 +278,8 @@ export function openPage(
     demo?: DemoMode
     /** The wallet entry's, which the views before this page already send through. */
     analytics?: Analytics
+    /** The wallet entry's, which the views before this page already report through. */
+    errors: ErrorModal
     /** A demo page's bridge in place of the profile's. */
     bridgeInProvider?: BridgeInProvider
     /** A demo page's reads in place of the remote ones. */
@@ -284,12 +288,12 @@ export function openPage(
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
     /** A demo test's clock in place of this browser's. */
     now?: () => number
-  } = {},
+  },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
-  const host = browserHost(current, analytics)
+  const host = browserHost(current, analytics, errors.report)
   const platform = {
     ...browserPlatform(config.network, pace, {
       ...host,
@@ -368,7 +372,7 @@ export function openPage(
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
-    l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
+    l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi, report: errors.report }),
     capacity: depositCapacityRegistry(
       {
         l1Client: () => l1PublicClient(config),
