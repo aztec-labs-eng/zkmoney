@@ -133,7 +133,8 @@ describe("what telemetry reports of a row that fails its check", () => {
     ["a funding that names no Operation", { session: "life-1" }, NONE, "unknown"],
     ["a funding finalized on L2", { ...sent, outcome: "mined" }, NONE, "mined"],
     ["a funding swept from the deposit address", { ...sent, outcome: "swept" }, NONE, "swept"],
-    ["a state an older build saved", { ...sent, outcome: "reverted" }, undefined, "reverted"],
+    ["a funding finalized reverted", { ...sent, outcome: "reverted" }, undefined, "reverted"],
+    ["a funding the chain passed the expiry of", { ...sent, outcome: "dead" }, NONE, "dead"],
     ["a funding whose Operations could not be read", sent, undefined, "pending"],
     ["a funding whose Operation still waits on the chain", sent, op("sent"), "pending"],
     [
@@ -150,12 +151,17 @@ describe("what telemetry reports of a row that fails its check", () => {
       "pending",
     ],
     [
-      "a funding whose Operation the network dropped",
+      "a funding whose Operation the network dropped, before the chain's word is saved",
       sent,
       op("failed", { cause: "dropped" }),
-      "dead",
+      "pending",
     ],
-    ["a funding whose Operation its flow failed with the hash", sent, op("failed"), "reverted"],
+    [
+      "a funding whose Operation its flow failed with the hash, before the chain's word is saved",
+      sent,
+      op("failed"),
+      "pending",
+    ],
     [
       "a funding with no hash, session or Operation",
       { operationId: "withdraw-1" },

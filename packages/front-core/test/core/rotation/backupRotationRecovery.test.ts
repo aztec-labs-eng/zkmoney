@@ -316,7 +316,7 @@ describe("recovery", () => {
       record: { phase: "attention", attention: "corrupt", recovery: { txHash: RECOVERY } },
       wait: "recovery",
     })
-    expect((await fundingsNow(waiting.record.fundings))[0]?.state).toBe("dead")
+    expect((await fundingsNow(waiting.record.fundings))[0]?.state).toBe("reverted")
     world.l1Settled = 130
     const ended = (await resumeRotation(deps, waiting.record)).record
     expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })

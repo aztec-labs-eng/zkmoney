@@ -160,15 +160,16 @@ describe("resume: reconciliation before any precondition", () => {
   })
 
   it("returns a stranded attempt to the funding decision once its send died with nothing landed", async () => {
-    const { deps, store, operations, payOp, fundingsNow, landing } = harness()
+    const { deps, store, world, operations, payOp, fundingsNow, landing } = harness()
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
     await payOp(funding(), word(30))
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "funded" })
     expect(cancellable(parked, await landing(parked))).toBe(false)
-    // The settle Task takes the network's word that the send is gone.
+    // The settle Task fails the send, and the chain passes its expiry without it.
     await operations.resolveSent(deps.node)
+    world.finalizedAt = 100
     const restarted = (await resumeRotation(deps, parked)).record
     expect(restarted).toMatchObject({
       phase: "created",
@@ -287,7 +288,7 @@ describe("resume: reconciliation before any precondition", () => {
     expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
   })
 
-  it("returns a funded record to published once its funding is dead, and not before", async () => {
+  it("keeps a record funded, with no second send, while the settle Task fails its funding before the expiry", async () => {
     const { deps, store, world, operations, payOp, fundingsNow } = harness()
     const sent = funding({ expiresAtMs: 5000 })
     world.receipts.set(word(30), receipt(TxStatus.PENDING))
@@ -296,11 +297,43 @@ describe("resume: reconciliation before any precondition", () => {
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
     // The node no longer holds it, and the settle Task takes that word.
     world.receipts.delete(word(30))
-    expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
     await operations.resolveSent(deps.node)
+    const kept = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(kept).toMatchObject({ wait: "sweep", record: { phase: "funded" } })
+    expect((await fundingsNow(kept.record.fundings))[0]?.state).toBe("pending")
+    await expect(fundRotation(deps, { ...kept.record, phase: "published" })).rejects.toThrow(
+      "may still land",
+    )
+    expect(deps.fund).not.toHaveBeenCalled()
+  })
+
+  it("returns a funded record to published once the chain passed its funding's expiry without it", async () => {
+    const { deps, store, world, operations, payOp } = harness()
+    const sent = funding({ expiresAtMs: 5000 })
+    await payOp(sent, word(30))
+    await operations.resolveSent(deps.node)
+    await store.put(signedRecord("funded", { fundings: [sent] }))
+    // Past the expiry on the wallet's clock, not yet on the finalized tip.
+    world.clock.t = 5001
+    expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
+    world.finalizedAt = 5001
     const back = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(back.phase).toBe("published")
-    expect((await fundingsNow(back.fundings))[0]?.state).toBe("dead")
+    expect(back.fundings[0]?.outcome).toBe("dead")
+  })
+
+  it("returns a funded record to published once its funding reverted in a finalized block, and not before", async () => {
+    const { deps, store, world, payOp } = harness()
+    const sent = funding({ expiresAtMs: 5000 })
+    // Its flow failed it with its hash.
+    await payOp(sent, word(30), { type: "failed", at: 6 })
+    world.receipts.set(word(30), receipt(TxStatus.PROVEN, true))
+    await store.put(signedRecord("funded", { fundings: [sent] }))
+    expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
+    world.receipts.set(word(30), receipt(TxStatus.FINALIZED, true))
+    const back = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(back.phase).toBe("published")
+    expect(back.fundings[0]?.outcome).toBe("reverted")
   })
 
   it("keeps a record funded while its final funding awaits the sweep: no second send, no restart", async () => {

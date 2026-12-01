@@ -24,6 +24,7 @@ import {
   unreadDeposits,
   withOperation,
   type BackupRotationRecord,
+  type ChainReads,
   type KeyedSession,
   type MovePreauth,
   type Page,
@@ -116,6 +117,7 @@ import {
 import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
 import {
   backupMoveTokens,
+  moveValue,
   moveCap,
   readMoveBalances,
   spendShapes,
@@ -201,7 +203,12 @@ export type BackupFlowSession = Session &
       SpeedupPage &
       SponsoredSendPage &
       CheckpointedTipPage &
-      LinkPage & { chain: MoveReads & ExecutorReads & Pick<PageChainCore, "resolveTag"> }
+      LinkPage & {
+        chain: MoveReads &
+          ExecutorReads &
+          Pick<PageChainCore, "resolveTag"> &
+          Pick<ChainReads, "holdingPrice">
+      }
     auth: BackupFlowAuth
     device: ReadonlyStore<{ credentialId?: string | null }>
   }
@@ -1023,7 +1030,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             flowCancelled(session.page.platform),
             wallet.node,
             attempt,
-            moveSummary(BigInt(amount)),
+            moveSummary(await moveValue(chain, token, BigInt(amount))),
             (onTxHash) =>
               tokenService.sendTokenSponsored(destination, amount, sponsor, {
                 userAccount: acting,

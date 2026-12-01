@@ -439,11 +439,12 @@ describe("selectBackupScreen, a saved rotation", () => {
     })
     expect(screen).toHaveProperty("pay")
     expect(screen).not.toHaveProperty("paid")
-    // An earlier funding that was sent and reverted charged nothing either.
+    // An earlier funding that was sent and reverted in a finalized block charged nothing either.
     const reverted = sent({
       attemptId: "attempt-0",
       localId: fundingLocalId("attempt-0"),
       operationId: "withdraw-attempt-0",
+      outcome: "reverted",
     }).fundings
     const again = { ...paying, fundings: [...reverted, ...paying.fundings] }
     const failed: OperationRecord = {

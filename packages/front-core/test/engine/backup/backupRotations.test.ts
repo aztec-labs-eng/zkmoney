@@ -606,10 +606,12 @@ describe("stripSettled", () => {
     )
     expect(open.rotation?.sharedSecretSalt).toBe(word(9))
     expect(open.rotation?.signature).toBeUndefined()
-    // Its Operation dropped with its hash: it can no longer land.
+    // Its Operation dropped with its hash: it may still land until the chain passes its expiry.
+    const dropped = operationIndex([fundingOp(second, "failed", { cause: "dropped" })])
+    expect(strip(open, dropped).rotation?.sharedSecretSalt).toBe(word(9))
     const resolved = strip(
-      open,
-      operationIndex([fundingOp(second, "failed", { cause: "dropped" })]),
+      { ...open, fundings: [funding({ outcome: "swept" }), { ...second, outcome: "dead" }] },
+      dropped,
     )
     expect(resolved.rotation?.sharedSecretSalt).toBeUndefined()
   })
