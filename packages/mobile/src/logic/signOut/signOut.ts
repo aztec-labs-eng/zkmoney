@@ -1,7 +1,7 @@
 import type { EngineFailure, EngineReply } from "@obsidion/mobile-engine/protocol"
 import type { RememberedAccount, WalletAccount } from "../engineClient/engineClient.ts"
 import { shownAmount } from "../pay/pay.ts"
-import type { EnginePayment, PaymentAbout } from "../payment/payment.ts"
+import type { EnginePayment } from "../payment/payment.ts"
 
 /** Where a sign-out stands. */
 export interface SignOut {
@@ -27,19 +27,29 @@ export function afterSignOut(reply: EngineReply<"signOut">): SignOut {
   return { leaving: true, dataStayed: reply.failure }
 }
 
+/** The payment Log out names and waits for: its kind, its amount and, for a send, its payee. */
+export interface LogOutStops {
+  kind: Exclude<EnginePayment["kind"], "claimPaylink">
+  /** `$25.00`. */
+  amount: string
+  /** The payee's tag, without its @. */
+  tag?: string
+}
+
 /**
- * The payment a log out would stop, which Log out names and waits for: a send, a withdrawal or a
- * paylink the page still prepares, proves or sends. Once the node has it, it goes on without the
- * app. A payment the person queued behind it waits on its own sheet, which the menu can't reach.
+ * The payment a log out would stop, which Log out names and waits for: a send, a withdrawal, a
+ * paylink or a paylink's cancel the page still prepares, proves or sends. Once the node has it, it
+ * goes on without the app. A payment the person queued behind it waits on its own sheet, which the
+ * menu can't reach.
  */
-export function stoppedByLogOut(payment: EnginePayment | undefined): PaymentAbout | undefined {
+export function stoppedByLogOut(payment: EnginePayment | undefined): LogOutStops | undefined {
   if (!payment || payment.kind === "claimPaylink") return undefined
   if (payment.step === "sent" || payment.step === "settled" || payment.step === "failed")
     return undefined
   return {
+    kind: payment.kind,
     amount: shownAmount(payment.amount),
     ...(payment.tag && { tag: payment.tag }),
-    ...(payment.address && { address: payment.address }),
   }
 }
 

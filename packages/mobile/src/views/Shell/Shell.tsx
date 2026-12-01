@@ -38,8 +38,8 @@ import {
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { unreadCount } from "../../logic/notifications/notifications"
-import type { PaymentAbout } from "../../logic/payment/payment"
 import type { Reports } from "../../logic/report/report"
+import type { LogOutStops } from "../../logic/signOut/signOut"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PayTo } from "../PaySheet/PaySheet"
@@ -101,7 +101,7 @@ interface Props {
   signOutFailure?: EngineFailure
   onSignOut(): void
   /** The payment a log out would stop, which Log out names and waits for. */
-  logOutStops?: PaymentAbout
+  logOutStops?: LogOutStops
   /** The last @tag used on the phone, whose avatar the menu's button shows on the way in. */
   remembered?: string
   /** Present for a guest, who has no account: the account button logs in. */

@@ -24,15 +24,24 @@ test("a page that could not be asked keeps the account signed in", () => {
 test("Log out waits for a payment the page still proves or sends, and names it", () => {
   const send = { kind: "send", amount: "25", tag: "leo", since: 0 } as const
   for (const step of ["preparing", "passkey", "proving", "sending"] as const) {
-    assert.deepEqual(stoppedByLogOut({ ...send, step }), { amount: "$25.00", tag: "leo" }, step)
+    assert.deepEqual(
+      stoppedByLogOut({ ...send, step }),
+      { kind: "send", amount: "$25.00", tag: "leo" },
+      step,
+    )
   }
   assert.deepEqual(
     stoppedByLogOut({ kind: "createPaylink", amount: "10.5", since: 0, step: "proving" }),
-    { amount: "$10.50" },
+    { kind: "createPaylink", amount: "$10.50" },
   )
   assert.deepEqual(
     stoppedByLogOut({ kind: "withdraw", amount: "40", address: "0xab", since: 0, step: "sending" }),
-    { amount: "$40.00", address: "0xab" },
+    { kind: "withdraw", amount: "$40.00" },
+  )
+  // A paylink's cancel returns its money: Log out names it as a cancel, not as a create.
+  assert.deepEqual(
+    stoppedByLogOut({ kind: "cancelPaylink", amount: "5", since: 0, step: "sending" }),
+    { kind: "cancelPaylink", amount: "$5.00" },
   )
 })
 

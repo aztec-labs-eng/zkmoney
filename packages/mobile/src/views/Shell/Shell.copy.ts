@@ -1,4 +1,4 @@
-import type { PaymentAbout } from "../../logic/payment/payment"
+import type { LogOutStops } from "../../logic/signOut/signOut"
 
 export const copy = {
   nav: { wallet: "Wallet", activity: "Activity" },
@@ -30,12 +30,20 @@ export const copy = {
   /** In place of the log out question while the page still proves or sends a payment. */
   logOutWait: {
     title: "Wait for your payment",
-    body: ({ amount, tag, address }: PaymentAbout) =>
-      tag
-        ? `Your ${amount} payment to @${tag} is still being sent. Log out once it's sent.`
-        : address
-        ? `Your ${amount} withdrawal is still being sent. Log out once it's sent.`
-        : `Your ${amount} paylink is still being created. Log out once it's ready.`,
+    body: ({ kind, amount, tag }: LogOutStops) => {
+      switch (kind) {
+        case "send":
+          return tag
+            ? `Your ${amount} payment to @${tag} is still being sent. Log out once it's sent.`
+            : `Your ${amount} payment is still being sent. Log out once it's sent.`
+        case "withdraw":
+          return `Your ${amount} withdrawal is still being sent. Log out once it's sent.`
+        case "createPaylink":
+          return `Your ${amount} paylink is still being created. Log out once it's ready.`
+        case "cancelPaylink":
+          return `Your ${amount} paylink is still being cancelled. Log out once it's cancelled.`
+      }
+    },
     ok: "OK",
   },
   /** The pill at the top of every page while the demo runs. */
