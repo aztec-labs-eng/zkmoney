@@ -657,9 +657,12 @@ export function renamePasskey(rpId: string, userHandle: Uint8Array, name: string
       return
     }
     const userId = bytesToBase64Url(userHandle)
-    void Promise.resolve(api.signalCurrentUserDetails({ rpId, userId, name, displayName: name }))
-      .then(() => console.info("[passkey] rename signalled", { rpId, name }))
-      .catch((err: unknown) => console.warn("[passkey] rename refused", err))
+    void bestEffort(
+      "passkey.renameRefused",
+      Promise.resolve(api.signalCurrentUserDetails({ rpId, userId, name, displayName: name })).then(
+        () => console.info("[passkey] rename signalled", { rpId, name }),
+      ),
+    )
   } catch (err) {
     // The label is cosmetic; nothing here may fail the caller.
     console.warn("[passkey] rename failed", err)
