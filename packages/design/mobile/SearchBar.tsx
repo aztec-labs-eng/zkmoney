@@ -1,4 +1,5 @@
-import { Pressable } from "react-native"
+import { useRef, type ComponentRef } from "react"
+import { Pressable, View, type LayoutRectangle } from "react-native"
 import { Glass, liquidGlass } from "./Glass"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
@@ -10,8 +11,8 @@ export interface SearchBarProps {
   /** What VoiceOver calls it. */
   label: string
   placeholder: string
-  /** Opens the search, such as `SearchOverlay`. */
-  onPress(): void
+  /** Opens the search, such as `SearchOverlay`, with where the capsule sits in the window. */
+  onPress(at?: LayoutRectangle): void
   /** It opens nothing, as while the account it would search for has not opened. */
   disabled?: boolean
 }
@@ -20,13 +21,19 @@ export interface SearchBarProps {
 export function SearchBar({ label, placeholder, onPress, disabled }: SearchBarProps) {
   const styles = useStyles()
   const { color } = usePalette()
+  const bar = useRef<ComponentRef<typeof View>>(null)
   return (
     <Pressable
+      ref={bar}
       accessibilityRole="search"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => {
+        const node = bar.current
+        if (!node) return onPress()
+        node.measureInWindow((x, y, width, height) => onPress({ x, y, width, height }))
+      }}
       style={({ pressed }) => [
         styles.bar,
         disabled && styles.off,

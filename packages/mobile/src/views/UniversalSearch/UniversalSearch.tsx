@@ -22,7 +22,7 @@ import {
   registryRow,
 } from "@obsidion/wallet-features/search/searchView"
 import { useEffect, useRef, useState } from "react"
-import { Keyboard, ScrollView, StyleSheet, View } from "react-native"
+import { Keyboard, ScrollView, StyleSheet, View, type LayoutRectangle } from "react-native"
 import {
   ChipRow,
   Disc,
@@ -113,6 +113,7 @@ export function UniversalSearch({
 }: Props) {
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
+  const [from, setFrom] = useState<LayoutRectangle>()
   const typed = query.trim() !== ""
   const now = Date.now()
   const shown = typed
@@ -269,7 +270,10 @@ export function UniversalSearch({
       <SearchBar
         label={copy.label}
         placeholder={searchCopy.placeholder}
-        onPress={() => setOpen(true)}
+        onPress={(at) => {
+          setFrom(at)
+          setOpen(true)
+        }}
         disabled={disabled}
       />
       <SearchOverlay
@@ -282,6 +286,7 @@ export function UniversalSearch({
         clear={{ label: searchCopy.clear, onPress: () => setQuery("") }}
         onSubmit={submit}
         onClosed={closed}
+        from={from}
       >
         {results}
       </SearchOverlay>
