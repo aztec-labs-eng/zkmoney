@@ -49,7 +49,11 @@ export async function collectOnboardingKeys(
 ): Promise<OnboardingKeys> {
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")
-  if (!signsFor(keys, account)) throw new WalletError("account.sessionChanged")
+  if (!signsFor(keys, account))
+    throw new WalletError(
+      "account.sessionChanged",
+      "the session changed while the passkey prompt was open",
+    )
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()
   return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }

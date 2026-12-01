@@ -37,6 +37,9 @@ import type { UpgradeLockPage } from "./upgradeLock"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 import { SourceBusyError } from "../../migration/migrationErrors"
 
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
+
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
@@ -123,12 +126,11 @@ export async function createWebMetadataMigration(params: {
   const storageId = own.namespace.id
   const balances = own.balanceStore
   const { credentialId } = own.device.get()
-  if (!storageId || !balances || !platform.session.stillCommitted(own))
-    throw new WalletError("account.sessionChanged")
+  if (!storageId || !balances || !platform.session.stillCommitted(own)) throw sessionChanged()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!platform.session.stillCommitted(own) || own.device.get().credentialId !== credentialId) {
-      throw new WalletError("account.sessionChanged")
+      throw sessionChanged()
     }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)

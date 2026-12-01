@@ -30,6 +30,9 @@ import {
 } from "@obsidion/sdk"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
+
 /** The reads and writes of the account's link rows. */
 export interface LinkRows {
   storedTransfers: typeof storedTransfers
@@ -109,7 +112,7 @@ export async function markRefundedSourceLinks(o: {
   })
   if (!refunded.length) return
   await o.own.sessionLock(async () => {
-    if (!platform.session.stillCommitted(o.own)) throw new WalletError("account.sessionChanged")
+    if (!platform.session.stillCommitted(o.own)) throw sessionChanged()
     const { paylinks } = o.own
     for (const txHash of refunded) await markPaylinkMigrated(txHash, paylinks)
   })
@@ -133,7 +136,7 @@ export async function sourceLinkRows(o: {
   const linkRows = o.linkRows ?? FRONT_CORE_ROWS
   const { platform } = o.own.page
   const checkSession = () => {
-    if (!platform.session.stillCommitted(o.own)) throw new WalletError("account.sessionChanged")
+    if (!platform.session.stillCommitted(o.own)) throw sessionChanged()
   }
   checkSession()
   const since = Date.parse(o.current.timestamp)

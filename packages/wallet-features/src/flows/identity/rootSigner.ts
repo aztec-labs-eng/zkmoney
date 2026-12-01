@@ -22,7 +22,10 @@ export async function rootSigner(
   const keys = await auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked")
   if (keys.authProvider !== account.getAuthProvider())
-    throw new WalletError("account.sessionChanged")
+    throw new WalletError(
+      "account.sessionChanged",
+      "the session changed while the passkey prompt was open",
+    )
   const own = normalizePubkeyHex(await pubkeyHexOf(keys.authProvider))
   const record = await auth.accountRecord(account.getAddress().toString())
   if (!record) return { secretKey: keys.secretKey, root: own, provider: keys.authProvider }

@@ -216,6 +216,18 @@ describe("a send that stops before any transfer", () => {
     expect(report).not.toHaveBeenCalled()
   })
 
+  it.each(["desktop.recheckTimeout", "desktop.updateRequired", "desktop.sendOpen"] as const)(
+    "names the desktop refusal %s by its code on the form, and reports nothing",
+    async (code) => {
+      const { flow, report } = world(async () => {
+        throw new WalletError(code)
+      })
+      await flow.send()
+      expect(flow.state.get()).toMatchObject({ phase: "form", note: { code } })
+      expect(report).not.toHaveBeenCalled()
+    },
+  )
+
   it("hands an unresolved desktop send to the caller", async () => {
     const { flow, callbacks } = world(async () => {
       throw new WalletError("desktop.sendUnresolved")

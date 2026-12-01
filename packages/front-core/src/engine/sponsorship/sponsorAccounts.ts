@@ -127,7 +127,10 @@ export async function singleKeyAccount(
       throw new WalletError("invariant", "this session's passkey cannot sign for it")
     const provider = providerOver(deps.session, record, passkey, signs)
     if ((await deps.session.sessionKeys())?.authProvider !== keys.authProvider) {
-      throw new WalletError("account.sessionChanged")
+      throw new WalletError(
+        "account.sessionChanged",
+        "the session changed while the passkey prompt was open",
+      )
     }
     return deps.wallet.createObsidionAccount(keys.secretKey, provider)
   })

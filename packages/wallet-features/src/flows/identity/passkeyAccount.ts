@@ -17,6 +17,9 @@ import {
 } from "@obsidion/front-core/headless"
 import { GateCancelledError, type AttemptGate } from "./ceremonyGate"
 
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
+
 type Fr = AnchoredKey["msk"]
 type ObsidionWallet = Parameters<EngineSignIn["auth"]>[0]
 type ObsidionAccount = NonNullable<EngineSignIn["handoff"]>
@@ -222,17 +225,17 @@ export async function adoptRecoveredAccount<S extends AdoptedSession, Scope exte
     // A commit saving over this session is waited out: one cancelled as it saved put the session
     // back, and the work goes on.
     await session.sessionLock(async () => {
-      if (!held()) throw new WalletError("account.sessionChanged")
+      if (!held()) throw sessionChanged()
       if (staleRecord) await writeRecord(held)
-      if (!held()) throw new WalletError("account.sessionChanged")
+      if (!held()) throw sessionChanged()
     })
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
     await session.sessionLock(async () => {
-      if (!held()) throw new WalletError("account.sessionChanged")
+      if (!held()) throw sessionChanged()
       await persistAccount(signIn.accounts, account, recovered.credentialId, recovered.pubkey)
       // A sign-out that landed during the save owns the session: the snapshot stays, the account
       // reaches no caller.
-      if (!held()) throw new WalletError("account.sessionChanged")
+      if (!held()) throw sessionChanged()
     })
     // A save over a record that failed to open is read by the session the hand-off opens.
     const failed = session.accountRecord?.view.get().failed
