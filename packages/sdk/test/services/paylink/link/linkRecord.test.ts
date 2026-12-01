@@ -8,7 +8,7 @@ import {
 import { MAX_LINK_PAYLOAD_BYTES } from "../../../../src/services/paylink/link/linkLocator.js"
 import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidion/core/constants"
 import { MAX_SPONSORED_CALLS } from "../../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
-import { deriveClaimFpcGasBudgets } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasBudgets.js"
+import { claimFpcBatchGas } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 
 const bytesOf = (length: number, salt = 0) =>
   Uint8Array.from({ length }, (_, i) => (i * 7 + salt) % 256)
@@ -79,15 +79,16 @@ describe("link records", () => {
     expect(latestLinkRecord(at([bytesOf(3), new Uint8Array(10)], 1))).toBeUndefined()
   })
 
-  it("publishes the largest record in one sponsored batch, within its gas caps", () => {
+  it("publishes the largest record in the sponsored tx that also subscribes, within its gas caps", () => {
     const parts = linkRecordPayloads({ version: 1, bytes: bytesOf(MAX_LINK_RECORD_BYTES) })
     expect(parts.length).toBeLessThanOrEqual(MAX_SPONSORED_CALLS)
-    const { base, mLinkAnnounce } = deriveClaimFpcGasBudgets()
-    expect(base.daGas + parts.length * mLinkAnnounce.daGas).toBeLessThanOrEqual(
-      CLAIM_FPC_MAX_BATCH_DA_GAS,
-    )
-    expect(base.l2Gas + parts.length * mLinkAnnounce.l2Gas).toBeLessThanOrEqual(
-      CLAIM_FPC_MAX_BATCH_L2_GAS,
-    )
+    // A first publish subscribes in the same tx: the registered rail's gate is the entrypoint's own
+    // call, priced on top of the batched announces.
+    const gas = claimFpcBatchGas([
+      { name: "registration" },
+      ...parts.map(() => ({ name: "announce" })),
+    ])
+    expect(gas.daGas).toBeLessThanOrEqual(CLAIM_FPC_MAX_BATCH_DA_GAS)
+    expect(gas.l2Gas).toBeLessThanOrEqual(CLAIM_FPC_MAX_BATCH_L2_GAS)
   })
 })

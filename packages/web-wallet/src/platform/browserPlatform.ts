@@ -42,6 +42,7 @@ import { browserGoldenTicketProver } from "./goldenTicketProver"
 import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
+import type { WebXmtpEnv } from "./xmtp/WebXmtpClient"
 
 /** Whether the tab is shown: the page's polls pause while it is not. */
 export const documentVisible: ReadonlyStore<boolean> = {
@@ -63,6 +64,12 @@ export const sourceGenerations: SourceGenerations = {
 export const browserSourceChainOpener: WalletPlatform["sourceChainOpener"] =
   (page, auth) => async (active, current, historic) =>
     (await import("./sourceChain")).sourceChain(page, active, current, historic, auth)
+
+/** A payer's messaging client under a fresh key on `env`, its module loaded on the first report. */
+export const browserThrowawayMessenger =
+  (env: WebXmtpEnv): NonNullable<WalletPlatform["throwawayMessenger"]> =>
+  async () =>
+    (await import("./xmtp/throwawayMessenger")).openThrowawayMessenger(env)
 
 /** Starts the bb.js backend a local refund proves on. */
 export const startBrowserProver = () => proverBackend()
@@ -130,8 +137,12 @@ export const browserAuthErrors: AuthErrors = {
   observed: observedOf,
 }
 
-/** The tab's platform on `network`, its polls on `pace`, over the app's `host`. */
-export function browserPlatform(network: Network, pace: Pace, host: BrowserHost): BrowserPlatform {
+/** The tab's platform on `network` and XMTP's `xmtpEnv`, its polls on `pace`, over the app's `host`. */
+export function browserPlatform(
+  { network, xmtpEnv }: { network: Network; xmtpEnv: WebXmtpEnv },
+  pace: Pace,
+  host: BrowserHost,
+): BrowserPlatform {
   return {
     ...host,
     identityMap: browserIdentityMap,
@@ -139,6 +150,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     generations: sourceGenerations,
     sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,
+    throwawayMessenger: browserThrowawayMessenger(xmtpEnv),
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
     visible: documentVisible,

@@ -16,11 +16,13 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  splitShareRows,
   startRuntime,
   XMTP_CREATE_CLIENT_TIMEOUT_MS,
   type IdentityView,
   type InboxConversation,
   type InboxMessage,
+  type Split,
   type WalletIdentity,
 } from "@obsidion/front-core/headless"
 import {
@@ -65,6 +67,14 @@ const request = (requestId: string, sentMs: number): InboxMessage => ({
 
 /** A request from alice, sent a minute after the device's clock reads. */
 const aliceRequest = request("req-1", NOW + 60_000)
+
+/** A payment-request lifecycle message, sent a minute after the device's clock reads. */
+const signal = (id: string, content: Record<string, unknown>): InboxMessage => ({
+  id,
+  sentNs: BigInt(NOW + 60_000) * 1_000_000n,
+  contentTypeId: "obsidion.xyz/payment-request:1.0",
+  content: () => content,
+})
 
 /**
  * The account's client with one DM from alice. Every network call it receives, and every state the
@@ -231,6 +241,51 @@ describe("startInbox", () => {
       createdAt: NOW,
       networkId: "aztec-dev",
     })
+  })
+
+  it("with non-contact requests off, a stranger's request is dropped and a split payer's reports still land on their shares", async () => {
+    const split: Split = {
+      createdAt: NOW,
+      note: "",
+      token: { address: `0x${"33".repeat(32)}`, decimals: 6, symbol: "USDC" },
+      requester: { tag: "bob" },
+      mineAtomic: 1_000_000n,
+      shares: [
+        { payer: { name: "Cleo" }, amountAtomic: 1_000_000n, state: "owed" },
+        { payer: { name: "Dan" }, amountAtomic: 1_000_000n, state: "owed" },
+      ],
+      cancelled: false,
+    }
+    const [cleo, dan] = splitShareRows(split, 0, new Uint8Array(16).fill(7), "aztec-dev")
+    const shown = `0x${"ab".repeat(20)}`
+    const client = fakeClient({
+      messages: [
+        aliceRequest,
+        signal("msg-paid", {
+          kind: "request-paid-another-way",
+          requestId: cleo!.id,
+          networkId: "aztec-dev",
+          method: 2,
+        }),
+        signal("msg-address", {
+          kind: "request-deposit-address",
+          requestId: dan!.id,
+          networkId: "aztec-dev",
+          sipaAddress: shown,
+        }),
+      ],
+    })
+    const { input, ready } = inputFor(client, { allowNonContactRequests: () => false })
+    for (const row of [cleo!, dan!]) await input.requests.addIfAbsent(row)
+
+    await start(client, input)
+    await ready
+
+    expect(await input.requests.get("req-1")).toBeUndefined()
+    expect(await input.requests.get(cleo!.id)).toMatchObject({
+      claimedPaid: { method: 2, at: NOW },
+    })
+    expect(await input.requests.get(dan!.id)).toMatchObject({ sipaAddress: shown })
   })
 
   it("a history import that lands after the inbox started reads every conversation again, so an older request in it shows up", async () => {

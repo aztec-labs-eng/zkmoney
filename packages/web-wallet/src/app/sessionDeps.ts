@@ -291,7 +291,7 @@ export function openPage(
   const current = currentSession()
   const host = browserHost(current, analytics)
   const platform = {
-    ...browserPlatform(config.network, pace, {
+    ...browserPlatform(config, pace, {
       ...host,
       provers: browserProvers(noirWasm, host.telemetry, () => engine),
       l1Wallet: browserL1Wallet(wagmi),
