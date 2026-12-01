@@ -270,10 +270,23 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
   // The balance counts a deposit while its claim is still crediting; it is spendable once that ends.
-  await expect(page.getByText("Crediting", { exact: true }).filter({ visible: true })).toHaveCount(
-    0,
-    { timeout: 300_000 },
-  )
+  // While a send waits for its block, the PXE stays at the anchor the send synced to, which can
+  // predate the deposit, so its claim fails. Nothing mines under `--no-ticker`: mine while it stays.
+  const crediting = page.getByText("Crediting", { exact: true }).filter({ visible: true })
+  let lastMined = Date.now()
+  await expect
+    .poll(
+      async () => {
+        const count = await crediting.count()
+        if (count > 0 && Date.now() - lastMined >= CHAIN_MINE_INTERVAL_MS) {
+          lastMined = Date.now()
+          await mineBlocks(1)
+        }
+        return count
+      },
+      { message: "the deposit stops showing Crediting", timeout: 300_000, intervals: [1_000] },
+    )
+    .toBe(0)
   return sipa
 }
 

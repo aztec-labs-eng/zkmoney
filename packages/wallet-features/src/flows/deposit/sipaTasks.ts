@@ -23,6 +23,7 @@ import {
   stopIfAborted,
   task,
   type UpgradeActivity,
+  WalletError,
   within,
   liveStore,
   memoryStore,
@@ -70,6 +71,8 @@ const WATCH_MS = 4_000
 const ACTIVE_MS = 12_000
 /** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
+/** The longest a claim pass runs: one that never settles fails, and the next pass can start. */
+const CLAIM_PASS_MS = 300_000
 
 /**
  * Reports each address's first claim once, and only one that settled from `since` on: records load
@@ -266,25 +269,32 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
     async run({ wallet, keys, account, token, signal }) {
+      const claimPass = async (passSignal: AbortSignal) => {
+        const inputs = await railInputs(deps.page, store, wallet.networkId)
+        const pinnedL2Token = requireTupleField(inputs.tuple, "l2Token").toLowerCase()
+        return claimSipaDeposits({
+          ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
+            l2Token.toLowerCase() === pinnedL2Token
+              ? Promise.resolve(token)
+              : l2TokenService(deps.page, account, l2Token),
+          ),
+          refreshBalance: deps.refreshBalance,
+          onProgress: (done, total) => deps.milestones.progress("deposits", done, total),
+          signal: passSignal,
+        })
+      }
       const result: SipaClaimResult = await within(
-        oneAtATime("sipaClaim", signal, async () => {
-          const inputs = await railInputs(deps.page, store, wallet.networkId)
-          const pinnedL2Token = requireTupleField(inputs.tuple, "l2Token").toLowerCase()
-          return claimSipaDeposits({
-            ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
-              l2Token.toLowerCase() === pinnedL2Token
-                ? Promise.resolve(token)
-                : l2TokenService(deps.page, account, l2Token),
-            ),
-            refreshBalance: deps.refreshBalance,
-            onProgress: (done, total) => deps.milestones.progress("deposits", done, total),
-            signal,
-          })
-        }),
+        oneAtATime("sipaClaim", signal, () =>
+          // Out of time, the pass fails and frees the queue, and stops before its next claim or write.
+          within(
+            claimPass(AbortSignal.any([signal, AbortSignal.timeout(CLAIM_PASS_MS)])),
+            "sipaClaim",
+            { ms: CLAIM_PASS_MS },
+          ),
+        ),
         "sipaClaim",
         { signal },
       )
-      if (result.failed > 0) console.warn("[sipa] claim run left", result.failed, "sweep(s)")
       const scanFailures = scanFailed.get()
       if (scanFailures === 0 && result.failed === 0) deps.milestones.mark("depositsReplayed")
       if (reportFailures((scanFailures ?? 0) + result.failed))
@@ -298,6 +308,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           ...(r.intent === "registration" && { registration: true }),
         })
       }
+      // The backoff's timer retries it: a cadence may wait for a chain change that never comes.
+      if (result.failed > 0)
+        throw new WalletError("scan.incomplete", `${result.failed} sweep(s) left unclaimed`)
     },
   })
 
