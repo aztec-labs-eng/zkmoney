@@ -47,6 +47,7 @@ describe("past-user proof", () => {
     const laps: [string, number][] = []
     const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
       wasm: initNoirWasm,
+      now: () => performance.now(),
       onLap: (lap, ms) => laps.push([lap, ms]),
     })
     expect(laps.map(([lap]) => lap)).toEqual(["wasm", "witness", "backend", "proof"])

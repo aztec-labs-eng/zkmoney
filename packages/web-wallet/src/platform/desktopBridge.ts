@@ -10,7 +10,7 @@
  */
 import type { Hex } from "viem"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import type { HelperPageTransfer } from "@obsidion/front-core"
+import { clockPasses, within, type HelperPageTransfer, type Page } from "@obsidion/front-core"
 import { errorCatalog, errorCopy } from "@obsidion/wallet-features/errorCatalog"
 
 /** Where the launcher serves its settings page, which a desktop build renders from its own code. */
@@ -79,9 +79,14 @@ export function isDesktopL1SubmitActive(): boolean {
  * Hand the prepared transaction to the launcher (which opens the helper page)
  * and wait for the reported tx hash. A timeout here does NOT strand funds: an
  * approval that lands after we stop polling is still an ordinary transfer to
- * the deposit address, which SIPA discovery credits on a later sync.
+ * the deposit address, which SIPA discovery credits on a later sync. The waits
+ * read the page's clock, which keeps ticking while the tab is hidden behind the
+ * browser the user approves in.
  */
-export async function submitViaDesktopBridge(params: HelperPageTransfer): Promise<Hex> {
+export async function submitViaDesktopBridge(
+  params: HelperPageTransfer,
+  clock: Pick<Page, "now" | "seconds">,
+): Promise<Hex> {
   const bridge = getDesktopL1Bridge()
   if (!bridge) throw new WalletError("invariant", "Desktop L1 bridge is not available")
   // An older launcher would ignore `recheck` and let the helper send unchecked.
@@ -108,20 +113,18 @@ export async function submitViaDesktopBridge(params: HelperPageTransfer): Promis
   const { id, submitUrl } = (await createResponse.json()) as { id: string; submitUrl?: string }
   if (submitUrl) params.onHelperOpened?.(submitUrl)
 
-  const deadline = Date.now() + (params.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+  const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const deadline = clock.now() + timeoutMs
+  // Aborted at the deadline, or once the wait ends: it ends the request in flight.
+  const stop = new AbortController()
   let answered = 0
   // Set before an approval is posted: from then on its wallet prompt may send whatever ends this wait.
   let approved = false
   const poll = async (): Promise<Hex> => {
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
-      if (Date.now() >= deadline) break
-      const status = await byDeadline(deadline, async (signal) => {
-        const response = await fetch(`${bridge.l1SubmitPath}/${id}`, { signal })
-        if (!response.ok) throw new WalletError("desktop.requestExpired", `HTTP ${response.status}`)
-        return (await response.json()) as SubmissionStatus
-      })
-      if (status === LATE) break
+    while (await clockPasses(clock.seconds, clock.now() + POLL_INTERVAL_MS, stop.signal)) {
+      const response = await fetch(`${bridge.l1SubmitPath}/${id}`, { signal: stop.signal })
+      if (!response.ok) throw new WalletError("desktop.requestExpired", `HTTP ${response.status}`)
+      const status = (await response.json()) as SubmissionStatus
       if (status.state === "submitted" && status.txHash) return status.txHash
       if (
         params.recheck &&
@@ -130,13 +133,13 @@ export async function submitViaDesktopBridge(params: HelperPageTransfer): Promis
         status.check > answered
       ) {
         // Too late to approve and still watch: left unanswered, the helper fails closed.
-        if (deadline - Date.now() <= APPROVAL_MIN_WATCH_MS) continue
+        if (deadline - clock.now() <= APPROVAL_MIN_WATCH_MS) continue
         answered = status.check
         const answer = await answerCheck(
           `${bridge.l1SubmitPath}/${id}/recheck`,
           status.check,
           params.recheck,
-          deadline,
+          { deadline, clock, signal: stop.signal },
           async () => params.beforeApprove?.(id),
           () => (approved = true),
         )
@@ -147,12 +150,25 @@ export async function submitViaDesktopBridge(params: HelperPageTransfer): Promis
       if (status.state === "superseded") throw new WalletError("desktop.requestReplaced")
       if (status.state === "error") throw helperEnded(status, "desktop.helperFailed")
     }
-    throw new WalletError("desktop.requestTimedOut")
+    throw new WalletError("aborted", "desktop bridge wait ended")
+  }
+  /** The poll, cut short at the deadline. */
+  const pollUntilDeadline = async (): Promise<Hex> => {
+    let polling = true
+    const polled = poll().finally(() => (polling = false))
+    try {
+      return await within(polled, "desktop bridge", { ms: timeoutMs })
+    } catch (error) {
+      if (!polling) throw error
+      throw new WalletError("desktop.requestTimedOut")
+    }
   }
   try {
-    return await poll()
+    return await pollUntilDeadline()
   } catch (error) {
     throw approved ? new WalletError("desktop.sendUnresolved", undefined, { cause: error }) : error
+  } finally {
+    stop.abort()
   }
 }
 
@@ -164,84 +180,58 @@ const helperEnded = ({ state, message }: SubmissionStatus, silent: ErrorCode) =>
         data: { reason: message },
       })
 
-const LATE = Symbol("late")
-
-/** Runs `work`, giving up with `LATE` at `deadline` and aborting its signal. */
-async function byDeadline<T>(
-  deadline: number,
-  work: (signal: AbortSignal) => Promise<T>,
-): Promise<T | typeof LATE> {
-  const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<typeof LATE>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort()
-      resolve(LATE)
-    }, Math.max(0, deadline - Date.now()))
-  })
-  try {
-    return await Promise.race([Promise.resolve().then(() => work(controller.signal)), late])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 type CheckAnswer = { ok: true } | { ok: false; error: unknown }
 
 /**
  * Answers one helper check. `record` runs after `recheck` within the same budget, and only while
  * `APPROVAL_MIN_WATCH_MS` is left. That time must still be left when the approval is posted, checked
- * then rather than trusted to the budget timer, which a hidden tab can delay; otherwise the send is
- * refused. A refusal is posted so the helper stops too.
+ * then on the page's clock rather than trusted to the budget, whose timer a hidden tab can delay;
+ * otherwise the send is refused. A refusal is posted so the helper stops too. `signal` ends a post
+ * still in flight at the bridge's deadline.
  */
 async function answerCheck(
   url: string,
   check: number,
   recheck: () => Promise<void>,
-  deadline: number,
+  { deadline, clock, signal }: { deadline: number; clock: Pick<Page, "now">; signal: AbortSignal },
   record: () => Promise<void>,
   onApprove: () => void,
 ): Promise<CheckAnswer> {
   const post = (body: object) =>
     bestEffort(
       "unknown",
-      byDeadline(deadline, (signal) =>
-        fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ check, ...body }),
-          signal,
-        }),
-      ),
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ check, ...body }),
+        signal,
+      }),
     )
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const budget = new Promise<CheckAnswer>((resolve) => {
-    timer = setTimeout(
-      () => resolve({ ok: false, error: recheckTimedOut() }),
-      Math.min(RECHECK_BUDGET_MS, deadline - Date.now() - APPROVAL_MIN_WATCH_MS),
-    )
-  })
+  const left = () => deadline - clock.now()
   let answered = false
-  const answer = await Promise.race([
-    Promise.resolve()
-      .then(recheck)
-      .then(() => {
-        // Never recorded for a late answer.
-        if (answered || deadline - Date.now() < APPROVAL_MIN_WATCH_MS) throw recheckTimedOut()
-        return record()
-      })
-      .then(
-        (): CheckAnswer => ({ ok: true }),
-        (error: unknown): CheckAnswer => ({ ok: false, error }),
-      ),
-    budget,
-  ])
+  const answering = Promise.resolve()
+    .then(recheck)
+    .then(() => {
+      // Never recorded for a late answer.
+      if (answered || left() < APPROVAL_MIN_WATCH_MS) throw recheckTimedOut()
+      return record()
+    })
+    .then(
+      (): CheckAnswer => ({ ok: true }),
+      (error: unknown): CheckAnswer => ({ ok: false, error }),
+    )
+  // `answering` never rejects, so a rejection here is the budget's timeout.
+  const answer = await within(answering, "desktop recheck", {
+    ms: Math.min(RECHECK_BUDGET_MS, left() - APPROVAL_MIN_WATCH_MS),
+  }).catch(
+    (error: unknown): CheckAnswer => ({
+      ok: false,
+      error: error instanceof WalletError && error.code === "timeout" ? recheckTimedOut() : error,
+    }),
+  )
   answered = true
-  clearTimeout(timer)
   const outcome: CheckAnswer =
-    answer.ok && deadline - Date.now() < APPROVAL_MIN_WATCH_MS
-      ? { ok: false, error: recheckTimedOut() }
-      : answer
+    answer.ok && left() < APPROVAL_MIN_WATCH_MS ? { ok: false, error: recheckTimedOut() } : answer
   if (!outcome.ok) {
     const message = errorCopy(outcome.error) ?? errorCatalog.unknown.words
     await post({ ok: false, message: message.slice(0, REFUSAL_MESSAGE_MAX) })

@@ -1,14 +1,12 @@
-import type { Contact, RegistryTagResolution } from "@obsidion/front-core"
+import type { Contact, Page, RegistryTagResolution } from "@obsidion/front-core"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { DemoMode } from "./demoFlag"
+import { delay } from "./delay"
 import { demoContacts } from "./demoFixtures"
 
 /** A tag at the length limit, still on a retired rollup. */
 export const LONG_STALE_TAG = "mslongtag".padEnd(MAX_TAG_LENGTH, "x")
-
-const wait = (milliseconds: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
 
 export function longDemoContacts(): Contact[] {
   return [
@@ -36,13 +34,17 @@ export function longDemoContacts(): Contact[] {
   ]
 }
 
-/** Local registry responses; persistence and fresh-verification decisions remain real. */
+/**
+ * Local registry responses, after a latency on `clock`; persistence and fresh-verification
+ * decisions remain real.
+ */
 export async function demoContactResolution(
   demo: Pick<DemoMode, "firstTime">,
   tag: string,
   fresh: boolean,
+  clock: Pick<Page, "now" | "seconds">,
 ): Promise<RegistryTagResolution> {
-  await wait(tag === "slowfriend" ? 2200 : fresh ? 900 : 450)
+  await delay(clock, tag === "slowfriend" ? 2200 : fresh ? 900 : 450)
   if (fresh && tag === "retryfriend" && demo.firstTime("retryVerification"))
     throw new WalletError("contact.unavailable", "Demo verification unavailable")
   if (tag === "dmitri" || tag === LONG_STALE_TAG) return { status: "staleRollup" }

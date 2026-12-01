@@ -10,6 +10,7 @@ import {
   chainOf,
   type ChosenTag,
   clearClaimStash,
+  clockPasses,
   clearTicketSignup,
   closeRegistration,
   collectOnboardingKeys,
@@ -79,6 +80,7 @@ import copy from "../../onboarding/OnboardingScreen/OnboardingScreen.copy"
 import { isGateCancelled, type CeremonyGate } from "../identity/ceremonyGate"
 import { reusePasskeyAccount, type SignInDeps } from "../identity/passkeyAccount"
 import { signOut, type SignOutPage } from "../identity/signOut"
+import { storedInvite } from "../invite/inboundInvite"
 import { markNewAccountHere } from "../migration/upgradeLock"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { openStashedLink } from "../paylink/linkStatus"
@@ -462,6 +464,7 @@ export function openSignupFlow<P extends CreateTypes>(
     chosenTag: restored?.tag,
     pickingName: false,
     inviteBusy: startedBeforeBoot,
+    invite: storedInvite(platform.storage.deviceStash),
     modalBusy: mock?.busy ?? false,
     busyPhase: "passkey",
     ...mock?.state,
@@ -631,15 +634,11 @@ export function openSignupFlow<P extends CreateTypes>(
     const { signal } = op
     dispatch({ type: "claiming" })
     const { now, seconds } = session.page
-    const due = now() + 200_000
-    let wait: (() => void) | undefined = seconds.subscribe(() => {
-      if (seconds.get() < due) return
-      wait?.()
-      wait = undefined
+    void clockPasses(seconds, now() + 200_000, signal).then((passed) => {
+      if (!passed) return
       dispatch({ type: "opEnded" })
       enterWallet()
     })
-    signal.addEventListener("abort", () => wait?.(), { once: true })
   }
 
   const logIn = () => {

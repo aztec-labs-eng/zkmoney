@@ -8,6 +8,7 @@ import {
   accountKitOf,
   amountBucket,
   bestEffort,
+  clockPasses,
   lapTimer,
   memoryStore,
   requestAmountBucket,
@@ -302,14 +303,9 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // The screen going drops the beat.
         if (!shown || shown.aborted) return
         const { clock } = deps
-        const due = clock.now() + SENT_BEAT_MS
-        let beat: (() => void) | undefined = clock.seconds.subscribe(() => {
-          if (clock.seconds.get() < due) return
-          beat?.()
-          beat = undefined
-          finish()
-        })
-        shown.addEventListener("abort", () => beat?.(), { once: true })
+        void clockPasses(clock.seconds, clock.now() + SENT_BEAT_MS, shown).then(
+          (passed) => passed && finish(),
+        )
       } catch (e) {
         // The screen went while a service rebuilt: nothing was sent.
         const gone = signal?.aborted === true && e instanceof WalletError && e.code === "aborted"

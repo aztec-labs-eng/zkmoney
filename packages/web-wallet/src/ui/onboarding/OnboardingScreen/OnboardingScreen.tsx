@@ -35,7 +35,7 @@ import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
 import { phoneLinkFor } from "../../identity/PhoneLink/phoneLinkFor"
-import { inboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
+import { liveInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
 import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
@@ -832,7 +832,7 @@ export function OnboardingScreen({
   const phoneLink = phoneLinkFor({
     tab: tabStash,
     landing: analytics.landing,
-    invite: inboundInvite(rendered.page.platform.storage.deviceStash, nowMs),
+    invite: liveInvite(s.invite, nowMs),
     grant: rendered.signup.pageGrantToken(new URL(window.location.href)) !== undefined,
   })
   // Cancel closes the sheet; a link's signup keeps its own way back.

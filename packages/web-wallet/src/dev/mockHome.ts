@@ -55,7 +55,7 @@ export function homeMock(name: string, config: WebWalletConfig): DemoMock | unde
     loaders: {},
     connected: false,
     async seed(session: Session, predictions) {
-      const now = Date.now()
+      const now = session.page.now()
       const { record: over, deposit } = def(now)
       const record: PendingRegistrationRecord = {
         account: ACCOUNT,

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createClock } from "@obsidion/front-core"
 import {
   ACTIVE_TAB_LOCK,
   ActiveTabLifecycle,
@@ -60,6 +61,7 @@ function createTab(locks: FakeLocks | undefined, db: Database, options: TabOptio
   const stores: FakeStore[] = []
   const deps: ActiveTabDeps<FakeStore> = {
     locks,
+    clock: { now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) },
     open: vi.fn(async () => {
       maxOpening = Math.max(maxOpening, ++opening)
       try {
@@ -103,7 +105,8 @@ let locks: FakeLocks
 let db: Database
 
 beforeEach(() => {
-  vi.useFakeTimers()
+  // On a whole second, so the page clock's ticks fall on the bounds the tests advance by.
+  vi.useFakeTimers({ now: 1_700_000_000_000 })
   locks = new FakeLocks()
   db = new Database()
 })
@@ -233,6 +236,17 @@ describe("ActiveTabLifecycle", () => {
     await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS)
     expect(a.state().kind).toBe("ready")
     expect(a.maxOpening()).toBe(1)
+  })
+
+  it("says so on the page clock's first whole second past the wait", async () => {
+    vi.setSystemTime(1_700_000_000_500)
+    db.holder = new FakeStore(db)
+    const a = createTab(locks, db)
+    a.lifecycle.start()
+    await vi.advanceTimersByTimeAsync(STALLED_AFTER_MS)
+    expect(a.state()).toEqual({ kind: "opening", takeover: false, stalled: false })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(a.state()).toEqual({ kind: "opening", takeover: false, stalled: true })
   })
 
   it("does not ask to close another tab when there is none, however slow the boot", async () => {

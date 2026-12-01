@@ -339,7 +339,7 @@ describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
     const { reportBootFailure } = await import("../../../src/app/pxeBoot")
     const target = { bootStartedAt: undefined, attempts: 0 }
-    reportBootFailure(analytics, e, h.config as never, target, h.showReportableError)
+    reportBootFailure(analytics, e, h.config as never, target, () => Date.now(), h.showReportableError)
   }
   const bootFailedCode = () =>
     fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code

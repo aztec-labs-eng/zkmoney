@@ -33,12 +33,14 @@ import { hexToBytes } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
+  clockPasses,
   deriveBootstrapKey,
   type FieldLike,
   type DeviceSyncPort,
   type IXmtpSender,
   type InboxConversation,
   type InboxMessage,
+  type Page,
   type XmtpClientManagerLike,
   type XmtpInbox,
 } from "@obsidion/front-core"
@@ -62,6 +64,7 @@ const XMTP_ABANDONED = "xmtp cold start abandoned"
 // Driver's receive set: allowed + unknown, denied excluded.
 const RECEIVE_CONSENT_STATES = [ConsentState.Allowed, ConsentState.Unknown]
 
+type PageClock = Pick<Page, "now" | "seconds">
 type NativeConversation = Conversation<unknown>
 type NativeClient = Client<unknown>
 
@@ -76,6 +79,8 @@ export interface WebXmtpClientOptions {
   dbEncryptionKey: Uint8Array
   env: WebXmtpEnv
   inbox: XmtpInbox
+  /** The page's clock: the waits between attempts and the revoke cooldown read it. */
+  clock: PageClock
   /** Fires if the tab lifecycle gives up on this attempt; `create` then starts no further SDK call. */
   signal?: AbortSignal
 }
@@ -134,6 +139,7 @@ async function buildClient(
 async function warmStart(
   identifier: Identifier,
   clientOptions: ClientOptions,
+  clock: PageClock,
   signal?: AbortSignal,
 ): Promise<NativeClient | undefined> {
   for (let attempt = 0; ; attempt++) {
@@ -148,28 +154,13 @@ async function warmStart(
       if (built) closeQuietly(built)
       if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
       if (attempt === XMTP_BUILD_RETRY_MS.length) return undefined
-      await sleep(XMTP_BUILD_RETRY_MS[attempt], signal)
+      await clockPasses(clock.seconds, clock.now() + XMTP_BUILD_RETRY_MS[attempt], signal)
     }
   }
 }
 
 function closeQuietly(client: NativeClient): void {
   bestEffortSync("unknown", () => client.close(), undefined)
-}
-
-/** Resolves after `ms`, or at once when `signal` fires. */
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const onAbort = () => {
-      clearTimeout(timer)
-      resolve()
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort)
-      resolve()
-    }, ms)
-    signal?.addEventListener("abort", onAbort, { once: true })
-  })
 }
 
 function createdAt(installation: Installation): bigint {
@@ -187,6 +178,7 @@ async function freeInstallationSlot(
   identifier: Identifier,
   env: WebXmtpEnv,
   inbox: XmtpInbox,
+  now: () => number,
   signal?: AbortSignal,
 ): Promise<void> {
   const backend = await createBackend({ env })
@@ -197,12 +189,12 @@ async function freeInstallationSlot(
   const [state] = await Client.fetchInboxStates([inboxId], backend)
   // Above the cap (an inbox from before XMTP enforced it) one revoke would not free a slot.
   if (!state || state.installations.length !== XMTP_INSTALLATION_CAP) return
-  const sinceLastRevoke = Date.now() - ((await inbox.revokedAtMs(inboxId)) ?? 0)
+  const sinceLastRevoke = now() - ((await inbox.revokedAtMs(inboxId)) ?? 0)
   if (sinceLastRevoke >= 0 && sinceLastRevoke < XMTP_REVOKE_COOLDOWN_MS) return
   if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
   const oldest = state.installations.reduce((min, i) => (createdAt(i) < createdAt(min) ? i : min))
   // Reserve the window first: a revoke that outlives this tab's lock must still count.
-  await inbox.setRevokedAtMs(inboxId, Date.now())
+  await inbox.setRevokedAtMs(inboxId, now())
   if (signal?.aborted) {
     await inbox.setRevokedAtMs(inboxId, undefined)
     throw new WalletError("aborted", XMTP_ABANDONED)
@@ -223,12 +215,13 @@ async function coldStart(
   clientOptions: ClientOptions,
   env: WebXmtpEnv,
   inbox: XmtpInbox,
+  clock: PageClock,
   signal?: AbortSignal,
 ): Promise<NativeClient> {
   for (let attempt = 1; ; attempt++) {
     if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
     try {
-      await freeInstallationSlot(signer, identifier, env, inbox, signal)
+      await freeInstallationSlot(signer, identifier, env, inbox, clock.now, signal)
       break
     } catch (err) {
       if (signal?.aborted) throw err
@@ -237,7 +230,7 @@ async function coldStart(
         console.warn("[xmtp] installation cap check failed", err)
         break
       }
-      await sleep(XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
+      await clockPasses(clock.seconds, clock.now() + XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
     }
   }
   if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
@@ -286,7 +279,9 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     } as unknown as ClientOptions
     const built = await options.inbox.built(bootstrap.address)
     if (options.signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
-    const warm = built ? await warmStart(identifier, clientOptions, options.signal) : undefined
+    const warm = built
+      ? await warmStart(identifier, clientOptions, options.clock, options.signal)
+      : undefined
     const client =
       warm ??
       (await coldStart(
@@ -295,6 +290,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
         clientOptions,
         options.env,
         options.inbox,
+        options.clock,
         options.signal,
       ))
     const isFirstInstallation = !warm
@@ -372,7 +368,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
   }
 
   async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
-    try {
+    const read = async () => {
       const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
       if (typeof native.peerInboxId !== "function") return []
       const peerInboxId = await native.peerInboxId()
@@ -382,9 +378,8 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       return (states?.[0]?.accountIdentifiers ?? [])
         .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
         .map((identity) => identity.identifier)
-    } catch {
-      return []
     }
+    return (await bestEffort("messaging.failed", read())) ?? []
   }
 
   // ── Sender surface (front-core's `IXmtpSender` + the connect-back outbox port) ─
