@@ -257,6 +257,17 @@ export const linkAnnounceEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
+/** The most entries recovery_locator.announce_entries emits in one call (its `MAX_ENTRIES`). */
+export const MAX_RECOVERY_ENTRIES = 4
+
+/** recovery_locator.announce_entries: one log per entry, each the tag plus a full ciphertext. */
+export const recoveryAnnounceEffects = (entries: number): SideEffects => ({
+  nullifiers: 0,
+  noteHashes: 0,
+  privateLogEmittedLengths: Array.from({ length: entries }, () => 1 + PRIVATE_LOG_CIPHERTEXT_LEN),
+  l2ToL1Msgs: 0,
+})
+
 /** The token's `Transfer` event, delivered to both parties. */
 const transferEventEffects = () => eventEffects(2)
 

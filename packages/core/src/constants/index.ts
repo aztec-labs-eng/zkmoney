@@ -35,6 +35,8 @@ export const DEFAULT_CONTRACTS = {
   passwordFPC: "passwordFPC",
   // Short links' announcements. Never deployed: its address follows from its class.
   linkLocator: "linkLocator",
+  // Account recovery entries. Never deployed: its address follows from its class.
+  recoveryLocator: "recoveryLocator",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -48,6 +50,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,
   DEFAULT_CONTRACTS.linkLocator,
+  DEFAULT_CONTRACTS.recoveryLocator,
 ] as const
 
 // ── Auth ─────────────────────────────────────────────────────────────

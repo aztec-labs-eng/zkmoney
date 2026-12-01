@@ -23,11 +23,13 @@ import {
   giftVoucherEffects,
   linkAnnounceEffects,
   mergeEffects,
+  MAX_RECOVERY_ENTRIES,
   operationAvmExecutionGas,
   operationBroadcastMarginal,
   paylinkClaimTxGas,
   privateSideEffectGas,
   publicSideEffectGas,
+  recoveryAnnounceEffects,
   registrationGateEffects,
   sipaNotifyEffects,
   worstPaylinkClaimMarginal,
@@ -156,6 +158,12 @@ export function deriveClaimFpcGasBudgets(
     privateSideEffectGas(linkAnnounceEffects()),
     gasSub(measuredTx("sponsor[link_locator.announce]"), base, "link_locator.announce"),
   )
+  // A recovery entry is the same log as a link announcement, so that row measures one entry.
+  assertModelExact(
+    "recovery_locator.announce_entries, one entry",
+    privateSideEffectGas(recoveryAnnounceEffects(1)),
+    gasSub(measuredTx("sponsor[link_locator.announce]"), base, "link_locator.announce"),
+  )
   // The broadcast's execution gas, read off the lone broadcast, has to reproduce the first
   // deposit, which is the check that the public-call pricing is right.
   const bareOperation = measuredTx(`sponsor[${RELEASE}]`)
@@ -172,6 +180,7 @@ export function deriveClaimFpcGasBudgets(
   const mGift = worstGiftVoucherMarginal()
   const mSipaNotify = publicSideEffectGas(sipaNotifyEffects())
   const mLinkAnnounce = publicSideEffectGas(linkAnnounceEffects())
+  const mRecoveryAnnounce = publicSideEffectGas(recoveryAnnounceEffects(MAX_RECOVERY_ENTRIES))
   const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base)
   const mL1Operation4k = operationBroadcastMarginal(
     measuredTx("sponsor[broadcaster.broadcast_l1_operation_4k]"),
@@ -252,6 +261,7 @@ export function deriveClaimFpcGasBudgets(
     mGift,
     mSipaNotify,
     mLinkAnnounce,
+    mRecoveryAnnounce,
     mL1Operation,
     mL1Operation4k,
     mL1OperationPair,

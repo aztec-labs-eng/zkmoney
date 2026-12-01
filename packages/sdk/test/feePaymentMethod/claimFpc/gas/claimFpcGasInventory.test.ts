@@ -161,6 +161,7 @@ describe("ClaimFPC per-call inventory", () => {
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
     expect(claimFpcCallGas({ name: "notify_sipa_recipient" })).toEqual(budgets.mSipaNotify)
     expect(claimFpcCallGas({ name: "announce" })).toEqual(budgets.mLinkAnnounce)
+    expect(claimFpcCallGas({ name: "announce_entries" })).toEqual(budgets.mRecoveryAnnounce)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_2k" })).toEqual(budgets.mL1Operation)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_4k" })).toEqual(budgets.mL1Operation4k)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_pair_2k" })).toEqual(
@@ -282,6 +283,20 @@ describe("ClaimFPC flat batch caps", () => {
         inventory.l2Gas,
       )
     }
+  })
+
+  it("covers a registration broadcast that carries a full recovery announcement", () => {
+    const { mRecoveryAnnounce } = deriveClaimFpcGasBudgets()
+    const broadcast =
+      CLAIM_FPC_GAS_TABLE[
+        "subscribe[nameClaim,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]"
+      ]!
+    expect(CLAIM_FPC_BATCH_CAPS.daGas).toBeGreaterThanOrEqual(
+      broadcast.daGas + mRecoveryAnnounce.daGas,
+    )
+    expect(CLAIM_FPC_BATCH_CAPS.l2Gas).toBeGreaterThanOrEqual(
+      broadcast.l2Gas + mRecoveryAnnounce.l2Gas,
+    )
   })
 
   it("leaves fee headroom the defaults would spend", () => {

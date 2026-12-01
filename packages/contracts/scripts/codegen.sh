@@ -69,8 +69,9 @@ fi
 find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
-# link_locator: only its artifact is used; a typed wrapper would offer a deploy nobody makes.
-SKIP_DIRS=("authenticators/interface" "contracts/link_locator")
+# link_locator, recovery_locator: only their artifacts are used; a typed wrapper would offer a deploy
+# nobody makes.
+SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "contracts/recovery_locator")
 
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
