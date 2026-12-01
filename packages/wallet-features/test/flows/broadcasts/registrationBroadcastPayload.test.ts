@@ -1,6 +1,6 @@
 // What the registration broadcast refuses to publish before it asks for the wallet's keys.
 import { describe, expect, it } from "vitest"
-import { BroadcastDeferred, type PendingRegistrationRecord } from "@obsidion/front-core/headless"
+import type { PendingRegistrationRecord } from "@obsidion/front-core/headless"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -37,6 +37,6 @@ describe("registrationBroadcastPayload", () => {
   })
 
   it("waits for the unlock on an open, live address", async () => {
-    await expect(payload(record())).rejects.toBeInstanceOf(BroadcastDeferred)
+    await expect(payload(record())).rejects.toMatchObject({ code: "broadcast.deferred" })
   })
 })
