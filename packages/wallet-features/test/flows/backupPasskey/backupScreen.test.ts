@@ -6,6 +6,7 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  fundingLocalId,
   RotationFlowError,
   type AllowanceSnapshot,
   type BackupAddRelease,
@@ -109,8 +110,32 @@ const sendAt = (operationId: string, state: MoveSendState) => ({
   ...(state === "skipped" && { skipped: true as const }),
 })
 /** The Operations of the tries `saved`'s sends name: `local` until the try saved its expiry. */
-const opsOf = (saved: BackupScreenInput["saved"]): BackupScreenInput["operations"] => {
+/**
+ * The Operations `saved` names, and `extra`: each funding's withdraw, settled once a chain fact
+ * holds it, sent once its hash went out and local before; each move send's by its hash.
+ */
+const opsOf = (
+  saved: BackupScreenInput["saved"],
+  extra: OperationRecord[] = [],
+): BackupScreenInput["operations"] => {
   const record = typeof saved === "object" && saved !== null ? saved : undefined
+  const pays = (record?.fundings ?? []).flatMap((f): OperationRecord[] =>
+    extra.some((op) => op.operationId === f.operationId)
+      ? []
+      : [
+          {
+            operationId: f.operationId,
+            flow: "withdraw",
+            summary: "",
+            startedAt: 5,
+            ...(f.outcome
+              ? { state: "settled" as const, txHash: word(0x101), endedAt: 6 }
+              : f.expiresAtMs === undefined
+              ? { state: "local" as const }
+              : { state: "sent" as const, txHash: word(0x101) }),
+          },
+        ],
+  )
   const sends: MoveSend[] = [
     ...(record?.refunds?.links ?? []),
     ...(record?.move?.runs ?? []).flatMap((run) => run.chunks),
@@ -130,7 +155,7 @@ const opsOf = (saved: BackupScreenInput["saved"]): BackupScreenInput["operations
         ]
       : [],
   )
-  return { records, loaded: true, failed: false }
+  return { records: [...pays, ...records, ...extra], loaded: true, failed: false }
 }
 
 const select = (over: Partial<BackupScreenInput> = {}): BackupScreen =>
@@ -174,7 +199,7 @@ const TAIL = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
 const parked = (attention: BackupRotationRecord["attention"], over = {}) =>
   signedRecord({ phase: "attention", attention, suspended: "funded", ...over })
 const movedRecord = (over: Partial<BackupRotationRecord> = {}) =>
-  signedRecord({ phase: "moved", ...sent(5, { outcome: "swept" }), ...over })
+  signedRecord({ phase: "moved", ...sent({ outcome: "swept" }), ...over })
 /** A sweep a reorg dropped, the relayer's re-sweep yet to settle. */
 const gone: Pick<BackupRotationRecord, "sweep"> = {
   sweep: { index: "3", blockNumber: 90, blockHash: word(0x90), credited: "1400", recheck: "gone" },
@@ -349,7 +374,7 @@ describe("selectBackupScreen, a saved rotation", () => {
   it("counts the time left from the funding's row and release, late well past the quote", () => {
     const record = signedRecord({
       phase: "funded",
-      ...sent(0),
+      ...sent(),
       plan: { ...PLAN, takesMs: 40 * MIN },
     })
     const release = RELEASE
@@ -401,10 +426,10 @@ describe("selectBackupScreen, a saved rotation", () => {
   })
 
   it("keeps the pay step while the funding's prompt or proof is out, with nothing paid", () => {
-    const unsent = sent(5)
+    const unsent = sent()
     const paying = signedRecord({
       phase: "published",
-      fundings: unsent.fundings.map(({ txHash: _, ...f }) => f),
+      fundings: unsent.fundings.map(({ expiresAtMs: _, ...f }) => f),
     })
     const screen = at(paying, null)
     expect(screen).toMatchObject({
@@ -415,10 +440,22 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(screen).toHaveProperty("pay")
     expect(screen).not.toHaveProperty("paid")
     // An earlier funding that was sent and reverted charged nothing either.
-    const reverted = sent(5, { outcome: "reverted" }).fundings
-    expect(at({ ...paying, fundings: [...reverted, ...paying.fundings] }, null)).not.toHaveProperty(
-      "paid",
-    )
+    const reverted = sent({
+      attemptId: "attempt-0",
+      localId: fundingLocalId("attempt-0"),
+      operationId: "withdraw-attempt-0",
+    }).fundings
+    const again = { ...paying, fundings: [...reverted, ...paying.fundings] }
+    const failed: OperationRecord = {
+      operationId: "withdraw-attempt-0",
+      flow: "withdraw",
+      summary: "",
+      state: "failed",
+      startedAt: 5,
+      endedAt: 6,
+      txHash: word(0x100),
+    }
+    expect(at(again, null, { operations: opsOf(again, [failed]) })).not.toHaveProperty("paid")
   })
 
   it("says how long ago the driver last read the chain for the attempt", () => {
@@ -435,7 +472,7 @@ describe("selectBackupScreen, a saved rotation", () => {
   })
 
   it("shows the added backup with the keys, named from the attempt while the read predates it", () => {
-    const done = signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) })
+    const done = signedRecord({ phase: "done", ...sent({ outcome: "swept" }) })
     const backup = { pubkeyHex: `0x${done.backup.pubkeyHex.toUpperCase()}`, signsHere: false }
     const both = { keys: [...KEYS.keys, { ...backup, role: "backup" as const }], count: 2 }
     expect(at(done, {}, { keys: both })).toEqual({
@@ -570,7 +607,7 @@ describe("selectBackupScreen, the move's rows", () => {
       runs: [run([chunk("0xmain", "mined")]), run([chunk("0xsave", "submitted")])],
     }
     expect(rows({ move })).toEqual([{ kind: "savings", state: "confirming" }])
-    const paused = parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }), move })
+    const paused = parked("move", { suspended: "moved", ...sent({ outcome: "swept" }), move })
     expect(at(paused, {}, { tokens: TOKENS })).toMatchObject({
       paused: true,
       progress: { rows: [{ kind: "savings", state: "confirming" }] },
@@ -635,14 +672,14 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
   })
 
   it("pauses a move that could not finish on step 4, for a retry", () => {
-    expect(
-      at(parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }) })),
-    ).toMatchObject({
-      id: "finish",
-      paused: true,
-      ask: "retry",
-      progress: { step: 4 },
-    })
+    expect(at(parked("move", { suspended: "moved", ...sent({ outcome: "swept" }) }))).toMatchObject(
+      {
+        id: "finish",
+        paused: true,
+        ask: "retry",
+        progress: { step: 4 },
+      },
+    )
   })
 
   it("starts a damaged record over, or recovers its funding once it may have landed", () => {
@@ -658,7 +695,7 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
   })
 
   it("follows stranded funding from held to sent to recovered", () => {
-    const held = parked("stranded", sent(5, { outcome: "mined" }))
+    const held = parked("stranded", sent({ outcome: "mined" }))
     expect(at(held)).toMatchObject({
       id: "recovery",
       state: "held",
@@ -678,7 +715,7 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
   })
 
   it("shows no finished record the user left, unless it parked over its funding since", () => {
-    const left = signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) })
+    const left = signedRecord({ phase: "done", dismissed: true, ...sent({ outcome: "swept" }) })
     expect(pendingRecord(KEYS, left)).toBeNull()
     expect(at(left)).toMatchObject({ id: "keys" })
     expect(at(parked("stranded", { suspended: "done", dismissed: true }))).toMatchObject({
@@ -715,16 +752,11 @@ describe("selectSheetClose", () => {
     [movedRecord(), { wait: "approval" }, "finish", "asks"],
     [movedRecord(), { wait: "uses" }, "finish", "holds"],
     [movedRecord(), { wait: "link" }, "finish", "holds"],
-    [
-      parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }) }),
-      {},
-      "finish",
-      "asks",
-    ],
+    [parked("move", { suspended: "moved", ...sent({ outcome: "swept" }) }), {}, "finish", "asks"],
     [signedRecord({ phase: "done" }), {}, "done", "finishes"],
     [signedRecord({ phase: "conflict" }), {}, "failed", "closes"],
     [parked("route", { suspended: "signed" }), {}, "failed", "closes"],
-    [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", "closes"],
+    [parked("stranded", sent({ outcome: "mined" })), {}, "recovery", "closes"],
     [
       signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
       {},
@@ -750,7 +782,7 @@ describe("selectAddBadge", () => {
     ["finished", signedRecord({ phase: "done" }), "pending"],
     [
       "finished and left",
-      signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) }),
+      signedRecord({ phase: "done", dismissed: true, ...sent({ outcome: "swept" }) }),
       undefined,
     ],
     ["unsaved", null, undefined],

@@ -202,10 +202,10 @@ describe("recovery", () => {
   })
 
   it("ends a damaged record whose money was recovered, without judging it again", async () => {
-    const { deps, store } = await stranded({}, { attention: "corrupt" })
+    const { deps, store, landing } = await stranded({}, { attention: "corrupt" })
     ;(deps.verify as ReturnType<typeof vi.fn>).mockResolvedValue(CORRUPT)
     const parked = (await store.get(OWNER))!
-    expect(cancellable(parked)).toBe(false)
+    expect(cancellable(parked, await landing(parked))).toBe(false)
     const noted = await noteRecovery(deps, parked, RECOVERY)
     balances(deps, 0n, 1400n)
     expect(await resumeRotation(deps, noted)).toMatchObject({
@@ -285,6 +285,7 @@ describe("recovery", () => {
   /** A record parked as corrupt whose funding's tracker row names another L2 transaction. */
   const misfiled = async (over: Partial<World>, outcome: "pending" | "mined") => {
     const made = harness({ recovery: RECOVERY, ...over })
+    await made.payOp(funding(), word(30))
     made.world.rows.set(fundingLocalId("attempt-1"), {
       phase: "done",
       l2TxHash: word(31),
@@ -296,25 +297,26 @@ describe("recovery", () => {
       signedRecord("attention", {
         attention: "corrupt",
         suspended: "funded",
-        fundings: [funding({ outcome })],
+        fundings: [funding(outcome === "mined" ? { outcome } : {})],
       }),
     )
     return made
   }
 
   it("ends a record parked as corrupt over a mismatched funding row once its recovery is settled", async () => {
-    const { deps, store, world } = await misfiled({ recoveryBlock: 120 }, "pending")
+    const { deps, store, world, operations, fundingsNow } = await misfiled(
+      { recoveryBlock: 120 },
+      "pending",
+    )
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED, true))
+    // The settle Task fails the reverted send's Operation.
+    await operations.resolveSent(deps.node)
     const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(waiting).toMatchObject({
-      record: {
-        phase: "attention",
-        attention: "corrupt",
-        fundings: [{ outcome: "reverted" }],
-        recovery: { txHash: RECOVERY },
-      },
+      record: { phase: "attention", attention: "corrupt", recovery: { txHash: RECOVERY } },
       wait: "recovery",
     })
+    expect((await fundingsNow(waiting.record.fundings))[0]?.state).toBe("dead")
     world.l1Settled = 130
     const ended = (await resumeRotation(deps, waiting.record)).record
     expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
@@ -322,13 +324,11 @@ describe("recovery", () => {
   })
 
   it("keeps polling a corrupt record whose mismatched funding is included but not yet mined", async () => {
-    const { deps, store, world } = await misfiled({}, "pending")
+    const { deps, store, world, fundingsNow } = await misfiled({}, "pending")
     world.receipts.set(word(30), receipt(TxStatus.PROVEN))
     const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(waiting).toMatchObject({
-      record: { attention: "corrupt", fundings: [{ outcome: "pending" }] },
-      wait: "recovery",
-    })
+    expect(waiting).toMatchObject({ record: { attention: "corrupt" }, wait: "recovery" })
+    expect((await fundingsNow(waiting.record.fundings))[0]?.state).toBe("pending")
     expect(deps.l1.releaseSettled).not.toHaveBeenCalled()
   })
 

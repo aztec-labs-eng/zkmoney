@@ -54,7 +54,9 @@ import {
   cancellable,
   fundingInFlight,
   fundingLanding,
+  fundingSent,
   fundingStarted,
+  fundingState,
   moveDeclined,
   moveSendLanded,
   recoverable,
@@ -532,12 +534,14 @@ export async function publishRotation(
 }
 
 /**
- * `published` → `funded`: one funding send, its entry appended before it goes out, with the prover
- * tip it carries written on the plan in the same write. The hash is written to the record, with the
- * moves its approval also authorized, and to the tracker's row before the node takes the transaction; a write that fails aborts the send, as does
- * a record a resume parked meanwhile. A throw before the hash marks the entry `never-sent`; the
- * phase moves on the hash alone. A deposit address that already holds the funding, settled, moves
- * on with no send.
+ * `published` → `funded`: one funding send, its entry appended before it goes out under the
+ * withdraw Operation it names, with the prover tip it carries written on the plan in the same write.
+ * The hash's expiry is written to the record, with the moves its approval also authorized, and the
+ * hash to the tracker's row and the Operation before the node takes the transaction; a write that
+ * fails aborts the send, as does a record a resume parked meanwhile. A throw before the hash, with
+ * none on its Operation or its row, drops the entry's session, so it reads `never-sent` once its
+ * Operation runs no more; the phase moves on the hash alone. A deposit address that already holds
+ * the funding, settled, moves on with no send.
  */
 export async function fundRotation(
   deps: RotationFlowDeps,
@@ -547,7 +551,7 @@ export async function fundRotation(
   const rotation = whole(record)
   if (!rotation || record.phase !== "published")
     throw new RotationFlowError("phase", "not published")
-  if (fundingInFlight(record))
+  if (fundingInFlight(record, await operationsNow(deps)))
     throw new RotationFlowError("funding-open", "a funding may still land")
   const stop = await preconditions(deps, record, rotation)
   if (stop) return { record: await save(deps, record, stop.step), wait: stop.wait }
@@ -558,9 +562,8 @@ export async function fundRotation(
   const entry: BackupFunding = {
     attemptId,
     localId: fundingLocalId(attemptId),
-    sentAt: deps.now(),
+    operationId: nextOperationId("withdraw"),
     session: deps.session,
-    outcome: "pending",
   }
   const seeded = await save(deps, record, {
     type: "fundingSeeded",
@@ -570,13 +573,7 @@ export async function fundRotation(
   })
   const onTxHash: FundingTxHash = async (txHash, { expiresAtMs }, preauth) => {
     try {
-      await save(deps, seeded, {
-        type: "fundingHashed",
-        funding: attemptId,
-        txHash: txHash as Hex,
-        expiresAtMs,
-        preauth,
-      })
+      await save(deps, seeded, { type: "fundingHashed", funding: attemptId, expiresAtMs, preauth })
     } catch (err) {
       throw new FundingCheckpointError(err)
     }
@@ -596,10 +593,14 @@ export async function fundRotation(
     await deps.fund(seeded, entry, onTxHash)
   } catch (err) {
     try {
-      await save(deps, seeded, { type: "fundingUnsent", funding: attemptId })
+      const { op } = withOperation(entry, await operationsNow(deps))
+      const sent =
+        (!!op && (op.state !== "failed" || !!op.txHash)) ||
+        !!(await deps.tracker.row(entry.localId))?.l2TxHash
+      await save(deps, seeded, { type: "fundingUnsent", funding: attemptId, sent })
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
-      // The entry keeps its hash, or stays pending for a resume to end.
+      // The entry keeps its session for a resume to end.
     }
     throw err
   }
@@ -631,7 +632,7 @@ export async function watchRotation(
   const sweep = await deps.l1.sweep(sipa, record.fromBlock)
   if (sweep) {
     if (!(await deps.l1.isSettled(sweep))) return { record, wait: "sweep", soon: true }
-    const { fundings, corrupt } = await reconcileFundings(deps, record)
+    const { fundings, corrupt } = await reconcileFundings(deps, record, await operationsNow(deps))
     const step: RotationStep = corrupt
       ? { type: "parked", reason: "corrupt", basis: record, fundings }
       : { type: "swept", basis: record, fundings, sweep: sweepKept(sweep) }
@@ -798,9 +799,12 @@ async function batchWritten(
     return true
   const funding = batch === 0 && record.fundings.find((f) => f.attemptId === preauth.funding)
   if (!funding) return false
-  if (funding.outcome === "mined" || funding.outcome === "swept") return true
-  if (funding.outcome !== "pending" || !funding.txHash) return false
-  const outcome = await txOutcome(deps.node, funding.txHash, funding.expiresAtMs, deps.now())
+  const ops = await operationsNow(deps)
+  const state = fundingState(funding, ops)
+  if (state === "mined" || state === "swept") return true
+  const txHash = withOperation(funding, ops).op?.txHash
+  if (state !== "pending" || !txHash) return false
+  const outcome = await txOutcome(deps.node, txHash, funding.expiresAtMs, deps.now())
   return outcome.kind === "mined" || (outcome.kind === "included" && outcome.effect === "success")
 }
 
@@ -1238,7 +1242,8 @@ export async function finishRotation(
 ): Promise<BackupRotationRecord> {
   const sipa = record.rotation?.sipa
   const held = !!sipa && !sweepGone(record) && (await depositHeld(deps, sipa))
-  return save(deps, record, { type: "finished", basis: record, held })
+  const landing = fundingInFlight(record, await operationsNow(deps))
+  return save(deps, record, { type: "finished", basis: record, held, landing })
 }
 
 /**
@@ -1269,11 +1274,11 @@ export async function retryMove(
 
 /** Whether anything shows a funding may have gone out for this record. */
 export async function fundingEvidence(
-  deps: Pick<RotationFlowDeps, "tracker" | "l1">,
+  deps: Pick<RotationFlowDeps, "tracker" | "l1" | "operations">,
   record: BackupRotationRecord,
 ): Promise<boolean> {
-  if (record.fundings.some((f) => f.txHash || f.outcome === "mined" || f.outcome === "swept"))
-    return true
+  const ops = await operationsNow(deps)
+  if (record.fundings.some((f) => f.outcome !== undefined || fundingSent(f, ops))) return true
   for (const funding of record.fundings) {
     const row = await deps.tracker.row(funding.localId)
     if (row?.l2TxHash) return true
@@ -1344,34 +1349,47 @@ async function depositSeen(
 }
 
 /**
- * The fundings as the tracker and the node show them now. A funding on L2 is swept once the portal
- * shows its withdrawal spent at the settled block (its money reached the deposit address) and
- * nothing is held there at that same block; before that the sweep may have taken someone else's
- * money and left this one to land later. A funding on L2 whose row is misfiled is never released:
- * `stuck`.
+ * The fundings as the tracker, the node and `ops` show them now. Only a chain fact is kept: a
+ * finalized funding is `mined`, and its Operation holds any failure. A funding on L2 is swept once
+ * the portal shows its withdrawal spent at the settled block (its money reached the deposit
+ * address) and nothing is held there at that same block; before that the sweep may have taken
+ * someone else's money and left this one to land later. A funding on L2 whose row is misfiled is
+ * never released: `stuck`. A funding with no hash anywhere that no send of this life may still hold
+ * loses its session and its expiry: the node takes a send only once its row holds the hash, so it
+ * was never sent. `landed` while a funding whose hash went out, as its Operation or its row holds
+ * it, may still land.
  */
 async function reconcileFundings(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
-): Promise<{ fundings: BackupFunding[]; corrupt: boolean; stuck: boolean; burn: boolean }> {
+  ops: OperationIndex,
+): Promise<{
+  fundings: BackupFunding[]
+  corrupt: boolean
+  stuck: boolean
+  burn: boolean
+  landed: boolean
+}> {
   const sipa = record.rotation?.sipa
   let corrupt = false
   let stuck = false
   let burn = false
   const released = new Set<string>()
+  const hashed = new Set<string>()
   // One settled block for every release read and the balance read that judges them together.
   let settledAt: Promise<SettledBlock> | undefined
   const settled = () => (settledAt ??= deps.l1.settledBlock())
   const judged = await Promise.all(
     record.fundings.map(async (funding): Promise<BackupFunding> => {
-      if (!fundingLanding(funding)) return funding
+      if (!fundingLanding(funding, ops)) return funding
       const row = await deps.tracker.row(funding.localId)
+      const { op } = withOperation(funding, ops)
       const misfiled =
         row !== undefined &&
         ((sipa !== undefined && row.recipient.toLowerCase() !== sipa.toLowerCase()) ||
           (row.l2TxHash !== undefined &&
-            funding.txHash !== undefined &&
-            row.l2TxHash.toLowerCase() !== funding.txHash.toLowerCase()))
+            op?.txHash !== undefined &&
+            row.l2TxHash.toLowerCase() !== op.txHash.toLowerCase()))
       if (misfiled) corrupt = true
       /** A funding on L2 (`onL2`) whose withdrawal is spent at the settled block had its money at the address. */
       const judge = async (f: BackupFunding, onL2: boolean) => {
@@ -1383,43 +1401,47 @@ async function reconcileFundings(
         }
         return f
       }
-      if (funding.outcome === "mined") return judge(funding, true)
-      // A hash only the row holds comes with no expiry: a receipt alone ends that funding.
-      const txHash = funding.txHash ?? (row?.l2TxHash as Hex | undefined)
+      if (funding.outcome === "mined") {
+        hashed.add(funding.attemptId)
+        return judge(funding, true)
+      }
+      // The Operation's hash, else the row's once the Operation is gone.
+      const txHash = op?.txHash ?? row?.l2TxHash
       if (txHash) {
+        hashed.add(funding.attemptId)
         const outcome = await txOutcome(deps.node, txHash, funding.expiresAtMs, deps.now())
-        const next =
-          outcome.kind === "mined" || outcome.kind === "reverted" || outcome.kind === "dead"
-            ? outcome.kind
-            : "pending"
-        // An included funding is still `pending` on the record, but its withdrawal can already be released.
-        const onL2 =
-          next === "mined" || (outcome.kind === "included" && outcome.effect === "success")
-        return judge({ ...funding, txHash, outcome: next }, onL2)
+        const mined = outcome.kind === "mined"
+        // An included funding is still pending, but its withdrawal can already be released.
+        const onL2 = mined || (outcome.kind === "included" && outcome.effect === "success")
+        return judge(mined ? { ...funding, outcome: "mined" } : funding, onL2)
       }
       // A send this life of the wallet started may still be between its entry and its row.
       const seededHere = funding.session === deps.session
       const burning = row?.phase === "submitting" && row.startTime >= deps.activeSince
-      if (seededHere || burning) {
+      if (seededHere || burning || op?.state === "local") {
         burn = true
         return funding
       }
-      return { ...funding, outcome: "never-sent" }
+      const { session: _session, expiresAtMs: _expiresAtMs, ...unsent } = funding
+      return unsent
     }),
   )
-  if (released.size === 0 || !sipa) return { fundings: judged, corrupt, stuck, burn }
+  const landed = judged.some(
+    (f) => (hashed.has(f.attemptId) || fundingSent(f, ops)) && fundingLanding(f, ops),
+  )
+  if (released.size === 0 || !sipa) return { fundings: judged, corrupt, stuck, burn, landed }
   const at = await settled()
   // The reads above went by number: a block replaced under them is judged again next time.
   if (
     (await readDeposit(deps, sipa, 1n, at)).settled ||
     !(await deps.l1.isSettled({ blockNumber: at.number, blockHash: at.hash }))
   ) {
-    return { fundings: judged, corrupt, stuck, burn }
+    return { fundings: judged, corrupt, stuck, burn, landed }
   }
   const fundings = judged.map((f) =>
     released.has(f.attemptId) ? { ...f, outcome: "swept" as const } : f,
   )
-  return { fundings, corrupt, stuck, burn }
+  return { fundings, corrupt, stuck, burn, landed }
 }
 
 /**
@@ -1480,7 +1502,8 @@ async function resumeOnce(
     const snapshot = current
     const sipa = current.rotation.sipa
     const fromBlock = current.fromBlock
-    const { fundings, corrupt, stuck, burn } = await reconcileFundings(deps, snapshot)
+    const ops = await operationsNow(deps)
+    const { fundings, corrupt, stuck, burn, landed } = await reconcileFundings(deps, snapshot, ops)
     let wait: FlowWait | undefined
     let soon: true | undefined
     let sweep = snapshot.sweep
@@ -1494,7 +1517,6 @@ async function resumeOnce(
       const phase = acting(snapshot)
       const awaitingFunds = phase === "published" || phase === "funded"
       const beforeSweep = awaitingFunds || phase === "signed"
-      const landed = fundings.some((f) => f.txHash && fundingLanding(f))
       const funded = beforeSweep && !landed && !burn && (await depositFunded(deps, snapshot))
       to =
         phase === "funded" && !landed && !burn && !funded
@@ -1556,6 +1578,7 @@ async function resumeOnce(
         sweep: rechecked,
         outcome,
         held,
+        landing: fundingInFlight({ fundings }, ops),
       })
     } catch (err) {
       if (err instanceof RotationFlowError && err.code === "phase") return MOVED
@@ -1646,8 +1669,14 @@ async function resumeAttention(
           const rotation = whole(record)
           const live = rotation ? await readFundability(deps, rotation) : undefined
           if (live !== "applied" && live !== "applied-pending") {
+            const landing = fundingInFlight(record, await operationsNow(deps))
             return {
-              record: await save(deps, record, { type: "recovered", basis: record, recovery }),
+              record: await save(deps, record, {
+                type: "recovered",
+                basis: record,
+                recovery,
+                landing,
+              }),
             }
           }
         }
@@ -1686,7 +1715,10 @@ async function resumeAttention(
       if (!emptied || !(await recoverySettled(deps, recovery))) {
         return awaitRecovery(deps, record, recovery, emptied)
       }
-      return { record: await save(deps, record, { type: "recovered", basis: record, recovery }) }
+      const landing = fundingInFlight(record, await operationsNow(deps))
+      return {
+        record: await save(deps, record, { type: "recovered", basis: record, recovery, landing }),
+      }
     }
     default:
       return { record }
@@ -1749,7 +1781,8 @@ async function awaitRecovery(
 ): Promise<FlowResult> {
   const saved = record.recovery
   const kept = saved && (!emptied || saved.txHash.toLowerCase() === recovery.txHash.toLowerCase())
-  if (kept || !recoverable(record)) return { record, wait: "recovery" }
+  if (kept || !recoverable(record, fundingInFlight(record, await operationsNow(deps))))
+    return { record, wait: "recovery" }
   const noted = await save(deps, record, { type: "recoverySeen", basis: record, recovery })
   return { record: noted, wait: "recovery" }
 }
@@ -1760,8 +1793,8 @@ async function nothingLanding(
   record: BackupRotationRecord,
 ): Promise<boolean> {
   const sipa = record.rotation?.sipa
-  if (!sipa || record.fromBlock === undefined || fundingInFlight(record) || record.sweep)
-    return false
+  if (!sipa || record.fromBlock === undefined || record.sweep) return false
+  if (fundingInFlight(record, await operationsNow(deps))) return false
   if (await deps.l1.sweep(sipa, record.fromBlock)) return false
   return !(await depositHeld(deps, sipa))
 }
@@ -1778,12 +1811,13 @@ async function strandedStanding(
   const sipa = record.rotation?.sipa
   if (!sipa) return { record }
   const gone = sweepGone(record)
-  if (!gone && (fundingInFlight(record) || (await depositHeld(deps, sipa)))) return { record }
+  const landing = fundingInFlight(record, await operationsNow(deps))
+  if (!gone && (landing || (await depositHeld(deps, sipa)))) return { record }
   const recovery = gone ? undefined : await currentRecovery(deps, record)
   if (recovery && !(await recoverySettled(deps, recovery))) {
     return awaitRecovery(deps, record, recovery, true)
   }
-  return { record: await save(deps, record, { type: "unstranded", basis: record }) }
+  return { record: await save(deps, record, { type: "unstranded", basis: record, landing }) }
 }
 
 /**
@@ -1797,7 +1831,10 @@ async function lateFunding(
 ): Promise<FlowResult> {
   const sipa = record.rotation?.sipa
   if (!sipa || sweepGone(record)) return { record }
-  const held = fundingInFlight(record) || record.unswept || (await depositHeld(deps, sipa))
+  const held =
+    fundingInFlight(record, await operationsNow(deps)) ||
+    record.unswept ||
+    (await depositHeld(deps, sipa))
   if (!held) return { record }
   return { record: await save(deps, record, { type: "lateFunding", basis: record }) }
 }
@@ -1808,9 +1845,12 @@ async function lateFunding(
  */
 export type RecoveryState = "held" | "sent" | "recovered"
 
-export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
+export function recoveryState(
+  record: BackupRotationRecord,
+  ops: OperationIndex,
+): RecoveryState | undefined {
   if (record.phase === "recovered") return "recovered"
-  if (!recoverable(record)) return undefined
+  if (!recoverable(record, fundingInFlight(record, ops))) return undefined
   return record.recovery ? "sent" : "held"
 }
 
@@ -1820,11 +1860,12 @@ export function recoveryState(record: BackupRotationRecord): RecoveryState | und
  * address holds nothing.
  */
 export async function noteRecovery(
-  deps: Pick<RotationFlowDeps, "store" | "now">,
+  deps: Pick<RotationFlowDeps, "store" | "now" | "operations">,
   record: BackupRotationRecord,
   txHash: Hex,
 ): Promise<BackupRotationRecord> {
-  return save(deps, record, { type: "recoveryNoted", txHash })
+  const landing = fundingInFlight(record, await operationsNow(deps))
+  return save(deps, record, { type: "recoveryNoted", txHash, landing })
 }
 
 /**
@@ -1851,16 +1892,16 @@ export async function dismissRotation(
  * not trusted, stays over any trace of a funding.
  */
 export async function cancelRotation(
-  deps: Pick<RotationFlowDeps, "store" | "now" | "tracker" | "l1">,
+  deps: Pick<RotationFlowDeps, "store" | "now" | "tracker" | "l1" | "operations">,
   record: BackupRotationRecord,
 ): Promise<void> {
   const current = await deps.store.get(record.owner)
   if (!current) return
   if (current.attemptId !== record.attemptId)
     throw new RotationFlowError("gone", "the attempt moved on")
-  if (fundingInFlight(current))
-    throw new RotationFlowError("funding-open", "a funding may still land")
-  if (!cancellable(current))
+  const landing = fundingInFlight(current, await operationsNow(deps))
+  if (landing) throw new RotationFlowError("funding-open", "a funding may still land")
+  if (!cancellable(current, landing))
     throw new RotationFlowError("not-cancellable", `${current.phase} cannot be cancelled`)
   const seen =
     current.attention === "corrupt"
@@ -1871,7 +1912,7 @@ export async function cancelRotation(
   }
   const { held, applied } = await deps.store.apply(
     record.owner,
-    rotationEvent(deps, current, { type: "cancelled", basis: current }),
+    rotationEvent(deps, current, { type: "cancelled", basis: current, landing }),
   )
   if (applied || !held) return
   throw new RotationFlowError("phase", "the record moved on")

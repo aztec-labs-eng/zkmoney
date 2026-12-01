@@ -109,7 +109,7 @@ describe("txOutcome", () => {
 
 describe("the happy path", () => {
   it("walks created → signed → published → funded → swept → rerooted → moved → done", async () => {
-    const { deps, world, store, joined, statesOf } = harness()
+    const { deps, world, store, joined, statesOf, fundingsNow } = harness()
     await store.put(rotationRecord())
     const signed = await signRotation(deps, (await store.get(OWNER))!, {
       prepared,
@@ -128,11 +128,11 @@ describe("the happy path", () => {
     const funded = (await fundRotation(deps, published)).record
     expect(funded.phase).toBe("funded")
     expect(funded.fundings).toHaveLength(1)
-    expect(funded.fundings[0]).toMatchObject({
+    expect((await fundingsNow(funded.fundings))[0]).toMatchObject({
       attemptId: "attempt-1",
       txHash: word(0x101),
       expiresAtMs: 5000,
-      outcome: "pending",
+      state: "pending",
     })
     expect(deps.tracker.stamp).toHaveBeenCalledWith("wdraw_backup_attempt-1", word(0x101))
 

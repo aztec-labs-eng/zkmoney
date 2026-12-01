@@ -697,9 +697,8 @@ describe("the funding", () => {
   const entry = {
     attemptId: "attempt-1",
     localId: fundingLocalId("attempt-1"),
-    sentAt: 5,
+    operationId: "withdraw-attempt-1",
     session: "life-1",
-    outcome: "pending" as const,
   }
   type Plan = typeof PLAN & { proverTip?: string }
   /** The session the deps run over, read back for what the burn persisted. */

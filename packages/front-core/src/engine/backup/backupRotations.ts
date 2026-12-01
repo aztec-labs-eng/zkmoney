@@ -14,9 +14,12 @@ import type { OperationIndex } from "../operations/operations"
 import { moveSendState } from "./moveSends"
 import {
   fundingLanding,
+  fundingSent,
+  fundingState,
   moveSendLanded,
   rotationTransition,
   withReadBalances,
+  type FundingState,
   type RotationEvent,
 } from "./rotationTransition"
 
@@ -299,29 +302,26 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
 }
 
 /**
- * What became of one funding send. `pending` until its transaction is finalized on L2 or past its expiry;
- * `never-sent` when the send was aborted before the node took it; `swept` once its withdrawal
- * reached the deposit address and a sweep took the money.
+ * A chain fact of one funding send: its transaction finalized on L2 (`mined`), or its withdrawal
+ * swept from the deposit address (`swept`). Everything else is its Operation's.
  */
-export type BackupFundingOutcome =
-  | "pending"
-  | "never-sent"
-  | "mined"
-  | "swept"
-  | "reverted"
-  | "dead"
+export type BackupFundingOutcome = "mined" | "swept"
 
 /** One funding send, appended before it goes out and never rewritten by a later one. */
 export interface BackupFunding {
   attemptId: string
   /** The withdrawal tracker's row for this send. */
   localId: string
-  sentAt: number
-  /** The life of the wallet that seeded the send. */
-  session: string
-  txHash?: Hex
+  /** The pay's withdraw Operation, which holds the send's state and hash. */
+  operationId: string
+  /**
+   * The life of the wallet that seeded the send. It covers the moment between the entry's write
+   * and the Operation's begin, and goes once the send is known never to have gone out.
+   */
+  session?: string
+  /** Saved with the hash, before the node takes it. */
   expiresAtMs?: number
-  outcome: BackupFundingOutcome
+  outcome?: BackupFundingOutcome
 }
 
 export const fundingLocalId = (attemptId: string): string => `wdraw_backup_${attemptId}`
@@ -507,14 +507,7 @@ const APPROVED: readonly BackupRotationPhase[] = [
 const PLANNED: readonly BackupRotationPhase[] = [...APPROVED, "done"]
 /** Phases where the envelope may already have left the record. */
 const STRIPPED: readonly BackupRotationPhase[] = ["done", "recovered", "attention"]
-export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
-  "pending",
-  "never-sent",
-  "mined",
-  "swept",
-  "reverted",
-  "dead",
-]
+export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = ["mined", "swept"]
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v)
@@ -609,11 +602,12 @@ function isFunding(v: unknown): v is BackupFunding {
     isObj(v) &&
     isStr(v.attemptId) &&
     isStr(v.localId) &&
-    isNum(v.sentAt) &&
-    isStr(v.session) &&
-    optional(v.txHash, isWord) &&
+    isStr(v.operationId) &&
+    optional(v.session, isStr) &&
     optional(v.expiresAtMs, isNum) &&
-    oneOf(BACKUP_FUNDING_OUTCOMES, v.outcome)
+    optional(v.outcome, (o) => oneOf(BACKUP_FUNDING_OUTCOMES, o)) &&
+    !("txHash" in v) &&
+    !("sentAt" in v)
   )
 }
 
@@ -757,12 +751,16 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
 }
 
 /** Whether the add's pay is sent and may still land: a funding with its hash out that may land. */
-export const rotationLanding = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
-  record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
+export const rotationLanding = (
+  record: Pick<BackupRotationRecord, "fundings">,
+  ops: OperationIndex,
+): boolean => record.fundings.some((f) => fundingSent(f, ops) && fundingLanding(f, ops))
 
 /** Whether the add's pay is still being made: a funding that may land, its prompt or proof out. */
-export const rotationPaying = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
-  record.fundings.some((f) => f.txHash === undefined && fundingLanding(f))
+export const rotationPaying = (
+  record: Pick<BackupRotationRecord, "fundings">,
+  ops: OperationIndex,
+): boolean => record.fundings.some((f) => !fundingSent(f, ops) && fundingLanding(f, ops))
 
 /**
  * The add's row on its four-step tracker at `phase`: 2 approves and pays, 3 waits on the network
@@ -771,20 +769,21 @@ export const rotationPaying = (record: Pick<BackupRotationRecord, "fundings">): 
 export function rotationStep(
   record: Pick<BackupRotationRecord, "fundings" | "suspended">,
   phase: BackupRotationPhase,
+  ops: OperationIndex,
 ): 2 | 3 | 4 {
   switch (phase) {
     case "created":
     case "signed":
       return 2
     case "published":
-      return rotationLanding(record) ? 3 : 2
+      return rotationLanding(record, ops) ? 3 : 2
     case "funded":
     case "swept":
     case "installed":
       return 3
     case "attention":
       return record.suspended && record.suspended !== "attention"
-        ? rotationStep(record, record.suspended)
+        ? rotationStep(record, record.suspended, ops)
         : 2
     default:
       return 4
@@ -987,26 +986,79 @@ export interface BackupRotations
  */
 export interface UnreadableRotationRow {
   phase: BackupRotationPhase | "unknown"
-  /** The latest funding's outcome; `none` when the row lists no funding. */
-  outcome: BackupFundingOutcome | "none" | "unknown"
+  /** The latest funding's state, joined to its Operation; `none` when the row lists no funding. */
+  outcome: FundingState | "none" | "unknown"
   /** The row's `unswept` flag; absent when the row holds one that is not a flag. */
   unswept?: boolean
 }
 
-function lastOutcome(fundings: unknown): UnreadableRotationRow["outcome"] {
+/** Such a row as its store reads it, before its latest funding is joined to its Operation. */
+export interface UnreadableRotationRead extends Omit<UnreadableRotationRow, "outcome"> {
+  funding: UnreadableFunding | "none" | "unknown"
+}
+
+/** The latest funding of a row that fails its check, field by field as far as each reads. */
+export interface UnreadableFunding {
+  /** A chain fact, or the state an older build saved; `unknown` for anything else. */
+  outcome?: FundingState | "unknown"
+  operationId?: string
+  session?: string
+  expiresAtMs?: number
+}
+
+const FUNDING_STATES: readonly FundingState[] = [
+  "pending",
+  "never-sent",
+  "mined",
+  "swept",
+  "reverted",
+  "dead",
+]
+
+function lastFunding(fundings: unknown): UnreadableRotationRead["funding"] {
   if (!Array.isArray(fundings)) return "unknown"
   if (fundings.length === 0) return "none"
   const last: unknown = fundings.at(-1)
-  return isObj(last) && oneOf(BACKUP_FUNDING_OUTCOMES, last.outcome) ? last.outcome : "unknown"
+  if (!isObj(last)) return "unknown"
+  return {
+    ...(last.outcome !== undefined && {
+      outcome: oneOf(FUNDING_STATES, last.outcome) ? last.outcome : "unknown",
+    }),
+    ...(isStr(last.operationId) && { operationId: last.operationId }),
+    ...(isStr(last.session) && { session: last.session }),
+    ...(isNum(last.expiresAtMs) && { expiresAtMs: last.expiresAtMs }),
+  }
 }
 
-function unreadableRow(v: unknown): UnreadableRotationRow {
+function unreadableRead(v: unknown): UnreadableRotationRead {
   const row = isObj(v) ? v : {}
   return {
     phase: oneOf(BACKUP_ROTATION_PHASES, row.phase) ? row.phase : "unknown",
-    outcome: isObj(v) ? lastOutcome(row.fundings) : "unknown",
+    funding: isObj(v) ? lastFunding(row.fundings) : "unknown",
     unswept: row.unswept === undefined ? false : row.unswept === true ? true : undefined,
   }
+}
+
+/**
+ * What telemetry reports of such a row: its latest funding's saved outcome, else that funding
+ * joined to `ops` as {@link fundingState} reads it. `pending` only when the Operations could not be
+ * read; `unknown` when the funding names no Operation.
+ */
+export function unreadableRow(
+  { funding, ...row }: UnreadableRotationRead,
+  ops: OperationIndex | undefined,
+): UnreadableRotationRow {
+  if (typeof funding === "string") return { ...row, outcome: funding }
+  const { outcome, operationId, session, expiresAtMs } = funding
+  if (outcome) return { ...row, outcome }
+  if (operationId === undefined) return { ...row, outcome: "unknown" }
+  if (!ops) return { ...row, outcome: "pending" }
+  const entry = {
+    operationId,
+    ...(session !== undefined && { session }),
+    ...(expiresAtMs !== undefined && { expiresAtMs }),
+  }
+  return { ...row, outcome: fundingState(entry, ops) }
 }
 
 const damaged = (key: string) => new WalletError("unknown", `backup rotation ${key} is damaged`)
@@ -1023,12 +1075,12 @@ export function createBackupRotations({
 }: {
   db: Database
   /** Hears a saved row that fails its check, before the read fails. */
-  onUnreadable?(row: UnreadableRotationRow): void
+  onUnreadable?(row: UnreadableRotationRead): void
 }): BackupRotations {
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
     // A hook that throws must not replace the damaged-row error the read fails with.
-    bestEffortSync("unknown", () => onUnreadable?.(unreadableRow(value)), undefined)
+    bestEffortSync("unknown", () => onUnreadable?.(unreadableRead(value)), undefined)
     throw damaged(key)
   }
   const records = strictRecords(db, {

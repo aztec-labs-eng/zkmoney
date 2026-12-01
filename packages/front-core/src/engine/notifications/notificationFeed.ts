@@ -260,11 +260,12 @@ const backupAddEnding = (
  */
 function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
   if (sources.rotations === "unread") return []
-  // A move send that asks for an approval runs only from the user's tap, so it is listed.
+  // A move send that asks for an approval runs only from the user's tap, so it is listed, as is
+  // the pay's withdraw Operation.
   const ops = operationIndex([...sources.operations.ended, ...sources.operations.running])
   return sources.rotations.map((record) => {
     const id = backupAddId(record)
-    const step = rotationStep(record, record.phase)
+    const step = rotationStep(record, record.phase, ops)
     const target = { type: "backup.add" } as const
     const end = backupAddEnd(record)
     if (end) return backupAddEnding(id, step, end, record.updatedAt)
@@ -277,9 +278,11 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
     }
     const you =
       record.phase === "created" ||
-      (record.phase === "published" && !rotationLanding(record) && !rotationPaying(record)) ||
+      (record.phase === "published" &&
+        !rotationLanding(record, ops) &&
+        !rotationPaying(record, ops)) ||
       (step === 4 && rotationAsks(record, ops) > 0)
-    const waiting = you ? "you" : backupAddTiming(record, now)?.delayed ? "delayed" : undefined
+    const waiting = you ? "you" : backupAddTiming(record, ops, now)?.delayed ? "delayed" : undefined
     return {
       id: `${id}:live`,
       about: { kind: "backupAdd", step, ...(waiting && { waiting }) },
@@ -710,11 +713,12 @@ export function backupAddEndings(
   events: ReadonlyMap<string, NotificationEvent>,
 ): NotificationEvent[] {
   if (sources.rotations === "unread") return []
+  const ops = operationIndex([...sources.operations.ended, ...sources.operations.running])
   return sources.rotations.flatMap((record) => {
     const id = backupAddId(record)
     const outcome = backupAddEnd(record)
     if (!outcome || !state.has(id) || events.has(id)) return []
-    const step = rotationStep(record, record.phase)
+    const step = rotationStep(record, record.phase, ops)
     const at = record.updatedAt
     return [{ id, at, kind: "backupAddEnded" as const, data: { step, outcome, endedAt: at } }]
   })

@@ -6,7 +6,8 @@ import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import type { FundingAmount } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { BackupRotationPhase, BackupRotationRecord } from "./backupRotations"
-import { fundingLanding, moveSendLanded } from "./rotationTransition"
+import { withOperation, type OperationIndex } from "../operations/operations"
+import { fundingInFlight, fundingSent, fundingState, moveSendLanded } from "./rotationTransition"
 
 /** A proven funding's release, its sweep, and Ethereum finalizing that sweep. */
 const SETTLE_MS = 15 * 60_000
@@ -56,8 +57,8 @@ export function backupAddTakesMs(
 }
 
 /** A funding of the record went out and was not lost: the add has charged the user. */
-const charged = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
-  record.fundings.some((f) => fundingLanding(f) || f.outcome === "swept")
+const charged = (record: Pick<BackupRotationRecord, "fundings">, ops: OperationIndex): boolean =>
+  fundingInFlight(record, ops) || record.fundings.some((f) => fundingState(f, ops) === "swept")
 
 /**
  * The add waits, before charging anything, for the sweep to be paid at today's gas: the route
@@ -65,11 +66,12 @@ const charged = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
  */
 export const waitsOnGas = (
   record: Pick<BackupRotationRecord, "phase" | "attention" | "suspended" | "fundings">,
+  ops: OperationIndex,
 ): boolean =>
   record.phase === "attention" &&
   record.attention === "route" &&
   (record.suspended === "signed" || record.suspended === "published") &&
-  !charged(record)
+  !charged(record, ops)
 
 /** Phases a paid add waits on the chain in, before the move asks for the last approval. */
 const WAITING: ReadonlySet<BackupRotationPhase> = new Set(["funded", "swept", "installed"])
@@ -80,19 +82,24 @@ export interface BackupAddTiming {
 }
 
 /**
- * Whether a paid add is past its quoted time, counted from the latest funding sent. Undefined
- * before a funding goes out and once the add no longer waits on the chain.
+ * Whether a paid add is past its quoted time, counted from the start of the latest funding sent,
+ * as its withdraw Operation joined from `ops` holds it. A sent funding whose Operation is gone
+ * started long ago: it is delayed. Undefined before a funding goes out and once the add no longer
+ * waits on the chain.
  */
 export function backupAddTiming(
   record: BackupRotationRecord,
+  ops: OperationIndex,
   now: number,
 ): BackupAddTiming | undefined {
   const parked = record.phase === "attention" && record.attention === "route"
   const phase = parked ? record.suspended : record.phase
   if (!phase || !WAITING.has(phase)) return undefined
-  const sentAt = record.fundings.filter((f) => f.txHash).at(-1)?.sentAt
-  if (sentAt === undefined) return undefined
-  const expectedAt = sentAt + (record.plan?.takesMs ?? BACKUP_ADD_TAKES_MS)
+  const sent = record.fundings.filter((f) => fundingSent(f, ops)).at(-1)
+  if (!sent) return undefined
+  const startedAt = withOperation(sent, ops).op?.startedAt
+  if (startedAt === undefined) return { delayed: true }
+  const expectedAt = startedAt + (record.plan?.takesMs ?? BACKUP_ADD_TAKES_MS)
   return { delayed: parked || now >= expectedAt + BACKUP_ADD_DELAYED_AFTER_MS }
 }
 
@@ -180,9 +187,10 @@ export interface BackupFundingSplit {
 /** What the add charged: the plan's funding, its fees being what does not come back. */
 export function backupAddCharged(
   record: Pick<BackupRotationRecord, "plan" | "fundings">,
+  ops: OperationIndex,
 ): BackupFundingSplit | undefined {
   const { plan } = record
-  if (!plan || !charged(record)) return undefined
+  if (!plan || !charged(record, ops)) return undefined
   return { sent: BigInt(plan.fundingAmount), credited: BigInt(plan.credited) }
 }
 

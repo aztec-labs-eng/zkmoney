@@ -18,6 +18,7 @@ import {
   type WithdrawalSpeedupEstimate,
   type FasterWithdrawal,
   type FasterWithdrawalQuote,
+  type Operations,
 } from "@obsidion/front-core"
 import {
   bytesToBase64Url,
@@ -215,24 +216,35 @@ export const createdRecord = (over: Partial<BackupRotationRecord> = {}): BackupR
 export const signedRecord = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord =>
   createdRecord({ phase: "signed", plan: PLAN, rotation: storedRotation(), fromBlock: 50, ...over })
 
-/** A record whose funding was sent at `sentAt`, with the hash the fake world mints first. */
+/** A record whose funding went out; {@link paid} writes the withdraw Operation that holds its hash. */
 export const sent = (
-  sentAt = 5,
   over: Partial<BackupRotationRecord["fundings"][number]> = {},
 ): Pick<BackupRotationRecord, "fundings"> => ({
   fundings: [
     {
       attemptId: "attempt-1",
       localId: fundingLocalId("attempt-1"),
-      sentAt,
+      operationId: "withdraw-attempt-1",
       session: "life-1",
-      txHash: word(0x101),
       expiresAtMs: 5000,
-      outcome: "pending",
       ...over,
     },
   ],
 })
+
+/**
+ * The withdraw Operation of {@link sent}'s funding, begun at `startedAt` and sent with the hash the
+ * fake world mints first. A store an earlier test wrote takes the funding's own `operationId`.
+ */
+export async function paid(
+  operations: Pick<Operations, "begin" | "apply" | "release">,
+  startedAt = 5,
+  operationId = "withdraw-attempt-1",
+): Promise<void> {
+  await operations.begin({ operationId, flow: "withdraw", summary: "" }, startedAt)
+  await operations.apply(operationId, { type: "sent", txHash: word(0x101) })
+  operations.release(operationId)
+}
 
 /** The phase with the move's progress, as the tests list what a resume wrote. */
 export const phaseLine = (r: BackupRotationRecord): string => {

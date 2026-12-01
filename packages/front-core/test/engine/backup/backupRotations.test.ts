@@ -8,10 +8,12 @@ import {
   loadRecords,
   memoryBackend,
   openDatabase,
+  fundingInFlight,
   fundingLocalId,
   moveDeclined,
   moveProgress,
   movesBalance,
+  operationIndex,
   persistedRotation,
   refundProgress,
   rerootAhead,
@@ -24,7 +26,7 @@ import {
   type BackupRotations,
   type RotationEvent,
 } from "../../../src/index.js"
-import { seededRotations } from "../../__test-helpers__/backupRotation"
+import { fundingOp, seededRotations } from "../../__test-helpers__/backupRotation"
 
 const OWNER = "0xAbCdEf0000000000000000000000000000001234"
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
@@ -75,13 +77,15 @@ const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored 
 const funding = (over: Partial<BackupFunding> = {}): BackupFunding => ({
   attemptId: "attempt-1",
   localId: fundingLocalId("attempt-1"),
-  sentAt: 5,
+  operationId: "withdraw-attempt-1",
   session: "life-1",
-  txHash: word(30),
   expiresAtMs: 99,
-  outcome: "pending",
   ...over,
 })
+
+/** `r` as a finished record keeps it, its fundings joined to `ops`. */
+const strip = (r: BackupRotationRecord, ops = operationIndex([])) =>
+  stripSettled(r, fundingInFlight(r, ops))
 
 const record = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord => ({
   owner: OWNER,
@@ -144,8 +148,11 @@ function damaged(): unknown[] {
     { ...saved, phase: "attention" },
     { ...saved, fundings: undefined },
     { ...saved, fundings: [{ ...funding(), outcome: "lost" }] },
-    { ...saved, fundings: [{ ...funding(), session: undefined }] },
+    { ...saved, fundings: [{ ...funding(), outcome: "pending" }] },
+    { ...saved, fundings: [{ ...funding(), operationId: undefined }] },
+    { ...saved, fundings: [{ ...funding(), session: 5 }] },
     { ...saved, fundings: [{ ...funding(), txHash: "0x30" }] },
+    { ...saved, fundings: [{ ...funding(), sentAt: 5 }] },
     { ...saved, sweep: { index: "3", blockHash: word(42), credited: "1400", recheck: "pending" } },
     { ...saved, sweep: { index: "3", blockNumber: "90", blockHash: word(42), credited: "1400" } },
     { ...saved, dismissed: false },
@@ -285,11 +292,20 @@ describe("createBackupRotations", () => {
         fromBlock: 100,
         publish: { l2Block: 12, count: 2, lastAt: 50, history: [{ l2Block: 12, at: 50 }] },
         fundings: [
-          funding({ outcome: "never-sent", txHash: undefined, expiresAtMs: undefined }),
-          funding({ attemptId: "attempt-2", localId: fundingLocalId("attempt-2") }),
+          {
+            attemptId: "attempt-1",
+            localId: fundingLocalId("attempt-1"),
+            operationId: "withdraw-attempt-1",
+          },
+          funding({
+            attemptId: "attempt-2",
+            localId: fundingLocalId("attempt-2"),
+            operationId: "withdraw-attempt-2",
+          }),
           funding({
             attemptId: "attempt-3",
             localId: fundingLocalId("attempt-3"),
+            operationId: "withdraw-attempt-3",
             outcome: "swept",
           }),
         ],
@@ -518,9 +534,7 @@ describe("the backup rotation storage migration", () => {
   })
 
   it("carries a finished record without its envelope, signature and salt", async () => {
-    const finished = stripSettled(
-      record({ phase: "done", fundings: [funding({ outcome: "swept" })] }),
-    )
+    const finished = strip(record({ phase: "done", fundings: [funding({ outcome: "swept" })] }))
     const { store } = rotationsOver(new Map([[LEGACY, blob(OWNER.toLowerCase(), finished)]]))
     expect(await store.get(OWNER)).toEqual(finished)
   })
@@ -550,7 +564,7 @@ describe("the backup rotation storage migration", () => {
 
 describe("stripSettled", () => {
   it("drops the signature and the envelope, and the salt once every funding was swept or lost", () => {
-    const done = stripSettled(record({ phase: "done", fundings: [funding({ outcome: "swept" })] }))
+    const done = strip(record({ phase: "done", fundings: [funding({ outcome: "swept" })] }))
     expect(done.backup.envelopeHex).toBeUndefined()
     expect(done.rotation?.signature).toBeUndefined()
     expect(done.rotation?.add.envelope).toBeUndefined()
@@ -561,31 +575,33 @@ describe("stripSettled", () => {
   })
 
   it("keeps the salt while a funding is final with no sweep to take it", () => {
-    const landing = stripSettled(
-      record({ phase: "done", fundings: [funding({ outcome: "mined" })] }),
-    )
+    const landing = strip(record({ phase: "done", fundings: [funding({ outcome: "mined" })] }))
     expect(landing.rotation?.sharedSecretSalt).toBe(word(9))
     expect(landing.rotation?.signature).toBeUndefined()
   })
 
   it("keeps the salt while a listed funding is still pending, and drops it once it resolves", () => {
-    const open = stripSettled(
-      record({
-        phase: "done",
-        fundings: [funding({ outcome: "mined" }), funding({ attemptId: "attempt-2" })],
-      }),
+    const second = funding({
+      attemptId: "attempt-2",
+      localId: fundingLocalId("attempt-2"),
+      operationId: "withdraw-attempt-2",
+    })
+    const open = strip(
+      record({ phase: "done", fundings: [funding({ outcome: "swept" }), second] }),
+      operationIndex([fundingOp(second)]),
     )
     expect(open.rotation?.sharedSecretSalt).toBe(word(9))
     expect(open.rotation?.signature).toBeUndefined()
-    const resolved = stripSettled({
-      ...open,
-      fundings: open.fundings.map((f) => ({ ...f, outcome: "dead" as const })),
-    })
+    // Its Operation dropped with its hash: it can no longer land.
+    const resolved = strip(
+      open,
+      operationIndex([fundingOp(second, "failed", { cause: "dropped" })]),
+    )
     expect(resolved.rotation?.sharedSecretSalt).toBeUndefined()
   })
 
   it("keeps the salt while money sits unswept at the deposit address", () => {
-    const parked = stripSettled(
+    const parked = strip(
       record({
         phase: "attention",
         attention: "stranded",
@@ -596,15 +612,13 @@ describe("stripSettled", () => {
     )
     expect(parked.rotation?.sharedSecretSalt).toBe(word(9))
     expect(parked.rotation?.signature).toBeUndefined()
-    expect(
-      stripSettled({ ...parked, unswept: undefined }).rotation?.sharedSecretSalt,
-    ).toBeUndefined()
+    expect(strip({ ...parked, unswept: undefined }).rotation?.sharedSecretSalt).toBeUndefined()
   })
 
   it("keeps the salt while the sweep is re-read, and drops it once the re-check ends", () => {
     const sweep = { index: "3", blockNumber: 90, blockHash: word(42), credited: "1400" }
     const done = (over: Partial<typeof sweep> & { recheck?: "gone" | "deep" | "lost" }) =>
-      stripSettled(
+      strip(
         record({
           phase: "done",
           fundings: [funding({ outcome: "swept" })],
@@ -620,7 +634,7 @@ describe("stripSettled", () => {
 
   it("leaves a record with no rotation as it is, minus the envelope", () => {
     const r = record({ phase: "created", rotation: undefined, plan: undefined })
-    expect(stripSettled(r)).toEqual({ ...r, backup: { ...r.backup, envelopeHex: undefined } })
+    expect(strip(r)).toEqual({ ...r, backup: { ...r.backup, envelopeHex: undefined } })
   })
 })
 

@@ -558,6 +558,7 @@ export function sessionFront(
         ? [
             backupReports({
               rotations: session.backupRotations,
+              operations: session.operations,
               funnel: session.backupFunnel,
               telemetry: page.platform.telemetry,
             }),
@@ -926,6 +927,7 @@ export function sessionFront(
     account && backupRotations
       ? backupRotationWork({
           rotations: backupRotations,
+          operations: session.operations,
           identity: session.identity,
           wallet,
           contractService,

@@ -13,12 +13,31 @@ import {
   waitsOnGas,
   type BackupAddRelease,
 } from "../../../src/engine/backup/backupAddQuote"
-import type { MoveChunkRecord } from "../../../src/engine/backup/backupRotations"
-import { PLAN, funding, signedRecord } from "../../__test-helpers__/backupRotation"
+import type { BackupFunding, MoveChunkRecord } from "../../../src/engine/backup/backupRotations"
+import { operationIndex } from "../../../src/engine/operations/operations"
+import {
+  PLAN,
+  funding,
+  fundingOp,
+  signedRecord,
+  unsentFunding,
+} from "../../__test-helpers__/backupRotation"
 
 const DAI = 10n ** 18n
 const cents = (n: bigint) => (n * DAI) / 100n
 const MIN = 60_000
+const NONE = operationIndex([])
+
+/** Funding `n` of an attempt, `over` its fields. */
+const nth = (n: number, over: Partial<BackupFunding> = {}) =>
+  funding({ attemptId: `attempt-${n}`, operationId: `withdraw-${n}`, ...over })
+/** Three fundings the network dropped, never sent, and its flow failed with the hash. */
+const LOST = [nth(1), unsentFunding({ attemptId: "attempt-2", operationId: "withdraw-2" }), nth(3)]
+const LOST_OPS = operationIndex([
+  fundingOp(LOST[0]!, "failed", { cause: "dropped" }),
+  fundingOp(LOST[1]!, "failed", { txHash: undefined, cause: "interrupted" }),
+  fundingOp(LOST[2]!, "failed"),
+])
 
 describe("backupAddFees", () => {
   it("charges every fee in the funding, splits off the sweep tip, and leaves the credit out", () => {
@@ -52,20 +71,17 @@ describe("waitsOnGas", () => {
 
   it("is a route park before any funding goes out, never one after", () => {
     for (const suspended of ["signed", "published"] as const)
-      expect(waitsOnGas(parked({ suspended }))).toBe(true)
-    expect(waitsOnGas(parked({ suspended: "funded", fundings: [funding()] }))).toBe(false)
-    expect(waitsOnGas(parked({ attention: "stranded", suspended: "published" }))).toBe(false)
+      expect(waitsOnGas(parked({ suspended }), NONE)).toBe(true)
+    expect(waitsOnGas(parked({ suspended: "funded", fundings: [funding()] }), NONE)).toBe(false)
+    expect(waitsOnGas(parked({ attention: "stranded", suspended: "published" }), NONE)).toBe(false)
   })
 
   it("is not a park over a funding that landed, though its phase is before paying", () => {
-    const lost = (["dead", "never-sent", "reverted"] as const).map((outcome) =>
-      funding({ outcome }),
-    )
-    expect(waitsOnGas(parked({ suspended: "published", fundings: lost }))).toBe(true)
+    expect(waitsOnGas(parked({ suspended: "published", fundings: LOST }), LOST_OPS)).toBe(true)
     for (const outcome of ["mined", "swept"] as const)
-      expect(waitsOnGas(parked({ suspended: "published", fundings: [funding({ outcome })] }))).toBe(
-        false,
-      )
+      expect(
+        waitsOnGas(parked({ suspended: "published", fundings: [funding({ outcome })] }), LOST_OPS),
+      ).toBe(false)
   })
 })
 
@@ -75,38 +91,53 @@ describe("backupAddTiming", () => {
   const paid = (over: Parameters<typeof signedRecord>[1] = {}) =>
     signedRecord("funded", {
       plan: { ...PLAN, takesMs },
-      fundings: [funding({ sentAt })],
+      fundings: [funding()],
       ...over,
     })
+  /** The paid funding's withdraw Operation, started at `sentAt`. */
+  const ops = operationIndex([fundingOp(funding(), "sent", { startedAt: sentAt })])
 
   it("is delayed once past the quoted time by the grace, counted from the latest funding", () => {
     const resent = [
-      funding({ sentAt: 0, outcome: "dead" }),
-      funding({ sentAt }),
-      funding({ sentAt: sentAt + MIN, txHash: undefined, outcome: "never-sent" }),
+      nth(1),
+      nth(2),
+      unsentFunding({ attemptId: "attempt-3", operationId: "withdraw-3" }),
     ]
+    const tries = operationIndex([
+      fundingOp(resent[0]!, "failed", { cause: "dropped", startedAt: 0 }),
+      fundingOp(resent[1]!, "sent", { startedAt: sentAt }),
+      fundingOp(resent[2]!, "local", { startedAt: sentAt + MIN }),
+    ])
     const late = sentAt + takesMs + BACKUP_ADD_DELAYED_AFTER_MS
-    expect(backupAddTiming(paid({ fundings: resent }), late - 1)).toEqual({ delayed: false })
-    expect(backupAddTiming(paid({ fundings: resent }), late)).toEqual({ delayed: true })
+    expect(backupAddTiming(paid({ fundings: resent }), tries, late - 1)).toEqual({ delayed: false })
+    expect(backupAddTiming(paid({ fundings: resent }), tries, late)).toEqual({ delayed: true })
+  })
+
+  it("is delayed when the latest funding sent has no Operation left to time it from", () => {
+    expect(backupAddTiming(paid(), NONE, sentAt)).toEqual({ delayed: true })
   })
 
   it("is delayed when the route stopped paying after it paid", () => {
     const parked = paid({ phase: "attention", attention: "route", suspended: "swept" })
-    expect(backupAddTiming(parked, sentAt)?.delayed).toBe(true)
+    expect(backupAddTiming(parked, ops, sentAt)?.delayed).toBe(true)
   })
 
   it("takes the default time for a plan saved without one", () => {
     const late = sentAt + BACKUP_ADD_TAKES_MS + BACKUP_ADD_DELAYED_AFTER_MS
-    expect(backupAddTiming(paid({ plan: PLAN }), late - 1)?.delayed).toBe(false)
-    expect(backupAddTiming(paid({ plan: PLAN }), late)?.delayed).toBe(true)
+    expect(backupAddTiming(paid({ plan: PLAN }), ops, late - 1)?.delayed).toBe(false)
+    expect(backupAddTiming(paid({ plan: PLAN }), ops, late)?.delayed).toBe(true)
   })
 
   it("has none before paying, or once the add waits on the user rather than the chain", () => {
-    expect(backupAddTiming(paid({ phase: "published" }), sentAt)).toBeUndefined()
-    expect(backupAddTiming(paid({ phase: "rerooted" }), sentAt)).toBeUndefined()
+    expect(backupAddTiming(paid({ phase: "published" }), ops, sentAt)).toBeUndefined()
+    expect(backupAddTiming(paid({ phase: "rerooted" }), ops, sentAt)).toBeUndefined()
     const beforePaying = paid({ phase: "attention", attention: "route", suspended: "published" })
-    expect(backupAddTiming(beforePaying, sentAt)).toBeUndefined()
-    expect(backupAddTiming(paid({ phase: "installed", fundings: [] }), sentAt)).toBeUndefined()
+    expect(backupAddTiming(beforePaying, ops, sentAt)).toBeUndefined()
+    expect(backupAddTiming(paid({ phase: "installed", fundings: [] }), ops, sentAt)).toBeUndefined()
+    const unsent = paid({ fundings: [unsentFunding({ session: "life-1" })] })
+    expect(
+      backupAddTiming(unsent, operationIndex([fundingOp(funding(), "local")]), sentAt),
+    ).toBeUndefined()
   })
 })
 
@@ -225,17 +256,16 @@ describe("backupAddEta", () => {
 describe("backupAddCharged", () => {
   it("is the plan's funding and its credit, once a funding went out", () => {
     const split = { sent: 2000n, credited: 1400n }
-    expect(backupAddCharged({ plan: PLAN, fundings: [funding()] })).toEqual(split)
-    expect(backupAddCharged({ plan: PLAN, fundings: [funding({ outcome: "swept" })] })).toEqual(
-      split,
-    )
+    expect(backupAddCharged({ plan: PLAN, fundings: [funding()] }, NONE)).toEqual(split)
+    expect(
+      backupAddCharged({ plan: PLAN, fundings: [funding({ outcome: "swept" })] }, NONE),
+    ).toEqual(split)
   })
 
   it("is nothing while no funding went out or every one was lost", () => {
-    expect(backupAddCharged({ plan: PLAN, fundings: [] })).toBeUndefined()
-    const lost = [funding({ outcome: "dead" }), funding({ outcome: "reverted" })]
-    expect(backupAddCharged({ plan: PLAN, fundings: lost })).toBeUndefined()
-    expect(backupAddCharged({ fundings: [funding()] })).toBeUndefined()
+    expect(backupAddCharged({ plan: PLAN, fundings: [] }, NONE)).toBeUndefined()
+    expect(backupAddCharged({ plan: PLAN, fundings: LOST }, LOST_OPS)).toBeUndefined()
+    expect(backupAddCharged({ fundings: [funding()] }, NONE)).toBeUndefined()
   })
 })
 

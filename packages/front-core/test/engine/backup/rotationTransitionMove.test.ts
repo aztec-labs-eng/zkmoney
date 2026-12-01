@@ -189,7 +189,7 @@ describe("the attempt's end", () => {
       fundings: [funding({ outcome: "swept" })],
       preauth: PREAUTH,
     })
-    const done = on(record, { type: "finished", held: false, basis: record })!
+    const done = on(record, { type: "finished", held: false, landing: false, basis: record })!
     expect(done.phase).toBe("done")
     expect(done.preauth).toBeUndefined()
     expect(done.backup).not.toHaveProperty("envelopeHex")
@@ -197,12 +197,14 @@ describe("the attempt's end", () => {
     expect(done.rotation).not.toHaveProperty("sharedSecretSalt")
     expect(done.rotation?.add).not.toHaveProperty("envelope")
     const recut = signedRecord("moved", { move: { runs: [run([chunk()])] } })
-    expect(on(recut, { type: "finished", held: false, basis: record })).toBeUndefined()
+    expect(
+      on(recut, { type: "finished", held: false, landing: false, basis: record }),
+    ).toBeUndefined()
   })
 
   it("parks a finished move stranded while money is held or may land, but not while the sweep is gone", () => {
     const held = signedRecord("moved")
-    expect(on(held, { type: "finished", held: true, basis: held })).toMatchObject({
+    expect(on(held, { type: "finished", held: true, landing: false, basis: held })).toMatchObject({
       phase: "attention",
       attention: "stranded",
       suspended: "done",
@@ -210,11 +212,16 @@ describe("the attempt's end", () => {
       heldAt: AT,
     })
     const landing = signedRecord("moved", { fundings: [funding({ outcome: "mined" })] })
-    const parkedDone = on(landing, { type: "finished", held: false, basis: landing })!
+    const parkedDone = on(landing, {
+      type: "finished",
+      held: false,
+      landing: true,
+      basis: landing,
+    })!
     expect(parkedDone).toMatchObject({ phase: "attention", attention: "stranded" })
     expect(parkedDone.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
     const gone = signedRecord("moved", { sweep: { ...SWEEP, recheck: "gone" } })
-    expect(on(gone, { type: "finished", held: true, basis: gone })).toMatchObject({
+    expect(on(gone, { type: "finished", held: true, landing: true, basis: gone })).toMatchObject({
       phase: "done",
       unswept: true,
     })
@@ -235,7 +242,7 @@ describe("the attempt's end", () => {
 
   it("returns a stranded record to the phase it left once nothing is held there, stripped again", () => {
     const stranded = parked("done", "stranded", { unswept: true, preauth: PREAUTH })
-    const next = on(stranded, { type: "unstranded", basis: stranded })!
+    const next = on(stranded, { type: "unstranded", landing: false, basis: stranded })!
     expect(next).toMatchObject({ phase: "done", unswept: undefined, attention: undefined })
     expect(next.preauth).toBeUndefined()
     expect(next.rotation).not.toHaveProperty("sharedSecretSalt")
@@ -244,7 +251,7 @@ describe("the attempt's end", () => {
   it("ends a recovered attempt at recovered, the recovery kept as the one that ended it", () => {
     const stranded = parked("funded", "stranded", { unswept: true })
     const recovery = { txHash: word(62) }
-    const next = on(stranded, { type: "recovered", recovery, basis: stranded })!
+    const next = on(stranded, { type: "recovered", recovery, landing: false, basis: stranded })!
     expect(next).toMatchObject({ phase: "recovered", recovery, recovered: recovery })
     expect(next.unswept).toBeUndefined()
     expect(next.rotation).not.toHaveProperty("signature")
@@ -265,7 +272,7 @@ describe("the attempt's end", () => {
   })
 
   it("notes the user's recovery only where a recovery is offered", () => {
-    const noted: RotationStep = { type: "recoveryNoted", txHash: word(63) }
+    const noted: RotationStep = { type: "recoveryNoted", txHash: word(63), landing: false }
     expect(on(parked("done", "stranded"), noted)?.recovery).toEqual({ txHash: word(63) })
     expect(on(parked("published", "corrupt"), noted)).toBeUndefined()
     const gone = parked("done", "stranded", { sweep: { ...SWEEP, recheck: "gone" } })
@@ -287,8 +294,11 @@ describe("the attempt's end", () => {
 
   it("drops a cancelled attempt only while it can be cancelled", () => {
     const signed = signedRecord("signed")
-    expect(on(signed, { type: "cancelled", basis: signed })).toBeNull()
-    const landing = signedRecord("published", { fundings: [funding()] })
-    expect(on(landing, { type: "cancelled", basis: landing })).toBeUndefined()
+    expect(on(signed, { type: "cancelled", landing: false, basis: signed })).toBeNull()
+    const published = signedRecord("published", { fundings: [funding()] })
+    expect(on(published, { type: "cancelled", landing: false, basis: published })).toBeNull()
+    expect(on(published, { type: "cancelled", landing: true, basis: published })).toBeUndefined()
+    const moved = signedRecord("moved")
+    expect(on(moved, { type: "cancelled", landing: false, basis: moved })).toBeUndefined()
   })
 })

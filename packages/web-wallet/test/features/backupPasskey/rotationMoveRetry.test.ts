@@ -29,7 +29,7 @@ const flush = async (rounds = 1) => {
 const rerooted = (): BackupRotationRecord =>
   signedRecord({
     phase: "rerooted",
-    ...sent(5, { outcome: "swept" }),
+    ...sent({ outcome: "swept" }),
     sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
   })
 

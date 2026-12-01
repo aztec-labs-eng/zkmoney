@@ -27,8 +27,8 @@ const PASSKEY: BackupScreenPasskey = {
   backupRefusal: () => undefined,
   providerName: () => undefined,
 }
-/** The funding the pay sent, `outcome` as the driver last read it. */
-const sent = (outcome: "pending" | "swept" = "pending") => ({ fundings: [funding({ outcome })] })
+/** The funding the pay sent: still landing, or `swept` as the driver last read it. */
+const sent = (outcome?: "swept") => ({ fundings: [funding(outcome ? { outcome } : {})] })
 
 /** The sends the pay's first signature covers, its further prompt closed: later moves ask. */
 const PARTIAL: MovePreauth = {

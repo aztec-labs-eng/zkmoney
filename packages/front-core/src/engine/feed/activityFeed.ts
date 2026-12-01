@@ -717,14 +717,15 @@ function withdrawalItem(
   record: WithdrawalRecord,
   sources: FeedSources,
   ctx: FeedContext,
+  ops: OperationIndex,
 ): FeedItem {
   const base = { id: record.localId, ts: bridgeItemTime({ kind: "bridge.withdrawal", record }) }
   const exit = withdrawalExit(record, sources.now)
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
-  const recovery = fundingRecovery(record, sources.rotations, recipient)
-  const running = backupAddRunning(record, sources.rotations, recipient)
+  const recovery = fundingRecovery(record, sources.rotations, recipient, ops)
+  const running = backupAddRunning(record, sources.rotations, recipient, ops)
   const added = backupAdded(record, sources.rotations, recipient)
   return {
     ...base,
@@ -746,7 +747,7 @@ function withdrawalItem(
     recovery,
     ...(added ? { added: true as const } : {}),
     ...(running ? { running: true as const } : {}),
-    fee: backupFee(record, sources.rotations, recipient),
+    fee: backupFee(record, sources.rotations, recipient, ops),
   }
 }
 
@@ -1113,7 +1114,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         if (record.groupId || holdingMoves.burns.has(record.localId)) return []
         // A move's burn no move here carries yet: the move replay rebuilds it.
         if (record.skyMove || record.vaultMove) return []
-        return [withdrawalItem(record, sources, ctx)]
+        return [withdrawalItem(record, sources, ctx, ops)]
       }
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
       return []

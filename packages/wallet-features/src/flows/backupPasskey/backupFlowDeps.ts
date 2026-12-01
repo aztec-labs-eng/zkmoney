@@ -59,7 +59,6 @@ import {
   chainInfoFields,
   fundingAmount,
   isWithdrawalSpent,
-  nextOperationId,
   OxideSipaIntent,
   predictAccountAddressLocally,
   prepareBackupRotation,
@@ -928,7 +927,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         session,
         flowCancelled(session.page.platform),
         {
-          operationId: nextOperationId("withdraw"),
+          operationId: funding.operationId,
           flow: "withdraw",
           summary: fundingSummary(amount),
         },

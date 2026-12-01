@@ -6,11 +6,15 @@ import {
   deriveNotifications,
   type NotificationSources,
 } from "../../../src/engine/notifications/notificationFeed"
-import { funding, signedRecord } from "../../__test-helpers__/backupRotation"
+import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
+import { funding, fundingOp, signedRecord } from "../../__test-helpers__/backupRotation"
 
 const NOW = 1_800_000_000_000
 
-const sources = (rotations: NotificationSources["rotations"]): NotificationSources => ({
+const sources = (
+  rotations: NotificationSources["rotations"],
+  running: OperationRecord[] = [],
+): NotificationSources => ({
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
@@ -21,13 +25,13 @@ const sources = (rotations: NotificationSources["rotations"]): NotificationSourc
   moves: [],
   processing: new Map(),
   registrations: [],
-  operations: { ended: [], running: [] },
+  operations: { ended: [], running },
   loaded: true,
   rotations,
 })
 
-const entryOf = (record: BackupRotationRecord) => {
-  const entries = deriveNotifications(sources([record]), new Map(), NOW)
+const entryOf = (record: BackupRotationRecord, running: OperationRecord[] = []) => {
+  const entries = deriveNotifications(sources([record], running), new Map(), NOW)
   expect(entries).toHaveLength(1)
   return entries[0]!
 }
@@ -101,8 +105,8 @@ describe("a backup add's bell entry", () => {
 })
 
 describe("what a running add waits on", () => {
-  const waiting = (record: BackupRotationRecord) =>
-    (entryOf(record).about as { waiting?: string }).waiting
+  const waiting = (record: BackupRotationRecord, running: OperationRecord[] = []) =>
+    (entryOf(record, running).about as { waiting?: string }).waiting
 
   it("waits on the user at the approval, at the payment, and at a send the pay did not cover", () => {
     expect(waiting(at("created"))).toBe("you")
@@ -112,18 +116,23 @@ describe("what a running add waits on", () => {
   })
 
   it("names a network past its time, and waits on nothing before", () => {
-    const sent = funding({ sentAt: NOW - 60_000 })
-    expect(waiting(at("funded", { fundings: [sent] }))).toBeUndefined()
-    expect(waiting(at("funded", { fundings: [funding({ sentAt: 5 })] }))).toBe("delayed")
+    const sent = funding()
+    const fresh = fundingOp(sent, "sent", { startedAt: NOW - 60_000 })
+    expect(waiting(at("funded", { fundings: [sent] }), [fresh])).toBeUndefined()
+    expect(waiting(at("funded", { fundings: [sent] }), [fundingOp(sent)])).toBe("delayed")
+  })
+
+  it("names a network once a sent funding's Operation is gone", () => {
+    expect(waiting(at("funded", { fundings: [funding()] }))).toBe("delayed")
   })
 
   it("keeps a sweep route that is not paying live, as a delay", () => {
     const parked = at("attention", {
       attention: "route",
       suspended: "funded",
-      fundings: [funding({ sentAt: 5 })],
+      fundings: [funding()],
     })
-    expect(entryOf(parked)).toMatchObject({
+    expect(entryOf(parked, [fundingOp(funding())])).toMatchObject({
       id: "backup-add:attempt-1:live",
       pending: true,
       about: { step: 3, waiting: "delayed" },

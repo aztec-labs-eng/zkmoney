@@ -191,9 +191,10 @@ describe("the watch", () => {
   })
 
   it("parks a change installed directly while its funding was still landing, keeping the salt", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp } = harness()
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    await payOp(funding(), word(30))
     await store.put(signedRecord("funded", { fundings: [funding({ expiresAtMs: 5000 })] }))
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(rerooted.phase).toBe("rerooted")
@@ -236,18 +237,20 @@ describe("the watch", () => {
   })
 
   it("returns a parked attempt to done once nothing can land at its deposit address and nothing is held", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, operations, payOp, fundingsNow } = harness()
     world.balance = 1400n
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    await payOp(funding(), word(30))
     await store.put(strandedRecord([funding({ expiresAtMs: 5000 })]))
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done", unswept: true })
-    world.clock.t = 5001
-    world.finalizedAt = 5001
+    // The settle Task takes the network's word that the send is gone.
+    await operations.resolveSent(deps.node)
     const dead = (await resumeRotation(deps, parked)).record
-    expect(dead).toMatchObject({ phase: "attention", fundings: [{ outcome: "dead" }] })
+    expect(dead.phase).toBe("attention")
+    expect((await fundingsNow(dead.fundings))[0]?.state).toBe("dead")
     world.balance = 0n
     const released = (await resumeRotation(deps, dead)).record
     expect(released).toMatchObject({ phase: "done", attention: undefined, unswept: undefined })
@@ -294,9 +297,10 @@ describe("the watch", () => {
   })
 
   it("takes a settled sweep on a funded attempt parked over its route, and judges its funding there", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, operations, payOp, fundingsNow, landing } = harness()
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValue("route")
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
+    await payOp(funding(), word(30))
     await store.put(
       signedRecord("attention", {
         attention: "route",
@@ -312,18 +316,22 @@ describe("the watch", () => {
     expect(moved).toMatchObject({ phase: "rerooted" })
     expect([moved.attention, moved.suspended]).toEqual([undefined, undefined])
     world.sweep = undefined
-    world.finalizedAt = 5000
+    const late = funding({
+      attemptId: "attempt-2",
+      localId: "wdraw_backup_attempt-2",
+      operationId: "withdraw-attempt-2",
+      expiresAtMs: 100,
+    })
+    await payOp(late, word(31))
+    // The settle Task takes the network's word that the send is gone.
+    await operations.resolveSent(deps.node)
     await store.put(
-      signedRecord("attention", {
-        attention: "route",
-        suspended: "funded",
-        fundings: [funding({ txHash: word(31), expiresAtMs: 100 })],
-      }),
+      signedRecord("attention", { attention: "route", suspended: "funded", fundings: [late] }),
     )
     const dead = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(dead).toMatchObject({ phase: "attention", suspended: "published" })
-    expect(dead.fundings[0]?.outcome).toBe("dead")
-    expect(cancellable(dead)).toBe(true)
+    expect((await fundingsNow(dead.fundings))[0]?.state).toBe("dead")
+    expect(cancellable(dead, await landing(dead))).toBe(true)
   })
 
   it("watches nothing past the sweep", async () => {

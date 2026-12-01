@@ -9,7 +9,10 @@ import {
   backupAddTiming,
   backupFundingQuote,
   cancellable,
+  fundingInFlight,
   fundingLanding,
+  fundingSent,
+  fundingState,
   rotationAsks,
   rotationLanding,
   rotationPaying,
@@ -23,7 +26,6 @@ import {
   sweepGone,
   type AllowanceSnapshot,
   type BackupAddRelease,
-  type BackupFunding,
   type BackupFundingRow,
   type BackupFundingQuote,
   type BackupFundingSplit,
@@ -489,9 +491,6 @@ type TrackedPhase = (typeof TRACKED)[number]
 const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase =>
   (TRACKED as readonly (BackupRotationPhase | undefined)[]).includes(phase)
 
-/** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
-const sent = (f: BackupFunding) => f.txHash !== undefined
-
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
 /** What the user calls a passkey: their name for it, else its manager. */
@@ -827,20 +826,21 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
   const drive = driveOf(record, input.drive)
   const resume = drive?.resume
   const answer = answerOf(record, drive)
+  const ops = operationIndex(input.operations.records)
   const context: Context = {
     busy: input.busy,
     checking: record.phase !== "created" && (resume === undefined || drive?.rechecking === true),
-    canCancel: cancellable(record),
+    canCancel: cancellable(record, fundingInFlight(record, ops)),
   }
-  const ops = operationIndex(input.operations.records)
   const screen = recordScreen(record, { ...input, ops }, answer, context)
+  const spent = charged(record, ops)
   const failure: BackupFailure | undefined =
     input.failure?.attemptId === record.attemptId
-      ? backupFailure(input.failure.error, input.failure.step, input.passkey, record)
+      ? backupFailure(input.failure.error, input.failure.step, input.passkey, spent)
       : answer.declined
-      ? { kind: "declined", step: "move", charged: charged(record), leftover: false }
+      ? { kind: "declined", step: "move", charged: spent, leftover: false }
       : resume?.error !== undefined
-      ? backupFailure(resume.error, "resume", input.passkey, record)
+      ? backupFailure(resume.error, "resume", input.passkey, spent)
       : undefined
   if (!failure) return screen
   if (screen.id === "failed") return { ...screen, inline: failure }
@@ -880,7 +880,8 @@ function recordScreen(
   answer: Answer,
   context: Context,
 ): RotationScreen {
-  const recovery = recoveryState(record)
+  const { ops } = input
+  const recovery = recoveryState(record, ops)
   if (recovery) return recoveryScreen(record, recovery, input)
   const signer = rowsOf(input.keys).find((key) => key.signsHere)
   const approver = keyName(signer)
@@ -888,13 +889,13 @@ function recordScreen(
   const savedIn = savedOf(record, input.passkey)
   const savedJustNow = input.now !== undefined && input.now - record.createdAt < SAVED_JUST_NOW_MS
   const amount = record.fundings.some(
-    (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),
+    (f) => fundingSent(f, ops) && (fundingLanding(f, ops) || fundingState(f, ops) === "swept"),
   )
-    ? backupAddCharged(record)
+    ? backupAddCharged(record, ops)
     : undefined
   const paid = amount === undefined ? {} : { paid: amount }
   const at = (phase: TrackedPhase): Tracked => ({
-    progress: progressAt(record, phase, input.ops, input.tokens),
+    progress: progressAt(record, phase, ops, input.tokens),
     ...(approver && { approver }),
     ...(approverManager && { approverManager }),
     ...(savedIn && { savedIn }),
@@ -914,7 +915,7 @@ function recordScreen(
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
-    failure: stateFailure(kind, record),
+    failure: stateFailure(kind, charged(record, ops)),
     ...context,
   })
   switch (record.phase) {
@@ -927,13 +928,13 @@ function recordScreen(
         ...(record.rotation && { sipa: record.rotation.sipa }),
       }
     case "published":
-      if (rotationLanding(record)) return waiting("published")
+      if (rotationLanding(record, ops)) return waiting("published")
       return {
         id: "approve",
         ...at("published"),
-        ...((answer.wait === "funding" || rotationPaying(record)) &&
+        ...((answer.wait === "funding" || rotationPaying(record, ops)) &&
           record.plan && { pay: payFacts(record.plan, input) }),
-        ...(rotationPaying(record) && { sending: true as const }),
+        ...(rotationPaying(record, ops) && { sending: true as const }),
       }
     case "funded":
     case "swept":
@@ -961,7 +962,7 @@ function recordScreen(
       const left = tracked(record.suspended) ? record.suspended : undefined
       // Once paid, a route that is not paying is a delay the chain lifts; before, a wait to retry.
       if (record.attention === "route")
-        return left && charged(record) === "funding"
+        return left && charged(record, ops) === "funding"
           ? { ...waiting(left), delay: "route" }
           : failed("route")
       if (record.attention === "move" && left) return finish(at(left), answer, true)
@@ -1024,11 +1025,11 @@ function savedOf(
  */
 function timingOf(
   record: BackupRotationRecord,
-  { now, release, funding }: RecordInput,
+  { now, release, funding, ops }: RecordInput,
   answered: boolean,
 ): { timing?: BackupTiming; delay?: BackupDelay } {
   if (now === undefined) return {}
-  const quoted = backupAddTiming(record, now)
+  const quoted = backupAddTiming(record, ops, now)
   if (!quoted) return {}
   const eta =
     release && backupAddEta(record, funding, release, now, { tipped: tipped(record.plan) })
@@ -1150,7 +1151,7 @@ function progressAt(
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
   // A closed further prompt leaves part of the move to approve later, so only a whole plan says so.
   const automatic = record.preauth?.complete ? { automatic: true as const } : {}
-  const step = rotationStep(record, phase)
+  const step = rotationStep(record, phase, ops)
   switch (phase) {
     case "created":
       return { step, stage: "sign" }

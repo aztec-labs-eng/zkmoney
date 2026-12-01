@@ -250,18 +250,18 @@ const created = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord
 })
 const signed = (over: Partial<BackupRotationRecord> = {}) =>
   created({ phase: "signed", plan: PLAN, rotation: ROTATION, fromBlock: 50, ...over })
+/** The add's funding: landing, or as the chain fact `outcome` holds it. */
 const funding = (
-  outcome: BackupRotationRecord["fundings"][number]["outcome"] = "pending",
+  outcome?: BackupRotationRecord["fundings"][number]["outcome"],
 ): Pick<BackupRotationRecord, "fundings"> => ({
   fundings: [
     {
       attemptId: ATTEMPT,
       localId: fundingLocalId(ATTEMPT),
-      sentAt: STARTED + 4 * 60_000,
+      operationId: `withdraw-${ATTEMPT}`,
       session: "capture",
-      txHash: word(0x101),
       expiresAtMs: STARTED + 60 * 60_000,
-      outcome,
+      ...(outcome && { outcome }),
     },
   ],
 })
@@ -298,8 +298,22 @@ const chunk = (token: string, state: "planned" | "claimed" | "submitted" | "mine
 const TAKEN: Pick<BackupRotationRecord, "refunds"> = {
   refunds: { links: [{ link: "capture-link", ...tried("capture-refund", "mined") }] },
 }
-/** The Operation of each try the record's sends name, as the sends' fields say it stands. */
+/**
+ * The Operation of each funding's withdraw, which went out four minutes in, and of each try the
+ * record's sends name, as their fields say they stand.
+ */
 const operationsOf = (record: BackupRotationRecord): BackupScreenInput["operations"] => {
+  const pays = record.fundings.map(
+    (f): OperationRecord => ({
+      operationId: f.operationId,
+      flow: "withdraw",
+      summary: "",
+      state: f.outcome ? "settled" : "sent",
+      startedAt: STARTED + 4 * 60_000,
+      txHash: word(0x101),
+      ...(f.outcome && { endedAt: STARTED + 5 * 60_000 }),
+    }),
+  )
   const sends: MoveSend[] = [
     ...(record.refunds?.links ?? []),
     ...(record.move?.runs ?? []).flatMap((r) => r.chunks),
@@ -318,7 +332,7 @@ const operationsOf = (record: BackupRotationRecord): BackupScreenInput["operatio
       },
     ]
   })
-  return { records, loaded: true, failed: false }
+  return { records: [...pays, ...records], loaded: true, failed: false }
 }
 /** A move at its latest run, with the driver's answer and the tokens read. */
 const run = (chunks: Chunk[], resume: ResumeAnswer, over: Partial<Run> = {}) =>

@@ -266,6 +266,7 @@ describe("a move the pay's approval covers", () => {
   it("leaves the pay's batch signature off once a block holds the funding, final or not", async () => {
     const run = node()
     run.world.receipts.set(word(30), receipt(TxStatus.CHECKPOINTED))
+    await run.payOp(funding(), word(30))
     await run.store.put(
       signedRecord("rerooted", {
         fundings: [funding({ expiresAtMs: 5000 })],

@@ -6,10 +6,21 @@ import type {
   RotationFlowDeps,
   SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { persistedRotation } from "../../../src/engine/backup/backupRotations"
-import { createOperations } from "../../../src/engine/operations/operations"
+import {
+  persistedRotation,
+  type BackupFunding,
+  type BackupRotationRecord,
+} from "../../../src/engine/backup/backupRotations"
+import { fundingInFlight, fundingState } from "../../../src/engine/backup/rotationTransition"
+import {
+  createOperations,
+  operationIndex,
+  withOperation,
+} from "../../../src/engine/operations/operations"
+import type { OperationEvent } from "../../../src/engine/operations/operationTransition"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
 import {
   PLAN,
   seededRotations,
@@ -95,8 +106,10 @@ export function harness(over: Partial<World> = {}) {
   })
   let minted = 1
   const nextHash = () => word(0x100 + ++world.hashes)
-  const receiptOf = async (hash: string) => world.receipts.get(hash) ?? receipt(TxStatus.DROPPED)
-  const { asSend, asRefund, joined, statesOf, failing, failingRefund } = moveTries(
+  // The settle Task asks with a TxHash, the flow with its string.
+  const receiptOf = async (hash: unknown) =>
+    world.receipts.get(String(hash)) ?? receipt(TxStatus.DROPPED)
+  const { asSend, asRefund, asFund, stamp, joined, statesOf, failing, failingRefund } = moveTries(
     operations,
     { getTxReceipt: receiptOf },
     () => world.clock.t,
@@ -126,16 +139,18 @@ export function harness(over: Partial<World> = {}) {
     },
     tracker: {
       row: vi.fn(async (localId: string) => world.rows.get(localId)),
-      stamp: vi.fn(async () => undefined),
+      stamp: vi.fn(stamp),
     },
     sign: vi.fn(async () => "0x26" as const),
     publish: vi.fn(async () => undefined),
     republish: vi.fn(async () => undefined),
-    fund: vi.fn(async (_r, _f, onTxHash) => {
-      const hash = nextHash()
-      world.receipts.set(hash, receipt(TxStatus.PENDING))
-      await onTxHash(hash, { expiresAtMs: 5000 })
-    }),
+    fund: vi.fn(
+      asFund(async (onTxHash) => {
+        const hash = nextHash()
+        world.receipts.set(hash, receipt(TxStatus.PENDING))
+        await onTxHash(hash, { expiresAtMs: 5000 })
+      }),
+    ),
     reroot: vi.fn(async () => ({ switched: true, rebound: true })),
     move: {
       tokens: vi.fn(async () => ["tok"]),
@@ -164,14 +179,40 @@ export function harness(over: Partial<World> = {}) {
       ),
     },
   }
+  /** Writes `f`'s withdraw Operation as an earlier life left it: sent with `txHash`, then `end`. */
+  const payOp = async (
+    f: Pick<BackupFunding, "operationId">,
+    txHash: string,
+    end?: OperationEvent,
+  ) => {
+    await operations.begin({ operationId: f.operationId, flow: "withdraw", summary: "" })
+    await operations.apply(f.operationId, { type: "sent", txHash })
+    operations.release(f.operationId)
+    if (end) await operations.apply(f.operationId, end)
+  }
+  /** Each funding as it reads now: its saved fields, its state as its Operation joins it, and its hash. */
+  const fundingsNow = async (fundings: readonly BackupFunding[]) => {
+    const ops = operationIndex(await loadRecords(operations.view))
+    return fundings.map((f) => {
+      const op = withOperation(f, ops).op
+      return { ...f, state: fundingState(f, ops), ...(op?.txHash && { txHash: op.txHash }) }
+    })
+  }
+  /** Whether a funding of `record` may land, as its Operation joins it now. */
+  const landing = async (record: Pick<BackupRotationRecord, "fundings">) =>
+    fundingInFlight(record, operationIndex(await loadRecords(operations.view)))
   return {
     deps,
     world,
+    fundingsNow,
+    landing,
     store,
     storage,
     operations,
+    payOp,
     asSend,
     asRefund,
+    asFund,
     joined,
     statesOf,
     failing,
