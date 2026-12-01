@@ -24,7 +24,7 @@ module "web_faucet" {
   runtime_secret_arns = [module.web_faucet_secret[0].path_arn, module.web_faucet_secret[0].arn_pattern]
   env = {
     PUBLIC_BASE_URL      = "https://${local.faucet_host}"
-    FAUCET_DRIPS_ENABLED = "false"
+    FAUCET_DRIPS_ENABLED = "true"
   }
 }
 
@@ -144,7 +144,24 @@ output "web_faucet" {
   value = local.production ? {
     function_name  = module.web_faucet[0].function_name
     alias_name     = aws_lambda_alias.web_faucet[0].name
+    version        = module.web_faucet[0].version
     target_domain  = aws_apigatewayv2_domain_name.web_faucet[0].domain_name_configuration[0].target_domain_name
     hosted_zone_id = aws_apigatewayv2_domain_name.web_faucet[0].domain_name_configuration[0].hosted_zone_id
   } : null
+}
+
+# Adopts the hand-made record. Delete the import once the importing apply has landed.
+import {
+  for_each = local.production ? toset([local.faucet_host]) : toset([])
+  to       = aws_route53_record.web_faucet[0]
+  id       = "${data.aws_route53_zone.apex.zone_id}_${each.key}_CNAME"
+}
+
+resource "aws_route53_record" "web_faucet" {
+  count   = local.faucet
+  zone_id = data.aws_route53_zone.apex.zone_id
+  name    = local.faucet_host
+  type    = "CNAME"
+  ttl     = 300
+  records = [aws_apigatewayv2_domain_name.web_faucet[0].domain_name_configuration[0].target_domain_name]
 }
