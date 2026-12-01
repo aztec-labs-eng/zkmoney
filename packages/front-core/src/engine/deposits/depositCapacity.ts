@@ -99,6 +99,7 @@ export function depositProcessingObserver(
     chain: Pick<ChainReads, "sipaPortalTerms">
     capacity: PortalCapacityRegistry
     now: () => number
+    seconds: ReadonlyStore<number>
   },
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
 ): SipaProcessingObserver {
@@ -108,5 +109,6 @@ export function depositProcessingObserver(
     terms: (route, token) => page.chain.sipaPortalTerms(route, token),
     l1ChainId: page.config.l1ChainId,
     now: page.now,
+    seconds: page.seconds,
   })
 }

@@ -42,6 +42,8 @@ export interface SipaProcessingObserverOptions {
   /** The configured L1 chain. A deposit recorded on another chain has no portal here. */
   l1ChainId: number
   now: () => number
+  /** The page's clock, each second. While a capacity bucket is followed, each tick recomputes, as a snapshot ages with no read. */
+  seconds: ReadonlyStore<number>
 }
 
 /** What a capacity read of one deposit needs from its record. */
@@ -171,6 +173,8 @@ export function createSipaProcessingObserver(
   const buckets = new Map<string, () => void>()
   /** The terms of the deposits waiting for a sweep, heard while subscribed. */
   const heard = new Map<QueryEntry<SipaPortalTerms>, () => void>()
+  /** The page's clock, heard while a capacity bucket is. */
+  const clock = new Map<"seconds", () => void>()
   /** Terms a pass started a read of. */
   const reading = new Set<QueryEntry<SipaPortalTerms>>()
   let emitted = ""
@@ -290,6 +294,11 @@ export function createSipaProcessingObserver(
     }
     for (const [id, key] of keys)
       follow(buckets, id, () => options.capacity(key).reads.subscribe(update))
+    if (buckets.size) follow(clock, "seconds", () => options.seconds.subscribe(update))
+    else {
+      clock.get("seconds")?.()
+      clock.clear()
+    }
     const serialized = JSON.stringify([lookups, states], (_, value) =>
       typeof value === "bigint" ? value.toString() : value,
     )
@@ -360,6 +369,8 @@ export function createSipaProcessingObserver(
           buckets.clear()
           for (const stop of heard.values()) stop()
           heard.clear()
+          clock.get("seconds")?.()
+          clock.clear()
           emitted = ""
         }
       },

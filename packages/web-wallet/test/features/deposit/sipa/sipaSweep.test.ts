@@ -14,6 +14,7 @@ import {
   type Hex,
 } from "viem"
 import {
+  createClock,
   createPortalCapacityRegistry,
   createSipaProcessingObserver,
   memoryStore,
@@ -429,6 +430,7 @@ describe("selfSweepDeposit", () => {
         deposits: memoryStore({ records: [stored], loaded: true, failed: false }).readonly,
         capacity: (key) => registry.store(key),
         now: Date.now,
+        seconds: createClock(1_000, Date.now),
         terms: testQuery()("terms", { load: (route) => readTerms(route) }),
         l1ChainId: 11155111,
       })

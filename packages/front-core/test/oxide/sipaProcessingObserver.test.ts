@@ -5,6 +5,7 @@ import type { PortalCapacitySnapshot, SipaPortalTerms } from "@obsidion/sdk"
 import type { RecordSet } from "../../src/engine/store/persistentStore"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import { memoryStore } from "../../src/engine/store/store"
+import { createClock } from "../../src/engine/store/clock"
 import { sipaSweepAllowed } from "../../src/core/services/deposits/sipaProcessing"
 import { createPace } from "@obsidion/core/cadence"
 import {
@@ -122,6 +123,7 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
   })
   const observer = createSipaProcessingObserver({
     now: () => Date.now(),
+    seconds: createClock(1_000, () => Date.now()),
     deposits: deposits.readonly,
     capacity: (key) => registry.store(key),
     terms,
@@ -496,6 +498,24 @@ describe("createSipaProcessingObserver", () => {
     await observer.retry(SIPA)
     expect(listener.mock.calls.length).toBe(settled + 1)
     expect(observer.stateFor(SIPA)?.reason.kind).toBe("processing")
+    stop()
+  })
+
+  it("publishes a snapshot's age as it passes, with no new read", async () => {
+    const { observer, read, upsert } = setup()
+    await upsert()
+    const stop = observer.states.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(observer.states.get().get(SIPA.toLowerCase())?.reason.kind).toBe("capacity")
+
+    read.mockImplementation(() => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(observer.states.get().get(SIPA.toLowerCase())?.reason).toEqual({
+      kind: "unavailable",
+      cause: "capacity-unread",
+      last: { availableAtomic: 50n * E18, decimals: 18, observedAt: T0 },
+    })
     stop()
   })
 

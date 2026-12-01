@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import type { Address, Hex } from "viem"
 import {
+  createClock,
   createPortalCapacityRegistry,
   createSipaProcessingObserver,
   memoryStore,
@@ -105,6 +106,7 @@ describe("a pending deposit's reason on a cold page", () => {
       }).readonly,
       capacity: (key) => registry.store(key),
       now: Date.now,
+      seconds: createClock(1_000, Date.now),
       terms: (route, token) => chain.sipaPortalTerms(route, token),
       l1ChainId: defaultConfig.l1ChainId,
     })

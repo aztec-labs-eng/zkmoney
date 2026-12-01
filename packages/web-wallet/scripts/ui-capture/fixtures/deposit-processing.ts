@@ -31,6 +31,7 @@ export const depositProcessing: typeof actual.depositProcessing = (page, deposit
     deposits: derived([deposits], (set) => ({ ...set, records: set.records.map(asDemo) })),
     capacity: (key) => depositCapacityStore(page, key),
     now: page.now,
+    seconds: page.seconds,
     terms: queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })(
       "captureSipaPortalTerms",
       { load: captureSipaPortalTerms },
