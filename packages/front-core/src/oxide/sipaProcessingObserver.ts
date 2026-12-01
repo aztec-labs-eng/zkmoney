@@ -241,6 +241,7 @@ export function createSipaProcessingObserver(
       key = portal.key
       const store = options.capacity(key)
       const at = now()
+      const held = blockers.get(id)
       reason = sipaProcessingReason(
         evaluateCapacityEligibility({
           state: store.state(at),
@@ -249,7 +250,8 @@ export function createSipaProcessingObserver(
           now: at,
           staleAfterMs: store.policy.staleAfterMs,
         }),
-        at,
+        // An over-cap deposit keeps the time it was first seen over the cap, so a tick changes nothing.
+        held?.kind === "operation-cap" ? held.observedAt : at,
       )
     }
     const blocker = nextSipaSweepBlocker(blockers.get(id), reason)
