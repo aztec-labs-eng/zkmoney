@@ -15,7 +15,7 @@
     "id": "network-and-tokens",
     "status": "published",
     "question": "What network is zk.money built on, and which tokens can I use?",
-    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they are sent, so your keys never leave your device. Initially, the system supports DAI, with more tokens to be added over time, but you can deposit USDC, USDT, or DAI directly, and they will be swapped to DAI as they are deposited. Withdrawals go back to Ethereum mainnet."
+    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they are sent, so your keys never leave your device. Your balance is held in DAI. You can deposit USDC, USDT or DAI on Ethereum, and USDC and USDT are swapped to DAI on the way in. You can also deposit from other networks, such as Base, Arbitrum and Avalanche, through a bridge. Withdrawals go to an Ethereum address as DAI, USDC, USDT or ETH, or to another network as USDC or USDT."
   },
   {
     "id": "who-can-see-my-payments",
@@ -27,7 +27,7 @@
     "id": "is-my-tag-private",
     "status": "published",
     "question": "Is my tag private?",
-    "answer": "Your [tag](/docs/glossary#tag) is a public handle, so people can pay you by name. Everything you do with it stays private: your amounts, your balance, your payment history, and who you transact with.\n\nTags are first come, first served. Pick any name that is not taken; a small number of names are reserved by the zk.money team."
+    "answer": "Your [tag](/docs/glossary#tag) is a public handle, so people can pay you by name. Everything you do with it stays private: your amounts, your balance, your payment history, and who you transact with.\n\nTags are first come, first served. zk.money starts you with a $1 random tag, and you can choose any name that is not taken instead; a small number of names are reserved by the zk.money team."
   },
   {
     "id": "reserved-names",
@@ -63,7 +63,7 @@
     "id": "receive-from-non-users",
     "status": "published",
     "question": "Can I receive funds from someone who does not use zk.money?",
-    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum [deposit address](/docs/glossary#deposit-address) from any wallet or exchange, like a normal transfer. They do not need a zk.money account, and the deposit is swept into your private balance automatically. Each deposit address is single-use, so get a fresh one for every payment. Only transactions originating from, or withdrawing to, Ethereum are public.\n\nThere are two ways to skip handing out an address. Send a [request link](/docs/glossary#payment-request), and whoever opens it pays you from there. Or, in an Ethereum wallet that uses ENS CCIP, someone can type your [tag](/docs/glossary#tag) as bob.zk.money and the resolver derives a fresh deposit address behind it, so the payment reaches you privately."
+    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum [deposit address](/docs/glossary#deposit-address) from any wallet or exchange, like a normal transfer. They do not need a zk.money account, and the deposit is swept into your private balance automatically. Each deposit gets a new address. An address you already shared keeps working, but use each one only once for the best privacy. Only transactions originating from, or withdrawing to, Ethereum are public.\n\nThere are two ways to skip handing out an address. Send a [request link](/docs/glossary#payment-request), and whoever opens it pays you from there. Or, in an Ethereum wallet that uses ENS CCIP, someone can type your [tag](/docs/glossary#tag) as bob.zk.money and the resolver derives a fresh deposit address behind it, so the payment reaches you privately."
   },
   {
     "id": "refund-a-payment-link",
@@ -81,6 +81,6 @@
     "id": "fees",
     "status": "published",
     "question": "Does zk.money charge fees?",
-    "answer": "There is a small fee on deposits and withdrawals, taken out of the total deposited or withdrawn amount. Part of each fee goes directly towards topping up a standalone [fee-paying contract](/docs/glossary#fee-paying-contract) that covers network fees for everyone using zk.money, which is why what you do inside zk.money is free: up to 100 transactions a day, with no account data collected. The rest pays the Ethereum gas of moving your funds in and out. The free cover is subject to change in the future.\n\nA deposit costs $0.35 and a withdrawal costs $0.20; [Limits](/docs/limits) breaks both down.\n\nClaiming a [tag](/docs/glossary#tag) costs $5, and you'll pay $0.60 in fees to cover registration. That $5.60 comes out of your first deposit, which must be at least $10 in USDC, USDT or DAI, so $10 in DAI leaves you with $4.40 (USDC and USDT are swapped to DAI on the way in, so the exact figure moves with the swap rate). You can waive the $5 tag fee in the sign-up flow if you're eligible: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get one person to claim a zk.money tag through your share link. A first deposit of at least $5 is still required, and you'll pay $0.60 in fees, so $5 in DAI leaves you with $4.40."
+    "answer": "There is a small fee on deposits and withdrawals, taken out of the total deposited or withdrawn amount. Part of each fee goes directly towards topping up a standalone [fee-paying contract](/docs/glossary#fee-paying-contract) that covers network fees for everyone using zk.money, which is why what you do inside zk.money is free: up to 100 transactions a day, with no account data collected. The rest pays the Ethereum gas of moving your funds in and out. The free cover is subject to change in the future.\n\nA deposit costs $0.40 and a withdrawal costs $0.20; [Limits](/docs/limits) breaks both down.\n\nClaiming a [tag](/docs/glossary#tag) costs $5, and you'll pay $0.60 in fees to cover registration. That $5.60 comes out of your first deposit, which must be at least $10 in USDC, USDT or DAI, so $10 in DAI leaves you with $4.40 (USDC and USDT are swapped to DAI on the way in, so the exact figure moves with the swap rate). You can waive the $5 tag fee in the sign-up flow if you're eligible: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get one person to claim a zk.money tag through your share link. A first deposit of at least $5 is still required, and you'll pay $0.60 in fees, so $5 in DAI leaves you with $4.40."
   }
 ]

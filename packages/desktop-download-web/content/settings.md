@@ -2,8 +2,14 @@
 
 Settings in the web wallet is where you change how zk.money behaves on this browser, recover funds
 that are stuck at a deposit address, and reset the wallet's local data. This page covers the three
-settings people ask about most. The rest of the screen is self-explanatory: hiding your balance,
-reporting a bug, sending feedback, and the anonymous usage-data toggle.
+settings people ask about most. The rest of the screen has:
+
+- **Report a bug** and **Provide feedback to improve zk.money**.
+- **General:** Hide balance, Share anonymous usage data, Light mode, your Tag (with **Change** while
+  you can still change it), Passkeys, the Network you are on, Sponsored transactions, and Limits.
+- **Others** and **Socials:** links to the FAQs and to zk.money on X.
+- **Advanced:** Contract addresses, and **Endpoints**, where you can set your own Aztec node, old
+  network node, Ethereum RPC and enclave on this browser. See [Exiting zk.money](/docs/exit).
 
 ## Requests from people not in your contacts
 
@@ -11,8 +17,9 @@ Anyone who knows your tag can ask you for funds. Settings has a toggle, **Allow 
 people not in your contacts**, that decides what happens to those requests. It is on by default.
 
 **With the toggle on**, requests from people who are not in your contacts go to a separate inbox,
-**Requests from non-contacts**, which you reach from the toggle itself or from Contacts. They never
-show in Activity or in your notifications, so a stranger cannot fill your feed. From the inbox you
+**Requests**. You reach it from the pending count under the toggle, from Contacts, or from the
+Pending filter in Activity, where the whole inbox shows as one entry. The requests themselves never
+show in your Activity feed or in your notifications, so a stranger cannot fill your feed.
 can pay a request or decline it, and there is a **Decline all** for the whole list. Paying a request
 adds the person to your contacts, so their next request reaches you like any contact's.
 
@@ -28,14 +35,17 @@ to an Ethereum address you control. Use it when the normal exits in your activit
 for example, when someone sent a token zk.money does not accept to one of your deposit addresses,
 or sent ETH there.
 
-1. **Open Recover a Deposit** and enter the deposit address, and the address of the token that is
-   stuck there. zk.money checks that the address is one of this wallet's deposit addresses and that
-   it holds that token.
+1. **Open Recover a Deposit.** The sheet is titled "Recover a deposit token". Enter the deposit
+   address, and the address of the token that is stuck there. If the deposit address is from the
+   previous zk.money version, on Aztec v5, turn on **This address is from before v6, the current
+   version**. Choose **Continue**. zk.money checks that the address is one of this wallet's deposit
+   addresses and that it holds that token.
 2. **Enter the Ethereum address that should receive the funds**, and connect the Ethereum wallet
    that will pay the gas. On zk.money Desktop, the app opens a page in your regular browser for
    this step; see [How to run the desktop app](/docs/desktop).
-3. **Confirm the transaction in your Ethereum wallet.** The recovery moves every token that has a
-   balance at that address in one transaction, plus any ETH, not only the one you named. The
+3. **Confirm the transaction in your Ethereum wallet.** The recovery moves the token you
+   named, and any token zk.money accepts for deposits that is still at the address, in one
+   transaction, plus any ETH the address can recover. The
    activity list shows what was recovered and where it went.
 
 What to watch for:
