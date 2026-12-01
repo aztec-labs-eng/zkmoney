@@ -19,11 +19,7 @@ import {
   type LandingPage,
   type LinkRequest,
 } from "../../../src/flows/requests/requestLandingFlow"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-  requesterMismatch,
-} from "../../../src/requests/accountlessRequestErrors"
+import { requesterMismatch } from "../../../src/requests/accountlessRequestErrors"
 
 const ROLLUP = "0xrollup"
 const L2_TOKEN = `0x${"1b".repeat(32)}`
@@ -161,12 +157,15 @@ describe("an accountless payer's landing", () => {
     ],
     [
       "a token whose decimals differ from the link's",
-      new RequestDecimalsMismatchError(6, 18),
+      new WalletError(
+        "request.decimalsMismatch",
+        "Request link declares 6 decimals; the token has 18",
+      ),
       { kind: "problem", problem: "wrongToken" },
     ],
     [
       "a payee still on a retired rollup",
-      new RequesterNotUpgradedError("alice"),
+      new WalletError("contact.notUpgraded", undefined, { data: { tag: "alice" } }),
       { kind: "problem", problem: "notUpgraded" },
     ],
     ["a registry refusal", FINAL, { kind: "error", final: FINAL }],

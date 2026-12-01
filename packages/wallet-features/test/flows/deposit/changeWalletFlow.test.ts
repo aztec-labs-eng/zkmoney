@@ -7,10 +7,9 @@ function world(switched: boolean) {
   let answer: (ok: boolean) => void = () => {}
   const l1 = {
     switchAccount: vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve))),
-    openPicker: vi.fn(async () => {}),
-    pickerShown: () => true,
   }
-  const connectAnother = vi.fn(async () => undefined)
+  // The page's wallet waits until a wallet connects or its picker closes.
+  const connectAnother = vi.fn(() => new Promise<undefined>(() => {}))
   const onPicked = vi.fn()
   const flow = openChangeWalletFlow({ l1Wallet: { connectAnother } }, () => ({ l1, onPicked }))
   const shown = new AbortController()
@@ -38,10 +37,11 @@ describe("the wallet picker", () => {
     expect(w.onPicked).not.toHaveBeenCalled()
   })
 
-  it("asks the page's wallet for another through the latest picker opener", () => {
+  it("closes at once while the page's wallet waits for another", () => {
     const w = world(true)
     w.flow.connectAnother()
-    expect(w.connectAnother).toHaveBeenCalledWith(w.l1.openPicker, w.l1.pickerShown)
+    expect(w.connectAnother).toHaveBeenCalledOnce()
     expect(w.onPicked).toHaveBeenCalledWith(true)
+    expect(w.flow.state.get().waiting).toBe(false)
   })
 })

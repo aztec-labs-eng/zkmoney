@@ -31,6 +31,7 @@ describe("a balance read in flight across a claim", () => {
     const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const transfers = seededActivity()
     const coordinator = new WalletSyncCoordinator({
+      now: () => Date.now(),
       source: {
         headBlock: async () => 100,
         blockTimestampMs: async (b: number) => b * 1000,

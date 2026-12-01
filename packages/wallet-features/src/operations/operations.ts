@@ -38,9 +38,16 @@ export function failureCodeOf(e: unknown): ErrorCode {
   return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
-/** A failure a later try may get past: a read that timed out or could not answer. */
+/**
+ * A failure a later try may get past: a read that timed out or could not answer, or a registration
+ * publish that had not settled yet.
+ */
 export function retryableFailure(code: ErrorCode | undefined): boolean {
-  return code === "timeout" || code === "paylink.voucherUnread"
+  return (
+    code === "timeout" ||
+    code === "paylink.voucherUnread" ||
+    code === "registration.publishUnsettled"
+  )
 }
 
 export type OperationInput = {
@@ -151,7 +158,8 @@ async function operate<T>(
   txHashOf?: (result: T) => string | undefined,
   opts?: RunOptions,
 ): Promise<T> {
-  const apply = (event: OperationEvent) => operations.apply(operationId, event).catch(console.warn)
+  const apply = (event: OperationEvent) =>
+    bestEffort("storage.unavailable", operations.apply(operationId, event))
   /** The event, strictly: an operation that did not save it must not let the tx go out. */
   const strict = async (event: OperationEvent) => {
     if (!(await operations.apply(operationId, event)))
@@ -195,7 +203,7 @@ async function operate<T>(
       const passing =
         !record.kind || (!!opts?.dropRetryable && retryableFailure(failed.failure.code))
       if (cancelled(err) || (!lost && passing)) {
-        await operations.remove(operationId).catch(console.warn)
+        await bestEffort("storage.unavailable", operations.remove(operationId))
       } else {
         await apply({ ...failed, quiet: !lost })
       }

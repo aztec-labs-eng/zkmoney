@@ -10,12 +10,11 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { failedSheet } from "@obsidion/wallet-features/backupPasskey/failedSheet"
+import { WalletError } from "@obsidion/core/errors"
 import {
   sameManagerRefused,
   securityKeyWithoutPrf,
 } from "../../../src/platform/auth/backupCreation"
-import { SignerKeyMismatchError } from "../../../src/platform/auth/webauthnSigning"
-import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
@@ -28,11 +27,8 @@ const PLACE: BackupAddOptions = {
 }
 const OVER_PLACE: BackupScreen = { id: "place", place: PLACE, opened: "key", busy: false }
 
-/** The browser's reads of the failures a sheet answers its own way, as the page's host binds them. */
-const ERRORS = {
-  passkey: { securityKeyWithoutPrf, sameManagerRefused },
-  authErrors: browserAuthErrors,
-}
+/** The browser's reads of the passkey refusals a sheet answers its own way, as the page binds them. */
+const ERRORS = { passkey: { securityKeyWithoutPrf, sameManagerRefused } }
 
 const sheet = (failure: BackupFailure, over: { under?: BackupScreen; canCancel?: boolean } = {}) =>
   failedSheet(
@@ -105,7 +101,11 @@ describe("failedSheet", () => {
   })
 
   it("offers no retry for a session key this browser recorded wrong", () => {
-    const mismatch = backupFailure(new SignerKeyMismatchError(), "approve", BACKUP_PASSKEY)
+    const mismatch = backupFailure(
+      new WalletError("passkey.signerKeyMismatch"),
+      "approve",
+      BACKUP_PASSKEY,
+    )
     expect(sheet(mismatch, { canCancel: true })).toEqual({
       kind: "mismatch",
       primary: "cancel",

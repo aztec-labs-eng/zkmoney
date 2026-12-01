@@ -86,7 +86,6 @@ import {
 } from "@obsidion/sdk"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import { DepositReadError, EmptyDepositError } from "../../deposit/depositReadErrors"
 import {
   readStrandedToken,
   type StrandedToken,
@@ -856,8 +855,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       return reads
         .readStrandedToken(session, sipaAddress, tuple.token, wallet.networkId)
         .catch((err: unknown) => {
-          if (err instanceof EmptyDepositError) throw err
-          throw new DepositReadError(session.page.platform.errors.message(err))
+          if (err instanceof WalletError && err.code === "recovery.depositEmpty") throw err
+          throw new WalletError("recovery.depositUnread", undefined, { cause: err })
         })
     },
     republish: async (record) => {
@@ -1106,7 +1105,6 @@ function quoteSweep(
     sender: args.owner,
     sipa: args.sipa,
     token: tuple.token,
-    depositSubsidy: tuple.depositSubsidy,
     funding: args.funding,
   })
 }

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { WalletError } from "@obsidion/core/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -26,10 +27,6 @@ import { holdingsOf } from "../support/holdings"
 import { openTestSession } from "../support/session"
 import { savedIdentity, setIdentity } from "../support/identity"
 import {
-  DepositReadError,
-  EmptyDepositError,
-} from "@obsidion/wallet-features/deposit/depositReadErrors"
-import {
   OWNER as RECORD_OWNER,
   PLAN,
   SIPA,
@@ -39,7 +36,6 @@ import {
   testRotations,
   word,
 } from "../support/backupAdd"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import {
   depositedAmount,
   signedChangeFor,
@@ -1058,16 +1054,22 @@ describe("the stranded deposit's recovery", () => {
     )
   })
 
-  it("gives an uncoded read the generic words, and passes an empty address through", async () => {
+  it("names a failed read with its cause, and passes an empty address through", async () => {
     const deps = await setup()
-    fakes.readStrandedToken.mockRejectedValueOnce(new Error("Switch networks and try again."))
-    const failed = deps.strandedDeposit(record)
-    await expect(failed).rejects.toBeInstanceOf(DepositReadError)
-    await expect(failed).rejects.toThrow(catalogCopy.unknown)
-    fakes.readStrandedToken.mockRejectedValueOnce(new EmptyDepositError())
-    await expect(deps.strandedDeposit(record)).rejects.toBeInstanceOf(EmptyDepositError)
+    const unread = new Error("Switch networks and try again.")
+    fakes.readStrandedToken.mockRejectedValueOnce(unread)
+    await expect(deps.strandedDeposit(record)).rejects.toMatchObject({
+      code: "recovery.depositUnread",
+      cause: unread,
+    })
+    fakes.readStrandedToken.mockRejectedValueOnce(new WalletError("recovery.depositEmpty"))
+    await expect(deps.strandedDeposit(record)).rejects.toMatchObject({
+      code: "recovery.depositEmpty",
+    })
     fakes.seed.mockRejectedValueOnce(new Error("nothing signed to publish"))
-    await expect(deps.strandedDeposit(record)).rejects.not.toBeInstanceOf(DepositReadError)
+    await expect(deps.strandedDeposit(record)).rejects.not.toMatchObject({
+      code: "recovery.depositUnread",
+    })
   })
 
   it("names the factory of an account an earlier generation made from the deployment's catalog, once", async () => {

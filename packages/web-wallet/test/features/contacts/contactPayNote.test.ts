@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
-import { TxInFlightError } from "@obsidion/core/errors"
+import { TxInFlightError, WalletError } from "@obsidion/core/errors"
 import {
   createPageWallet,
   memoryStore,
@@ -51,7 +51,6 @@ vi.mock("@obsidion/core/constants", async (original) => ({
   },
 }))
 const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
-const { RecipientNotUpgradedError } = contactPay
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
 
@@ -150,7 +149,7 @@ describe("recipient upgrade check", () => {
         },
         () => {},
       ),
-    ).rejects.toBeInstanceOf(RecipientNotUpgradedError)
+    ).rejects.toMatchObject({ code: "contact.notUpgraded" })
     expect(sendOp()).toBeUndefined()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
@@ -411,7 +410,7 @@ describe("approving an unsaved requester", () => {
 
   it("does not approve them when the send is cancelled before proving", async () => {
     vi.clearAllMocks()
-    const cancelled = new Error("Cancelled")
+    const cancelled = new WalletError("aborted", "Cancelled")
     await expect(
       runContactPay(send, (stage) => {
         if (stage === "proving") throw cancelled
@@ -448,7 +447,10 @@ describe("approving an unsaved requester", () => {
     try {
       h.addOrMergeContact.mockRejectedValueOnce(new Error("contacts unavailable"))
       h.addEntry.mockRejectedValueOnce(new Error("contacts unavailable"))
-      await expect(runContactPay(send, () => {})).resolves.toEqual({ txHash: "0xhash" })
+      await expect(runContactPay(send, () => {})).resolves.toEqual({
+        txHash: "0xhash",
+        contactUnsaved: true,
+      })
       expect(h.addEntry).toHaveBeenCalledOnce()
     } finally {
       warn.mockRestore()
@@ -507,7 +509,7 @@ describe("the row a failed send added", () => {
     vi.clearAllMocks()
     await expect(
       runContactPay(send, (stage) => {
-        if (stage === "proving") throw new Error("Cancelled")
+        if (stage === "proving") throw new WalletError("aborted", "Cancelled")
       }),
     ).rejects.toThrow("Cancelled")
     expect(h.removeEntry).toHaveBeenCalledWith({ address: ADDR })

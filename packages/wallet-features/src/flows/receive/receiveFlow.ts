@@ -19,7 +19,7 @@ import {
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { clearCode, openCode, setCodeAmount, type CodeDeps } from "../../receive/receiveCode"
-import { RecipientNotUpgradedError, type ContactRequest } from "../contacts/contactPay"
+import type { ContactRequest } from "../contacts/contactPay"
 import type { CodeWrite } from "./receiveCodeTask"
 import {
   RECEIVE_SCREEN,
@@ -189,7 +189,7 @@ export function openReceiveFlow(
         await request(args, signal)
       } catch (e) {
         dispatch(
-          e instanceof RecipientNotUpgradedError
+          e instanceof WalletError && e.code === "contact.notUpgraded"
             ? { type: "requestRefused", tag }
             : {
                 type: "requestFailed",

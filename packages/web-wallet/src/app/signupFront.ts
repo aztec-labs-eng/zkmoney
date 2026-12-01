@@ -1,16 +1,12 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { Session } from "@obsidion/front-core"
 import { discardPasskey } from "@obsidion/passkey-web"
 import type { SignupFront } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import { NameTakenError } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { statusForAttempt } from "../platform/auth/passkeyAttemptScope"
 import { walletInAppUpFront } from "../platform/auth/inAppUpFront"
 import { signInDeps } from "./signInDeps"
 import { admissionRules, askRules } from "./askRules"
-import {
-  grantPastUser,
-  PastUserAlreadyUsedError,
-  PastUserNameTakenError,
-} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import { grantPastUser } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 import { buildPageDetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationFront"
 import { backupPasskeySignupEnabled } from "../config/features"
 import { signupBackup } from "./signupBackup"
@@ -26,11 +22,12 @@ export const signupFront = (page: Session["page"]): SignupFront => ({
     try {
       return await grantPastUser(page, verified, tag)
     } catch (err) {
-      if (err instanceof PastUserNameTakenError) throw new NameTakenError("registered", tag)
+      if (err instanceof WalletError && err.code === "pastUser.nameTaken")
+        throw new WalletError("name.registered", undefined, { data: { handle: tag } })
       throw err
     }
   },
-  pastUserUsed: (error) => error instanceof PastUserAlreadyUsedError,
+  pastUserUsed: (error) => error instanceof WalletError && error.code === "pastUser.alreadyUsed",
   inAppHold: () => walletInAppUpFront(page.device.get(), page.config.rpId) !== undefined,
   attemptStatus: statusForAttempt,
   ...(backupPasskeySignupEnabled && { signupBackup }),

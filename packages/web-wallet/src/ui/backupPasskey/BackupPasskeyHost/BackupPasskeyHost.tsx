@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { useAnalytics } from "../../../lib/analytics"
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
@@ -23,12 +24,11 @@ import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import { useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import type { StrandedToken } from "@obsidion/wallet-features/flows/deposit/strandedToken"
 import {
   useSponsoredRailPending,
@@ -422,7 +422,7 @@ export function BackupPasskeyScreens({
           found = await deps.strandedDeposit(record)
         } catch (err) {
           // Nothing to recover is not a failure: the card says so in its own neutral line.
-          if (err instanceof EmptyDepositError) {
+          if (err instanceof WalletError && err.code === "recovery.depositEmpty") {
             reportRecoveryEmpty(telemetry, record)
             return setEmptyUnder(recoveryKey(record))
           }

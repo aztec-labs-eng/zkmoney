@@ -10,6 +10,7 @@ import {
   chainOf,
   type ChosenTag,
   clearClaimStash,
+  clockPasses,
   clearTicketSignup,
   closeRegistration,
   collectOnboardingKeys,
@@ -79,6 +80,7 @@ import copy from "../../onboarding/OnboardingScreen/OnboardingScreen.copy"
 import { isGateCancelled, type CeremonyGate } from "../identity/ceremonyGate"
 import { reusePasskeyAccount, type SignInDeps } from "../identity/passkeyAccount"
 import { signOut, type SignOutPage } from "../identity/signOut"
+import { storedInvite } from "../invite/inboundInvite"
 import { markNewAccountHere } from "../migration/upgradeLock"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { openStashedLink } from "../paylink/linkStatus"
@@ -106,12 +108,7 @@ import {
   type SignInPage,
   type SignInSession,
 } from "./oxideOnboarding"
-import {
-  getClaimStatus,
-  isRegistrationStage,
-  NameTakenError,
-  type ClaimTagOutcome,
-} from "./tagClaim"
+import { getClaimStatus, isNameTaken, isRegistrationStage, type ClaimTagOutcome } from "./tagClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
 import { classifyCreateFailure, type CreateAttempt, type CreateTypes } from "./createFailure"
 import {
@@ -462,6 +459,7 @@ export function openSignupFlow<P extends CreateTypes>(
     chosenTag: restored?.tag,
     pickingName: false,
     inviteBusy: startedBeforeBoot,
+    invite: storedInvite(platform.storage.deviceStash),
     modalBusy: mock?.busy ?? false,
     busyPhase: "passkey",
     ...mock?.state,
@@ -631,15 +629,11 @@ export function openSignupFlow<P extends CreateTypes>(
     const { signal } = op
     dispatch({ type: "claiming" })
     const { now, seconds } = session.page
-    const due = now() + 200_000
-    let wait: (() => void) | undefined = seconds.subscribe(() => {
-      if (seconds.get() < due) return
-      wait?.()
-      wait = undefined
+    void clockPasses(seconds, now() + 200_000, signal).then((passed) => {
+      if (!passed) return
       dispatch({ type: "opEnded" })
       enterWallet()
     })
-    signal.addEventListener("abort", () => wait?.(), { once: true })
   }
 
   const logIn = () => {
@@ -1485,7 +1479,7 @@ export function openSignupFlow<P extends CreateTypes>(
       steerToInvite()
       return true
     }
-    if (!(err instanceof NameTakenError)) return false
+    if (!isNameTaken(err)) return false
     markAttempts("superseded")
     // The name is gone: the draft reopens the choice, with the refusal, for the account kept.
     choose(undefined)
@@ -1809,7 +1803,7 @@ export function openSignupFlow<P extends CreateTypes>(
       try {
         await replaceWith(keys, { replaced: current })
       } catch (err) {
-        if (!(err instanceof NameTakenError)) throw err
+        if (!isNameTaken(err)) throw err
         await closeRegistration(session, current, { type: "closed", outcome: "taken" })
       }
     })

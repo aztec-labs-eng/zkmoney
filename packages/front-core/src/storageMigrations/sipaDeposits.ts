@@ -198,7 +198,7 @@ function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDep
 export async function migrateSipaDeposits(
   from: number | undefined,
   w: Write,
-  deps: { db: Database; prefix: string; legacy: SipaDepositsDeps["legacy"] },
+  deps: { db: Database; prefix: string; legacy: SipaDepositsDeps["legacy"]; now: () => number },
 ): Promise<void> {
   const { db, prefix } = deps
   if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4)
@@ -272,7 +272,7 @@ async function toVersion3(
   held: Set<string>,
   read: (id: string) => Promise<SipaDeposit | undefined>,
   save: (record: SipaDeposit) => void,
-  deps: { legacy: SipaDepositsDeps["legacy"] },
+  deps: { legacy: SipaDepositsDeps["legacy"]; now: () => number },
   w: Write,
 ): Promise<void> {
   if (from === undefined) {
@@ -293,7 +293,7 @@ async function toVersion3(
   }
   const slots = deps.legacy?.slots
   const legacySlots = slots ? decodeSlots((await slots.range("")).map(([, value]) => value)) : []
-  const at = Date.now()
+  const at = deps.now()
   for (const legacy of legacySlots) {
     const record = await read(sipaDepositId(legacy.address))
     if (record) save(adoptSlot(record, legacy, at))

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { toFunctionSelector, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  createClock,
   createPortalCapacityRegistry,
   createSipaProcessingObserver,
   type NameClaimRecord,
@@ -206,12 +207,15 @@ function portalWithRoom(availableAtomic: bigint) {
       availableAtomic,
       txAmountCapAtomic: 10_000n * DAI,
     }),
+    now: () => Date.now(),
     query: testQuery(),
     policy: { maxHeadAgeMs: Infinity },
   })
   const observer = createSipaProcessingObserver({
     deposits: session.sipaDeposits.view,
     capacity: (key) => registry.store(key),
+    now: Date.now,
+    seconds: createClock(1_000, Date.now),
     terms: testQuery()("terms", {
       load: async () => ({
         portal: PORTAL,

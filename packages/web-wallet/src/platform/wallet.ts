@@ -7,6 +7,7 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
 import {
@@ -21,7 +22,7 @@ import { provingDevice } from "../lib/provingDevice"
 import { barretenbergWasm } from "./barretenberg"
 import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } from "./moduleDownload"
 import { isActiveTab, type TabState } from "./storage/activeTab"
-import { reloadPage } from "./storage/walletStorage"
+import { reloadPage } from "./storage/pageExit"
 
 /** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
 export type PxeBootTarget =
@@ -31,7 +32,7 @@ export type PxeBootTarget =
       store: AztecSQLiteOPFSStore
       /** Checked against L1 before the store opened; the wallet is pinned to it. */
       identity: ChainIdentity
-      /** `performance.now()` when the boot began, for the boot's duration. */
+      /** The Page's `now` when the boot began, for the boot's duration. */
       bootStartedAt: number
       /** Opens of the store it took. */
       attempts: number
@@ -47,12 +48,8 @@ export type CreateWallet = (
 ) => Promise<ObsidionWallet>
 
 /** The node did not answer a request; the transport error rides as `cause`. */
-export class NodeUnreachableError extends Error {
-  constructor(cause: unknown) {
-    super("node did not answer", { cause })
-    this.name = "NodeUnreachableError"
-  }
-}
+export const nodeUnreachable = (cause: unknown) =>
+  new WalletError("node.unreachable", "node did not answer", { cause })
 
 function isNodeFetchFailure(e: unknown): boolean {
   const rpcError = e instanceof Error ? e.cause : undefined
@@ -80,6 +77,7 @@ export const createWallet =
       proverEnabled: config.proverEnabled,
       proveTxPerfLogs: true,
       l1ChainId: l1ChainIdForNetwork(config.network),
+      concurrentContractSyncEnabled: true,
     }
     return ObsidionWallet.create(
       node,
@@ -120,11 +118,12 @@ async function boot(
   contractService: ContractServiceFactory,
   tab: ReadonlyStore<TabState>,
   analytics: Analytics,
+  now: () => number,
 ) {
   try {
     const wallet = await create(node, target, barretenbergWasm(), contractService)
     analytics.fireEvent("pxe_boot_completed", {
-      duration_ms: Math.round(performance.now() - target.bootStartedAt),
+      duration_ms: Math.round(now() - target.bootStartedAt),
       attempts: target.attempts,
       ...provingDevice(),
     })
@@ -132,7 +131,7 @@ async function boot(
     return isActiveTab(tab) ? wallet : reloading()
   } catch (e) {
     if (!isActiveTab(tab)) return reloading()
-    const error = isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
+    const error = isNodeFetchFailure(e) ? nodeUnreachable(e) : e
     if (isModuleDownloadFailure(error) && takeDownloadReload()) {
       void reloadPage()
       return reloading()
@@ -143,7 +142,8 @@ async function boot(
 
 /**
  * The page wallet's boot over the active tab's `target`, the wallet built by `create`; `tab` says
- * whether this page still runs the wallet, and `analytics` hears that it booted.
+ * whether this page still runs the wallet, `analytics` hears that it booted, and the page's `now`
+ * times it.
  */
 export const pxeBoot =
   (
@@ -152,6 +152,7 @@ export const pxeBoot =
     create: CreateWallet,
     tab: ReadonlyStore<TabState>,
     analytics: Analytics,
+    now: () => number,
   ): OpenWallet =>
   (contractService) =>
-    boot(node, target, create, contractService, tab, analytics)
+    boot(node, target, create, contractService, tab, analytics, now)
