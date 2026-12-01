@@ -311,6 +311,7 @@ outside lib/provingDevice.ts  # ZKM-1668
 outside lib/trafficSource.ts  # ZKM-1668
 outside lib/txTimingAnalytics.ts  # ZKM-1668
 outside main.tsx  # ZKM-1668
+outside profiling/ProfilePanel.copy.ts  # ZKM-1668
 outside profiling/ProfilePanel.tsx  # ZKM-1668
 outside profiling/context.ts  # ZKM-1668
 outside profiling/index.ts  # ZKM-1668

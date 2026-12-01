@@ -28,7 +28,7 @@ import { useSession } from "../session/session"
 import { useDomEffect } from "../ui/parts/useDomEffect"
 import { useScreenFlow } from "../ui/parts/useScreenFlow"
 import { fmt } from "../lib/fmt"
-import copy from "../copy/profilePanel.copy"
+import copy from "./ProfilePanel.copy"
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
