@@ -80,6 +80,16 @@ describe("account record", () => {
     expect(assembleAccountRecords(await chunksOf(entries))).toEqual([written])
   })
 
+  it("seals the same record to the same logs, so a rebuilt broadcast writes what the first one did", async () => {
+    const written = record([authKey(1, 128), authKey(9, 33 + 62 + 128)], hex(32, 4))
+    const hexOf = async (r: AccountRecord) =>
+      (await accountRecordEntries(masterSecret, r)).map(recoveryEntryToHex)
+    const first = await hexOf(written)
+    expect(await hexOf(written)).toEqual(first)
+    const next = await hexOf({ ...written, sequence: written.sequence + 1n })
+    expect(next.some((entry) => first.includes(entry))).toBe(false)
+  })
+
   it("fits a sign-up passkey alone in one log", async () => {
     const written = record([authKey(1, 64)])
     const entries = await accountRecordEntries(masterSecret, written)

@@ -12,6 +12,7 @@
 import { Buffer } from "buffer"
 import { gcm } from "@noble/ciphers/aes"
 import { hkdf } from "@noble/hashes/hkdf"
+import { hmac } from "@noble/hashes/hmac"
 import { sha256 } from "@noble/hashes/sha2"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
@@ -78,6 +79,8 @@ export interface RecoveryKey {
   kind: RecoveryEntryKind
   tag: Fr
   cipherKey: Uint8Array
+  /** Derives each log's nonce from its plaintext, so the same data always seals to the same log. */
+  nonceKey: Uint8Array
 }
 
 /**
@@ -115,12 +118,12 @@ export async function recoveryKey(
   kind: RecoveryEntryKind,
   secret: Uint8Array,
 ): Promise<RecoveryKey> {
-  const okm = hkdf(sha256, secret, undefined, Uint8Array.from([...KEY_INFO, kind]), 64)
+  const okm = hkdf(sha256, secret, undefined, Uint8Array.from([...KEY_INFO, kind]), 96)
   const tag = await poseidon2HashWithSeparator(
     [Fr.fromBufferReduce(Buffer.from(okm.subarray(0, 32)))],
     TAG_SEPARATOR[kind],
   )
-  return { kind, tag, cipherKey: okm.slice(32) }
+  return { kind, tag, cipherKey: okm.slice(32, 64), nonceKey: okm.slice(64) }
 }
 
 function seal(key: RecoveryKey, data: Uint8Array): RecoveryEntry {
@@ -131,7 +134,7 @@ function seal(key: RecoveryKey, data: Uint8Array): RecoveryEntry {
   plain[0] = RECOVERY_ENTRY_VERSION
   new DataView(plain.buffer).setUint16(1, data.length)
   plain.set(data, HEADER_BYTES)
-  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))
+  const nonce = hmac(sha256, key.nonceKey, plain).subarray(0, NONCE_BYTES)
   const sealed = gcm(key.cipherKey, nonce, Uint8Array.of(key.kind)).encrypt(plain)
   const log = Buffer.concat([nonce, sealed])
   return {
@@ -279,7 +282,7 @@ export function decodeAccountRecord(data: Uint8Array): AccountRecord | undefined
   })
 }
 
-/** The account record's logs: one snapshot, split into chunks that share a random snapshot id. */
+/** The account record's logs: one snapshot, split into chunks that share an id taken from its body. */
 export async function accountRecordEntries(
   masterSecret: Uint8Array,
   record: AccountRecord,
@@ -290,7 +293,7 @@ export async function accountRecordEntries(
   if (count > MAX_RECORD_CHUNKS) {
     throw new Error(`an account record spans at most ${MAX_RECORD_CHUNKS} logs`)
   }
-  const snapshot = crypto.getRandomValues(new Uint8Array(SNAPSHOT_ID_BYTES))
+  const snapshot = sha256(body).subarray(0, SNAPSHOT_ID_BYTES)
   return Array.from({ length: count }, (_, index) =>
     seal(
       key,
