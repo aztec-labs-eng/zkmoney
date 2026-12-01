@@ -9,6 +9,8 @@ export function flowFixturePlugin(walletDir) {
       ["dev/demoDeposit.ts", "demo-deposit.ts"],
       ["../../wallet-features/src/flows/contacts/contactPay.ts", "contact-pay.ts"],
       ["../../wallet-features/src/flows/paylink/sponsoredPaylink.ts", "paylinks.ts"],
+      ["../../wallet-features/src/flows/paylink/linkStatus.ts", "link-status.ts"],
+      ["../../wallet-features/src/flows/paylink/useClaimCountdown.ts", "claim-countdown.ts"],
       ["../../wallet-features/src/flows/paylink/paylinkExit.ts", "paylink-exit.ts"],
       ["../../wallet-features/src/flows/withdraw/withdrawGateway.ts", "withdraw.ts"],
       ["../../wallet-features/src/flows/deposit/fundDeposit.ts", "deposits.ts"],
@@ -125,6 +127,15 @@ export function flowFixturePlugin(walletDir) {
         resolved?.id === path.join(walletDir, "src/session/chainIdentity.ts")
       ) {
         return path.join(fixtures, "request-identity.ts")
+      }
+      // The claim sheet reads the chain's time through the claim fixture: no capture node answers
+      // the page's clock.
+      if (
+        owner === path.join(walletDir, "src/ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx") &&
+        resolved?.id ===
+          path.join(walletDir, "../wallet-features/src/flows/paylink/usePolledChainSeconds.ts")
+      ) {
+        return path.join(fixtures, "claim-chain-seconds.ts")
       }
       return resolved ? modules.get(resolved.id.split("?")[0]) ?? null : null
     },

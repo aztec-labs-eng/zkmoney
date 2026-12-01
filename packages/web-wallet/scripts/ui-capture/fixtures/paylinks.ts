@@ -211,6 +211,8 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
     ...actual.decodeLink(deps.session.page, fragment),
     amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
+    // Funded a day ago, so the claim window is open.
+    claimableFrom: Math.floor(Date.now() / 1000) - 86_400,
     memo: "Dinner and groceries for the weekend, including the train tickets home.",
   }
 }
