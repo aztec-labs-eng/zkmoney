@@ -10,8 +10,11 @@ import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { SipaOrigin } from "../deposits/sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
 import { strictRecords, type StrictRecords } from "../store/strictRecords"
+import type { OperationIndex } from "../operations/operations"
+import { moveSendState } from "./moveSends"
 import {
   fundingLanding,
+  moveSendLanded,
   rotationTransition,
   withReadBalances,
   type RotationEvent,
@@ -331,20 +334,21 @@ export interface BackupPublish {
   history: { l2Block: number; at: number }[]
 }
 
-/** `mined` once an L1 checkpoint holds the transaction; the sequencer alone can drop the tiers before. */
-export type MoveChunkState = "planned" | "claimed" | "submitted" | "included" | "mined"
-
-/** One sponsored send of the move, from its plan until an L1 checkpoint holds it. */
-export interface MoveSend<State extends string = MoveChunkState> {
-  state: State
-  /** The send holding it before its hash; a claim from another life of the wallet is released. */
-  claim?: { id: string; session: string }
-  txHash?: Hex
+/**
+ * One sponsored send of the move, from its plan until an L1 checkpoint holds it. Each try of it is
+ * an Operation, which holds the try's state and hash; the send keeps the chain's facts.
+ */
+export interface MoveSend {
+  /** The Operation of its latest try. */
+  operationId?: string
+  /** The latest try's expiry, saved once its hash is on the Operation. */
   expiresAtMs?: number
-  /** The block the send was seen in, kept once `mined`; a send first read as final has none. */
+  /** The block the send was seen in, kept once checkpointed; a send first read as final has none. */
   inclusion?: { blockNumber: number; blockHash: string }
   /** An included send whose transaction reverted; nothing moved, re-read like any inclusion. */
   effect?: "reverted"
+  /** An L1 checkpoint holds it; the sequencer alone can drop the tiers before. */
+  checkpointed?: true
 }
 
 export interface TokenAmount {
@@ -358,11 +362,8 @@ export interface MoveChunkRecord extends MoveSend, TokenAmount {
   preauth?: number
 }
 
-/**
- * An open paylink the move takes back: its refund pays the one-key account, which the move then
- * empties. `skipped` once the link was spent another way, by a claim or another refund.
- */
-export interface LinkRefundRecord extends MoveSend<MoveChunkState | "skipped"> {
+/** An open paylink the move takes back: its refund pays the one-key account, which the move then empties. */
+export interface LinkRefundRecord extends MoveSend {
   /**
    * The link's fragment, which its refund takes. Its create row drops the fragment once a refund
    * is included, and a reorg can still drop that refund.
@@ -370,6 +371,8 @@ export interface LinkRefundRecord extends MoveSend<MoveChunkState | "skipped"> {
   link: string
   /** As a chunk's. */
   preauth?: number
+  /** The link was spent another way, by a claim or another refund. */
+  skipped?: true
 }
 
 /** The open paylinks the move takes back before its first run, listed once. */
@@ -512,14 +515,6 @@ export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
   "reverted",
   "dead",
 ]
-const CHUNK_STATES: readonly MoveChunkState[] = [
-  "planned",
-  "claimed",
-  "submitted",
-  "included",
-  "mined",
-]
-const REFUND_STATES: readonly LinkRefundRecord["state"][] = [...CHUNK_STATES, "skipped"]
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v)
@@ -635,14 +630,16 @@ function isPublish(v: unknown): v is BackupPublish {
   )
 }
 
-function isSend(v: Record<string, unknown>, states: readonly string[]): boolean {
+function isSend(v: Record<string, unknown>): boolean {
   return (
-    oneOf(states, v.state) &&
-    optional(v.claim, (k) => isObj(k) && isStr(k.id) && isStr(k.session)) &&
-    optional(v.txHash, isWord) &&
+    !("state" in v) &&
+    !("txHash" in v) &&
+    !("claim" in v) &&
+    optional(v.operationId, isStr) &&
     optional(v.expiresAtMs, isNum) &&
     optional(v.inclusion, (i) => isObj(i) && isNum(i.blockNumber) && isStr(i.blockHash)) &&
-    optional(v.effect, (e) => e === "reverted")
+    optional(v.effect, (e) => e === "reverted") &&
+    optional(v.checkpointed, (c) => c === true)
   )
 }
 
@@ -650,7 +647,7 @@ const isTokenAmount = (v: unknown): v is TokenAmount =>
   isObj(v) && isStr(v.token) && isDecimal(v.amount)
 
 const isChunk = (v: unknown): v is MoveChunkRecord =>
-  isObj(v) && isSend(v, CHUNK_STATES) && isTokenAmount(v) && optional(v.preauth, isNum)
+  isObj(v) && isSend(v) && isTokenAmount(v) && optional(v.preauth, isNum)
 
 const isRefunds = (v: unknown): v is LinkRefunds =>
   isObj(v) &&
@@ -658,7 +655,11 @@ const isRefunds = (v: unknown): v is LinkRefunds =>
   arrayOf(
     v.links,
     (l): l is LinkRefundRecord =>
-      isObj(l) && isStr(l.link) && isSend(l, REFUND_STATES) && optional(l.preauth, isNum),
+      isObj(l) &&
+      isStr(l.link) &&
+      isSend(l) &&
+      optional(l.preauth, isNum) &&
+      optional(l.skipped, (s) => s === true),
   )
 
 const isPreauthSend = (v: unknown): v is PreauthorizedSend =>
@@ -792,14 +793,17 @@ export function rotationStep(
 
 /**
  * The add's sends that still ask for an approval: an open paylink's refund or a move chunk the pay's
- * approval does not cover, planned or with its prompt out. A run not planned yet asks for nothing.
+ * approval does not cover, planned or with its prompt out, joined to `ops`. A run not planned yet
+ * asks for nothing.
  */
-export function rotationAsks({
-  refunds,
-  move,
-}: Pick<BackupRotationRecord, "refunds" | "move">): number {
-  const asking = (send: { state: string; preauth?: number }) =>
-    send.preauth === undefined && (send.state === "planned" || send.state === "claimed")
+export function rotationAsks(
+  { refunds, move }: Pick<BackupRotationRecord, "refunds" | "move">,
+  ops: OperationIndex,
+): number {
+  const asking = (send: LinkRefundRecord | MoveChunkRecord) => {
+    const state = moveSendState(send, ops)
+    return send.preauth === undefined && (state === "planned" || state === "claimed")
+  }
   return [...(refunds?.links ?? []), ...(move?.runs.at(-1)?.chunks ?? [])].filter(asking).length
 }
 
@@ -824,15 +828,13 @@ export function rerootAhead(
   }
 }
 
-/** The latest run's progress as "n of m": its included or mined chunks over its plan. */
+/** The latest run's progress as "n of m": its chunks a block holds over its plan. */
 export function moveProgress(
   record: Pick<BackupRotationRecord, "move">,
 ): { included: number; total: number; depositBound: boolean } | undefined {
   const run = record.move?.runs.at(-1)
   if (!run) return undefined
-  const included = run.chunks.filter(
-    (c) => c.state === "mined" || (c.state === "included" && c.effect !== "reverted"),
-  ).length
+  const included = run.chunks.filter(moveSendLanded).length
   return { included, total: run.m, depositBound: run.depositBound }
 }
 
@@ -841,12 +843,7 @@ export function refundProgress(
   record: Pick<BackupRotationRecord, "refunds">,
 ): { landed: number; total: number } | undefined {
   const links = record.refunds?.links ?? []
-  const landed = links.filter(
-    (l) =>
-      l.state === "skipped" ||
-      l.state === "mined" ||
-      (l.state === "included" && l.effect !== "reverted"),
-  ).length
+  const landed = links.filter((l) => l.skipped || moveSendLanded(l)).length
   return landed < links.length ? { landed, total: links.length } : undefined
 }
 
@@ -908,7 +905,7 @@ export function balanceMoving(
  * final when first read, and is taken as held.
  */
 const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean =>
-  (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
+  moveSendLanded(chunk) &&
   (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
 
 /** The add moving into the two-key account at `address`, a move paused for the user's retry included. */

@@ -59,6 +59,8 @@ export interface SessionValues {
   backupAddRelease?: unknown
   backupPasskeyDeps?: unknown
   backupRotation?: unknown
+  /** The session's Operations, shared with flow deps that write them. */
+  operations?: unknown
   vaultSwapTargets?: unknown
   vaultSwapQuote?: unknown
   /** The page's capacity stores and active key; the network's otherwise. */
@@ -86,6 +88,7 @@ const PLAIN = new Set([
   "backupAddRelease",
   "backupPasskeyDeps",
   "backupRotation",
+  "operations",
   "vaultSwapTargets",
   "vaultSwapQuote",
 ])

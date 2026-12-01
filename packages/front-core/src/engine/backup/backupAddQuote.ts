@@ -6,7 +6,7 @@ import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import type { FundingAmount } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { BackupRotationPhase, BackupRotationRecord } from "./backupRotations"
-import { fundingLanding } from "./rotationTransition"
+import { fundingLanding, moveSendLanded } from "./rotationTransition"
 
 /** A proven funding's release, its sweep, and Ethereum finalizing that sweep. */
 const SETTLE_MS = 15 * 60_000
@@ -193,8 +193,7 @@ export function backupAddMoved(
   const moved = new Map<string, bigint>()
   for (const run of record.move?.runs ?? []) {
     for (const chunk of run.chunks) {
-      if ((chunk.state !== "included" && chunk.state !== "mined") || chunk.effect === "reverted")
-        continue
+      if (!moveSendLanded(chunk)) continue
       moved.set(chunk.token, (moved.get(chunk.token) ?? 0n) + BigInt(chunk.amount))
     }
   }

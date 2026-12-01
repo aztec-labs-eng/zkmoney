@@ -11,6 +11,9 @@ import {
   type BackupAddRelease,
   type BackupFundingRow,
   type BackupRotationRecord,
+  type MoveSend,
+  type MoveSendState,
+  type OperationRecord,
   type ResumeAnswer,
   type FasterWithdrawal,
 } from "@obsidion/front-core/headless"
@@ -97,10 +100,44 @@ const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   ...over,
 })
 
+/** A send's fields once it stands at `state`, its try named `operationId`. */
+const sendAt = (operationId: string, state: MoveSendState) => ({
+  ...(state !== "planned" && state !== "mined" && state !== "skipped" && { operationId }),
+  ...((state === "submitted" || state === "included") && { expiresAtMs: 5000 }),
+  ...(state === "included" && { inclusion: { blockNumber: 9, blockHash: word(9) } }),
+  ...(state === "mined" && { checkpointed: true as const }),
+  ...(state === "skipped" && { skipped: true as const }),
+})
+/** The Operations of the tries `saved`'s sends name: `local` until the try saved its expiry. */
+const opsOf = (saved: BackupScreenInput["saved"]): BackupScreenInput["operations"] => {
+  const record = typeof saved === "object" && saved !== null ? saved : undefined
+  const sends: MoveSend[] = [
+    ...(record?.refunds?.links ?? []),
+    ...(record?.move?.runs ?? []).flatMap((run) => run.chunks),
+  ]
+  const records = sends.flatMap((send): OperationRecord[] =>
+    send.operationId
+      ? [
+          {
+            operationId: send.operationId,
+            flow: "backup-move",
+            summary: "",
+            startedAt: 0,
+            ...(send.expiresAtMs === undefined
+              ? { state: "local" as const }
+              : { state: "sent" as const, txHash: word(0x5e) }),
+          },
+        ]
+      : [],
+  )
+  return { records, loaded: true, failed: false }
+}
+
 const select = (over: Partial<BackupScreenInput> = {}): BackupScreen =>
   selectBackupScreen({
     keys: KEYS,
     saved: null,
+    operations: opsOf(over.saved ?? null),
     deps: "ready",
     passkey: BACKUP_PASSKEY,
     addable: true,
@@ -264,10 +301,7 @@ describe("selectBackupScreen, a saved rotation", () => {
   it("counts the refunds and the move's parts it is on", () => {
     const record = movedRecord({
       refunds: {
-        links: [
-          { link: "a", state: "mined" },
-          { link: "b", state: "planned" },
-        ],
+        links: [{ link: "a", ...sendAt("op-a", "mined") }, { link: "b" }],
       },
       move: {
         runs: [
@@ -275,7 +309,7 @@ describe("selectBackupScreen, a saved rotation", () => {
             plannedAt: 1,
             m: 3,
             depositBound: false,
-            chunks: [{ token: "t", amount: "1", state: "mined" }],
+            chunks: [{ token: "t", amount: "1", ...sendAt("op-t", "mined") }],
           },
         ],
       },
@@ -431,11 +465,10 @@ describe("selectBackupScreen, the move's rows", () => {
   const TOKENS = { main: "0xMAIN", savings: ["0xsave", "0xVAULT"] }
   type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
   type Chunk = Run["chunks"][number]
-  type Link = NonNullable<BackupRotationRecord["refunds"]>["links"][number]
-  const chunk = (token: string, state: Chunk["state"], over: Partial<Chunk> = {}): Chunk => ({
+  const chunk = (token: string, state: MoveSendState, over: Partial<Chunk> = {}): Chunk => ({
     token,
     amount: "1",
-    state,
+    ...sendAt(`op-${token}`, state),
     ...over,
   })
   const run = (chunks: Chunk[]): Run => ({
@@ -444,8 +477,8 @@ describe("selectBackupScreen, the move's rows", () => {
     depositBound: false,
     chunks,
   })
-  const links = (...states: Link["state"][]) => ({
-    refunds: { links: states.map((state, i) => ({ link: `l${i}`, state })) },
+  const links = (...states: MoveSendState[]) => ({
+    refunds: { links: states.map((state, i) => ({ link: `l${i}`, ...sendAt(`op-l${i}`, state) })) },
   })
   const rows = (over: Partial<BackupRotationRecord>, tokens: MoveTokens | null = TOKENS) => {
     const screen = at(movedRecord(over), {}, tokens ? { tokens } : {})
@@ -703,7 +736,7 @@ describe("selectSheetClose", () => {
   it("follows the screen the add's sheet opens on, for every phase", () => {
     for (const [record, resume, screen, closing] of phases) {
       expect(at(record, resume).id).toBe(screen)
-      expect(selectSheetClose(record, drive(record, resume))).toBe(closing)
+      expect(selectSheetClose(record, opsOf(record), drive(record, resume))).toBe(closing)
     }
   })
 })
@@ -724,7 +757,7 @@ describe("selectAddBadge", () => {
     ["loading", "loading", undefined],
     ["unreadable", "unreadable", undefined],
   ] as const)("badges Settings' Passkeys row for a saved add %s", (_, saved, badge) => {
-    expect(selectAddBadge(saved)).toBe(badge)
+    expect(selectAddBadge(saved, opsOf(saved))).toBe(badge)
   })
 })
 

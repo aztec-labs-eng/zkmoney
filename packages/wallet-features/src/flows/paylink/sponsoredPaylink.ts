@@ -115,7 +115,11 @@ import {
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
-import { runOperation, type OperationHandle } from "../../operations/operations"
+import {
+  runBackgroundOperation,
+  runOperation,
+  type OperationHandle,
+} from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
@@ -1692,25 +1696,50 @@ export async function recoverSponsoredLink(
   input: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
-  /** Runs at the submit boundary before the rows learn the hash; a throw aborts the send. */
+  /** Runs at the submit boundary once the rows hold the hash; a throw aborts the send. */
   onTxHash?: TxHashCallback,
   covered?: CoveredRefund,
+  run?: RefundRun,
 ): Promise<string> {
   const params = decodePaylinkInline(fragment)
   const deps = await readyPaylinkDeps(input)
-  return runOperation(
-    deps.session,
-    flowCancelled(deps.session.page.platform),
-    {
-      operationId: nextOperationId("paylink-refund"),
-      flow: "paylink-reclaim",
-      summary: linkSummary(null),
-      // The link reads as refunding from the tap.
-      ...(await payout(deps, "paylink-refund", params, undefined)),
-    },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, params, onStage, onTxHash, covered),
-    (txHash) => txHash,
-  )
+  const cancelled = flowCancelled(deps.session.page.platform)
+  const operation = {
+    operationId: run?.operationId ?? nextOperationId("paylink-refund"),
+    flow: "paylink-reclaim",
+    summary: linkSummary(null),
+    // The link reads as refunding from the tap.
+    ...(await payout(deps, "paylink-refund", params, undefined)),
+  } as const
+  const flow = async (op: OperationHandle) => {
+    await run?.begun()
+    const txHash = await recoverSponsoredLinkFlow(
+      op,
+      deps,
+      fragment,
+      params,
+      onStage,
+      onTxHash,
+      covered,
+    )
+    if (run) op.leaveToChain(txHash)
+    return txHash
+  }
+  return run?.background
+    ? runBackgroundOperation(deps.session, cancelled, operation, flow)
+    : runOperation(deps.session, cancelled, operation, flow, (txHash) => txHash)
+}
+
+/**
+ * A refund another flow runs as its own try: under the caller's Operation id, on the background
+ * reservation when no user asked for it, and `begun` once that Operation began, before anything
+ * is proven; a throw from it stops the refund. Its hash is on the Operation before the caller's
+ * `onTxHash`, and the Operation stays `sent` for the chain, which settles or fails it.
+ */
+export interface RefundRun {
+  operationId: string
+  background: boolean
+  begun(): Promise<void>
 }
 
 /** A refund an earlier signature covers: its authwit nonce and the intents that signature holds. */
@@ -1839,8 +1868,8 @@ async function recoverSponsoredLinkFlow(
       // The creator row learns of the refund before submit too: after a reload the claim
       // reconciler would otherwise read the spent note as a recipient's claim.
       onTxHash: async (hash, tx) => {
-        await onTxHash?.(hash, tx)
         await saveRefundSubmitted(stores, operationId, params, account, hash, refundKind)
+        await onTxHash?.(hash, tx)
       },
     })
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)

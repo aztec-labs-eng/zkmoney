@@ -9,6 +9,7 @@ import {
   linkIdFor,
   memoryStore,
   persistedRotation,
+  type MoveAttempt,
   type PaylinkRecord,
   type Session,
 } from "@obsidion/front-core"
@@ -403,7 +404,22 @@ describe("signedChangeFor", () => {
   })
 })
 
+/** One try of a move send, as the rotation flow hands it to the send it makes. */
+const attempt = (over: Partial<MoveAttempt> = {}): MoveAttempt => ({
+  operationId: "op-move",
+  prompt: true,
+  claim: async () => undefined,
+  onTxHash: vi.fn(),
+  ...over,
+})
+
 describe("the move's send", () => {
+  beforeEach(() => {
+    // The send runs as its Operation, which needs a session whose stores load.
+    closeTestSession()
+    openReading()
+  })
+
   /** Flow deps over a rerooted record whose one-key and two-key accounts are the signed change's. */
   const moveDeps = async () => {
     const rotation = storedRotation()
@@ -448,7 +464,7 @@ describe("the move's send", () => {
     try {
       const { deps } = await moveDeps()
       const screen = new AbortController()
-      await deps.move.send("tok", 1n, vi.fn(), screen.signal)
+      await deps.move.send({ token: "tok", amount: "1" }, attempt({ signal: screen.signal }))
       expect(asked).toEqual([screen.signal])
       expect(signalOf?.()).toBeUndefined()
     } finally {
@@ -564,7 +580,7 @@ describe("the move's paylinks", () => {
     expect(refunded?.paylink).toBeUndefined()
     await deps.move.refundable(listed!)
     expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([refunded, fragment(1)])
-    await deps.move.refund(listed!, vi.fn())
+    await deps.move.refund(listed!, attempt())
     expect(fakes.recover.mock.calls.at(-1)?.[1]).toBe(fragment(1))
   })
 
@@ -584,7 +600,7 @@ describe("the move's paylinks", () => {
       const { session, deps } = await linkDeps(link(1))
       const onTxHash = vi.fn()
       const screen = new AbortController()
-      await deps.move.refund(fragment(1), onTxHash, screen.signal)
+      await deps.move.refund(fragment(1), attempt({ onTxHash, signal: screen.signal }))
       const [paylinkDeps, at, onStage, passed] = fakes.recover.mock.calls.at(-1) as [
         { account: { getAddress(): unknown } },
         ...unknown[],

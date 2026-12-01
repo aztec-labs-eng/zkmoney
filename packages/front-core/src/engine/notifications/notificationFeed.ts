@@ -4,6 +4,7 @@
  */
 import type { ConfirmationOutcome } from "../../core/services/coordination/ReorgMonitor"
 import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
+import { operationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import {
@@ -259,6 +260,8 @@ const backupAddEnding = (
  */
 function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
   if (sources.rotations === "unread") return []
+  // A move send that asks for an approval runs only from the user's tap, so it is listed.
+  const ops = operationIndex([...sources.operations.ended, ...sources.operations.running])
   return sources.rotations.map((record) => {
     const id = backupAddId(record)
     const step = rotationStep(record, record.phase)
@@ -275,7 +278,7 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
     const you =
       record.phase === "created" ||
       (record.phase === "published" && !rotationLanding(record) && !rotationPaying(record)) ||
-      (step === 4 && rotationAsks(record) > 0)
+      (step === 4 && rotationAsks(record, ops) > 0)
     const waiting = you ? "you" : backupAddTiming(record, now)?.delayed ? "delayed" : undefined
     return {
       id: `${id}:live`,

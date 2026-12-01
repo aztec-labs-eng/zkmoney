@@ -274,6 +274,7 @@ export function BackupPasskeyScreens({
   // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record))) setAsking(undefined)
   const funding = useFundingRow(session, record)
+  const operations = useStore(session.operations.view)
   const addable = backupPasskeySettingsEnabled
   const release = useBackupAddRelease(
     session,
@@ -443,6 +444,7 @@ export function BackupPasskeyScreens({
     deps: flow.state,
     ...(drive && { drive }),
     ...(mainToken && savingsTokens && { tokens: { main: mainToken, savings: savingsTokens } }),
+    operations,
     ...(funding && { funding }),
     ...(release === "unreadable" ? { releaseFailed: true } : release && { release }),
     ...(offer && { offer }),

@@ -322,19 +322,13 @@ describe("createBackupRotations", () => {
                 {
                   token: addr(50),
                   amount: "700",
-                  state: "included",
-                  txHash: word(45),
+                  operationId: "send-0",
                   expiresAtMs: 70,
                   inclusion: { blockNumber: 9, blockHash: "0x99" },
                   effect: "reverted",
                 },
-                {
-                  token: addr(50),
-                  amount: "700",
-                  state: "claimed",
-                  claim: { id: "send-1", session: "life-1" },
-                },
-                { token: addr(50), amount: "700", state: "planned" },
+                { token: addr(50), amount: "700", operationId: "send-1" },
+                { token: addr(50), amount: "700" },
               ],
             },
           ],
@@ -342,9 +336,15 @@ describe("createBackupRotations", () => {
         refunds: {
           declined: true,
           links: [
-            { link: "row-1", state: "mined", txHash: word(46), expiresAtMs: 80 },
-            { link: "row-2", state: "skipped" },
-            { link: "row-3", state: "planned" },
+            {
+              link: "row-1",
+              operationId: "refund-1",
+              expiresAtMs: 80,
+              inclusion: { blockNumber: 8, blockHash: "0x88" },
+              checkpointed: true,
+            },
+            { link: "row-2", skipped: true },
+            { link: "row-3" },
           ],
         },
       })
@@ -649,11 +649,13 @@ describe("the stored rotation", () => {
 
 describe("moveProgress", () => {
   it("counts the latest run's included or mined chunks over its plan", () => {
-    const chunk = (state: "planned" | "submitted" | "included" | "mined") => ({
-      token: "t",
-      amount: "1",
-      state,
-    })
+    const INCLUSION = { blockNumber: 9, blockHash: "0xb9" }
+    const STATES = {
+      submitted: { operationId: "op-1", expiresAtMs: 99 },
+      included: { operationId: "op-1", expiresAtMs: 99, inclusion: INCLUSION },
+      mined: { operationId: "op-1", expiresAtMs: 99, inclusion: INCLUSION, checkpointed: true },
+    } as const
+    const chunk = (state: keyof typeof STATES) => ({ token: "t", amount: "1", ...STATES[state] })
     expect(moveProgress({ move: undefined })).toBeUndefined()
     expect(
       moveProgress({
@@ -673,7 +675,12 @@ describe("moveProgress", () => {
   })
 
   it("counts an included chunk whose transfer reverted as nothing moved", () => {
-    const chunk = { token: "t", amount: "1", state: "included" as const }
+    const chunk = {
+      token: "t",
+      amount: "1",
+      operationId: "op-1",
+      inclusion: { blockNumber: 9, blockHash: "0xb9" },
+    }
     expect(
       moveProgress({
         move: {
@@ -698,10 +705,10 @@ describe("refundProgress", () => {
       refundProgress({
         refunds: {
           links: [
-            { link: "a", state: "mined" },
-            { link: "b", state: "skipped" },
-            { link: "c", state: "included", effect: "reverted" },
-            { link: "d", state: "planned" },
+            { link: "a", checkpointed: true },
+            { link: "b", skipped: true },
+            { link: "c", inclusion: { blockNumber: 9, blockHash: "0xb9" }, effect: "reverted" },
+            { link: "d" },
           ],
         },
       }),
@@ -710,8 +717,8 @@ describe("refundProgress", () => {
       refundProgress({
         refunds: {
           links: [
-            { link: "a", state: "included" },
-            { link: "b", state: "skipped" },
+            { link: "a", inclusion: { blockNumber: 9, blockHash: "0xb9" } },
+            { link: "b", skipped: true },
           ],
         },
       }),
@@ -721,7 +728,7 @@ describe("refundProgress", () => {
 
 describe("moveDeclined", () => {
   it("holds over a declined refund as over a declined chunk, while the move runs", () => {
-    const refunds = { declined: true as const, links: [{ link: "a", state: "planned" as const }] }
+    const refunds = { declined: true as const, links: [{ link: "a" }] }
     expect(moveDeclined({ phase: "rerooted", refunds })).toBe(true)
     expect(moveDeclined({ phase: "done", refunds })).toBe(false)
     expect(moveDeclined({ phase: "rerooted", refunds: { links: refunds.links } })).toBe(false)

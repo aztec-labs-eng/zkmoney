@@ -123,7 +123,8 @@ import {
   type MoveReads,
 } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
-import { fundingSummary } from "./fundingFigures"
+import { fundingSummary, moveSummary } from "./fundingFigures"
+import { runMoveSend } from "./moveSendOperation"
 import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
@@ -630,6 +631,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     mintAttemptId: () => crypto.randomUUID(),
     activeSince: session.page.activeSince.get(),
     session: WALLET_LIFE,
+    operations: session.operations,
 
     verify: (rotation) =>
       verifyPersistedRotation(client, rotation, tuple, {
@@ -1002,7 +1004,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
-      send: async (token, amount, onTxHash, signal, auth) => {
+      send: async ({ token, amount }, attempt) => {
+        const { signal, auth } = attempt
         sending = signal
         try {
           const { source, destination } = await signedChange()
@@ -1014,12 +1017,21 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
               RAIL_REGISTERED,
             ),
           ])
-          await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
-            userAccount: acting,
-            useRawAmount: true,
-            onTxHash,
-            ...(auth && covering(auth)),
-          })
+          await runMoveSend(
+            session,
+            flowCancelled(session.page.platform),
+            wallet.node,
+            attempt,
+            moveSummary(BigInt(amount)),
+            (onTxHash) =>
+              tokenService.sendTokenSponsored(destination, amount, sponsor, {
+                userAccount: acting,
+                useRawAmount: true,
+                operationId: attempt.operationId,
+                onTxHash,
+                ...(auth && covering(auth)),
+              }),
+          )
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } catch (err) {
           throw moveSendFailure(err, !!auth)
@@ -1048,15 +1060,21 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           await reads.creatorLinkFor(session, fragment),
           fragment,
         ),
-      refund: async (fragment, onTxHash, signal, auth) => {
+      refund: async (fragment, attempt) => {
+        const { signal, auth } = attempt
         sending = signal
         try {
           await reads.recoverSponsoredLink(
             await linkDeps(),
             fragment,
             undefined,
-            onTxHash,
+            attempt.onTxHash,
             auth && covering(auth),
+            {
+              operationId: attempt.operationId,
+              background: !attempt.prompt,
+              begun: () => attempt.claim(),
+            },
           )
         } catch (err) {
           throw moveSendFailure(err, !!auth)

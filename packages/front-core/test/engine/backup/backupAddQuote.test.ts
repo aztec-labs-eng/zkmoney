@@ -240,10 +240,14 @@ describe("backupAddCharged", () => {
 })
 
 describe("backupAddMoved", () => {
+  /** A chunk an L1 checkpoint holds, unless `over` says otherwise. */
   const chunk = (token: string, amount: bigint, over: Partial<MoveChunkRecord> = {}) => ({
     token,
     amount: amount.toString(),
-    state: "mined" as const,
+    operationId: "op-1",
+    expiresAtMs: 99,
+    inclusion: { blockNumber: 9, blockHash: "0xb9" },
+    checkpointed: true as const,
     ...over,
   })
 
@@ -252,11 +256,14 @@ describe("backupAddMoved", () => {
     const moved = backupAddMoved({
       move: {
         runs: [
-          run([chunk("main", 2n * DAI), chunk("main", DAI, { effect: "reverted" })]),
           run([
-            chunk("main", DAI, { state: "included" }),
+            chunk("main", 2n * DAI),
+            chunk("main", DAI, { checkpointed: undefined, effect: "reverted" }),
+          ]),
+          run([
+            chunk("main", DAI, { checkpointed: undefined }),
             chunk("savings", 3n * DAI),
-            chunk("main", 5n * DAI, { state: "submitted" }),
+            chunk("main", 5n * DAI, { inclusion: undefined, checkpointed: undefined }),
           ]),
         ],
       },

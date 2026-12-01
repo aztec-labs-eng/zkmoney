@@ -1,6 +1,7 @@
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import {
+  createOperations,
   fundingFits,
   fundingLocalId,
   memoryBackend,
@@ -37,6 +38,7 @@ import {
   seededRotations,
   type SeededRotations,
 } from "../../../front-core/test/__test-helpers__/backupRotation"
+import { moveTries } from "../../../front-core/test/__test-helpers__/moveTries"
 
 export type { SeededRotations }
 
@@ -310,6 +312,9 @@ export function makeFlowDeps(
   }
   const backend = opts.backend ?? memoryBackend()
   const store = opts.store ?? testRotations(backend)
+  const operations = createOperations({ db: openDatabase(backend), now: () => world.clock.t })
+  const receiptOf = async (hash: string) => world.receipts.get(hash) ?? receipt(TxStatus.DROPPED)
+  const tries = moveTries(operations, { getTxReceipt: receiptOf }, () => world.clock.t)
   const nextHash = () => word(0x100 + ++world.hashes)
   const { signature: _signature, ...prepared } = persistedRotation(storedRotation())
   const deps: BackupFlowDeps = {
@@ -318,6 +323,7 @@ export function makeFlowDeps(
     mintAttemptId: () => `attempt-${world.hashes + 2}`,
     activeSince: 1000,
     session: "life-1",
+    operations,
     verify: vi.fn(async () => world.verdict),
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => world.route),
@@ -331,9 +337,7 @@ export function makeFlowDeps(
       releaseSettled: vi.fn(async () => world.releaseSettled),
     },
     node: {
-      getTxReceipt: vi.fn(
-        async (hash: string) => world.receipts.get(hash) ?? receipt(TxStatus.DROPPED),
-      ),
+      getTxReceipt: vi.fn(receiptOf),
       finalizedTimestampMs: vi.fn(async () => world.finalizedAt),
     },
     tracker: {
@@ -372,21 +376,23 @@ export function makeFlowDeps(
       usesLeft: vi.fn(async () => true),
       links: vi.fn(async () => []),
       refundable: vi.fn(async () => "now" as const),
-      refund: vi.fn(async () => undefined),
+      refund: vi.fn(tries.asRefund(async () => undefined)),
       // The one-key balance leaves with each chunk, as one note.
-      send: vi.fn(async (_token: string, amount: bigint, onTxHash) => {
-        const hash = nextHash()
-        await onTxHash(hash, { expiresAtMs: 5000 })
-        world.receipts.set(hash, receipt(TxStatus.PENDING))
-        const left = world.shape.balance - amount
-        world.shape = { notes: left > 0n ? [left] : [], depositTotal: 0n, balance: left }
-      }),
+      send: vi.fn(
+        tries.asSend(async (_token, amount, onTxHash) => {
+          const hash = nextHash()
+          await onTxHash(hash, { expiresAtMs: 5000 })
+          world.receipts.set(hash, receipt(TxStatus.PENDING))
+          const left = world.shape.balance - amount
+          world.shape = { notes: left > 0n ? [left] : [], depositTotal: 0n, balance: left }
+        }),
+      ),
       declined: vi.fn(isPasskeyCancelled),
     },
   }
   /** What the session's faster option quotes: the world's offer. */
   const quoteFaster = vi.fn(async () => fasterQuote(world.faster))
-  return { deps, world, store, backend, quoteFaster }
+  return { deps, world, store, backend, quoteFaster, operations, ...tries }
 }
 
 /** The browser's passkey reads the backup screen takes, as the page's host composes them. */

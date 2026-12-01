@@ -7,6 +7,7 @@ import type {
   SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
 import { persistedRotation } from "../../../src/engine/backup/backupRotations"
+import { createOperations } from "../../../src/engine/operations/operations"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import {
@@ -16,6 +17,7 @@ import {
   storedRotation,
   word,
 } from "../../__test-helpers__/backupRotation"
+import { moveTries } from "../../__test-helpers__/moveTries"
 
 /** The rotations over `entries`: a reopen over the same entries is a reload. */
 export const reopen = (entries: Map<string, string>) =>
@@ -87,14 +89,25 @@ export function harness(over: Partial<World> = {}) {
   }
   const storage = new Map<string, string>()
   const store = reopen(storage)
+  const operations = createOperations({
+    db: openDatabase(memoryBackend(storage)),
+    now: () => world.clock.t,
+  })
   let minted = 1
   const nextHash = () => word(0x100 + ++world.hashes)
+  const receiptOf = async (hash: string) => world.receipts.get(hash) ?? receipt(TxStatus.DROPPED)
+  const { asSend, asRefund, joined, statesOf, failing, failingRefund } = moveTries(
+    operations,
+    { getTxReceipt: receiptOf },
+    () => world.clock.t,
+  )
   const deps: RotationFlowDeps = {
     store,
     now: () => world.clock.t,
     mintAttemptId: () => `attempt-${++minted}`,
     activeSince: 1000,
     session: "life-1",
+    operations,
     verify: vi.fn(async () => VERIFIED),
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => "ok" as const),
@@ -108,11 +121,7 @@ export function harness(over: Partial<World> = {}) {
       releaseSettled: vi.fn(async () => world.releaseSettled),
     },
     node: {
-      getTxReceipt: vi.fn(async (hash: string) => {
-        const r = world.receipts.get(hash)
-        if (r === undefined) return receipt(TxStatus.DROPPED)
-        return r
-      }),
+      getTxReceipt: vi.fn(receiptOf),
       finalizedTimestampMs: vi.fn(async () => world.finalizedAt),
     },
     tracker: {
@@ -134,24 +143,40 @@ export function harness(over: Partial<World> = {}) {
       deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
       cap: vi.fn(async () => 2n * DAI),
       usesLeft: vi.fn(async () => true),
-      send: vi.fn(async (_t: string, _a: bigint, onTxHash) => {
-        const hash = nextHash()
-        world.receipts.set(hash, receipt(TxStatus.PENDING))
-        await onTxHash(hash, { expiresAtMs: 5000 })
-      }),
+      send: vi.fn(
+        asSend(async (_t, _a, onTxHash) => {
+          const hash = nextHash()
+          world.receipts.set(hash, receipt(TxStatus.PENDING))
+          await onTxHash(hash, { expiresAtMs: 5000 })
+        }),
+      ),
       links: vi.fn(async () => world.links),
       refundable: vi.fn(async (link: string) => world.refundable[link] ?? "now"),
-      refund: vi.fn(async (_l: string, onTxHash) => {
-        const hash = nextHash()
-        world.receipts.set(hash, receipt(TxStatus.PENDING))
-        await onTxHash(hash, { expiresAtMs: 5000 })
-      }),
+      refund: vi.fn(
+        asRefund(async (_l, onTxHash) => {
+          const hash = nextHash()
+          world.receipts.set(hash, receipt(TxStatus.PENDING))
+          await onTxHash(hash, { expiresAtMs: 5000 })
+        }),
+      ),
       declined: vi.fn(
         (err: unknown) => err instanceof DOMException && err.name === "NotAllowedError",
       ),
     },
   }
-  return { deps, world, store, storage }
+  return {
+    deps,
+    world,
+    store,
+    storage,
+    operations,
+    asSend,
+    asRefund,
+    joined,
+    statesOf,
+    failing,
+    failingRefund,
+  }
 }
 
 export const prepared = (() => {

@@ -4,6 +4,7 @@ import type {
   BackupRotationRecord,
   MoveChunkRecord,
   MovePreauth,
+  OperationRecord,
 } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
@@ -43,16 +44,29 @@ const PREAUTH: MovePreauth = { ...PARTIAL, complete: true }
 const chunk = (over: Partial<MoveChunkRecord>): MoveChunkRecord => ({
   token: "tok",
   amount: "1",
-  state: "planned",
   ...over,
+})
+/** A try's Operation with its hash out. */
+const sentOp = (operationId: string): OperationRecord => ({
+  operationId,
+  flow: "backup-move",
+  summary: "",
+  state: "sent",
+  startedAt: 0,
+  txHash: word(9),
 })
 const run = (chunks: MoveChunkRecord[]) => ({
   move: { runs: [{ plannedAt: 1, m: chunks.length, depositBound: false, chunks }] },
 })
-const screenOf = (record: BackupRotationRecord, wait?: "approval"): BackupScreen =>
+const screenOf = (
+  record: BackupRotationRecord,
+  wait?: "approval",
+  ops: OperationRecord[] = [],
+): BackupScreen =>
   selectBackupScreen({
     keys: { keys: [], count: 0 },
     saved: record,
+    operations: { records: ops, loaded: true, failed: false },
     drive: { record, resume: wait ? { wait } : {}, approving: false },
     deps: "ready",
     passkey: PASSKEY,
@@ -99,9 +113,11 @@ describe("a move the pay's approval authorized", () => {
         sends: [{ link: "link-1", nonce: word(6), batch: 0 }, ...PARTIAL.sends],
       },
       ...sent("swept"),
-      refunds: { links: [{ link: "link-1", state: "submitted", preauth: 0 }] },
+      refunds: {
+        links: [{ link: "link-1", operationId: "op-link", expiresAtMs: 5000, preauth: 0 }],
+      },
     })
-    const screen = screenOf(record)
+    const screen = screenOf(record, undefined, [sentOp("op-link")])
     expect(promptsLeft(progress(screen))).toBe("several")
     expect(offersClose(screen)).toBe(false)
   })
@@ -110,7 +126,7 @@ describe("a move the pay's approval authorized", () => {
     const record = signedRecord("moved", {
       preauth: PREAUTH,
       ...sent("swept"),
-      ...run([chunk({ amount: "2", state: "mined", preauth: 0 }), chunk({ preauth: 1 })]),
+      ...run([chunk({ amount: "2", checkpointed: true, preauth: 0 }), chunk({ preauth: 1 })]),
     })
     const screen = screenOf(record)
     expect(promptsLeft(progress(screen))).toBe(0)
@@ -121,7 +137,10 @@ describe("a move the pay's approval authorized", () => {
     // Funds that arrived after paying, cut into a chunk no intent covers.
     ["a chunk past the plan", [chunk({ preauth: 0 }), chunk({})]],
     // A covered send that failed gives its chunk up to a prompt.
-    ["a covered send that failed", [chunk({ amount: "2", state: "mined", preauth: 0 }), chunk({})]],
+    [
+      "a covered send that failed",
+      [chunk({ amount: "2", checkpointed: true, preauth: 0 }), chunk({})],
+    ],
   ])("asks for an approval for %s", (_, chunks) => {
     const record = signedRecord("moved", {
       preauth: PREAUTH,

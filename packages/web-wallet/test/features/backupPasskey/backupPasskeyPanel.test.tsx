@@ -238,6 +238,7 @@ const released = memoryStore({ status: "ready", value: RELEASE, refreshing: fals
 const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
   openTestSession({
     backupRotation: work.work,
+    operations: made.operations,
     config: { l1ChainId: 31337, features: {} } as never,
     // A built wallet: the Fund step's Speed row quotes once it is.
     wallet: {},
@@ -529,6 +530,9 @@ describe("BackupPasskeyScreens", () => {
     const made = makeFlowDeps()
     const first = word(0x1a0)
     made.world.receipts.set(first, receipt(TxStatus.PENDING))
+    await made.operations.begin({ operationId: "op-first", flow: "backup-move", summary: "" })
+    await made.operations.apply("op-first", { type: "sent", txHash: first })
+    made.operations.release("op-first")
     await made.store.put(
       signedRecord({
         phase: "rerooted",
@@ -541,8 +545,8 @@ describe("BackupPasskeyScreens", () => {
               depositBound: false,
               declined: true,
               chunks: [
-                { token: "tok", amount: "1", state: "submitted", txHash: first, expiresAtMs: 5000 },
-                { token: "tok", amount: "1", state: "planned" },
+                { token: "tok", amount: "1", operationId: "op-first", expiresAtMs: 5000 },
+                { token: "tok", amount: "1" },
               ],
             },
           ],
@@ -553,7 +557,7 @@ describe("BackupPasskeyScreens", () => {
     rotation = rotations(made, NO_POLL, false)
     rotation.flow.mockImplementationOnce(() => new Promise((resolve) => (built = resolve)))
     rotation.build()
-    openTestSession({ backupRotation: rotation.work })
+    openTestSession({ backupRotation: rotation.work, operations: made.operations })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = pageRoot(container)
@@ -590,7 +594,9 @@ describe("BackupPasskeyScreens", () => {
     await flush(5)
     expect(made.deps.move.send).not.toHaveBeenCalled()
     expect(rotation.drive(OWNER)?.resume).toEqual({ wait: "approval" })
-    expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
+    expect(
+      (await made.joined((await made.store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).state,
+    ).toBe("planned")
   })
 
   it("shows Checking… and reads nothing until the session's Task runs", async () => {

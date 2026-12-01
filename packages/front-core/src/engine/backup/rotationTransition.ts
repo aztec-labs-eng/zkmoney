@@ -44,9 +44,9 @@ export const moveDeclined = (
   (record.phase === "rerooted" || record.phase === "moved") &&
   (!!record.move?.runs.at(-1)?.declined || !!record.refunds?.declined)
 
-/** Whether a block holds the send with its effect: included and not reverted, or mined. */
-export const moveSendLanded = (send: MoveSend<string>): boolean =>
-  send.state === "mined" || (send.state === "included" && send.effect !== "reverted")
+/** Whether a block holds the send with its effect: checkpointed, or included and not reverted. */
+export const moveSendLanded = (send: MoveSend): boolean =>
+  !!send.checkpointed || (!!send.inclusion && send.effect !== "reverted")
 
 /**
  * The record as `done` keeps it: the signature, the envelope and the moves' pre-authorization gone,
@@ -235,7 +235,7 @@ type Reroot = NonNullable<BackupRotationRecord["reroot"]>
 /** The record as the step read it: the step applies only while the store still reads so. */
 type Basis = { basis: BackupRotationRecord }
 
-/** A move send's event that names the send holding it: by its claim, or by its hash once sent. */
+/** A move send's event that names the try holding it, by its Operation. */
 export type HeldSendEvent = Extract<MoveSendEvent, { type: "sent" | "failed" | "rejected" }>
 
 /** Where a resume's reads leave the record once its fundings, phase and sweep are reconciled. */
@@ -296,10 +296,15 @@ export type RotationStep =
   /** What the node shows of the latest run's chunks. */
   | ({ type: "chunksRead"; events: MoveSendEvent[] } & Basis)
   /**
-   * The run's planned chunks no approval covers, cut again over the live shape as `recut`;
-   * `depositBound` when a cut was planned over deposits.
+   * The run's chunks at `planned`, read with no try in flight and no approval covering them, cut
+   * again over the live shape as `recut`; `depositBound` when a cut was planned over deposits.
    */
-  | ({ type: "runRecut"; recut: TokenAmount[]; depositBound: boolean } & Basis)
+  | ({
+      type: "runRecut"
+      planned: number[]
+      recut: TokenAmount[]
+      depositBound: boolean
+    } & Basis)
   /** A fresh run of `chunks`, each riding covered send `cover` when it has one. */
   | ({
       type: "runPlanned"
@@ -310,12 +315,12 @@ export type RotationStep =
   | { type: "runIncluded" }
   /** A move send's event, only while its sends still read as `basis`. */
   | ({ type: "moveSend"; event: MoveSendEvent } & Basis)
-  /** What the send holding a chunk or refund learned; its claim or its hash is the guard. */
+  /** What the try holding a chunk or refund learned; its Operation is the guard. */
   | { type: "heldSend"; event: HeldSendEvent }
   /** The one-key account's open paylinks, listed once before the first run. */
   | ({ type: "refundsListed"; links: string[] } & Basis)
-  /** What the node shows of the paylink refunds. */
-  | ({ type: "refundsRead"; events: MoveSendEvent[] } & Basis)
+  /** What the node shows of the paylink refunds; `left` while one, read so, has yet to be sent. */
+  | ({ type: "refundsRead"; events: MoveSendEvent[]; left: boolean } & Basis)
   /** Nothing is left to move; `held` while money sits at the deposit address. */
   | ({ type: "finished"; held: boolean } & Basis)
   /** The user asked again after closing a send's prompt. */
@@ -450,7 +455,7 @@ function stepped(
     case "chunksRead":
       return sameMove(c, e.basis) ? { move: withSends(c, e.events).move } : undefined
     case "runRecut":
-      return sameMove(c, e.basis) ? recutRun(c, e.recut, e.depositBound) : undefined
+      return sameMove(c, e.basis) ? recutRun(c, e.planned, e.recut, e.depositBound) : undefined
     case "runPlanned":
       return sameMove(c, e.basis) ? freshRun(c, e.chunks, e.depositBound, e.at) : undefined
     case "runIncluded":
@@ -468,7 +473,7 @@ function stepped(
       if (!refundsUnplanned(c, e.basis)) return undefined
       const links = withSends(c, e.events).refunds?.links ?? []
       // A decline holds only over a refund still to send.
-      const declined = links.some((l) => l.state === "planned") && c.refunds?.declined
+      const declined = e.left && c.refunds?.declined
       return { refunds: { links, ...(declined && { declined }) } }
     }
     case "finished": {
@@ -596,18 +601,18 @@ function outcome(c: BackupRotationRecord, read: ResumeOutcome): Partial<BackupRo
 }
 
 /**
- * The latest run with its planned chunks no approval covers cut again as `recut`, after the chunks
- * a block holds and those a cover rides.
+ * The latest run with its chunks at `planned` cut again as `recut`, after the chunks a block
+ * holds and those a cover rides.
  */
 function recutRun(
   c: BackupRotationRecord,
+  planned: readonly number[],
   recut: readonly TokenAmount[],
   depositBound: boolean,
 ): Partial<BackupRotationRecord> | undefined {
   const runs = c.move?.runs ?? []
   const run = runs.at(-1)
   if (!run) return undefined
-  const planned = run.chunks.filter((ch) => ch.state === "planned" && ch.preauth === undefined)
   const kept = run.chunks.filter((ch) => moveSendLanded(ch) || ch.preauth !== undefined)
   const resized: MoveRun = {
     ...run,
@@ -617,8 +622,8 @@ function recutRun(
     declined: recut.length > 0 ? run.declined : undefined,
   }
   const trimmed = run.chunks
-    .flatMap((ch, i): MoveSendEvent[] =>
-      planned.includes(ch) ? [{ type: "trimmed", send: { chunk: i } }] : [],
+    .flatMap((_, i): MoveSendEvent[] =>
+      planned.includes(i) ? [{ type: "trimmed", send: { chunk: i } }] : [],
     )
     .reverse()
   const replanned = recut.map(
