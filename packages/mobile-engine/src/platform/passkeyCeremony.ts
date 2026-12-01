@@ -13,8 +13,24 @@ import {
   type PasskeyCeremony,
   type PasskeyCreateResult,
 } from "@obsidion/passkey-web"
-import type { PasskeyAssertion, PasskeyRegistration, RecordedCreation } from "../protocol"
+import type {
+  PasskeyAssertion,
+  PasskeyRefused,
+  PasskeyRegistration,
+  RecordedCreation,
+} from "../protocol"
 import type { WebKitScope } from "./host"
+
+/**
+ * The app opened no passkey sheet: the phone has no screen lock, which iOS and Android need to
+ * create or use a passkey. The person sets one in Settings, so it is no fault to report.
+ */
+export class NoScreenLockError extends Error {
+  constructor() {
+    super("the phone has no screen lock")
+    this.name = "NoScreenLockError"
+  }
+}
 
 /** A passkey's answer to an assertion, as passkey-web reads one. */
 export function assertionResult(answer: PasskeyAssertion): PasskeyAssertResult {
@@ -72,7 +88,7 @@ export function registrationResult(
 export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
   if (!handler) return undefined
-  const ask = async <T>(kind: "create" | "read", body: unknown): Promise<T> => {
+  const ask = async <T extends object>(kind: "create" | "read", body: unknown): Promise<T> => {
     const reply = await handler
       .postMessage({ kind, body: JSON.stringify(body) })
       .catch((cause: unknown) => {
@@ -81,8 +97,9 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
         throw new WalletError("invariant", `the app did not ask for a passkey: ${why}`, { cause })
       })
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
-    const answer = JSON.parse(String(reply)) as T | null
+    const answer = JSON.parse(String(reply)) as T | PasskeyRefused | null
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")
+    if ("refused" in answer) throw new NoScreenLockError()
     return answer
   }
   return {

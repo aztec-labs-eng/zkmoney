@@ -56,12 +56,18 @@ export type * from "./protocol/withdraw"
  * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
  * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
  * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
- * app asks as its sign-up sheet opens.
+ * app asks as its sign-up sheet opens. Version 14's app answers a passkey sheet it did not open, on
+ * a phone with no screen lock, with `PasskeyRefused`, and the page fails it as
+ * `passkey.noScreenLock`.
  */
-export type ProtocolVersion = 13
+export type ProtocolVersion = 14
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
+  /**
+   * Besides the `WalletError` codes, `passkey.noScreenLock`: no passkey sheet opened, because the
+   * phone has no screen lock, which iOS and Android need to create or use a passkey. No fault.
+   */
   code: string
   detail?: string
   /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
@@ -72,7 +78,8 @@ export interface EngineFailure {
   unreachable?: true
   /**
    * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
-   * failure that is no fault to report: a closed sheet, a refusal, or a network out of reach.
+   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, or a
+   * network out of reach.
    */
   report?: string
 }

@@ -55,6 +55,11 @@ export function SignUpSheet({ signUp, reports, canAsk, onContinue, onClose }: Pr
             {wayIn.closed}
           </Text>
         )}
+        {trouble?.kind === "noScreenLock" && (
+          <Announced tone="bad" align="center">
+            {copy.noScreenLock}
+          </Announced>
+        )}
         {trouble?.kind === "refused" && (
           <FailureMessage failure={trouble.failure} reports={reports} style={styles.centered} />
         )}

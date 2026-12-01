@@ -9,7 +9,11 @@ import {
 } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
 import { createPasskey, heldPasskey } from "../src/app/passkeyCreation"
-import { nativeCeremony, recordedCeremony } from "../src/platform/passkeyCeremony"
+import {
+  NoScreenLockError,
+  nativeCeremony,
+  recordedCeremony,
+} from "../src/platform/passkeyCeremony"
 import {
   CREDENTIAL,
   FLAGS,
@@ -86,6 +90,14 @@ describe("creating a passkey through the app", () => {
     const failed = await create(app(replies).ceremony).catch((e: unknown) => e)
     expect(failed).toBeInstanceOf(WalletError)
     expect((failed as WalletError).code).toBe(code)
+  })
+
+  it("ends the creation as the app's refusal on a phone with no screen lock, with no passkey made", async () => {
+    const { posted, ceremony } = app({ create: { refused: "noScreenLock" } })
+    const failed = await create(ceremony).catch((e: unknown) => e)
+    expect(failed).toBeInstanceOf(NoScreenLockError)
+    expect(passkeyWritten(failed)).toBe(false)
+    expect(posted.map((p) => p.kind)).toEqual(["create"])
   })
 
   it.each([
