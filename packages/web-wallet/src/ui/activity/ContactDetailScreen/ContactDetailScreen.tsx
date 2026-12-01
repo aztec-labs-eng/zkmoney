@@ -382,7 +382,16 @@ function ContactDetail() {
       if (notUpgraded) return [decline]
       return [
         decline,
-        { label: copy.actions.send, onClick: () => void payRequest(m).catch(console.warn) },
+        {
+          label: copy.actions.send,
+          onClick: () =>
+            void payRequest(m).catch((cause: unknown) =>
+              session.page.platform.errors.report(
+                new WalletError("request.unread", m.id, { cause }),
+                "contact:pay-request",
+              ),
+            ),
+        },
       ]
     }
     if (m.role === "request-out") {

@@ -105,6 +105,8 @@ export type ErrorCode =
   | "request.undelivered"
   /** A decline failed to read or write the request, so it is still open. */
   | "request.undeclined"
+  /** A received request could not be read, so it did not open and nothing was sent. */
+  | "request.unread"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
   /** A request link or code that is malformed, tampered, or of an unknown format. */

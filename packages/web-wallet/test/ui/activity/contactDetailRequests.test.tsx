@@ -90,6 +90,15 @@ async function requestButton(label: string) {
   })
 }
 
+it("opens the error sheet with request.unread's words when Send can't read the request", async () => {
+  const send = await requestButton(copy.actions.send)
+  vi.spyOn(session.requests, "all").mockRejectedValue(new Error("disk full"))
+  await act(async () => send.click())
+  await vi.waitFor(() =>
+    expect(sheets.map((s) => s.message)).toEqual([errorMessage(new WalletError("request.unread"))]),
+  )
+})
+
 it("opens the error sheet with request.undeclined's words when a decline fails", async () => {
   vi.spyOn(session.requests, "decline").mockRejectedValue(new Error("disk full"))
   const decline = await requestButton(copy.actions.decline)

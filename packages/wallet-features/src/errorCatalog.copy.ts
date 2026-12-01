@@ -70,6 +70,7 @@ export default {
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
   "request.undeclined": "We couldn't decline this request, so it's still open.",
+  "request.unread": "We couldn't open this request, so no funds were sent.",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":
