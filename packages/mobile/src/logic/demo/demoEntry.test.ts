@@ -80,7 +80,8 @@ test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's
   })
   const ways: [WalletSheet["kind"], SignIn, { tag: string; registering?: true }[]][] = [
     ["firstRun", IDLE, []],
-    ["accounts", IDLE, [{ tag: "theo" }]],
+    ["accounts", IDLE, [{ tag: "theo" }, { tag: "leo" }]],
+    ["welcomeBack", IDLE, [{ tag: "theo" }]],
     ["welcomeBack", IDLE, [{ tag: "theo", registering: true }]],
     ["noWallet", noWallet, []],
     ["noPasskey", refused({ code: "passkey.none" }), []],

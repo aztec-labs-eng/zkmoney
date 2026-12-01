@@ -141,6 +141,16 @@ export function WayInSheet({
         },
       },
     ])
+  const notYou = (tag: string) =>
+    Alert.alert(fill(copy.notYou.title, { tag }), fill(copy.notYou.body, { tag }), [
+      { text: copy.create, onPress: onCreate },
+      {
+        text: fill(copy.notYou.forget, { tag }),
+        style: "destructive",
+        onPress: () => onRemove(tag),
+      },
+      { text: copy.notYou.cancel, style: "cancel" },
+    ])
   /** A line under the title once Face ID or a fingerprint didn't open the account the phone kept. */
   const unlockLine = (unlock: KeptMissed) =>
     unlock.kind === "cancelled" ? copy.unlockLine[unlock.method] : copy.relearnLine[unlock.method]
@@ -163,15 +173,10 @@ export function WayInSheet({
       actions = (
         <>
           <View>
-            {tags.map((tag, at) => (
+            {tags.map((tag) => (
               <AccountRow
                 key={tag}
                 tag={tag}
-                subtitle={
-                  at === 0 && unlock?.kind === "cancelled"
-                    ? copy.accounts.unlock[unlock.method]
-                    : copy.accounts.passkey
-                }
                 open={swiped === tag}
                 onOpen={() => {
                   setSwiped(undefined)
@@ -193,7 +198,7 @@ export function WayInSheet({
       break
     }
     case "welcomeBack": {
-      const { tag, unlock } = sheet
+      const { tag, unlock, registering } = sheet
       const again = unlock?.kind === "cancelled"
       head = (
         <SheetHead
@@ -213,6 +218,13 @@ export function WayInSheet({
           />
           {links(
             <TextButton key="another" label={copy.anotherPasskey} onPress={onAnotherPasskey} />,
+            !registering && (
+              <TextButton
+                key="not"
+                label={fill(copy.notYou.label, { tag })}
+                onPress={() => notYou(tag)}
+              />
+            ),
           )}
         </>
       )

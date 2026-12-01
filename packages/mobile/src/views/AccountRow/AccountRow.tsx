@@ -23,8 +23,6 @@ const SWIPE_TAP_MS = 400
 
 interface Props {
   tag: string
-  /** How a tap opens it: Face ID for the account the phone kept, else its passkey. */
-  subtitle: string
   /** Remove shows. The sheet keeps one row open at a time. */
   open: boolean
   onOpen(): void
@@ -37,7 +35,7 @@ interface Props {
  * An account the phone remembers, on the log-in sheet: a tap opens it, and a swipe to the left
  * slides Remove in at its end. VoiceOver and TalkBack offer Remove as the row's action.
  */
-export function AccountRow({ tag, subtitle, open, onOpen, onSwipe, onRemove }: Props) {
+export function AccountRow({ tag, open, onOpen, onSwipe, onRemove }: Props) {
   const styles = useStyles()
   const reduce = useReduceMotion()
   const x = useRef(new Animated.Value(0)).current
@@ -88,7 +86,6 @@ export function AccountRow({ tag, subtitle, open, onOpen, onSwipe, onRemove }: P
         size="large"
         leading={<Avatar name={tag} />}
         title={name}
-        subtitle={subtitle}
         onPress={() => {
           if (Date.now() - swipedAt.current < SWIPE_TAP_MS) return
           if (open) onSwipe(false)

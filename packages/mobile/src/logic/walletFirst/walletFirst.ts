@@ -33,9 +33,9 @@ export type WalletNotice =
 /** The app's own sheet over Wallet, for a way in that waits on the person. */
 export type WalletSheet =
   /**
-   * The accounts the phone remembers, by @tag, the last used first: open one, remove one, or use
-   * another passkey. `unlock` after Face ID or a fingerprint didn't open the first, the account the
-   * phone kept.
+   * Two or more accounts the phone remembers, by @tag, the last used first: open one, remove one,
+   * or use another passkey. `unlock` after Face ID or a fingerprint didn't open the first, the
+   * account the phone kept.
    */
   | {
       kind: "accounts"
@@ -45,13 +45,15 @@ export type WalletSheet =
       unlock?: KeptMissed
     }
   /**
-   * The last account used is a new one whose @tag still registers: log in as it, and as nothing
-   * else. Until its @tag registers only this phone's data opens it, and opening another account
-   * would delete that data.
+   * The one account the phone offers: log in as it, or use another passkey. `unlock` after Face
+   * ID or a fingerprint didn't open it. `registering` when it is a new account whose @tag still
+   * registers, which the sheet offers alone and never forgets: until its @tag registers only this
+   * phone's data opens it, and opening another account would delete that data.
    */
   | {
       kind: "welcomeBack"
       tag: string
+      registering?: true
       closed: boolean
       failure?: EngineFailure
       unlock?: KeptMissed
@@ -160,7 +162,10 @@ function sheetFor(
   const said = { closed: passkey === "closed", ...(failure && { failure }) }
   if (!last) return { kind: "firstRun", ...said }
   const missed = unlock && { unlock }
-  if (last.registering) return { kind: "welcomeBack", tag: last.tag, ...said, ...missed }
+  if (last.registering) {
+    return { kind: "welcomeBack", tag: last.tag, registering: true, ...said, ...missed }
+  }
   const tags = remembered.filter(({ registering }) => !registering).map(({ tag }) => tag)
+  if (tags.length === 1) return { kind: "welcomeBack", tag: last.tag, ...said, ...missed }
   return { kind: "accounts", tags, ...said, ...missed }
 }
