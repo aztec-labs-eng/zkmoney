@@ -24,6 +24,9 @@ const LOG_RANGE_BLOCKS = 10_000n
 
 const TIMEOUT_MS = 20_000
 
+/** The longest line a check reports, so a provider's long message stays readable. */
+const LONGEST_LINE = 400
+
 /** The page's build settings this check needs, under mobile-engine's `EngineConfig` names. */
 interface PageSettings {
   profileUrl?: string
@@ -257,10 +260,9 @@ function rpcErrorMessage(body: string): string | undefined {
 }
 
 const errorText = (error: unknown) =>
-  `"${(isRecord(error) && typeof error.message === "string"
-    ? error.message
-    : JSON.stringify(error)
-  ).slice(0, 200)}"`
+  `"${
+    isRecord(error) && typeof error.message === "string" ? error.message : JSON.stringify(error)
+  }"`
 
 function parseJson(text: string): unknown {
   try {
@@ -300,9 +302,10 @@ async function checkEndpoints(
     tally.checks++
     if (level === "error") tally.failed++
     if (level === "warning") tally.warned++
-    // A provider's message can echo the request's URL, or hold a line break.
+    // A provider's message can echo the request's URL, hold a line break, or run long. The secrets
+    // go before the cut, which would otherwise leave part of one that no longer matches.
     const shown = hidden.reduce((line, secret) => line.replaceAll(secret, "***"), text)
-    deps.report(level, shown.replace(/\s*[\r\n]+\s*/g, " "))
+    deps.report(level, shown.replace(/\s*[\r\n]+\s*/g, " ").slice(0, LONGEST_LINE))
   }
   const host = (url: string) => (URL.canParse(url) ? new URL(url).host : "(not a URL)")
 

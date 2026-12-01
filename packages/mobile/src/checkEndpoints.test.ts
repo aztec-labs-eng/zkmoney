@@ -317,6 +317,21 @@ test("hides a key a provider's message echoes, and keeps that message on one lin
   assert.ok(!output.some((line) => line.startsWith("::warning::")))
 })
 
+test("hides a key that the cut of a long message runs through", async () => {
+  const echo: Handler = ({ method, headers }) =>
+    method === "POST"
+      ? json({ jsonrpc: "2.0", id: 1, error: { message: `${L1_KEY} `.repeat(40) } }, 400, {
+          "access-control-allow-origin": headers.get("origin") ?? "",
+        })
+      : undefined
+  const { errors, output } = await run(world({ "eth.example": echo }))
+  const chainId = errors.find((line) => line.includes("eth_chainId, from zkm-engine://app"))
+  assert.ok(chainId, output.join("\n"))
+  assert.ok(chainId.includes('answered 400: "*** *** ***'), chainId)
+  assert.ok(chainId.length <= 400, chainId)
+  assert.ok(!output.some((line) => line.includes(L1_KEY.slice(0, 4))), output.join("\n"))
+})
+
 test("fails an L1 RPC whose plan refuses a 10,000-block eth_getLogs", async () => {
   const freeTier: Handler = ({ method, body }) =>
     method === "POST" && (body as { method?: string }).method === "eth_getLogs"
