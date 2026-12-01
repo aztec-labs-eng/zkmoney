@@ -667,7 +667,7 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("error paths", () => {
-    it("loads the saved cursors once, and reads nothing on any run its Tasks make, when that load fails", async () => {
+    it("loads the saved cursors once, and syncs and reads nothing on any run its Tasks make, when that load fails", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       const xmtp = buildFakeXmtp({
         conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
@@ -689,6 +689,7 @@ describe("XmtpInboxReceiverDriver", () => {
 
       expect(await driver.loadCursors()).toBe(false)
       expect(load).toHaveBeenCalledOnce()
+      expect(xmtp.counts.syncAllConversations).toBe(0)
       expect(receiver.process).not.toHaveBeenCalled()
       vi.restoreAllMocks()
     })

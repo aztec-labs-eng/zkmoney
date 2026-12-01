@@ -199,7 +199,7 @@ export class XmtpInboxReceiverDriver {
   }
 
   private async runProbe(): Promise<void> {
-    if (!this.opts.xmtp.isReady()) return
+    if (!this.opts.xmtp.isReady() || !(await this.loadCursors())) return
     try {
       await this.opts.xmtp.syncAllConversations()
     } catch (err) {
@@ -711,8 +711,8 @@ export class XmtpInboxReceiverDriver {
 
   /**
    * False once the saved cursors fail to load. The store never retries its load, so the driver
-   * keeps that answer: it warns once, and every later cycle stops here and receives nothing in this
-   * session. The inbox reads it before it starts its Tasks.
+   * keeps that answer: it warns once, and every later probe or cycle stops here, before it calls the
+   * client, and receives nothing in this session. The inbox reads it before it starts its Tasks.
    */
   loadCursors(): Promise<boolean> {
     return (this.loading ??= bestEffort("storage.unavailable", this.opts.cursors.load()).then(
