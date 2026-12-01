@@ -3,8 +3,12 @@ export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
   | "tx.overGasLimit"
+  /** The node did not answer a transaction's receipt read. */
+  | "tx.receiptUnread"
   | "balance.unread"
   | "scan.incomplete"
+  /** A scanned code's lookup or save failed, so the scanner shows it as unreadable. */
+  | "scan.unresolved"
   | "refund.unchecked"
   | "withdrawal.interrupted"
   | "withdrawal.reorged"
@@ -131,6 +135,10 @@ export type ErrorCode =
   | "passkey.unsupportedAlgorithm"
   /** Two assertions do not recover one shared public key; `detail` counts the shared candidates. */
   | "passkey.keyUnrecovered"
+  /** The browser's `getClientCapabilities` probe failed, so the phone-reach check reads none. */
+  | "passkey.capabilitiesUnread"
+  /** Client Hints refused the platform version and architecture, so the UA string answers alone. */
+  | "passkey.clientHintsUnread"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"
@@ -354,6 +362,8 @@ export type ErrorCode =
   | "pastUser.alreadyUsed"
   /** Another account took the tag a past user's grant asked for. */
   | "pastUser.nameTaken"
+  /** The clipboard refused a pasted past-user address, so the field takes it typed. */
+  | "pastUser.pasteUnread"
   | "refund.registrationChanged"
   | "refund.depositUnavailable"
   | "refund.depositReached"
@@ -394,6 +404,8 @@ export type ErrorCode =
   | "paylink.overPublicLimit"
   /** A link holds more than the network takes in one withdrawal. */
   | "paylink.overNetworkMax"
+  /** A link's status could not be read from the chain. */
+  | "paylink.statusUnread"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
@@ -418,6 +430,8 @@ export type ErrorCode =
   | "config.unread"
   /** The node returned no L2 block, so chain time cannot be read. */
   | "node.blockUnread"
+  /** The browser's lock query failed, so the boot takes it that no other tab runs the wallet. */
+  | "boot.locksUnread"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"
   /** A holding feature binds a bridge its deployment does not list. */

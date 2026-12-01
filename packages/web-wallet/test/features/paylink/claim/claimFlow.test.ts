@@ -424,6 +424,14 @@ describe("Home's claim sheet", () => {
     expect(decided.flow.state.get().detectExpired).toBe(false)
   })
 
+  it("never gives up on a sheet that closed before the budget", async () => {
+    vi.useFakeTimers()
+    const h = await sheet({ detecting: true })
+    h.end()
+    await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS + 1_000)
+    expect(h.flow.state.get().detectExpired).toBe(false)
+  })
+
   it("decides whether to give up once, at the budget", async () => {
     vi.useFakeTimers()
     const h = await sheet({ detecting: false })

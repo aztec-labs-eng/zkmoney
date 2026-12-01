@@ -12,6 +12,7 @@ import { testCore } from "../../support/page"
 import { pageHide } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
 import { tabStash } from "../../../src/platform/storage/tabStash"
+import { deviceStash } from "../../../src/platform/storage/rollupStorage"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
 import { setIdentity } from "../../support/identity"
@@ -135,6 +136,20 @@ describe("the signup's lifecycle", () => {
     void flow.createDrawnWallet()
     flow.cancelUnlock()
     expect(flow.state.get().inviteBusy).toBe(false)
+  })
+
+  it("reads the kept invite once when it opens, and keeps its code and time", async () => {
+    localStorage.setItem("webwallet.inbound-invite", JSON.stringify({ code: "abcd1234", at: 5 }))
+    const get = vi.spyOn(deviceStash, "get")
+    onTestFinished(() => {
+      get.mockRestore()
+      localStorage.removeItem("webwallet.inbound-invite")
+    })
+    const { flow, rerender } = await open()
+    rerender({ params: new URLSearchParams() })
+    await flush()
+    expect(get.mock.calls.filter(([key]) => key === "webwallet.inbound-invite")).toHaveLength(1)
+    expect(flow.state.get().invite).toEqual({ code: "abcd1234", at: 5 })
   })
 
   it("keeps the tag Home shows now, not the one it opened on", async () => {

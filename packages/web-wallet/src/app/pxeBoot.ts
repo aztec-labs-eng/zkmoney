@@ -15,7 +15,7 @@ import type { WebWalletConfig } from "../config/env"
 import { errorMessage } from "../errors/catalog"
 import { outOfMemoryCopy, type showReportableError } from "../errors/errorModal"
 import type { Analytics } from "../lib/analytics"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { NodeUnreachableError } from "../platform/wallet"
 import { ProfileRollupSkewError } from "../session/chainIdentity"
 
@@ -129,20 +129,20 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
 
 /**
  * Reports a failed boot to analytics, and to the user through `report` when no screen explains it.
- * `bootStartedAt` is unset when the boot failed before it began; `attempts` counts the opens of the
- * PXE store it took.
+ * `bootStartedAt`, the Page's `now` when the boot began, is unset when the boot failed before it
+ * began; `attempts` counts the opens of the PXE store it took.
  */
 export function reportBootFailure(
   analytics: Analytics,
   e: unknown,
   config: WebWalletConfig,
   { bootStartedAt, attempts }: { bootStartedAt?: number; attempts: number },
+  now: () => number,
   report: typeof showReportableError,
 ): void {
   const { kind, title } = describeBootError(e, config)
   analytics.fireEvent("pxe_boot_failed", {
-    duration_ms:
-      bootStartedAt === undefined ? undefined : Math.round(performance.now() - bootStartedAt),
+    duration_ms: bootStartedAt === undefined ? undefined : Math.round(now() - bootStartedAt),
     code: kind,
     attempts,
   })

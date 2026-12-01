@@ -294,6 +294,12 @@ const signInDeps: WebSignIn = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  const tab = new Map<string, string>()
+  vi.stubGlobal("sessionStorage", {
+    getItem: (k: string) => tab.get(k) ?? null,
+    setItem: (k: string, v: string) => void tab.set(k, v),
+    removeItem: (k: string) => void tab.delete(k),
+  })
   h.recoverFromCache.mockResolvedValue(undefined)
   h.readNameOf.mockReset().mockResolvedValue(NAMELESS)
   h.installedNameOf.mockReset().mockResolvedValue(NAMELESS)

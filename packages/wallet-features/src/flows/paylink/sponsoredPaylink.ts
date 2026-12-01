@@ -695,28 +695,25 @@ export async function voucherAvailable(
   input: PayerDeps & { session: { page: Pick<Page, "sponsors"> } },
   readAllowance = readClaimFpcAllowance,
 ): Promise<boolean> {
-  try {
-    return await within(
-      (async () => {
-        const deps = await readyPaylinkDeps(input)
-        // The deployment has to offer the rail at all — an older one has no voucher slot.
-        await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
-        const { sponsor } = await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)
-        const allowance = await readAllowance(
-          deps.wallet,
-          sponsor.fpcAddress,
-          sponsor.fpcArtifact,
-          deps.account.getAddress(),
-          sponsor.railId,
-        )
-        return allowanceCovers(deriveAllowanceState(allowance), 2)
-      })(),
-      "voucher availability",
-      { ms: VOUCHER_CHECK_TIMEOUT_MS },
+  const read = async () => {
+    const deps = await readyPaylinkDeps(input)
+    // The deployment has to offer the rail at all — an older one has no voucher slot.
+    await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
+    const { sponsor } = await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)
+    const allowance = await readAllowance(
+      deps.wallet,
+      sponsor.fpcAddress,
+      sponsor.fpcArtifact,
+      deps.account.getAddress(),
+      sponsor.railId,
     )
-  } catch {
-    return false
+    return allowanceCovers(deriveAllowanceState(allowance), 2)
   }
+  const available = await bestEffort(
+    "paylink.voucherUnread",
+    (async () => within(read(), "voucher availability", { ms: VOUCHER_CHECK_TIMEOUT_MS }))(),
+  )
+  return available ?? false
 }
 
 /**
@@ -1932,19 +1929,17 @@ async function verifiedSenderTag(
   from?: string,
 ): Promise<string | undefined> {
   if (!tag || !from) return undefined
-  try {
-    const resolution = await within(
-      page.chain.resolveTag(tag, { fresh: false, signIn: false }),
-      "sender tag check",
-      { ms: SENDER_TAG_CHECK_TIMEOUT_MS },
-    )
-    return resolution.status === "resolved" &&
-      resolution.l2Address.toLowerCase() === from.toLowerCase()
-      ? tag
-      : undefined
-  } catch {
-    return undefined
-  }
+  const resolution = await bestEffort(
+    "contact.unavailable",
+    (async () =>
+      within(page.chain.resolveTag(tag, { fresh: false, signIn: false }), "sender tag check", {
+        ms: SENDER_TAG_CHECK_TIMEOUT_MS,
+      }))(),
+  )
+  return resolution?.status === "resolved" &&
+    resolution.l2Address.toLowerCase() === from.toLowerCase()
+    ? tag
+    : undefined
 }
 
 /**

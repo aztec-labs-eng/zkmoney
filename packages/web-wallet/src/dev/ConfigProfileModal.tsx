@@ -11,7 +11,7 @@ import {
 } from "@obsidion/config-client"
 import { useLeavingLosesTransaction } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../session/session"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { Modal, PageModal, PageModalPanel } from "../ui/parts/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"

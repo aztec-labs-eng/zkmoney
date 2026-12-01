@@ -21,6 +21,7 @@ import {
   type L1Wallet,
   type WalletPlatform,
   amountBucket,
+  clockPasses,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
@@ -176,9 +177,9 @@ export function openDepositScreenFlow(
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
   let screen: AbortSignal | undefined
-  let handOff: (() => void) | undefined
+  let handOff: AbortController | undefined
   const dropHandOff = () => {
-    handOff?.()
+    handOff?.abort()
     handOff = undefined
     dispatch({ type: "copied", on: false })
   }
@@ -375,10 +376,9 @@ export function openDepositScreenFlow(
       if (screen?.aborted) return
       dropHandOff()
       dispatch({ type: "copied", on: true })
-      const due = clock.now() + COPIED_MS
-      handOff = clock.seconds.subscribe(() => {
-        if (clock.seconds.get() < due) return
-        handOff?.()
+      const beat = (handOff = new AbortController())
+      void clockPasses(clock.seconds, clock.now() + COPIED_MS, beat.signal).then((passed) => {
+        if (!passed || beat.signal.aborted) return
         handOff = undefined
         dispatch({ type: "awaiting", on: true })
       })

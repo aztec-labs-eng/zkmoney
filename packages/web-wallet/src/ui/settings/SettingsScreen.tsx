@@ -1,4 +1,4 @@
-import { leavePage } from "../../platform/storage/walletStorage"
+import { leavePage } from "../../platform/storage/pageExit"
 import { useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {

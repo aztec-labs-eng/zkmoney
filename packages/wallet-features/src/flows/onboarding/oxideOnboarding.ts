@@ -674,19 +674,19 @@ async function enterOnce(
   // under the chain's set and rewrites the record to it. Any miss or failure leaves the refusal.
   const movedPast = async (accounts: readonly Address[]) => {
     if (recovered.expectedAddress === undefined || recovered.staleSet) return undefined
-    try {
-      return await movedAccount({
-        generations,
-        bootstrap: deriveBootstrapKey(msk).address,
-        accounts,
-        record: { pubkey: recovered.pubkey, passkeySet: recovered.passkeys },
-        msk,
-        readAuthKeys: (account) => page.readAuthKeys(account),
-        derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
-      })
-    } catch {
-      return undefined
-    }
+    return bestEffort(
+      "identity.unavailable",
+      (async () =>
+        movedAccount({
+          generations,
+          bootstrap: deriveBootstrapKey(msk).address,
+          accounts,
+          record: { pubkey: recovered.pubkey, passkeySet: recovered.passkeys },
+          msk,
+          readAuthKeys: (account) => page.readAuthKeys(account),
+          derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
+        }))(),
+    )
   }
   let identity = step.kind === "claimed" ? step.identity : undefined
   let matched = step.kind === "claimed" ? step.tag : undefined

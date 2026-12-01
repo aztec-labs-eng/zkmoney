@@ -120,7 +120,7 @@ import {
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
