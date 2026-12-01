@@ -94,6 +94,7 @@ export const errorCatalog = {
   "passkey.capabilitiesUnread": {},
   "passkey.clientHintsUnread": {},
   "passkey.renameRefused": {},
+  "passkey.noScreenLock": { words: copy["passkey.noScreenLock"] },
   "deposit.registrationMoved": { words: copy["deposit.registrationMoved"] },
   "migration.nameClaimMissing": {},
   "migration.allowanceSpent": {},
