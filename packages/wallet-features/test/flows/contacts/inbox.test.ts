@@ -12,10 +12,13 @@ import {
   createXmtpCursors,
   createXmtpInbox,
   fixed,
+  importHistory,
   memoryBackend,
   memoryStore,
   openDatabase,
+  service,
   startRuntime,
+  XMTP_CREATE_CLIENT_TIMEOUT_MS,
   type IdentityView,
   type InboxConversation,
   type InboxMessage,
@@ -29,6 +32,7 @@ import {
   type InboxInput,
   type MessagingClient,
   type MessagingPort,
+  type MessagingSession,
 } from "../../../src/flows/contacts/inbox"
 import { sessions } from "../../../../front-core/test/engine/taskTable"
 
@@ -149,6 +153,7 @@ function inputFor(client: FakeClient, overrides: Partial<InboxInput> = {}) {
     contacts: createContacts({ db, now: () => NOW }),
     xmtpCursors: createXmtpCursors({ db }),
     deviceSync: true,
+    historyImport: () => importHistory(client, console),
     verifyTag: async (tag) => (tag === "alice" ? { xmtpAddress: ALICE_XMTP } : null),
     allowNonContactRequests: () => true,
     onState: (state) => {
@@ -231,7 +236,9 @@ describe("startInbox", () => {
     const controller = new AbortController()
     controller.abort()
 
-    await expect(startInbox(client, controller.signal, input)).rejects.toThrow("abandoned")
+    await expect(startInbox(client, controller.signal, input)).rejects.toMatchObject({
+      code: "aborted",
+    })
 
     expect(client.timeline).not.toContain("listConversations")
     expect(states(client)).toEqual([])
@@ -363,6 +370,7 @@ describe("startInbox", () => {
 function messagingFor(
   builds: (() => Promise<MessagingClient>)[],
   port: Partial<MessagingPort> = {},
+  over: Partial<MessagingSession> = {},
 ) {
   const first = fakeClient({ messages: [aliceRequest] })
   const { input } = inputFor(first, { deviceSync: false })
@@ -390,6 +398,7 @@ function messagingFor(
       requests: input.requests,
       verifyTag: input.verifyTag,
       now: input.now,
+      ...over,
     },
   )
   const runtime = sessions(startRuntime)
@@ -458,6 +467,99 @@ describe("openMessaging", () => {
 
     await vi.advanceTimersByTimeAsync(1)
     expect(starts).toBe(2)
+    expect(catchUp.get()).toBe("ready")
+  })
+
+  it("a history import that stalls ends with its run when the page hides, and the next client starts an inbox", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const first = fakeClient({ isFirstInstallation: true })
+    first.processSyncArchive = () => new Promise<void>(() => {})
+    const second = fakeClient()
+    const { catchUp, shown } = messagingFor([async () => first, async () => second], {
+      deviceSync: true,
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(catchUp.get()).toBe("idle")
+
+    shown.set(false)
+    await vi.advanceTimersByTimeAsync(0)
+    shown.set(true)
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(catchUp.get()).toBe("ready")
+    expect(second.timeline).toContain("listConversations")
+  })
+
+  it("a history import that stalls past its bound fails the start, and the retry on the backoff joins it", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient()
+    let starts = 0
+    Object.defineProperty(client, "isFirstInstallation", { get: () => ++starts > 0 })
+    let imports = 0
+    client.processSyncArchive = () => {
+      imports++
+      return new Promise<void>(() => {})
+    }
+    messagingFor([async () => client], { deviceSync: true })
+
+    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
+    expect(starts).toBe(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(starts).toBe(2)
+    expect(imports).toBe(1)
+  })
+
+  it("a history import that finishes after its start failed lets the retry go on without importing again, and is dropped once it settles", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ isFirstInstallation: true })
+    let imports = 0
+    let finish!: () => void
+    client.processSyncArchive = () =>
+      ++imports === 1 ? new Promise<void>((resolve) => (finish = resolve)) : Promise.resolve()
+    const walletUp = memoryStore(true)
+    const wallet = service(
+      "wallet",
+      { from: [], when: walletUp.readonly, retry: "manual" },
+      async () => ({ networkId: "aztec-dev" }),
+    )
+    const { catchUp } = messagingFor([async () => client], { deviceSync: true }, { wallet })
+    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS + 5_000)
+    expect(imports).toBe(1)
+
+    finish()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(catchUp.get()).toBe("ready")
+    expect(imports).toBe(1)
+
+    walletUp.set(false)
+    await vi.advanceTimersByTimeAsync(0)
+    walletUp.set(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(imports).toBe(2)
+  })
+
+  it("a client that leaves ready drops its import, so a start on it never joins a stalled one", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ isFirstInstallation: true })
+    let imports = 0
+    client.processSyncArchive = () =>
+      ++imports === 1 ? new Promise<void>(() => {}) : Promise.resolve()
+    const { catchUp, shown } = messagingFor([async () => client, async () => client], {
+      deviceSync: true,
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    shown.set(false)
+    await vi.advanceTimersByTimeAsync(0)
+    shown.set(true)
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(imports).toBe(2)
     expect(catchUp.get()).toBe("ready")
   })
 

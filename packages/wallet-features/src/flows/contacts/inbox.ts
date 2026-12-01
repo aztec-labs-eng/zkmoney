@@ -16,7 +16,9 @@ import {
   startArchivePublisher,
   startHistoryImporter,
   task,
+  valueOf,
   within,
+  XMTP_CREATE_CLIENT_TIMEOUT_MS,
   type Contacts,
   type DeviceSyncPort,
   type InboxState,
@@ -41,6 +43,9 @@ import {
 /** Bound on the KTD-10 catch-up gate: after this the inbox reads "ready" with local content. */
 const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
+/** Bound on a fresh installation's history import: main's bound on building the client and starting its inbox. */
+const XMTP_HISTORY_IMPORT_TIMEOUT_MS = XMTP_CREATE_CLIENT_TIMEOUT_MS
+
 /** A failed inbox start runs again after this, doubling, as the client's build does. */
 const INBOX_BACKOFF = { baseMs: 5_000, maxMs: 300_000 }
 
@@ -63,6 +68,8 @@ export interface InboxInput {
   xmtpCursors: XmtpCursors
   /** Whether the network has XMTP's history server: `local` has none. */
   deviceSync: boolean
+  /** The client's history import: a start that runs again joins the one still in flight. */
+  historyImport(): Promise<void>
   /** A tag's Registry binding over a fresh manifest. */
   verifyTag(tag: string): Promise<{ xmtpAddress?: string } | null>
   /** The Settings toggle: whether someone who isn't a contact may send requests. */
@@ -72,7 +79,10 @@ export interface InboxInput {
   now(): number
 }
 
-/** The inbox over a built client; closing the handle stops the inbox and leaves the client open. */
+/**
+ * The inbox over a built client; closing the handle stops the inbox and leaves the client open. A
+ * fresh installation's history import is bounded, and the start stops waiting for it on abort.
+ */
 export async function startInbox(
   client: InboxClient,
   signal: AbortSignal,
@@ -83,6 +93,7 @@ export async function startInbox(
     contacts,
     xmtpCursors,
     deviceSync,
+    historyImport,
     verifyTag,
     allowNonContactRequests,
     onState,
@@ -92,7 +103,10 @@ export async function startInbox(
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero.
   if (deviceSync && client.isFirstInstallation) {
-    await importHistory(client, console)
+    await within(historyImport(), "xmtp history import", {
+      ms: XMTP_HISTORY_IMPORT_TIMEOUT_MS,
+      signal,
+    })
     if (signal.aborted) throw new WalletError("aborted", "xmtp inbox start abandoned")
   }
 
@@ -222,6 +236,22 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
     deriveDbKey: port.deriveDbKey,
     createClient: (key, signal) => port.createClient(key, session.xmtpInbox, signal),
   })
+  /** Each client's history import still in flight, so a start that runs again joins it. */
+  const imports = new WeakMap<MessagingClient, Promise<void>>()
+  const historyImport = (built: MessagingClient) => {
+    const running = imports.get(built)
+    if (running) return running
+    const started = importHistory(built, console).finally(() => imports.delete(built))
+    imports.set(built, started)
+    return started
+  }
+  /** A client that leaves ready was disposed: its import is never joined again. */
+  let ready: MessagingClient | undefined
+  client.subscribe(() => {
+    const now = valueOf(client)
+    if (ready && ready !== now) imports.delete(ready)
+    ready = now
+  })
   const inbox = task("xmtpInbox", {
     needs: { client, wallet: session.wallet },
     every: "once",
@@ -234,6 +264,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
         contacts: session.contacts,
         xmtpCursors: session.xmtpCursors,
         deviceSync: port.deviceSync,
+        historyImport: () => historyImport(client),
         verifyTag: session.verifyTag,
         allowNonContactRequests: port.allowNonContactRequests,
         onState: session.xmtpCatchUp.set,
