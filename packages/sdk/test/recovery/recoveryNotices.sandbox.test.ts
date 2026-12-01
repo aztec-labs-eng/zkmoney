@@ -9,7 +9,8 @@ import { beforeAll, describe, expect, it } from "vitest"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { bytesToHex, getAddress, type Hex } from "viem"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { bytesToHex, getAddress, hexToBytes, type Hex } from "viem"
 import type { ContractService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
@@ -18,15 +19,46 @@ import {
   backupPointerEntry,
   credentialListEntries,
   type RecoveryEntry,
+  RecoveryEntryKind,
+  type RecoveryKey,
+  recoveryKey,
 } from "../../src/services/recovery/recoveryEntries.js"
 import { noticeboardPostInteractions } from "../../src/services/noticeboard/noticeboard.js"
 import {
-  readAccountRecord,
-  readBackupPointer,
-  readCredentialList,
+  openAccountRecord,
+  openBackupPointer,
+  openCredentialList,
+  recoveryPayloads,
 } from "../../src/services/recovery/recoveryNotices.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
+
+type Classes = Parameters<typeof recoveryPayloads>[1]
+type Node = Parameters<typeof recoveryPayloads>[0]
+
+/** What a reader holding `secret` opens of the logs under its tag. */
+async function readOpened<T>(
+  node: Node,
+  classes: Classes,
+  kind: RecoveryEntryKind,
+  secret: Uint8Array,
+  open: (key: RecoveryKey, payloads: Fr[][]) => T,
+): Promise<T> {
+  const key = await recoveryKey(kind, secret)
+  return open(key, await recoveryPayloads(node, classes, key))
+}
+const readAccountRecord = (node: Node, classes: Classes, secret: Uint8Array) =>
+  readOpened(node, classes, RecoveryEntryKind.AccountRecord, secret, openAccountRecord)
+const readBackupPointer = (node: Node, classes: Classes, secret: Uint8Array) =>
+  readOpened(node, classes, RecoveryEntryKind.BackupPointer, secret, openBackupPointer)
+const readCredentialList = (node: Node, classes: Classes, nameHash: Hex) =>
+  readOpened(
+    node,
+    classes,
+    RecoveryEntryKind.CredentialList,
+    hexToBytes(nameHash),
+    openCredentialList,
+  )
 
 const random = (length: number) => crypto.getRandomValues(new Uint8Array(length))
 const randomHex = (length: number): Hex => bytesToHex(random(length))
