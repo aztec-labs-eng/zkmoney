@@ -44,7 +44,6 @@ import {
   recoverableRails,
   runnableRails,
   replayMoves,
-  holdingUsd,
   settleMoves,
   sponsoredAllowance,
   readSponsoredAllowance,
@@ -120,7 +119,7 @@ import {
 } from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
-import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
+import { readOneKeyAccount, sharesUsd } from "./backupPasskey/backupMoveTokens"
 import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
@@ -499,11 +498,7 @@ export function sessionFront(
         get pipeline() {
           return pipeline
         },
-        savingsValue: async (token, shares) => {
-          const { holdings } = await page.chain.holdings.read()
-          const holding = holdings.find((h) => h.held.l2Token.toLowerCase() === token.toLowerCase())
-          return holding && holdingUsd(shares, await page.chain.holdingPrice(holding).read())
-        },
+        savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
       })
     : null
   const registrationPayloads: RegistrationPayloads = new Map()

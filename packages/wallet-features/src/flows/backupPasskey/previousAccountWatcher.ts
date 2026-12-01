@@ -710,13 +710,17 @@ async function savingsValue(
  */
 async function moveDeps(
   reads: PreviousAccountReads,
-  { saved, session: { page } }: Pick<PreviousAccountParts, "saved" | "session">,
+  parts: Pick<PreviousAccountParts, "saved" | "session" | "savingsValue">,
   previous: Previous,
   account: ObsidionAccount,
   token: HeldToken,
   cap: bigint | undefined,
   watch: MoveWatch,
 ): Promise<PreviousMoveDeps> {
+  const {
+    saved,
+    session: { page },
+  } = parts
   const { wallet, session } = previous
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "no unlocked session to move into")
@@ -761,7 +765,10 @@ async function moveDeps(
             await onTxHash(txHash, meta)
           },
         },
-        moveSummary(amount, "fromPreviousAccount"),
+        moveSummary(
+          token.kind === "main" ? amount : await savingsValue(parts, token.l2Token, amount),
+          "fromPreviousAccount",
+        ),
         (sent) =>
           tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
             userAccount: account,

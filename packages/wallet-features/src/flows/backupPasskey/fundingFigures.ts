@@ -1,8 +1,9 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import { fmt } from "../../fmt"
-import { tokenFigure, usdBalance } from "../../format"
+import { tokenFigure, usdAtomicFloor, usdBalance } from "../../format"
 import copy from "../../operations/operation.copy"
+import savingsCopy from "../../savings/moveSummary.copy"
 
 export const formatDai = (atomic: bigint) =>
   tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")
@@ -13,7 +14,14 @@ export const fundingSummary = (atomic: bigint) =>
 
 /**
  * A move send as an operation's one line, after its verb ("Moving"): a backup add's to the new
- * account, or a chunk from the previous one.
+ * account, or a chunk from the previous one. `value` is the send in dollars at `DEFAULT_DECIMALS`,
+ * as Savings' own line prices it; without one the line names Savings in its place, as Savings'
+ * line does when its price does not read.
  */
-export const moveSummary = (atomic: bigint, line: keyof typeof copy.moves = "toNewAccount") =>
-  fmt(copy.moves[line], { amount: usdBalance(formatUnits(atomic, DEFAULT_DECIMALS)) })
+export const moveSummary = (
+  value: bigint | undefined,
+  line: keyof typeof copy.moves = "toNewAccount",
+) =>
+  fmt(copy.moves[line], {
+    amount: value === undefined ? savingsCopy.savings : usdAtomicFloor(value),
+  })
