@@ -2225,6 +2225,20 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(runRow()).toMatchObject({ title: "Your upgrade needs you" })
   })
 
+  it("fails the bell's operation with the stop's detail", async () => {
+    const detail = "The relayer is down"
+    prepares()
+    runTo({
+      phase: "needsAttention",
+      plan: "p",
+      error: { code: "migration.stepUnfinished", detail },
+    })
+    await render()
+    await startUpgrade()
+    expect(operation()?.state).toBe("failed")
+    expect(operation()?.error).toBe(detail)
+  })
+
   it("shows a refused approval while the scan after it is still running", async () => {
     runTo(
       {

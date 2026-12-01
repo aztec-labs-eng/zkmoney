@@ -96,12 +96,10 @@ describe("authorized migration run", () => {
   })
 
   it("ends a prepare-only pass on a stop with no retry left", async () => {
-    const advance = vi
-      .fn()
-      .mockResolvedValue({
-        phase: "needsAttention",
-        error: { code: "migration.stepUnfinished", detail: "refused" },
-      })
+    const advance = vi.fn().mockResolvedValue({
+      phase: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "refused" },
+    })
     const record = await runMetadataMigration(
       { advance } as unknown as MetadataMigrationController,
       { signal: new AbortController().signal, pollMs: 10, prepareOnly: true },
@@ -152,13 +150,11 @@ describe("authorized migration run", () => {
   it("leaves a closed prompt, a stale plan and a repeating stop to the user", async () => {
     vi.useFakeTimers()
     for (const stop of [{ refused: true }, { stale: true }, { halt: "reverted" }]) {
-      const advance = vi
-        .fn()
-        .mockResolvedValue({
-          phase: "needsAttention",
-          error: { code: "migration.stepUnfinished", detail: "x" },
-          ...stop,
-        })
+      const advance = vi.fn().mockResolvedValue({
+        phase: "needsAttention",
+        error: { code: "migration.stepUnfinished", detail: "x" },
+        ...stop,
+      })
       const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
         signal: new AbortController().signal,
         pollMs: 10,

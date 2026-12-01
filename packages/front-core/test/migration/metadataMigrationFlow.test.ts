@@ -4,7 +4,6 @@ import type { MigrationSendGate } from "@obsidion/sdk"
 import {
   advanceMetadataMigration,
   newMetadataMigration,
-  parseMetadataMigrationRecord,
   type MetadataMigrationObservation,
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
@@ -927,33 +926,4 @@ it("persists all preparation before a queue authorizes any transaction", async (
   expect(f.steps.prepare).toHaveBeenCalledTimes(1)
   expect(f.steps.ready).toHaveBeenCalledWith("signed-plan", undefined, false, expect.any(Function))
   expect(f.steps.broadcast).toHaveBeenCalledTimes(1)
-})
-
-describe("parseMetadataMigrationRecord", () => {
-  const run = newMetadataMigration("migration", "bound-deployments")
-
-  it("reads an earlier version's words as codes, in the order it saved them", () => {
-    const cause = "relayer down"
-    const waitReason = [
-      "The fund that pays for moves is low. Try again later.",
-      "Price data is out of date. Try again later.",
-    ].join(" ")
-    const saved = JSON.stringify({ ...run, phase: "waiting", error: cause, waitReason })
-    expect(parseMetadataMigrationRecord(saved)).toEqual({
-      ...run,
-      phase: "waiting",
-      error: { code: "migration.stepUnfinished", detail: cause },
-      waitReason: ["migration.subsidyLow", "migration.priceStale"],
-    })
-  })
-
-  it("keeps a record that already holds codes", () => {
-    const record: MetadataMigrationRecord = {
-      ...run,
-      phase: "waiting",
-      error: { code: "migration.allowanceSpent" },
-      waitReason: ["migration.priceStale"],
-    }
-    expect(parseMetadataMigrationRecord(JSON.stringify(record))).toEqual(record)
-  })
 })

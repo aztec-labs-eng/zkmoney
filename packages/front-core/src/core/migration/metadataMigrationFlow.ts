@@ -9,6 +9,10 @@ import {
 import { toFailure, WalletError, type ErrorCode, type Failure } from "../../engine/errors"
 import { within } from "../../engine/runtime/runtime"
 import { logger } from "../../utils/logger"
+import {
+  migrateMetadataMigrationRecord,
+  type SavedMetadataMigrationRecord,
+} from "../../storageMigrations/metadataMigrations"
 
 /** An observe still running after this has stalled: its pass ends, and the next observes again. */
 const OBSERVE_MS = 5 * 60_000
@@ -143,36 +147,12 @@ export function newMetadataMigration(id: string, binding: string): MetadataMigra
   return { id, binding, phase: "preparing", allowance: "unknown" }
 }
 
-/** The sdk's sentences an earlier version saved as `waitReason`, joined by spaces, by their codes. */
-const SAVED_WAIT_REASONS: [string, ErrorCode][] = [
-  ["The old version is not closed yet.", "migration.sourceOpen"],
-  ["This amount is too small to move.", "migration.amountBelowMinimum"],
-  ["Price data is out of date. Try again later.", "migration.priceStale"],
-  ["The fund that pays for moves is low. Try again later.", "migration.subsidyLow"],
-  ["Moves are paused. Try again later.", "migration.subsidyPaused"],
-  ["Moves are not available now. Try again later.", "migration.subsidyUnavailable"],
-]
-
 /**
- * A saved run. An earlier version saved `error` and `waitReason` as words: they become codes here,
- * as the record loads, and the run's next save keeps the codes.
+ * A saved run. An older build saved `error` and `waitReason` as words: they become codes here, as
+ * the record loads, and the run's next save keeps the codes.
  */
 export function parseMetadataMigrationRecord(raw: string): MetadataMigrationRecord {
-  const record = JSON.parse(raw) as Omit<MetadataMigrationRecord, "error" | "waitReason"> & {
-    error?: Failure | string
-    waitReason?: ErrorCode[] | string
-  }
-  if (typeof record.error === "string")
-    record.error = { code: "migration.stepUnfinished", detail: record.error }
-  const words = record.waitReason
-  if (typeof words === "string")
-    record.waitReason = SAVED_WAIT_REASONS.map(
-      ([said, code]) => [words.indexOf(said), code] as const,
-    )
-      .filter(([at]) => at >= 0)
-      .sort(([a], [b]) => a - b)
-      .map(([, code]) => code)
-  return record as MetadataMigrationRecord
+  return migrateMetadataMigrationRecord(JSON.parse(raw) as SavedMetadataMigrationRecord)
 }
 
 /**
