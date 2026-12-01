@@ -213,8 +213,6 @@ export const size = {
   cardSpinner: 40,
   /** The icon in the menu button. */
   menuIcon: 24,
-  /** The menu's width, under its button. */
-  menu: 230,
   /** An activity row's action button. */
   rowAction: 40,
   /** The icon leading an activity row's action. */
@@ -257,8 +255,8 @@ export const size = {
 } as const
 
 /**
- * Stacking order: a sheet's corner buttons over its head, the top bar over the page, and the menu
- * and sheets over both.
+ * Stacking order: a sheet's corner buttons over its head, the top bar over the page, and sheets and
+ * the wait while the account logs out over both.
  */
 export const layer = { raised: 1, topBar: 2, overlay: 3 } as const
 

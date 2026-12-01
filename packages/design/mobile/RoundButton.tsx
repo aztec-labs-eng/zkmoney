@@ -17,7 +17,8 @@ export interface RoundButtonProps {
   disabled?: boolean
   /** Something new waits behind it, such as an unread notification: a dot on its corner. */
   dot?: boolean
-  onPress(): void
+  /** Without it, the face of a button that wraps it, such as a `Menu`'s. */
+  onPress?(): void
 }
 
 /** A round tile with an icon, such as a page's back; `big` is the top bar's square one. */
