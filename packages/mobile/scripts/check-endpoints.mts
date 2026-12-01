@@ -286,7 +286,7 @@ const rpc = (id: number, method: string, params: unknown[] = []) => ({
 /**
  * Sends each endpoint the page calls from its own origin a request the page sends it, from each of
  * the app's origins, and reports each answer with `secrets` hidden and on one line. Resolves to how
- * many checks ran, failed, and couldn't run from here.
+ * many checks ran, failed, and warned.
  */
 async function checkEndpoints(
   settings: PageSettings,
@@ -313,13 +313,15 @@ async function checkEndpoints(
     what: string,
     init: (origin: string) => RequestInit,
     judge: (answer: Answer, origin: string) => string | undefined,
+    /** How a problem with this endpoint counts. */
+    problemLevel: Level = "error",
   ): Promise<Answer[]> {
     const passed: Answer[] = []
     for (const origin of APP_ORIGINS) {
       const where = `${endpoint} ${host(url)}, ${what}, from ${origin}`
       const answer = await ask(deps, url, init(origin))
       if (typeof answer === "string") {
-        report("error", `${where}: ${answer}`)
+        report(problemLevel, `${where}: ${answer}`)
       } else if (regionRefused(answer)) {
         report(
           "warning",
@@ -327,7 +329,7 @@ async function checkEndpoints(
         )
       } else {
         const problem = judge(answer, origin)
-        report(problem ? "error" : "ok", problem ? `${where}: ${problem}` : where)
+        report(problem ? problemLevel : "ok", problem ? `${where}: ${problem}` : where)
         if (!problem) passed.push(answer)
       }
     }
@@ -553,7 +555,9 @@ async function checkEndpoints(
 
   if (settings.usageUrl) {
     // The page posts its JSON as text/plain, which never preflights. The API refuses an event with
-    // no name with 400, and stores nothing.
+    // no name with 400, and stores nothing. A refused event loses usage data and error reports but
+    // leaves the app working, so a problem here only warns until production's usage proxy names the
+    // app's origins (#4641). Make it an error once #4641 is live in production.
     await fromEachOrigin(
       "Usage proxy",
       `${settings.usageUrl}/events`,
@@ -571,6 +575,7 @@ async function checkEndpoints(
           `answered ${answer.status} with ${cors}, so the page can't read whether a report arrived`
         )
       },
+      "warning",
     )
   } else {
     report(
@@ -616,7 +621,7 @@ export async function main(args: string[], io: Io): Promise<number> {
     failed
       ? `${failed} of ${checks} checks failed.`
       : warned
-      ? `${checks - warned} checks passed, and ${warned} couldn't run from here.`
+      ? `${checks - warned} checks passed, with ${warned} warnings.`
       : `All ${checks} checks passed.`,
   )
   return failed ? 1 : 0

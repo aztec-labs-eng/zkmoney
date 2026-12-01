@@ -390,28 +390,38 @@ test("fails an endpoint whose preflight refuses a header the page sends it", asy
   }
 })
 
-test("fails a usage proxy that names no app origin, and only warns where the edge refuses this machine's region", async () => {
+test("only warns about a usage proxy that refuses the app's origins, or an edge that refuses this machine's region", async () => {
   const regionBlock: Handler = () =>
     new Response("This application is not available in your country or region.", {
       status: 403,
       headers: { "content-type": "text/plain" },
     })
   const noOrigin: Handler = () => json({ error: "invalid event" }, 400)
-  const refused = await run(world({ "account.example": regionBlock, "wallet.example": noOrigin }))
-  assert.equal(refused.code, 1)
-  assert.equal(refused.summary, "2 of 20 checks failed.")
-  assert.match(
-    refused.errors[0]!,
-    /^Usage proxy wallet\.example, text\/plain POST, from zkm-engine:\/\/app: answered 400 with no Access-Control-Allow-Origin/,
+  const { code, errors, warnings, summary } = await run(
+    world({ "account.example": regionBlock, "wallet.example": noOrigin }),
   )
-  const regional = await run(world({ "account.example": regionBlock }))
-  assert.equal(regional.code, 0)
-  assert.equal(regional.summary, "18 checks passed, and 2 couldn't run from here.")
-  assert.deepEqual(
-    regional.warnings,
-    ORIGINS.map(
+  assert.deepEqual(errors, [])
+  assert.equal(code, 0)
+  assert.equal(summary, "16 checks passed, with 4 warnings.")
+  assert.deepEqual(warnings, [
+    ...ORIGINS.map(
       (origin) =>
         `Account service account.example, CORS preflight, from ${origin}: refuses this machine's region, so it can't be checked from here`,
+    ),
+    ...ORIGINS.map(
+      (origin) =>
+        `Usage proxy wallet.example, text/plain POST, from ${origin}: answered 400 with no Access-Control-Allow-Origin, so the page can't read whether a report arrived`,
+    ),
+  ])
+  const unreachable = await run(world(), {
+    vars: { ...env, VITE_ZKMONEY_API_URL: "https://nowhere.example/svc/usage" },
+  })
+  assert.equal(unreachable.code, 0)
+  assert.deepEqual(
+    unreachable.warnings,
+    ORIGINS.map(
+      (origin) =>
+        `Usage proxy nowhere.example, text/plain POST, from ${origin}: no answer (ENOTFOUND)`,
     ),
   )
 })
@@ -442,14 +452,16 @@ test("retries an endpoint once after a 5xx or a rate limit, and reports one that
     { "eth.example": once("POST", limited) },
   ]
   for (const flaky of flakes) assert.deepEqual((await run(world(flaky))).errors, [])
-  const { errors } = await run(world(), {
-    vars: { ...env, VITE_ZKMONEY_API_URL: "https://nowhere.example/svc/usage" },
-  })
+  const refused: Handler = () => {
+    throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } })
+  }
+  const { code, errors } = await run(world({ "account.example": refused }))
+  assert.equal(code, 1)
   assert.deepEqual(
     errors,
     ORIGINS.map(
       (origin) =>
-        `Usage proxy nowhere.example, text/plain POST, from ${origin}: no answer (ENOTFOUND)`,
+        `Account service account.example, CORS preflight, from ${origin}: no answer (ECONNREFUSED)`,
     ),
   )
 })
