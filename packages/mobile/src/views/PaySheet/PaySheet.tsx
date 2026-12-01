@@ -94,6 +94,8 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
+/** How long the send form holds still before the page prepares its send. */
+const PREPARE_AFTER_MS = 500
 
 /**
  * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
@@ -171,6 +173,15 @@ export function PaySheet({
     tag,
     balance,
   )
+  // The page runs a send up to its passkey once the form holds still, so the confirm starts there.
+  const prepare = request?.method === "send" ? JSON.stringify(request.params) : undefined
+  useEffect(() => {
+    if (!prepare) return
+    const send = JSON.parse(prepare) as Extract<PayRequest, { method: "send" }>["params"]
+    const timer = setTimeout(() => void engine.request("prepareSend", { send }), PREPARE_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [prepare, engine])
+  useEffect(() => () => void engine.request("prepareSend", {}), [engine])
   const figure = shownAmount(amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = to.kind !== "link" && !!ours && onWallet(ours)
