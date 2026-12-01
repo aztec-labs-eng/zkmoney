@@ -23,12 +23,10 @@ import { selectSipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
 
 /** Thrown by an executor that cannot run the job yet: a locked wallet, a rail not open yet. */
-export class BroadcastDeferred extends Error {
-  constructor(readonly until: number, readonly wait?: SipaBroadcastWait) {
-    super(wait ?? "deferred")
-    this.name = "BroadcastDeferred"
-  }
-}
+export const broadcastDeferredError = (until: number, wait?: SipaBroadcastWait) =>
+  new WalletError("broadcast.deferred", wait, {
+    data: wait ? { until: String(until), wait } : { until: String(until) },
+  })
 
 /** A job whose source is of type `T`. */
 export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
@@ -236,11 +234,11 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         }),
       )
     } catch (err) {
-      if (err instanceof BroadcastDeferred) {
+      if (err instanceof WalletError && err.code === "broadcast.deferred") {
         await store.apply(job.address, {
           type: "broadcastDeferred",
-          until: err.until,
-          wait: err.wait,
+          until: Number(err.data?.until),
+          wait: err.data?.wait as SipaBroadcastWait | undefined,
         })
       } else if (err instanceof WalletError && err.code === "deposit.addressRetired") {
         // Nothing was lost and nothing is worth reporting: the owner moved on.

@@ -40,7 +40,7 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession, useSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../operations/OperationHandOff"
+import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 
 const ACTION_TAG: Record<CreatorLinkAction, string> = {
   reclaim: "paylink:reclaim",

@@ -38,9 +38,22 @@ export default {
     "in a moment.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
   "wallet.missing": "wallet not found",
+  "wallet.promptOpen":
+    "Your wallet still has the previous request open. Approve or reject it there first.",
   "onboarding.signupUnsaved":
     "This signup's account was not saved. Reopen the payment link to continue.",
   "onboarding.linkMissing": "Open your payment link again to continue signup.",
+  "onboarding.signupUnreadable":
+    "This payment already has a signup whose account could not be read. " +
+    "Sign in to that account to continue.",
+  "onboarding.passkeyUnfinished":
+    "The previous passkey attempt did not finish saving. " +
+    "Restart it explicitly to create another passkey.",
+  "onboarding.signupExists": "This payment already has a signup. Continue that signup first.",
+  "onboarding.attemptInactive": "This signup attempt is no longer active.",
+  "onboarding.signupHasAccount": "This signup already has an account. Continue with its passkey.",
+  "onboarding.attemptRestarted":
+    "This signup attempt was restarted in another tab. Continue there.",
   "registration.ticketRefused":
     "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
   // Proposed copy, pending review.
@@ -54,11 +67,12 @@ export default {
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
   "request.invalidAmount": "Enter a valid amount",
-  "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
-  "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
-  "messaging.starting": "Messaging is still starting up — try again in a moment",
+  "messaging.failed":
+    "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
+  "passkey.tabWedged":
+    "Your browser is still holding an earlier passkey request. Close any open passkey dialog, reload this page, and try again.",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",

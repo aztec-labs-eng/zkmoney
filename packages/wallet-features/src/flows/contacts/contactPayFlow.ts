@@ -247,6 +247,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // Behind WalletGate, which already applied the stricter onboarded-identity read.
         const senderTag = deps.self()
         if (!tag || !senderTag) throw new WalletError("contact.unavailable")
+        if (!signal) throw new WalletError("aborted", "the contact pay screen has not shown")
         // The confirm CTA gates on the services' status, and one rebuilding since is waited for.
         await deps.ready(signal)
         const typed = { tag, senderTag, amountDisplay: amount, note: note.trim() || undefined }
@@ -259,7 +260,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
                 saveUnsavedRequester: contactPaySavesPayee(s(), route),
                 walletAsset: deps.walletAsset,
               }
-            : { mode: "request", ...typed },
+            : { mode: "request", ...typed, signal },
           (stage) => {
             // Only here. `submitting` lands after the send has mined, and cancelling there would
             // leave the row pending and skip the request it fulfilled.

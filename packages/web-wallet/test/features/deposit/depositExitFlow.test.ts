@@ -13,7 +13,6 @@ import {
   type PendingRegistrationRecord,
   type SipaDeposit,
   type SipaProcessingState,
-  SweepRefusedError,
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
@@ -30,7 +29,6 @@ import { askRules } from "../../../src/app/askRules"
 import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
-import { WalletPromptOpenError } from "@obsidion/front-core"
 
 type Exits = DepositExitDeps["exits"]
 type Opts = Parameters<Exits["sweep"]>[1]
@@ -139,7 +137,7 @@ describe("an exit's run", () => {
   })
 
   it("keeps a refused sweep on the sheet instead of reporting a fault", async () => {
-    const refusal = new SweepRefusedError("sweep.capacity")
+    const refusal = new WalletError("sweep.capacity")
     const { flow } = world({ exits: { sweep: () => Promise.reject(refusal) } })
     await flow.run("sweep")
     expect(flow.state.get()).toMatchObject({ phase: "form", refused: refusal })
@@ -147,7 +145,7 @@ describe("an exit's run", () => {
   })
 
   it("words a refusal from the catalog, never from the error's own message", () => {
-    const wordless = new SweepRefusedError("tx.failed")
+    const wordless = new WalletError("tx.failed")
     const { errors } = openTestSession().page.platform
     expect(refusedNote(wordless, errors)).toBe(errorMessage(wordless))
     expect(refusedNote(wordless, errors)).not.toBe(wordless.message)
@@ -207,7 +205,7 @@ describe("the wallet's one request", () => {
     flow.cancelPrompt()
     await flow.run("sweep")
     expect(wallet.calls).toHaveLength(1)
-    expect(flow.state.get().refused).toBeInstanceOf(WalletPromptOpenError)
+    expect(flow.state.get().refused).toMatchObject({ code: "wallet.promptOpen" })
     wallet.calls[0]!.resolve(HASH)
     await running
     expect(flow.state.get()).toMatchObject({ phase: "done", txHash: HASH })
@@ -287,7 +285,7 @@ describe("a registration-backed deposit", () => {
     session.page.walletPrompt.begin()
     session.page.walletPrompt.cancel()
     await flow.run("sweep")
-    expect(flow.state.get().refused).toBeInstanceOf(WalletPromptOpenError)
+    expect(flow.state.get().refused).toMatchObject({ code: "wallet.promptOpen" })
     expect(flow.state.get().refusal).toBe(refusal)
   })
 
