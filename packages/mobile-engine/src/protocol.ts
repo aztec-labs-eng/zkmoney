@@ -83,6 +83,11 @@ export interface EngineAccount extends SignedInAccount {
   /** Absent until the first read. */
   balance?: EngineBalance
   /**
+   * Network fees are above what the ClaimFPC pays, so the node would refuse a payment, and the page
+   * refuses one before its passkey. Absent while they are not, and until the page has read them.
+   */
+  feesTooHigh?: true
+  /**
    * The account's @tag is still registering, which its first deposit does. Until it registers, the
    * passkey can't log back in to the account on a phone without its data. Absent once it has.
    */
