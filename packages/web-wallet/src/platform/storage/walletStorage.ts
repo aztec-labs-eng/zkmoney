@@ -182,7 +182,7 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
     testHook?.opened()
   } catch (e) {
     if (store.db === db) resetState()
-    await bestEffort("unknown", db.close())
+    await bestEffort("storage.unavailable", db.close())
     throw e
   }
 }
@@ -465,7 +465,7 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
       const ops = keys.map((key): WalletOp => [key, null])
       for (const db of opened) await db.apply(ops)
     } finally {
-      await Promise.all(opened.map((db) => bestEffort("unknown", db.close())))
+      await Promise.all(opened.map((db) => bestEffort("storage.unavailable", db.close())))
     }
   })
 }
@@ -570,51 +570,10 @@ async function visitOtherDatabases<T>(
       if (!isWalletOpenElsewhere(error))
         console.warn(`[wallet-store] could not read wallet_${version}:`, error)
     } finally {
-      if (db) await bestEffort("unknown", db.close())
+      if (db) await bestEffort("storage.unavailable", db.close())
     }
   }
   return results
-}
-
-/** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
-export async function leavePage(url: string, replace = false): Promise<void> {
-  await flushForExit()
-  if (replace) location.replace(url)
-  else location.assign(url)
-}
-
-export async function reloadPage(): Promise<void> {
-  await flushForExit()
-  location.reload()
-}
-
-/**
- * A database that stops answering must not trap the user on the page: an exit gives up once no
- * write has been saved for this long. A queue that keeps saving is waited out however long it is.
- */
-const EXIT_STALL_MS = 5_000
-
-async function flushForExit(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let stall!: () => void
-  const stalled = new Promise<never>((_, reject) => {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
-  })
-  const arm = () => {
-    clearTimeout(timer)
-    timer = setTimeout(stall, EXIT_STALL_MS)
-  }
-  const off = walletStorage.onCommit(arm)
-  arm()
-  try {
-    await Promise.race([walletStorage.flush(), stalled])
-  } catch (e) {
-    console.error("[walletStorage] leaving with a lost write:", e)
-  } finally {
-    clearTimeout(timer)
-    off()
-  }
 }
 
 /**

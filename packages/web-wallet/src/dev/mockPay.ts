@@ -71,6 +71,7 @@ export function payMock(
   name: string,
   query: URLSearchParams,
   config: WebWalletConfig,
+  now: () => number,
 ): DemoMock | undefined {
   const def = PAY_MOCKS[name as PayMockName]
   if (!def) return undefined
@@ -103,7 +104,7 @@ export function payMock(
     connected: true,
     // Every status read finds the bridge still pending, so nothing reads an origin chain.
     bridgeInProvider: {
-      ...mockBridgeIn(config, Date.now),
+      ...mockBridgeIn(config, now),
       status: async () => ({ status: "pending" }),
     },
     loaders: { ...originLoaders(config), accountlessRequest: async () => resolved },

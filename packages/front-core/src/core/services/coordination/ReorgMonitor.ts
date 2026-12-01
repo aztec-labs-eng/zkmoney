@@ -4,6 +4,7 @@
 // as the chain advances. The session's reorg task (engine/runtime/reorg.ts) runs the passes — the
 // receipt is the source of truth, so reorgs need no separate detection channel.
 
+import { bestEffort } from "@obsidion/core/errors"
 import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
   hasBlockMoved,
@@ -116,14 +117,10 @@ export class ReorgMonitor {
     const summary: ReorgPassSummary = { checked: 0, demoted: 0, failed: 0, reConfirmed: 0 }
     const limit = makeLimiter(this.deps.concurrency ?? DEFAULT_CONCURRENCY)
 
-    // Throw → null: transient RPC failure leaves the record unchanged, never classifies as dropped.
+    // A failed read is null: the record stays unchanged and never classifies as dropped.
     const fetchReceipt = async (txHash: string): Promise<ReorgTxReceiptLike | null> => {
       summary.checked++
-      try {
-        return await node.getTxReceipt(txHash)
-      } catch {
-        return null
-      }
+      return (await bestEffort("tx.receiptUnread", node.getTxReceipt(txHash))) ?? null
     }
 
     const jobs: Promise<void>[] = []

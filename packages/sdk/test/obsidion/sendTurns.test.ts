@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { serialTurns } from "../../src/obsidion/sendTurns.js"
+import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 
 function deferred() {
   let resolve!: () => void
@@ -159,12 +160,17 @@ function sendsOverFakeChain(expiresInS = 0) {
     },
   })
   const payload = { calls: [{}], authWitnesses: [], capsules: [], extraHashedArgs: [] }
-  const send = (wait?: typeof NO_WAIT) =>
+  const send = (wait?: typeof NO_WAIT, finalize?: PayloadFinalizer) =>
     wallet.sendTx(
       payload as never,
-      { from: NO_FROM, wait, fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } } } as never,
+      {
+        from: NO_FROM,
+        wait,
+        finalize,
+        fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
+      } as never,
     )
-  return { chain, sent, syncs, waits, send }
+  return { chain, sent, syncs, waits, send, payload }
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
@@ -393,5 +399,30 @@ describe("ObsidionWallet never spends a note twice", () => {
     await send()
     expect(pxe.syncs).toBe(syncs)
     expect(spent).toEqual(["note-a", "note-b"])
+  })
+})
+
+describe("ObsidionWallet staged send", () => {
+  // Proving executes again, so it can spend other inputs than the simulation the finalizer saw.
+  it("submits nothing when the finalizer refuses the proof, and submits a proof it accepts", async () => {
+    const { chain, sent, send, payload } = sendsOverFakeChain()
+    chain.mined = true
+    const refusal = new Error("the proof is not the one the finalizer signed")
+    const finalizer =
+      (verifyProven: () => Promise<void>): PayloadFinalizer =>
+      async () => ({ payload: payload as never, verifyProven })
+
+    await expect(
+      send(
+        undefined,
+        finalizer(() => Promise.reject(refusal)),
+      ),
+    ).rejects.toBe(refusal)
+    expect(sent).toEqual([])
+    await send(
+      undefined,
+      finalizer(async () => {}),
+    )
+    expect(sent).toHaveLength(1)
   })
 })

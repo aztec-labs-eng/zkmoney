@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createClock, lapTimer } from "../../../src/engine/store/clock"
+import { clockPasses, createClock, lapTimer } from "../../../src/engine/store/clock"
 import { legacyRecords } from "../../../src/engine/store/recordSource"
 import { memoryStore } from "../../../src/engine/store/store"
 
@@ -76,5 +76,39 @@ describe("lapTimer", () => {
     expect(lap()).toBe(250)
     at = 1_400
     expect(lap()).toBe(150)
+  })
+})
+
+describe("clockPasses", () => {
+  it("settles true once the clock reads the time, then stops reading it", async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const clock = createClock(1_000, () => Date.now())
+    let passed: boolean | undefined
+    void clockPasses(clock, 3_500).then((value) => (passed = value))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(passed).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(passed).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("settles false once its signal aborts, then stops reading the clock", async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const clock = createClock(1_000, () => Date.now())
+    const stop = new AbortController()
+    const passes = clockPasses(clock, 10_000, stop.signal)
+    await vi.advanceTimersByTimeAsync(2_000)
+    stop.abort()
+    expect(await passes).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(await clockPasses(clock, 0, stop.signal)).toBe(false)
+  })
+
+  it("lets go of a clock that moved past the time as the wait first read it", async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const clock = createClock(1_000, () => Date.now())
+    vi.setSystemTime(6_000)
+    expect(await clockPasses(clock, 5_000)).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

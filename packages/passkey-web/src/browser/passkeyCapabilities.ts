@@ -1,4 +1,5 @@
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import { type DevicePosture, currentDevicePosture } from "./devicePosture.js"
 import { PASSKEY_MANAGER_AAGUIDS } from "../rules/passkeyProviders.js"
@@ -182,11 +183,7 @@ async function clientCapabilities(): Promise<Record<string, boolean> | undefined
   if (typeof PublicKeyCredential === "undefined") return undefined
   const read = (PublicKeyCredential as unknown as CapabilitiesStatic).getClientCapabilities
   if (typeof read !== "function") return undefined
-  try {
-    return await read.call(PublicKeyCredential)
-  } catch {
-    return undefined
-  }
+  return bestEffort("passkey.capabilitiesUnread", (async () => read.call(PublicKeyCredential))())
 }
 
 /** Whether the browser claims a built-in authenticator that verifies the user. */

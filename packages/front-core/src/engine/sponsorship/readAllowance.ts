@@ -11,13 +11,13 @@ import {
   type ContractService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import type { AllowanceRead } from "../../core/sponsorship/allowanceStore"
 import type { AccountService } from "../account/account"
 import type { Service } from "../runtime/service"
 import { signerKitOf } from "../session/session"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
 import { RAIL_REGISTERED } from "./rails"
-import { RegistrationPendingError } from "./registrationRail"
 
 /** The services an account session's allowance reads over. */
 interface SignerServices {
@@ -44,7 +44,7 @@ export async function readSponsoredAllowance(
   try {
     sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   } catch (error) {
-    if (!(error instanceof RegistrationPendingError)) throw error
+    if (!(error instanceof WalletError && error.code === "registration.pending")) throw error
     sponsor = (await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)).sponsor
   }
   const payer = sponsor.payer ?? deps.account.getAddress()

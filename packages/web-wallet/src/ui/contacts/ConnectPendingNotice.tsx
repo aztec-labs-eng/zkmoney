@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Card } from "@obsidion/web-ds"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
+import copy from "@obsidion/wallet-features/contacts/ConnectPendingNotice.copy"
 
 /**
  * Signup and sign-in context for a visitor who opened a connect link: the link waits in this tab
@@ -18,11 +19,10 @@ export function ConnectPendingNotice() {
           className="zkm-type-card-title"
           style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
         >
-          Adding a contact
+          {copy.title}
         </span>
         <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-          Someone shared their zk.money tag with you. Create an account or log in, and you can add
-          them next.
+          {copy.body}
         </span>
       </div>
     </Card>

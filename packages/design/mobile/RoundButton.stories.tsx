@@ -22,3 +22,7 @@ export const Off: Story = { args: { disabled: true } }
 export const Small: Story = {
   args: { size: 32, icon: "pencil", iconSize: 14, label: "Rename contact" },
 }
+
+export const Unread: Story = {
+  args: { big: true, icon: "bell", iconSize: 24, label: "Notifications", dot: true },
+}
