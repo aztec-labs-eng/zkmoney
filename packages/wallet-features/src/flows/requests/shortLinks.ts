@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   derived,
   memoryStore,
@@ -94,9 +95,7 @@ export function shortLinks(query: QueryFactory, deps: ShortLinkDeps) {
       }
       apply(link, { type: "published" })
       // Later shares of this request, from Activity too, use the short link.
-      await deps
-        .save(requestId, key)
-        .catch((e: unknown) => console.warn("[request] short link not saved:", e))
+      await bestEffort("storage.unavailable", deps.save(requestId, key))
     },
     /** Whether this deployment announces short links; false until read. */
     enabled: derived([enabled], (state) => state.status === "ready" && state.value),

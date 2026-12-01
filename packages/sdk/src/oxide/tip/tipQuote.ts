@@ -1,11 +1,7 @@
 /**
- * Prices every relayer and prover tip the wallet offers. A tip pays for L1 gas in the token the operation pays out,
- * so a quote needs the ETH/USD price and that token's price. Each quote states the token's price source here; the
- * gas maths stays oxide's.
- *
- * The source must value the token as the relayer does on that path, or the tip misses its floor. Oxide's relayer
- * values every L1 operation's payout at one USD per 18-dec unit (`L1OperationSubmitter`), so L1 operation tips are
- * priced at `PAR_TIP_TOKEN` only. A prover claim is valued at the relayer's price oracle's rate.
+ * Prices the prover tips and the relayer tips that `quoteL1OperationTip` does not. A tip pays for L1 gas in the token
+ * the operation pays out, so a quote needs the ETH/USD price and that token's price. Each quote states the token's
+ * price source here; the gas maths stays oxide's.
  */
 import {
   ETH_USD_FEED_DECIMALS,
@@ -36,7 +32,7 @@ export type TipTokenPrice =
    */
   | { kind: "feed"; feed: Address; decimals: number }
 
-/** An 18-dec dollar token such as DAI; what the relayer assumes for every L1 operation payout. */
+/** An 18-dec dollar token such as DAI. */
 export const PAR_TIP_TOKEN: TipTokenPrice = { kind: "fixed", price: PAR_TOKEN_PRICE }
 
 /** Where the ETH/USD price comes from: the chain's canonical feed, or one a contract names. */
@@ -71,7 +67,7 @@ const FEED_DECIMALS_ABI = [
 const FEED_TO_USD = 10n ** (18n - ETH_USD_FEED_DECIMALS)
 
 /** USD per whole token, 18 decimals. Throws on a stale or non-positive feed answer. */
-export async function readTokenPrice(
+async function readTokenPrice(
   client: TipPriceReader,
   token: TipTokenPrice,
 ): Promise<PortalTokenPrice> {
@@ -114,7 +110,7 @@ export async function readTipPrices(
 }
 
 /** The token amount worth `usd` (18 decimals), rounded up as a cost must be. */
-export function usdToToken(usd: bigint, price: PortalTokenPrice): bigint {
+function usdToToken(usd: bigint, price: PortalTokenPrice): bigint {
   return (usd * 10n ** BigInt(price.decimals) + price.usdPerToken - 1n) / price.usdPerToken
 }
 

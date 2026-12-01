@@ -150,6 +150,7 @@ export function feedBase(
       moves,
       movesReplayed,
       oldVersionWithdrawals: oldVersionWithdrawals.records,
+      oldVersionWithdrawalsUnread: oldVersionWithdrawals.failed,
       processing,
       // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
       rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",

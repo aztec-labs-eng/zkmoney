@@ -105,9 +105,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/historicResiduals", asy
 const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
   "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 )
-const { ManifestUnavailableError } = await import(
-  "@obsidion/wallet-features/flows/migration/freezeWatch"
-)
 const { switchSession } = await import("../../../src/session/session")
 const { fixed } = await import("@obsidion/front-core")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
@@ -369,7 +366,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.otherSources.mockRejectedValue(new Error("timed out"))
     await expect(
       probeAccountResiduals(session, wallet, account, undefined, steps),
-    ).rejects.toBeInstanceOf(ManifestUnavailableError)
+    ).rejects.toMatchObject({ code: "config.unread" })
     expect(h.detect).not.toHaveBeenCalled()
   })
 
@@ -377,7 +374,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     h.savingsTuple.mockRejectedValue(new Error("timed out"))
     await expect(
       probeAccountResiduals(session, wallet, account, undefined, steps),
-    ).rejects.toBeInstanceOf(ManifestUnavailableError)
+    ).rejects.toMatchObject({ code: "config.unread" })
     expect(h.detect).not.toHaveBeenCalled()
   })
 
@@ -395,7 +392,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     })
     await expect(
       probeAccountResiduals(session, wallet, account, undefined, steps),
-    ).rejects.toBeInstanceOf(ManifestUnavailableError)
+    ).rejects.toMatchObject({ code: "config.unread" })
     expect(h.detect).not.toHaveBeenCalled()
   })
 
@@ -451,7 +448,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       h.deployment.mockRejectedValue(new Error("fetch failed"))
       await expect(
         probeAccountResiduals(session, wallet, account, undefined, steps),
-      ).rejects.toBeInstanceOf(ManifestUnavailableError)
+      ).rejects.toMatchObject({ code: "config.unread" })
       expect(h.recordPending).not.toHaveBeenCalled()
     })
   })
@@ -514,6 +511,22 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
   })
 
+  it("logs a failed history replay with the source's portal, and still checks the links", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    h.importOnce.mockImplementation(async (_session, _storageId, from?: unknown) => {
+      if (from) throw new Error("short read")
+      return null
+    })
+    await probeAccountResiduals(session, wallet, account, undefined, steps)
+    await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
+    expect(warn).toHaveBeenCalledWith(
+      "[scan.incomplete]",
+      expect.objectContaining({ detail: tuple.portal }),
+    )
+    warn.mockRestore()
+  })
+
   describe("a source on another rollup", () => {
     const v5 = { ...tuple, rollupVersion: "5" }
     const empty = {
@@ -555,6 +568,51 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         )
       },
     )
+
+    it("logs a settle it could not record with the source's portal", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      h.probe.mockResolvedValue([empty])
+      h.candidate.mockReturnValue({ number: 5n, hash: "0xcandidate" })
+      h.getItem.mockResolvedValue("{}")
+      h.recordRead.mockImplementationOnce(() => {
+        throw new Error("quota exceeded")
+      })
+      await probeAccountResiduals(session, wallet, account, undefined, steps)
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "[migration.settledUnsaved]",
+          expect.objectContaining({ detail: v5.portal }),
+        ),
+      )
+      warn.mockRestore()
+      // Nothing was kept, so the next probe settles it.
+      await probeAccountResiduals(session, wallet, account, undefined, steps)
+      await vi.waitFor(() => expect(h.recordRead).toHaveBeenCalledTimes(2))
+      expect(h.recordRead).toHaveBeenLastCalledWith(
+        session,
+        "0xacct",
+        v5.portal,
+        expect.objectContaining({ empty: true }),
+      )
+    })
+
+    it("logs a failed refund check with the source's portal, and leaves the source unsettled", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      h.probe.mockResolvedValue([empty])
+      h.candidate.mockReturnValue({ number: 5n, hash: "0xcandidate" })
+      h.getItem.mockResolvedValue("{}")
+      h.markRefundedSourceLinks.mockRejectedValueOnce(new Error("link rows unread"))
+      await probeAccountResiduals(session, wallet, account, undefined, steps)
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "[refund.unchecked]",
+          expect.objectContaining({ detail: v5.portal }),
+        ),
+      )
+      warn.mockRestore()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(h.recordRead).not.toHaveBeenCalled()
+    })
 
     it("takes the tip that closes the read after the source's pass, not before its reads", async () => {
       const order: string[] = []

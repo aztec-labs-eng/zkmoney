@@ -61,7 +61,7 @@ import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion
 import type { AskRules } from "../../registration/registrationAsk"
 import { lookupPasskeyByTag, type PasskeyByTagLookup, type TagPage } from "./findPasskeyByTag"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
-import { GateCancelledError, type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
+import { gateCancelled, type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
 import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
   adoptRecoveredAccount,
@@ -190,14 +190,11 @@ export type EnterResult =
  * The passkey's account holds more keys than the sign-in could read, so its address cannot be
  * derived; the tag-first sign-in reads the set in full.
  */
-export class PasskeySetUnreadError extends Error {
-  constructor() {
-    super(
-      "This passkey's account has more passkeys than this sign-in could read. Sign in with your @tag.",
-    )
-    this.name = "PasskeySetUnreadError"
-  }
-}
+const setUnread = () =>
+  new WalletError(
+    "passkey.setUnread",
+    "This passkey's account has more passkeys than this sign-in could read. Sign in with your @tag.",
+  )
 
 /** How long a sign-in waits for the L1 accounts to name the passkey's key before asking the passkey again. */
 const INSTALLED_KEY_BUDGET_MS = 5_000
@@ -249,7 +246,6 @@ async function withinBudget<T>(
  * cancel is reported by the caller's own check, and any other error ends the attempt.
  */
 async function backupNamedByHandle(
-  authErrors: Pick<WalletPlatform["authErrors"], "isHintedKeyMismatch">,
   recovered: UnsettledRecovery,
   userHandle: string,
   lookup: (tag: string) => Promise<PasskeyByTagLookup>,
@@ -272,7 +268,7 @@ async function backupNamedByHandle(
     const refusal =
       err instanceof PasskeyEnvelopeError
         ? "envelope"
-        : authErrors.isHintedKeyMismatch(err)
+        : err instanceof WalletError && err.code === "passkey.hintedKeyMismatch"
         ? "key-mismatch"
         : undefined
     if (!refusal) throw err
@@ -315,7 +311,7 @@ async function installedKeyFor(
     const read = outcome.value
     if (read.kind === "found") return { pubkeyHex: read.pubkeyHex, passkeys: read.passkeys }
     if (read.kind === "ambiguous") throw passkey.ambiguousPasskey()
-    if (read.kind === "incomplete") throw new PasskeySetUnreadError()
+    if (read.kind === "incomplete") throw setUnread()
     return "none"
   }
   // The error's text can carry the RPC URL, so only its class is logged.
@@ -367,7 +363,7 @@ function signInRequest(
  * keeps its class.
  */
 async function enterKeyMaterial(
-  platform: Pick<WalletPlatform, "passkey" | "errors" | "authErrors">,
+  platform: Pick<WalletPlatform, "passkey" | "errors">,
   options: {
     auth: SignInAuth
     gate: AttemptGate
@@ -395,7 +391,9 @@ async function enterKeyMaterial(
       options.own,
     )
   } catch (err) {
-    if (platform.authErrors.isHintedKeyMismatch(err)) throw platform.errors.passkeyMismatch()
+    if (err instanceof WalletError && err.code === "passkey.hintedKeyMismatch") {
+      throw platform.errors.passkeyMismatch()
+    }
     throw err
   }
 }
@@ -442,7 +440,7 @@ export function claimTag(
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(
         session.page.platform.storage.deviceStash,
-        accountServiceFor(config, keys),
+        accountServiceFor(config, keys, session.page.now),
         session.page.now(),
       )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
@@ -479,11 +477,9 @@ export const claimChosenName =
 /** What a passkey sign-in reads of the page. */
 type EnterPage = RegistrationPage &
   Pick<SignInPage, "config" | "oxideGenerations" | "readAuthKeys" | "readInstalledPasskeyKey"> & {
-    platform: Pick<
-      WalletPlatform,
-      "passkey" | "errors" | "authErrors" | "identityMap" | "telemetry"
-    >
-  } & Pick<TagPage, "chain">
+    platform: Pick<WalletPlatform, "passkey" | "errors" | "identityMap" | "telemetry">
+  } & Pick<TagPage, "chain"> &
+  Pick<Page, "now">
 
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
@@ -576,7 +572,7 @@ async function enterOnce(
   if (!isUnsettled(begun)) backup.facts = begun.backupFacts
   const active = () => !options.signal?.aborted && !attempt?.aborted
   const throwIfEnded = () => {
-    if (!active()) throw new GateCancelledError()
+    if (!active()) throw gateCancelled()
   }
 
   // A hinted sign-in arrives with its key settled; otherwise the key is settled before any
@@ -602,7 +598,7 @@ async function enterOnce(
     const { userHandle } = begun
     if (installed === "none" && userHandle) {
       const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
-      backupKey = await backupNamedByHandle(platform.authErrors, begun, userHandle, lookup, cancels)
+      backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
   }
@@ -636,7 +632,7 @@ async function enterOnce(
     // A record the chain's list has moved past still picks the key, by the set it was written with;
     // the entry then derives under the chain's set and rewrites the record to it.
     ...(recovered.staleSet ? { recordAddress: deriveAddressWith(wallet, recovered.staleSet) } : {}),
-    tiers: options.tiers ?? enterTiers(config, generations, grant, addressesFor),
+    tiers: options.tiers ?? enterTiers(config, page.now, generations, grant, addressesFor),
     identity: generations,
     retiredAddress: addressesFor,
     ensDomain,
@@ -655,7 +651,7 @@ async function enterOnce(
     step = { kind: "unknown" }
     storedAddressMismatch = true
   }
-  if (step.kind === "stopped") throw new GateCancelledError()
+  if (step.kind === "stopped") throw gateCancelled()
   throwIfEnded()
   const evidence = () => ({
     credentialId: recovered.credentialId,
@@ -677,19 +673,19 @@ async function enterOnce(
   // under the chain's set and rewrites the record to it. Any miss or failure leaves the refusal.
   const movedPast = async (accounts: readonly Address[]) => {
     if (recovered.expectedAddress === undefined || recovered.staleSet) return undefined
-    try {
-      return await movedAccount({
-        generations,
-        bootstrap: deriveBootstrapKey(msk).address,
-        accounts,
-        record: { pubkey: recovered.pubkey, passkeySet: recovered.passkeys },
-        msk,
-        readAuthKeys: (account) => page.readAuthKeys(account),
-        derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
-      })
-    } catch {
-      return undefined
-    }
+    return bestEffort(
+      "identity.unavailable",
+      (async () =>
+        movedAccount({
+          generations,
+          bootstrap: deriveBootstrapKey(msk).address,
+          accounts,
+          record: { pubkey: recovered.pubkey, passkeySet: recovered.passkeys },
+          msk,
+          readAuthKeys: (account) => page.readAuthKeys(account),
+          derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
+        }))(),
+    )
   }
   let identity = step.kind === "claimed" ? step.identity : undefined
   let matched = step.kind === "claimed" ? step.tag : undefined
@@ -697,7 +693,7 @@ async function enterOnce(
   if (step.kind === "unverified") {
     // The key was settled by the passkey, not by the account's key set: an account with more keys
     // derives an address the key alone cannot, so the tag-first sign-in is the way in.
-    if (isUnsettled(begun) && installedKey === undefined) throw new PasskeySetUnreadError()
+    if (isUnsettled(begun) && installedKey === undefined) throw setUnread()
     moved = await movedPast(step.accounts)
     if (!moved) {
       throw new WalletError(

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { clearConfigDraft, hasConfigDraft } from "./configDraft"
 
 export function PreviewDraftRecovery() {

@@ -69,27 +69,50 @@ async function page(create: CreateWallet) {
   const tab = memoryStore<TabState>("active")
   const pageWallet = createPageWallet({ contractService: {} as never })
   pageWallet.openWallet(
-    wallet.pxeBoot({} as AztecNode, TARGET, create, tab, createAnalytics({} as never, testDemo())),
+    wallet.pxeBoot(
+      {} as AztecNode,
+      TARGET,
+      create,
+      tab,
+      createAnalytics({} as never, testDemo()),
+      () => Date.now(),
+    ),
   )
   pageWallet.wantWallet()
   return {
     built: pageWallet.wallet,
     revokeTab: () => revokeTab(tab),
-    NodeUnreachableError: wallet.NodeUnreachableError,
   }
 }
 
 /** Boots one page to a final state, or to the reload a failed download asks for. */
 async function boot(create: CreateWallet) {
   const reloads = reload.mock.calls.length
-  const { built, NodeUnreachableError } = await page(create)
+  const { built } = await page(create)
   await vi.waitFor(() => {
     expect(built.get().status !== "pending" || reload.mock.calls.length > reloads).toBe(true)
   })
-  return { state: built.get(), NodeUnreachableError }
+  return { state: built.get() }
 }
 
 describe("the page wallet's boot", () => {
+  it("times the boot on the page's clock it started on", async () => {
+    const { pxeBoot } = await import("../../src/platform/wallet")
+    const fireEvent = vi.fn()
+    await pxeBoot(
+      {} as AztecNode,
+      { ...TARGET, bootStartedAt: 1_700_000_000_000 },
+      BOOTED,
+      memoryStore<TabState>("active"),
+      { fireEvent } as never,
+      () => 1_700_000_002_345,
+    )({} as never)
+    expect(fireEvent).toHaveBeenCalledWith(
+      "pxe_boot_completed",
+      expect.objectContaining({ duration_ms: 2_345 }),
+    )
+  })
+
   it("reloads after a failed module download twice, then fails", async () => {
     const create: CreateWallet = () => Promise.reject(new AggregateError([DOWNLOAD()]))
     await boot(create)
@@ -123,9 +146,9 @@ describe("the page wallet's boot", () => {
     const transport = Object.assign(new Error("rpc"), {
       cause: { data: new Error("fetch failed") },
     })
-    const { state, NodeUnreachableError } = await boot(() => Promise.reject(transport))
+    const { state } = await boot(() => Promise.reject(transport))
     const error = state.status === "failed" ? state.error : undefined
-    expect(error).toBeInstanceOf(NodeUnreachableError)
+    expect(error).toMatchObject({ code: "node.unreachable" })
     expect((error as Error).cause).toBe(transport)
     expect(reload).not.toHaveBeenCalled()
   })

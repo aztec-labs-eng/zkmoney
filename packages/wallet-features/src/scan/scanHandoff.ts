@@ -1,3 +1,5 @@
+import { bestEffort } from "@obsidion/core/errors"
+
 export type ScanDestination = { to: string; state?: { searchTag: string } }
 export type ScanErrorCode =
   | "empty"
@@ -47,12 +49,10 @@ export function createScanHandoff(latest: () => ScanHandoffInputs) {
       busy = true
       latest().stopCamera()
       latest().onBusy(true)
-      let result: ScanResult
-      try {
-        result = await latest().resolve(text)
-      } catch {
-        result = { kind: "error", code: "unreadable" }
-      }
+      const result: ScanResult = (await bestEffort(
+        "scan.unresolved",
+        (async () => latest().resolve(text))(),
+      )) ?? { kind: "error", code: "unreadable" }
       if (disposed) return
       busy = false
       if (result.kind === "destination") handedOff = true

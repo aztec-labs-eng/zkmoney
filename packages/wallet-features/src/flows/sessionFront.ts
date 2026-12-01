@@ -690,6 +690,7 @@ export function sessionFront(
       chain: page.chain,
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
+      now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
     // Move burns stay out: their deposits were paid to the previous account, so nothing here can
@@ -814,6 +815,7 @@ export function sessionFront(
                   contractService,
                 }),
                 db,
+                now: page.now,
                 transactionStore: transfers,
                 tags: createTagForwardResolver((tag) => resolveTagForCommit(page, tag)),
                 contacts: createContactsByL2(contacts),
@@ -841,6 +843,7 @@ export function sessionFront(
                   `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
                 store: transfers,
                 links: session.paylinks,
+                now: page.now,
                 db,
                 token: token.metadata,
               })
@@ -1051,6 +1054,7 @@ export function sessionFront(
         withdrawals,
         operations,
         tracker: session.withdrawalTracker,
+        now: page.now,
         onOutcome: (outcome) =>
           void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
       }),

@@ -163,6 +163,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   // Chain-native transfer ingest: scan the bot's own private Transfer events; the sender's
   // tag rides the event meta and is verified against the on-chain `from` via the registry.
   const scanner = new TransferEventScanner({
+    now: Date.now,
     source: createTransferEventSource({
       wallet: wallet.backend,
       tokenAddress: wallet.defaultTokenAddress,

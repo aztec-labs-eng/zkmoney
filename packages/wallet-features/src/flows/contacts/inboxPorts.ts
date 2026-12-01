@@ -37,18 +37,14 @@ export function createContactsByL2(
 ): ContactsByL2 {
   return {
     async findByL2Address(addr: string): Promise<{ tag: string } | null> {
-      try {
-        const needle = addr.toLowerCase()
-        const match = (await contacts.all()).find(
-          (e) =>
-            e.tag &&
-            (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-            e.address.toLowerCase() === needle,
-        )
-        return match?.tag ? { tag: match.tag } : null
-      } catch {
-        return null
-      }
+      const needle = addr.toLowerCase()
+      const match = (await bestEffort("contact.unavailable", contacts.all()))?.find(
+        (e) =>
+          e.tag &&
+          (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
+          e.address.toLowerCase() === needle,
+      )
+      return match?.tag ? { tag: match.tag } : null
     },
     async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
       // A stranger who claims a tag the user is mid-handshake with could otherwise take over that

@@ -11,7 +11,7 @@
  * is in memory and nothing persistent is touched.
  */
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
@@ -358,8 +358,9 @@ export const walletStorage = {
    * queued before it, to the persistent stores' keys too, is removed with the rest.
    */
   commitRemoveUnder(prefix: string): Promise<void> {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (store.batch) throw new Error("walletStorage.commitRemoveUnder runs outside a batch")
+    if (store.batch) {
+      throw new WalletError("invariant", "walletStorage.commitRemoveUnder runs outside a batch")
+    }
     const shown: WalletOp[] = this.keys()
       .filter((key) => key.startsWith(prefix))
       .map((key) => [key, null])
@@ -397,10 +398,9 @@ export const walletStorage = {
     try {
       const result = write() as unknown
       if (result instanceof Promise) {
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        result.catch(() => {})
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(
+        void bestEffort("storage.unavailable", result)
+        throw new WalletError(
+          "invariant",
           "walletStorage.batch takes a synchronous write: writes after an await would fall outside it",
         )
       }
@@ -574,47 +574,6 @@ async function visitOtherDatabases<T>(
     }
   }
   return results
-}
-
-/** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
-export async function leavePage(url: string, replace = false): Promise<void> {
-  await flushForExit()
-  if (replace) location.replace(url)
-  else location.assign(url)
-}
-
-export async function reloadPage(): Promise<void> {
-  await flushForExit()
-  location.reload()
-}
-
-/**
- * A database that stops answering must not trap the user on the page: an exit gives up once no
- * write has been saved for this long. A queue that keeps saving is waited out however long it is.
- */
-const EXIT_STALL_MS = 5_000
-
-async function flushForExit(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let stall!: () => void
-  const stalled = new Promise<never>((_, reject) => {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
-  })
-  const arm = () => {
-    clearTimeout(timer)
-    timer = setTimeout(stall, EXIT_STALL_MS)
-  }
-  const off = walletStorage.onCommit(arm)
-  arm()
-  try {
-    await Promise.race([walletStorage.flush(), stalled])
-  } catch (e) {
-    console.error("[walletStorage] leaving with a lost write:", e)
-  } finally {
-    clearTimeout(timer)
-    off()
-  }
 }
 
 /**

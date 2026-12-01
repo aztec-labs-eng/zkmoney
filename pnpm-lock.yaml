@@ -168,6 +168,9 @@ importers:
       '@obsidion/l1-contracts':
         specifier: workspace:*
         version: link:../l1-contracts
+      '@obsidion/l1-sim':
+        specifier: workspace:*
+        version: link:../tooling/l1-sim
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config
@@ -2435,6 +2438,9 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@aztec-labs/pxe':
+        specifier: 6.0.0
+        version: 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@jest/globals':
         specifier: ^30.0.0
         version: 30.4.1
@@ -2591,6 +2597,12 @@ importers:
       '@aztec-labs/world-state':
         specifier: 6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@oxide/l1-contracts':
+        specifier: workspace:^
+        version: link:../l1-contracts
+      '@oxide/oxide-lib':
+        specifier: workspace:^
+        version: link:../oxide-lib
       commander:
         specifier: ^15.0.0
         version: 15.1.0
@@ -2601,15 +2613,18 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@aztec-labs/protocol-contracts':
+        specifier: 6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/pxe':
+        specifier: 6.0.0
+        version: 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@jest/globals':
         specifier: ^30.0.0
         version: 30.4.1
       '@oxide/oxide-client':
         specifier: workspace:^
         version: link:../oxide-client
-      '@oxide/oxide-lib':
-        specifier: workspace:^
-        version: link:../oxide-lib
       '@swc/core':
         specifier: ^1.10.12
         version: 1.15.40(@swc/helpers@0.5.23)

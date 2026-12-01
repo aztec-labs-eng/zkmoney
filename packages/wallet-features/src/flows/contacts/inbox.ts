@@ -153,18 +153,22 @@ export async function startInbox(
   let disposed = false
   let stopPublisher: (() => void) | null = null
   onState("catching-up")
-  await driver.start()
+  const started = await driver.start()
   if (signal.aborted) {
     onState("idle")
     driver.stop()
     throw new WalletError("aborted", "xmtp inbox start abandoned")
+  }
+  if (!started) {
+    onState("stopped")
+    return { close: () => onState("idle") }
   }
   void late?.then(() => {
     if (!disposed) driver.requestHistoryReplay()
   })
   const stopImporter = deviceSync ? startHistoryImporter(client, console) : null
   void driver.startStream()
-  const drain = bestEffort("unknown", driver.pollNow())
+  const drain = bestEffort("messaging.failed", driver.pollNow())
   void bestEffort(
     "timeout",
     within(drain, "xmtp catch-up drain", { ms: XMTP_CATCH_UP_TIMEOUT_MS, signal }),
@@ -172,7 +176,7 @@ export async function startInbox(
     if (disposed || signal.aborted) return
     onState("ready")
     // Publish history for other installations that can access the sync group.
-    if (deviceSync) stopPublisher = startArchivePublisher(client, console)
+    if (deviceSync) stopPublisher = startArchivePublisher(client)
   })
 
   return {

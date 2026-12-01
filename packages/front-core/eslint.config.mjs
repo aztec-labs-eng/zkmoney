@@ -9,10 +9,20 @@ const lint = migrated({
   effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
   pageTime: [
     "src/engine/**/*.ts",
-    "src/core/services/holdings/*.ts",
-    "src/core/services/moves/**/*.ts",
+    "src/core/**/*.ts",
+    "src/oxide/**/*.ts",
+    "src/storageMigrations/**/*.ts",
   ],
-  timerFree: ["src/engine/**/*.ts"],
+  // One poll in core/ keeps its own wait until its owner replaces it: the migration run's, with
+  // ZKM-1625's Task.
+  timerFree: [
+    "src/engine/**/*.ts",
+    "src/core/*.ts",
+    "src/core/!(migration)/**/*.ts",
+    "src/core/migration/!(runMetadataMigration).ts",
+    "src/oxide/**/*.ts",
+    "src/storageMigrations/**/*.ts",
+  ],
   // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
   // engine's timers.
   timerOwners: [
