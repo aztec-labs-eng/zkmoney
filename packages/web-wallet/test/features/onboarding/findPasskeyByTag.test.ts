@@ -7,6 +7,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
+import { credentialListEntries } from "@obsidion/sdk"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/app/signInDeps"
@@ -89,6 +90,7 @@ const {
   composeWireNameHash,
   credentialIdHash,
   credentialIdToMetadata,
+  credentialsListedUnder,
   deriveBootstrapKey,
   MAX_PASSKEY_CANDIDATES,
   parseKeyMetadata,
@@ -1795,6 +1797,21 @@ describe("lookupPasskeyByTag", () => {
     })
     expect(await withList("alice")).toMatchObject({ kind: "resolved" })
     expect(listed).not.toHaveBeenCalled()
+  })
+
+  it("a tag's credential list names a passkey whose id is WebAuthn's longest, whole", async () => {
+    const longest = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const nameHash = `0x${"cd".repeat(32)}` as const
+    const logs = recoveryLogsHolding(
+      await credentialListEntries(nameHash, [credentialIdToMetadata(longest)]),
+    )
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
+    expect(
+      await byTag.lookupPasskeyByTag("dana", {
+        page: registryPage,
+        listed: () => credentialsListedUnder(logs, nameHash),
+      }),
+    ).toEqual({ kind: "notFound", listed: [longest] })
   })
 })
 

@@ -101,6 +101,22 @@ describe("recoveryLogs", () => {
     expect(await credentialsListedUnder(logsOver(node), nameHash)).toEqual([credentialId])
   })
 
+  it("reads back a credential id of WebAuthn's longest length, beside a short one", async () => {
+    const nameHash: Hex = `0x${"cd".repeat(32)}`
+    const longest = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const short = Buffer.alloc(16, 0x11).toString("base64url")
+    const node = await nodeWith(
+      await credentialListEntries(nameHash, [
+        credentialIdToMetadata(longest),
+        credentialIdToMetadata(short),
+      ]),
+      0,
+    )
+    expect(new Set(await credentialsListedUnder(logsOver(node), nameHash))).toEqual(
+      new Set([longest, short]),
+    )
+  })
+
   it("reads nothing under a key that sealed no record", async () => {
     const node = await nodeWith(await accountRecordEntries(recoverySecret(MSK), record), 0)
     expect(await recordUnder(logsOver(node), new Fr(78n))).toBeUndefined()
