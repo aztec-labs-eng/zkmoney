@@ -52,12 +52,9 @@ describe("enterTiers", () => {
     const records = async () => undefined
     const grant = { nameHash: `0x${"ab".repeat(32)}` as Hex, token: "grant-token" }
     const config = { accountServiceTestMode: false } as never
-    expect(enterTiers(config, GENERATIONS, grant, undefined, records).map((t) => t.name)).toEqual([
-      "registry",
-      "record",
-      "name-grant",
-      "reservation",
-    ])
+    expect(
+      enterTiers(config, Date.now, GENERATIONS, grant, undefined, records).map((t) => t.name),
+    ).toEqual(["registry", "record", "name-grant", "reservation"])
   })
 })
 
