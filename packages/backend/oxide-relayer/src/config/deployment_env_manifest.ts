@@ -255,13 +255,15 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
   }
 }
 
-/** A bridge without an FPC funder omits it, leaves it blank or names the zero address. */
 function fpcFunderOf(entry: RawDeployment): EthAddress | undefined {
-  if (entry.fpcFunder === undefined || entry.fpcFunder === null || entry.fpcFunder === '') {
-    return undefined;
-  }
-  const funder = field(entry, 'fpcFunder', v => EthAddress.fromString(v));
-  return funder.isZero() ? undefined : funder;
+  return noFpcFunder(entry.fpcFunder) ? undefined : field(entry, 'fpcFunder', v => EthAddress.fromString(v));
+}
+
+/** A bridge without an FPC funder omits it, leaves it blank or names the zero address. */
+function noFpcFunder(value: unknown): boolean {
+  return (
+    value === undefined || value === null || value === '' || (typeof value === 'string' && /^0x0{40}$/i.test(value))
+  );
 }
 
 /**
@@ -397,7 +399,8 @@ function rejectDuplicates(url: string, entries: RawDeployment[]): void {
         ? `${entry.label}/${typeof entry.token === 'string' ? entry.token.toLowerCase() : ''}`
         : undefined;
     const samePortal = portal === undefined ? undefined : byPortal.get(portal);
-    const differs = samePortal && SERVED_FIELDS.find(key => !sameValue(samePortal[key], entry[key]));
+    const differs =
+      samePortal && SERVED_FIELDS.find(key => !sameValue(servedValue(samePortal, key), servedValue(entry, key)));
     if (samePortal && (samePortal.label === entry.label || differs)) {
       const reason = differs ? `disagree on ${differs}` : 'share a label';
       throw new Error(
@@ -431,6 +434,10 @@ const SERVED_FIELDS = [
   'operationExecutor',
   'fpcFunder',
 ] as const satisfies readonly (keyof RawDeployment)[];
+
+function servedValue(entry: RawDeployment, key: (typeof SERVED_FIELDS)[number]): unknown {
+  return key === 'fpcFunder' && noFpcFunder(entry.fpcFunder) ? undefined : entry[key];
+}
 
 function sameValue(a: unknown, b: unknown): boolean {
   return typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b;

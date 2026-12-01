@@ -11,7 +11,7 @@ import { aztecNodeUrlParameter, registryL2 } from '../lib/l2.js';
 import { s3Store } from '../lib/unit_record.js';
 import { aws, configAt, context, field, save, secretValue, state } from './common.js';
 import { readRelayerCurrent, requireRelayerAnchor } from './relayer_record.js';
-import { addressList, pinnedRelease, readReleases, selectReleases, type Release } from './selection.js';
+import { addressList, noFpcFunder, pinnedRelease, readReleases, selectReleases, type Release } from './selection.js';
 
 export async function prepareRelayer(args: string[]): Promise<void> {
   const [configFile, out, majorArg, portalArg, ...extra] = args;
@@ -111,7 +111,7 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
   const portal = entry.portal;
   const executor = field(entry.operationExecutor, 'operation executor', address);
   const withdrawal = field(entry.plainWithdrawalExecutor, 'withdrawal executor', address);
-  const funder = entry.fpcFunder ? field(entry.fpcFunder, 'FPC funder', address) : undefined;
+  const funder = noFpcFunder(entry.fpcFunder) ? undefined : field(entry.fpcFunder, 'FPC funder', address);
   const broadcaster = field(entry.l2Broadcaster, 'L2 Broadcaster', bytes32);
   const underlying = field(entry.underlying, 'Portal underlying', address);
   const enclaveUrl = new URL(field(entry.enclaveUrl, 'enclave URL'));
@@ -119,7 +119,7 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
     'enclave route must use credential-free HTTPS');
   field(entry.l2Token, 'L2 token', bytes32);
   for (const contract of [portal, executor, withdrawal]) code(contract);
-  if (funder !== undefined && !/^0x0{40}$/.test(funder)) code(funder);
+  if (funder !== undefined) code(funder);
   requireValue(call(portal, 'ROLLUP()(address)') === rollup.toLowerCase(), `Portal ${portal} is on another L2`);
   requireValue(call(withdrawal, 'PORTAL()(address)') === portal, `withdrawal executor serves another Portal: ${portal}`);
   requireValue(call(portal, 'L2_TOKEN()(bytes32)') === String(entry.l2Token).toLowerCase(), `Portal ${portal} names another L2 token`);

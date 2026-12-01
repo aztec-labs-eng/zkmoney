@@ -196,6 +196,13 @@ describe('resolveDeploymentEnvManifest', () => {
     );
   });
 
+  it('accepts two entries for one portal that write no FPC funder in different forms', async () => {
+    const { fpcFunder: _dropped, ...noFunder } = entry({ label: 'v5', portal: OTHER_PORTAL });
+    const zero = entry({ label: 'v6', portal: OTHER_PORTAL, fpcFunder: '0x0000000000000000000000000000000000000000' });
+    const manifest = await resolve(document(entry(), noFunder, zero));
+    expect(manifest.historical.map(d => d.label)).toEqual(['v5']);
+  });
+
   it("serves the pinned label's portal for another token as a historical entry", async () => {
     const manifest = await resolve(releases(deployment(entry(), entry({ portal: OTHER_PORTAL, token: OTHER_TOKEN }))));
     expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
