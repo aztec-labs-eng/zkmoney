@@ -67,7 +67,7 @@ module "oxide_periphery" {
     staging = { reserved_concurrency = 60, provisioned_concurrency = 0, api_rate_limit = 5, api_burst_limit = 10 }
     prod    = { reserved_concurrency = 100, provisioned_concurrency = 14, api_rate_limit = 5, api_burst_limit = 50 }
   }[var.environment]
-  relayer_allow_unprofitable = local.relayer_allow_unprofitable
+  relayer_allow_unprofitable   = local.relayer_allow_unprofitable
   l1_observer_schedule_enabled = local.l1_observer_schedule_enabled
   l1_observer_token_symbols    = local.l1_observer_token_symbols
   global_otel_endpoint         = local.global_otel_endpoint
