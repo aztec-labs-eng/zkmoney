@@ -447,7 +447,10 @@ describe("approving an unsaved requester", () => {
     try {
       h.addOrMergeContact.mockRejectedValueOnce(new Error("contacts unavailable"))
       h.addEntry.mockRejectedValueOnce(new Error("contacts unavailable"))
-      await expect(runContactPay(send, () => {})).resolves.toEqual({ txHash: "0xhash" })
+      await expect(runContactPay(send, () => {})).resolves.toEqual({
+        txHash: "0xhash",
+        contactUnsaved: true,
+      })
       expect(h.addEntry).toHaveBeenCalledOnce()
     } finally {
       warn.mockRestore()

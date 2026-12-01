@@ -211,6 +211,25 @@ describe("transferScan task", () => {
     })
   })
 
+  it("reads the balances alone, and wakes a full pass when that read fails", async () => {
+    const t = start()
+    t.account.ready(ME)
+    t.token.ready(mainToken())
+    t.h.start()
+    await flush()
+    expect(t.events).toEqual(["built", "full"])
+    await t.scan.refreshBalance()
+    await flush()
+    expect(t.events).toEqual(["built", "full"])
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    t.readBalanceCoalesced.mockRejectedValueOnce(new Error("node down"))
+    await t.scan.refreshBalance()
+    await flush()
+    expect(t.events).toEqual(["built", "full", "full"])
+    expect(warn).toHaveBeenCalledWith("[balance.unread]", expect.any(Error))
+    warn.mockRestore()
+  })
+
   it("stamps each balance with when its own read resolved", async () => {
     const t = start({ lookupFails: 0 })
     t.account.ready(ME)
