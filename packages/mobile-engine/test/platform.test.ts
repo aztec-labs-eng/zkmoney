@@ -10,6 +10,7 @@ import {
   nativeSign,
   nativeStoreKey,
 } from "../src/platform/host"
+import { mobilePlatform, type MobilePlatformDeps } from "../src/platform/mobilePlatform"
 import { pageUsage } from "../src/platform/usage"
 import { markWalletOpened } from "../src/platform/walletStore"
 import type { EngineState, KeptAccount } from "../src/protocol"
@@ -23,6 +24,14 @@ describe("engine config", () => {
   it("takes the usage proxy without its trailing slash", () => {
     const env = { VITE_ZKMONEY_API_URL: "https://wallet.staging.zk.money/svc/usage/" }
     expect(readEngineConfig(env).usageUrl).toBe("https://wallet.staging.zk.money/svc/usage")
+  })
+})
+
+describe("the page's platform", () => {
+  it("has no backup passkey for any account, so a sign-up's registration goes on without one", () => {
+    const platform = mobilePlatform({ network: "staging" } as MobilePlatformDeps)
+    const address = "0x0f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
+    expect(platform.identityMap.accountBackupFor(null, "zk.money", address)).toBeUndefined()
   })
 })
 

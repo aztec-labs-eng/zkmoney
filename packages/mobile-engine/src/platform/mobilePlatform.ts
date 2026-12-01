@@ -157,7 +157,8 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
       linkHost: false,
       requestOrigin: () => linkOrigin,
     },
-    identityMap: absent("identityMap"),
+    // The app makes no backup passkey, so a registration installs the account's passkey alone.
+    identityMap: absent("identityMap", { accountBackupFor: () => undefined }),
     authErrors: absent("authErrors"),
     l1Wallet: absent("l1Wallet"),
     l1: absent("l1"),
