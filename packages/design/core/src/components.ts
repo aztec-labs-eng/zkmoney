@@ -87,6 +87,7 @@ export const components = {
   NextSteps: { web: "NextSteps" },
   Notice: { native: "Notice" },
   NoticeRow: { native: "NoticeRow" },
+  NotificationRow: { native: "NotificationRow", note: "the web wallet's NotificationsPanel row" },
   NoteLine: {
     native: "NoteLine",
     note: "the redesign's line under Wallet's buttons that says why Send is off",

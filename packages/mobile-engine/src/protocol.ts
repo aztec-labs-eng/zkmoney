@@ -15,6 +15,7 @@ import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { LinkRequests } from "./protocol/links"
+import type { NotificationRequests } from "./protocol/notifications"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
@@ -31,6 +32,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/links"
+export type * from "./protocol/notifications"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
@@ -59,9 +61,10 @@ export type * from "./protocol/withdraw"
  * app asks as its sign-up sheet opens. Version 14 adds a made paylink's cancel: the activity item's
  * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
  * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
- * and the page fails it as `passkey.noScreenLock`.
+ * and the page fails it as `passkey.noScreenLock`. Version 16 adds the bell: the `notifications`
+ * Store and `notificationsAction`.
  */
-export type ProtocolVersion = 15
+export type ProtocolVersion = 16
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -153,6 +156,7 @@ export interface EngineRequests
     ContactRequests,
     DepositRequests,
     LinkRequests,
+    NotificationRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,

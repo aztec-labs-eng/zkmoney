@@ -66,6 +66,7 @@ import { SendScreen } from "../SendScreen/SendScreen"
 import { SendSheet } from "../SendSheet/SendSheet"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
+import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
@@ -379,6 +380,11 @@ export function Root({
     if (chosen === last) void onSignOut()
   }
 
+  const onNotificationsShown = useCallback(
+    (shown: boolean) =>
+      void engine.request("notificationsAction", { action: shown ? "show" : "hide" }),
+    [engine],
+  )
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
   const onShare = (share: boolean) => void engine.request("savePrefs", { analyticsConsent: share })
   const onConsent = (share: boolean) => {
@@ -617,6 +623,7 @@ export function Root({
           else open(action)
         }}
         onScan={() => setScanning(true)}
+        onNotifications={() => open("notifications")}
         swipeBack={action?.kind === "page"}
         onSwipedBack={() => {
           const to = back(where)
@@ -744,6 +751,28 @@ export function Root({
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "notifications" && account && (
+                <NotificationsScreen
+                  notifications={account.notifications}
+                  onShown={onNotificationsShown}
+                  opener={(item) => {
+                    // Opening an entry may clear it, so only an entry whose row opens is opened.
+                    const row =
+                      item.txHash &&
+                      account.activity?.items.find(({ tx }) => tx?.hash === item.txHash)
+                    if (!row) return undefined
+                    return () => {
+                      void engine.request("notificationsAction", { action: "open", id: item.id })
+                      setDetail(row)
+                    }
+                  }}
+                  onDismiss={(item) =>
+                    void engine.request("notificationsAction", { action: "dismiss", id: item.id })
+                  }
+                  onClear={() => void engine.request("notificationsAction", { action: "clear" })}
                   onBack={() => open("wallet")}
                 />
               )}

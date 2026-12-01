@@ -416,6 +416,8 @@ export function createDemoEngineClient(
       max: "$5,000",
       minutes: 7,
     }),
+    // The demo lists no notifications.
+    notificationsAction: async () => null,
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
     // The demo's failures are no faults to report: it sends nothing, and Report reads Sent, as the
