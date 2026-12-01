@@ -204,6 +204,23 @@ describe("AccountServiceClient HTTP", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it("sends a past-user grant once, because each send spends the proof", async () => {
+    const down = new TypeError("network down")
+    fetchMock
+      .mockRejectedValueOnce(down)
+      .mockResolvedValueOnce(json({ grantToken: "grant-token", expiresAt: 1 }))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    await expect(
+      client.pastUserGrant({
+        proof: "0x01",
+        publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+        nameHash: `0x${"ab".repeat(32)}`,
+      }),
+    ).rejects.toBe(down)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it("never retries a 429 — the budget is spent by retrying, not by waiting", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ error: "slow down" }), {
