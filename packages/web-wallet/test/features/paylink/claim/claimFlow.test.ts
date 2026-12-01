@@ -14,6 +14,7 @@ import {
   type RegistrationTerms,
   stashClaimLink,
   TxInFlightError,
+  WalletError,
 } from "@obsidion/front-core"
 import {
   CLAIM_IO,
@@ -297,6 +298,30 @@ describe("Home's claim sheet", () => {
     expect(h.claims().reasons.has(PAYLINK_FRAGMENT)).toBe(true)
     expect(shown).toHaveLength(1)
     expect(h.inputs.onDone).not.toHaveBeenCalled()
+    off()
+  })
+
+  it.each([
+    [
+      "a funding refusal",
+      new WalletError("registration.fundingUncovered"),
+      "registration.fundingUncovered",
+    ],
+    [
+      "a window that has not opened",
+      new Error("execution reverted: window not open"),
+      "paylink.windowNotOpen",
+    ],
+  ] as const)("keeps %s's code as the tapped link's reason", async (_, error, code) => {
+    const shown: unknown[] = []
+    const off = subscribeErrorModal((p) => void shown.push(p.error))
+    const h = await sheet()
+    await h.reads.answer(fresh())
+    h.flow.claim(false, Promise.resolve())
+    h.claim.end(error)
+    await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
+    expect(h.claims().reasons.get(PAYLINK_FRAGMENT)).toBe(code)
+    expect(shown).toHaveLength(1)
     off()
   })
 

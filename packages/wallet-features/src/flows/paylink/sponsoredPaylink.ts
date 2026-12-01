@@ -158,7 +158,7 @@ const VOUCHER_CHECK_TIMEOUT_MS = 8_000
 /** Cap on a registration claim's voucher read: nothing waits on it but the claim, queued behind Home's reads. */
 const REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS = 30_000
 /** How long a ticket claim waits for the chain to decide a broadcast of its address already sent. */
-const PUBLISH_SETTLE_MS = 60_000
+export const PUBLISH_SETTLE_MS = 60_000
 /**
  * Cap on a claim's preparation, its reads before it sends anything: room for the capped waits it
  * can pass through back to back. Its proof is never capped.
