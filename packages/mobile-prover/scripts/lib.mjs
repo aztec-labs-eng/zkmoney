@@ -115,6 +115,9 @@ export function loadPin(name) {
     // money.zk.walletengine.ZkmProverV<major>.prove.
     library: `zkm_prover_v${major}`,
     jni: `Java_money_zk_walletengine_${framework}_prove`,
+    // The JNI names of its step and finish, which stream a proof's steps as the PXE makes them.
+    jniStep: `Java_money_zk_walletengine_${framework}_step`,
+    jniFinish: `Java_money_zk_walletengine_${framework}_finish`,
     // The app's CRS folder, which the prover reads before it downloads what it lacks.
     crsFolder: `zkm-prover-v${major}-crs`,
   }
@@ -510,7 +513,7 @@ export function checkShared(pin, library, minApi) {
     .split("\n")
     .filter(Boolean)
     .sort()
-  const expected = [pin.jni, pin.symbol].sort()
+  const expected = [pin.jni, pin.jniStep, pin.jniFinish, pin.symbol].sort()
   if (exported.join() !== expected.join())
     fail(`exports ${exported.join(", ")}, not only ${expected.join(" and ")}`)
   if (!minApi) return { exported }
@@ -569,7 +572,11 @@ export function linkShared(pin, slice, out) {
   cpSync(path.join(ndk.sysroot, "usr/include/jni.h"), path.join(out, "jni.h"))
   const objects = [
     compileWrapper(pin, bb, out, "zkm_prover.cpp"),
-    compileWrapper(pin, bb, out, "zkm_prover_jni.cpp", [`-DZKM_JNI_PROVE=${pin.jni}`]),
+    compileWrapper(pin, bb, out, "zkm_prover_jni.cpp", [
+      `-DZKM_JNI_PROVE=${pin.jni}`,
+      `-DZKM_JNI_STEP=${pin.jniStep}`,
+      `-DZKM_JNI_FINISH=${pin.jniFinish}`,
+    ]),
   ]
   // An archive, so the link takes the Chonk API and leaves the other commands out.
   const api = path.join(out, "libbb-api.a")
@@ -578,7 +585,7 @@ export function linkShared(pin, slice, out) {
   const exports = path.join(out, "exports.map")
   writeFileSync(
     exports,
-    `{\n  global:\n    ${pin.symbol};\n    ${pin.jni};\n  local:\n    *;\n};\n`,
+    `{\n  global:\n    ${[pin.symbol, pin.jni, pin.jniStep, pin.jniFinish].join(";\n    ")};\n  local:\n    *;\n};\n`,
   )
 
   // Zig has no Android libc of its own. This file points it at the NDK's, at the pin's API level.

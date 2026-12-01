@@ -41,6 +41,20 @@ index 9d67c0a57e1f33d544273de70bff5308dc804436..db9e59adc2fd65bc815bf0697c2f37e5
      }
      /** Resolves a wallet-provided {@link TaggingSecretStrategy} into the app-siloed secret handed to the contract. */ async #resolveTaggingSecretStrategy(strategy, sender, recipient) {
          // PXE only performs the derivation; it does not reject a strategy that is unsound for the delivery mode (e.g. an
+diff --git a/dest/private_kernel/private_kernel_execution_prover.js b/dest/private_kernel/private_kernel_execution_prover.js
+index edab3f4658aa8353433dcde094a1cd37cb3a5d80..b6bd5d2b25ce226968f35648d2c2ec12176a8494 100644
+--- a/dest/private_kernel/private_kernel_execution_prover.js
++++ b/dest/private_kernel/private_kernel_execution_prover.js
+@@ -68,7 +68,8 @@ const NULL_SIMULATE_OUTPUT = {
+         ];
+         let firstIteration = true;
+         let output = NULL_SIMULATE_OUTPUT;
+-        const executionSteps = [];
++        // Obsidion: a prover may hand back the list, to prove each step as it is pushed.
++        const executionSteps = (!skipProofGeneration && this.proofCreator.startChonkProof?.()) || [];
+         const noteHashNullifierCounterMap = collectNoteHashNullifierCounterMap(executionResult);
+         const minRevertibleSideEffectCounter = getFinalMinRevertibleSideEffectCounter(executionResult);
+         const splitCounter = isPrivateOnlyTx ? 0 : minRevertibleSideEffectCounter;
 diff --git a/dest/pxe.js b/dest/pxe.js
 index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308271cc7fa 100644
 --- a/dest/pxe.js
@@ -147,3 +161,20 @@ index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0f
        ? this.keyStore.hasAccount(recipient)
        : Promise.resolve(false);
    }
+diff --git a/src/private_kernel/private_kernel_execution_prover.ts b/src/private_kernel/private_kernel_execution_prover.ts
+index 260ebd516c84949d9642ea509b1b8262eb90b571..410d75cd4df97c3d6d00c2a7772d026a6070d698 100644
+--- a/src/private_kernel/private_kernel_execution_prover.ts
++++ b/src/private_kernel/private_kernel_execution_prover.ts
+@@ -120,7 +120,11 @@ export class PrivateKernelExecutionProver {
+ 
+     let output = NULL_SIMULATE_OUTPUT;
+ 
+-    const executionSteps: PrivateExecutionStep[] = [];
++    // Obsidion: a prover may hand back the list, to prove each step as it is pushed.
++    const executionSteps: PrivateExecutionStep[] =
++      (!skipProofGeneration &&
++        (this.proofCreator as { startChonkProof?: () => PrivateExecutionStep[] | undefined }).startChonkProof?.()) ||
++      [];
+ 
+     const noteHashNullifierCounterMap = collectNoteHashNullifierCounterMap(executionResult);
+     const minRevertibleSideEffectCounter = getFinalMinRevertibleSideEffectCounter(executionResult);

@@ -5,7 +5,12 @@ import {
 } from "@aztec-labs/stdlib/kernel"
 import { ChonkProof } from "@aztec-labs/stdlib/proofs"
 import { describe, expect, it, vi } from "vitest"
-import { NativeChonkProver, nativeProve, type NativeProof } from "../src/platform/nativeProver"
+import {
+  NativeChonkProver,
+  nativeProve,
+  type NativeProof,
+  type NativeProve,
+} from "../src/platform/nativeProver"
 
 const base64 = (bytes: number[]) => Buffer.from(bytes).toString("base64")
 const field = (last: number) => [...new Array<number>(31).fill(0), last]
@@ -94,6 +99,47 @@ describe("the PXE's prover over the app's", () => {
     expect(proof.getPublicInputs().map((f) => f.toNumber())).toEqual([5, 6])
     expect(proof.fieldsWithPublicInputs).toHaveLength(least + 2)
     expect([...proof.compressedProof!]).toEqual([9])
+  })
+
+  /** A prover whose app takes steps one at a time, and fails the step at `failAt`. */
+  const streaming = (failAt?: number) => {
+    const oneShot: Uint8Array[] = []
+    const streamed: { step: Uint8Array; first: boolean }[] = []
+    const prove: NativeProve = (all) => (
+      oneShot.push(all), Promise.resolve({ proof: whole, compressed: Uint8Array.of(1) })
+    )
+    prove.stream = {
+      step: (step, first) =>
+        streamed.push({ step, first }) - 1 === failAt
+          ? Promise.reject(new Error("step failed"))
+          : Promise.resolve(),
+      finish: () => Promise.resolve({ proof: whole, compressed: Uint8Array.of(2) }),
+    }
+    return { pxe: new NativeChonkProver(prove, createLogger("test")), oneShot, streamed }
+  }
+  const two = [steps[0]!, { ...steps[0]!, functionName: "private_kernel_init", kind: 1 }]
+
+  it("streams each step as the PXE pushes it, and proves with what it streamed", async () => {
+    const { pxe, oneShot, streamed } = streaming()
+    const list = pxe.startChonkProof()!
+    for (const step of two) {
+      list.push(step)
+    }
+    expect(streamed.map(({ step, first }) => [[...step], first])).toEqual(
+      two.map((step, i) => [[...serializePrivateExecutionSteps([step])], i === 0]),
+    )
+    const proof = await pxe.createChonkProof(list)
+    expect([...proof.compressedProof!]).toEqual([2])
+    expect(oneShot).toEqual([])
+  })
+
+  it("proves every step in one go when a streamed step failed", async () => {
+    const { pxe, oneShot } = streaming(1)
+    const list = pxe.startChonkProof()!
+    list.push(...two)
+    const proof = await pxe.createChonkProof(list)
+    expect([...proof.compressedProof!]).toEqual([1])
+    expect(oneShot.map((bytes) => [...bytes])).toEqual([[...serializePrivateExecutionSteps(two)]])
   })
 
   it.each([
