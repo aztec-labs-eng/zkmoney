@@ -259,6 +259,7 @@ beforeEach(() => {
       if (capacity.fail) return Promise.reject(new Error("rpc down"))
       return Promise.resolve(snapshot())
     },
+    now: () => Date.now(),
     query: testQuery(),
   })
 })
@@ -695,7 +696,7 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     const before = capacity.attempts
     await act(async () => void (capacity.store as PortalCapacityStore).retry())
     expect(capacity.attempts).toBeGreaterThan(before)
-    expect((capacity.store as PortalCapacityStore).getState().status).toBe("unavailable")
+    expect((capacity.store as PortalCapacityStore).state(Date.now()).status).toBe("unavailable")
     expect(button("Review").disabled).toBe(true)
     expect(capacityReason()).toBe("No network capacity is available right now.")
     await act(async () => button("Review").click())
@@ -731,12 +732,15 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
   // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
   const stall = () => act(async () => vi.advanceTimersByTime(31_000))
   const cancel = () => act(async () => note()!.querySelector("button")!.click())
-  /** Reaches the confirm step, then a transfer the wallet holds until the test answers for it. */
+  /**
+   * Reaches the confirm step, then a transfer the wallet holds until the test answers for it. The timers are fake
+   * before the form renders, because its capacity starts the Page clock.
+   */
   async function toPrompt() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
     deposit.mockImplementationOnce(async (params) => {
       params.onStage?.("sending")

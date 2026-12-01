@@ -94,6 +94,7 @@ export function historicImports(
         readOtherDatabases: (read) => own.page.platform.storage.account.readOtherDatabases(read),
         contacts,
         ownsStorage: () => own.page.platform.session.stillCommitted(own),
+        now: own.page.now,
         holdSession: own.sessionLock,
       }),
   },

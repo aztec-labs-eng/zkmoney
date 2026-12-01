@@ -1,3 +1,6 @@
+import type { Pace } from "@obsidion/core/cadence"
+import { clockPasses } from "../../engine/store/clock"
+import type { ReadonlyStore } from "../../engine/store/store"
 import type { MetadataMigrationController } from "./MetadataMigrationController"
 import {
   restartable,
@@ -26,6 +29,11 @@ export async function runMetadataMigration(
   controller: MetadataMigrationController,
   options: {
     signal: AbortSignal
+    /**
+     * The page's: the run's record is read again on its `pace`, and a failed pass waits out its
+     * backoff on its clock.
+     */
+    page: { pace: Pick<Pace, "wait">; now: () => number; seconds: ReadonlyStore<number> }
     pollMs?: number
     /**
      * A run the user did not start, such as the boot's: it follows an arriving or waiting run to
@@ -106,16 +114,10 @@ export async function runMetadataMigration(
       )
         return record
     }
-    await new Promise<void>((resolve) => {
-      const finish = () => {
-        clearTimeout(timer)
-        options.signal.removeEventListener("abort", finish)
-        resolve()
-      }
-      const timer = setTimeout(finish, retry ? pollMs * 2 ** (failures - 1) : pollMs)
-      options.signal.addEventListener("abort", finish, { once: true })
-      if (options.signal.aborted) finish()
-    })
+    const { page } = options
+    if (retry)
+      await clockPasses(page.seconds, page.now() + pollMs * 2 ** (failures - 1), options.signal)
+    else await page.pace.wait(pollMs, options.signal)
   }
   return controller.getSnapshot()
 }

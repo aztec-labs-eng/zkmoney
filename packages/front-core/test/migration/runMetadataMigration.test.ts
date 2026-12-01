@@ -1,9 +1,14 @@
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { createClock } from "../../src/engine/store/clock"
+import { memoryStore } from "../../src/engine/store/store"
 import { hardHalt, runMetadataMigration } from "../../src/core/migration/runMetadataMigration"
 import type { MetadataMigrationRecord } from "../../src/core/migration/metadataMigrationFlow"
 import type { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 
 afterEach(() => vi.useRealTimers())
+
+const page = () => ({ pace: createPace(), now: Date.now, seconds: createClock(1, Date.now) })
 
 describe("authorized migration run", () => {
   it("continues through message waits and stops on an actionable error", async () => {
@@ -17,6 +22,7 @@ describe("authorized migration run", () => {
       })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
+      page: page(),
       pollMs: 10,
     })
     await vi.advanceTimersByTimeAsync(10)
@@ -50,6 +56,7 @@ describe("authorized migration run", () => {
       .mockResolvedValueOnce({ phase: "done" })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
+      page: page(),
       pollMs: 10,
       retry: true,
       onPrepared,
@@ -62,6 +69,26 @@ describe("authorized migration run", () => {
       [false, undefined],
     ])
     expect(onPrepared).toHaveBeenCalledTimes(1)
+  })
+
+  it("waits out a failed pass's backoff on the page's clock, whatever the timers do", async () => {
+    vi.useFakeTimers()
+    const clock = memoryStore(0)
+    const advance = vi
+      .fn()
+      .mockResolvedValueOnce({ phase: "needsAttention", error: "relayer unavailable" })
+      .mockResolvedValueOnce({ phase: "done" })
+    const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
+      signal: new AbortController().signal,
+      page: { pace: createPace(), now: clock.get, seconds: clock },
+      pollMs: 10,
+      retry: true,
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(advance).toHaveBeenCalledTimes(1)
+    clock.set(10)
+    expect(await run).toMatchObject({ phase: "done" })
+    expect(advance).toHaveBeenCalledTimes(2)
   })
 
   it("tries a failed prepare-only pass again with no prompt, and returns what it prepared", async () => {
@@ -79,6 +106,7 @@ describe("authorized migration run", () => {
       })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
+      page: page(),
       pollMs: 10,
       prepareOnly: true,
       retry: true,
@@ -102,7 +130,7 @@ describe("authorized migration run", () => {
     })
     const record = await runMetadataMigration(
       { advance } as unknown as MetadataMigrationController,
-      { signal: new AbortController().signal, pollMs: 10, prepareOnly: true },
+      { signal: new AbortController().signal, page: page(), pollMs: 10, prepareOnly: true },
     )
     expect(record).toMatchObject({ phase: "needsAttention" })
     expect(advance).toHaveBeenCalledTimes(1)
@@ -124,6 +152,7 @@ describe("authorized migration run", () => {
       })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
+      page: page(),
       pollMs: 10,
       promptless: true,
       exclusive,
@@ -141,7 +170,7 @@ describe("authorized migration run", () => {
     const advance = vi.fn().mockResolvedValue({ phase: "awaitingMessages", bootstrapTx: "0x1" })
     const record = await runMetadataMigration(
       { advance } as unknown as MetadataMigrationController,
-      { signal: new AbortController().signal, until: (r) => !!r.bootstrapTx },
+      { signal: new AbortController().signal, page: page(), until: (r) => !!r.bootstrapTx },
     )
     expect(record).toMatchObject({ phase: "awaitingMessages" })
     expect(advance).toHaveBeenCalledTimes(1)
@@ -157,6 +186,7 @@ describe("authorized migration run", () => {
       })
       const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
         signal: new AbortController().signal,
+        page: page(),
         pollMs: 10,
         retry: true,
       })
@@ -174,6 +204,7 @@ describe("authorized migration run", () => {
     }))
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
+      page: page(),
       pollMs: 10,
       observeOnly: true,
     })
@@ -190,6 +221,7 @@ describe("authorized migration run", () => {
       .mockResolvedValueOnce({ phase: "recovering" })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
+      page: page(),
       pollMs: 10,
       observeOnly: true,
     })
@@ -210,6 +242,7 @@ describe("authorized migration run", () => {
       .mockResolvedValueOnce({ phase: "done" })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
+      page: page(),
       pollMs: 10,
       observeOnly: true,
     })
@@ -230,7 +263,7 @@ describe("authorized migration run", () => {
     const snapshot = { phase: "broadcasting", bootstrapTx: "saved-before-rpc" }
     const run = runMetadataMigration(
       { advance, getSnapshot: () => snapshot } as unknown as MetadataMigrationController,
-      { signal: abort.signal },
+      { signal: abort.signal, page: page() },
     )
     abort.abort()
     finish(snapshot)

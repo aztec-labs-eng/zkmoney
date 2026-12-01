@@ -164,6 +164,8 @@ function isInFlight(record: SipaDeposit | null, now: number): boolean {
 export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | null | undefined
 
 export interface SipaScanDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   publicClient: PublicClient
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
@@ -281,7 +283,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   const deps: PassDeps = {
     ...callerDeps,
     publicClient: passClient(callerDeps.publicClient),
-    store: workingSet(startRecords),
+    store: workingSet(startRecords, callerDeps.now),
     saved: callerDeps.store,
   }
   const { tuple } = deps
@@ -341,7 +343,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     }
   }
 
-  const now = Date.now()
+  const now = deps.now()
 
   // Priced off the table row a sweep settles on for the address's intent, one read per intent and row
   // per run — and none at all if no SIPA reaches the probe. A failed read is dropped from the map, so
@@ -705,7 +707,7 @@ async function recordDirectAnnouncements(
         tokenSymbol: row.token.symbol,
         tokenAddress: row.token.address,
         tokenDecimals: row.token.decimals,
-        startTime: Date.now(),
+        startTime: deps.now(),
         direct: { recipientCommitment: commitment, portal: row.portal },
         fee: "0",
       },
@@ -781,7 +783,7 @@ interface WorkingSet {
   readonly events: (readonly [string, SipaDepositEvent])[]
 }
 
-function workingSet(records: readonly SipaDeposit[]): WorkingSet {
+function workingSet(records: readonly SipaDeposit[], now: () => number): WorkingSet {
   const held = new Map(records.map((r) => [sipaDepositId(r.sipaAddress), r]))
   const events: (readonly [string, SipaDepositEvent])[] = []
   return {
@@ -791,7 +793,7 @@ function workingSet(records: readonly SipaDeposit[]): WorkingSet {
     apply(address, event) {
       const id = sipaDepositId(address)
       const before = held.get(id)
-      const next = sipaDepositTransition(before, event, Date.now())
+      const next = sipaDepositTransition(before, event, now())
       if (next === undefined || JSON.stringify(next) === JSON.stringify(before)) return
       if (next === null) held.delete(id)
       else held.set(id, next)
@@ -880,7 +882,7 @@ async function adoptStrays(
                 networkId: deps.networkId,
                 amount: "0",
                 tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
-                startTime: Date.now(),
+                startTime: deps.now(),
                 tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
                 ...(origin ? { origin } : {}),
                 ...(intent ? { intent } : {}),
@@ -1496,7 +1498,7 @@ async function finishEvent(
     networkId: deps.networkId,
     amount: "0",
     tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
-    startTime: Date.now(),
+    startTime: deps.now(),
     tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
     ...(intent ? { intent } : {}),
   }
