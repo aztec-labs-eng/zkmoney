@@ -345,7 +345,7 @@ export function Shell({
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
  * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
  * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
- * rename form over a small phone's keyboard, and then keeps its foot in view.
+ * rename form over a small phone's keyboard. It opens on its head, and keeps its foot in view while the keyboard is up.
  */
 function Page({
   bare,
@@ -375,7 +375,10 @@ function Page({
   const [searching, setSearching] = useState(false)
   const endedAt = useRef(0)
   const fixedScroll = useRef<ScrollViewInstance>(null)
-  const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
+  const keyboardUp = useKeyboardUp()
+  const toEnd = () => {
+    if (keyboardUp.current) fixedScroll.current?.scrollToEnd({ animated: false })
+  }
   const body = [
     styles.pageBody,
     {
@@ -463,6 +466,28 @@ function Page({
       {topBar?.(scroll, searching, setSearching)}
     </>
   )
+}
+
+/**
+ * Whether the keyboard is up, from the moment it starts to rise: iOS tells before the page makes room for it, and
+ * Android only once it is up, before the page ends above it.
+ */
+function useKeyboardUp() {
+  const up = useRef(false)
+  useEffect(() => {
+    const ios = Platform.OS === "ios"
+    const shown = Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", () => {
+      up.current = true
+    })
+    const hidden = Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () => {
+      up.current = false
+    })
+    return () => {
+      shown.remove()
+      hidden.remove()
+    }
+  }, [])
+  return up
 }
 
 /**
