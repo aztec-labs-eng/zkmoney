@@ -2,10 +2,11 @@
 // What the registration deposit's detail offers, over the record and what reached the address.
 import { describe, expect, it } from "vitest"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
-import type { RegistrationStage } from "../../../src/core/services/registration/registrationStage"
-import { registrationDepositState } from "../../../src/engine/registration/registrationDepositState"
-import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
-import { registrationAddressWithheld } from "../../../src/engine/registration/registrationReads"
+import type { PendingRegistrationRecord, RegistrationStage } from "@obsidion/front-core/headless"
+import {
+  selectRegistrationAddressWithheld,
+  selectRegistrationDeposit,
+} from "../../../src/flows/onboarding/registrationDepositView"
 
 const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
 
@@ -43,10 +44,11 @@ describe("the deposit detail", () => {
     ["sweeping", true, false],
     ["registered", false, false],
   ])("at %s", (stage, publishing, fundingOpen) => {
-    expect(registrationDepositState(record, null, stage, nothing)).toEqual({
+    expect(selectRegistrationDeposit(record, null, stage, nothing)).toEqual({
       needsRefund: false,
       publishing,
       fundingOpen,
+      addressOffered: !fundingOpen,
     })
   })
 
@@ -60,27 +62,55 @@ describe("the deposit detail", () => {
     "holding %s, the address waits on its broadcast: publishing, never the pay block",
     (_, over) => {
       const held = pendingRecord({ broadcast: false, ...over })
-      expect(registrationDepositState(held, null, "reserved", nothing)).toEqual({
+      expect(selectRegistrationDeposit(held, null, "reserved", nothing)).toEqual({
         needsRefund: false,
         publishing: true,
         fundingOpen: false,
+        addressOffered: false,
       })
-      expect(registrationAddressWithheld(held)).toBe(true)
+      expect(selectRegistrationAddressWithheld(held)).toBe(true)
       const landed = pendingRecord({ broadcast: true, ...over })
-      expect(registrationAddressWithheld(landed)).toBe(false)
-      expect(registrationDepositState(landed, null, "reserved", nothing).fundingOpen).toBe(true)
+      expect(selectRegistrationAddressWithheld(landed)).toBe(false)
+      expect(selectRegistrationDeposit(landed, null, "reserved", nothing).fundingOpen).toBe(true)
     },
   )
 
+  it("a withheld address offers neither the pay block nor a copy, even for a short deposit", () => {
+    const pay = { total: short }
+    const reads = { ...nothing, seen: 1n, pay }
+    for (const over of [
+      { nonDiscoverable: true },
+      { backup: { pubkey: { qx: "0x01", qy: "0x02" }, credentialId: "0x03", envelope: "0x04" } },
+    ] satisfies Partial<PendingRegistrationRecord>[]) {
+      const held = selectRegistrationDeposit(
+        pendingRecord({ broadcast: false, ...over }),
+        null,
+        "reserved",
+        reads,
+      )
+      expect(held.pay).toBeUndefined()
+      expect(held.addressOffered).toBe(false)
+      const landed = selectRegistrationDeposit(
+        pendingRecord({ broadcast: true, ...over }),
+        null,
+        "reserved",
+        reads,
+      )
+      expect(landed.pay).toBe(pay)
+      expect(landed.addressOffered).toBe(false)
+    }
+  })
+
   it("an address whose passkeys any authenticator returns is offered before its broadcast", () => {
-    expect(registrationAddressWithheld(record)).toBe(false)
+    expect(selectRegistrationAddressWithheld(record)).toBe(false)
   })
 
   it("waits on the stage", () => {
-    expect(registrationDepositState(record, null, undefined, nothing)).toEqual({
+    expect(selectRegistrationDeposit(record, null, undefined, nothing)).toEqual({
       needsRefund: false,
       publishing: false,
       fundingOpen: false,
+      addressOffered: true,
     })
   })
 
@@ -92,7 +122,7 @@ describe("the deposit detail", () => {
       { replaced: { sipaAddress: record.sipaAddress, refunded: false, broadcastSpent: true } },
     ] satisfies Partial<PendingRegistrationRecord>[])
       expect(
-        registrationDepositState(
+        selectRegistrationDeposit(
           pendingRecord({ broadcast: false, ...over }),
           null,
           "received",
@@ -103,22 +133,23 @@ describe("the deposit detail", () => {
 
   it("offers the refund, not the pay block, for a reached deposit its fee cannot sweep", () => {
     const refunded = { depositAdmitted: false, refunded: true, seen: 0n }
-    expect(registrationDepositState(record, null, "reserved", refunded, short)).toEqual({
+    expect(selectRegistrationDeposit(record, null, "reserved", refunded, short)).toEqual({
       needsRefund: true,
       publishing: false,
       fundingOpen: false,
+      addressOffered: true,
     })
-    expect(registrationDepositState(record, null, "received", refunded, short).publishing).toBe(
+    expect(selectRegistrationDeposit(record, null, "received", refunded, short).publishing).toBe(
       false,
     )
-    expect(registrationDepositState(record, null, "reserved", nothing, short).needsRefund).toBe(
+    expect(selectRegistrationDeposit(record, null, "reserved", nothing, short).needsRefund).toBe(
       false,
     )
   })
 
   it("closes the pay block once the deposit is admitted", () => {
     const admitted = { depositAdmitted: true, refunded: false, seen: 0n }
-    expect(registrationDepositState(record, null, "reserved", admitted)).toMatchObject({
+    expect(selectRegistrationDeposit(record, null, "reserved", admitted)).toMatchObject({
       needsRefund: false,
       fundingOpen: false,
     })

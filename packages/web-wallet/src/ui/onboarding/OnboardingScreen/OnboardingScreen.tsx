@@ -13,12 +13,12 @@ import {
   peekTicketSignup,
   pendingRecordState,
   registrationAddressPublished,
-  registrationAddressWithheld,
   reservedUntil,
   selectPendingEntry,
   ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { selectRegistrationAddressWithheld } from "@obsidion/wallet-features/flows/onboarding/registrationDepositView"
 import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
@@ -1089,7 +1089,7 @@ export function OnboardingScreen({
               ? {
                   address: record.sipaAddress as Address,
                   publishing: !registrationAddressPublished(record),
-                  withheld: registrationAddressWithheld(record),
+                  withheld: selectRegistrationAddressWithheld(record),
                   token: record.depositToken as Address,
                   chainId: record.l1ChainId,
                   chainLabel,

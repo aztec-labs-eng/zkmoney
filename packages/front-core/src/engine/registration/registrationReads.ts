@@ -175,16 +175,6 @@ export function registrationAddressPublished(record: PendingRegistrationRecord):
   return record.broadcast || record.replaced?.broadcastSpent === true
 }
 
-/**
- * Whether the record's address waits for its broadcast before a surface offers it: this browser
- * holds a passkey no authenticator returns (a backup, or a sign-up passkey that stores nothing), and
- * only the recovery entries the broadcast writes let another browser rebuild the address.
- */
-export function registrationAddressWithheld(record: PendingRegistrationRecord): boolean {
-  if (registrationAddressPublished(record)) return false
-  return record.backup !== undefined || record.nonDiscoverable === true
-}
-
 // ── Logout gate ────────────────────────────────────────────────────────────────
 
 /**

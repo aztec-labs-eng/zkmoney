@@ -57,7 +57,8 @@ import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/pa
 import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useAnalytics } from "../../../lib/analytics"
-import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
+import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { selectRegistrationDeposit } from "@obsidion/wallet-features/flows/onboarding/registrationDepositView"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { askRules } from "../../../app/askRules"
 import type { PasskeyAttempt } from "@obsidion/front-core"
@@ -126,7 +127,7 @@ export function RegistrationDepositDetailModal({
   deposited,
   fee,
   feeWaived,
-  pay,
+  pay: ask,
   onClose,
 }: RegistrationDepositDetail) {
   const { l1TxUrl } = useL1Links()
@@ -137,11 +138,11 @@ export function RegistrationDepositDetailModal({
   const seen = useDepositShown(session, record)
   const refunded = useRegistrationRefunded(session, record)
   const stage = useRegistrationStage(session, record)
-  const { needsRefund, publishing, fundingOpen } = registrationDepositState(
+  const { needsRefund, publishing, pay, addressOffered } = selectRegistrationDeposit(
     record,
     terms,
     stage,
-    { depositAdmitted, refunded, seen },
+    { depositAdmitted, refunded, seen, pay: ask },
     sweepFee,
   )
   const status = needsRefund
@@ -232,12 +233,12 @@ export function RegistrationDepositDetailModal({
       <ConfirmationSheetDetailRow
         label={copy.rows.address}
         value={
-          fundingOpen ? (
+          addressOffered ? (
+            <CopyableValue clock={session.page} text={record.sipaAddress} />
+          ) : (
             <span title={record.sipaAddress} data-testid="registration-detail-address">
               {truncateMiddle(record.sipaAddress, 12)}
             </span>
-          ) : (
-            <CopyableValue clock={session.page} text={record.sipaAddress} />
           )
         }
       />
@@ -257,9 +258,7 @@ export function RegistrationDepositDetailModal({
       {sweepTxHash && (
         <HashRow label={copy.rows.sweep} hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
-      {pay && !depositAdmitted && !needsRefund && (
-        <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
-      )}
+      {pay && <PayAtAddress address={record.sipaAddress as Address} pay={pay} />}
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         {record.retiredAt === undefined ? copy.sweepNote : copy.retired}
       </p>
