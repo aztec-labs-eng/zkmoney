@@ -111,14 +111,15 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
   const portal = entry.portal;
   const executor = field(entry.operationExecutor, 'operation executor', address);
   const withdrawal = field(entry.plainWithdrawalExecutor, 'withdrawal executor', address);
-  const funder = field(entry.fpcFunder, 'FPC funder', address);
+  const funder = entry.fpcFunder ? field(entry.fpcFunder, 'FPC funder', address) : undefined;
   const broadcaster = field(entry.l2Broadcaster, 'L2 Broadcaster', bytes32);
   const underlying = field(entry.underlying, 'Portal underlying', address);
   const enclaveUrl = new URL(field(entry.enclaveUrl, 'enclave URL'));
   requireValue(enclaveUrl.protocol === 'https:' && !enclaveUrl.username && !enclaveUrl.password,
     'enclave route must use credential-free HTTPS');
   field(entry.l2Token, 'L2 token', bytes32);
-  for (const contract of [portal, executor, withdrawal, funder]) code(contract);
+  for (const contract of [portal, executor, withdrawal]) code(contract);
+  if (funder !== undefined && !/^0x0{40}$/.test(funder)) code(funder);
   requireValue(call(portal, 'ROLLUP()(address)') === rollup.toLowerCase(), `Portal ${portal} is on another L2`);
   requireValue(call(withdrawal, 'PORTAL()(address)') === portal, `withdrawal executor serves another Portal: ${portal}`);
   requireValue(call(portal, 'L2_TOKEN()(bytes32)') === String(entry.l2Token).toLowerCase(), `Portal ${portal} names another L2 token`);

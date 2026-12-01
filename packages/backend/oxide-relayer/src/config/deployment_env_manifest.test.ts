@@ -104,7 +104,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
     expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
-    expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
+    expect(publicConfig.fpcFunder?.toString()).toBe(FPC_FUNDER);
   });
 
   it.each([undefined, 'not an address'])(
@@ -218,8 +218,20 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(document(entry({ operationExecutor: 'garbage' })))).rejects.toThrow(
       /deployment .* \(v4\): operationExecutor "garbage": /,
     );
+  });
+
+  it.each([null, '', '0x0000000000000000000000000000000000000000'])(
+    'reads a bridge whose FPC funder is %j as one without an FPC funder',
+    async fpcFunder => {
+      const { current } = await resolve(document(entry({ fpcFunder })));
+      expect(current.publicConfig.fpcFunder).toBeUndefined();
+    },
+  );
+
+  it('accepts a bridge without an FPC funder', async () => {
     const { fpcFunder: _dropped, ...noFunder } = entry();
-    await expect(resolve(document(noFunder))).rejects.toThrow(/deployment .* \(v4\): fpcFunder missing/);
+    const { current } = await resolve(document(noFunder));
+    expect(current.publicConfig.fpcFunder).toBeUndefined();
   });
 });
 

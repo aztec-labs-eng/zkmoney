@@ -25,7 +25,7 @@ export interface DeploymentEnvManifestPublicConfig {
   broadcaster: AztecAddress;
   proverSubsidy: EthAddress;
   operationExecutor: EthAddress;
-  fpcFunder: EthAddress;
+  fpcFunder: EthAddress | undefined;
 }
 
 /** One manifest entry (one bridge of a deployment) and the label of its deployment. */
@@ -247,12 +247,21 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
         proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
-        fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
+        fpcFunder: fpcFunderOf(entry),
       },
     };
   } catch (err: unknown) {
     throw new Error(`deployment env manifest ${url}: deployment ${portal} (${label}): ${message(err)}`);
   }
+}
+
+/** A bridge without an FPC funder omits it, leaves it blank or names the zero address. */
+function fpcFunderOf(entry: RawDeployment): EthAddress | undefined {
+  if (entry.fpcFunder === undefined || entry.fpcFunder === null || entry.fpcFunder === '') {
+    return undefined;
+  }
+  const funder = field(entry, 'fpcFunder', v => EthAddress.fromString(v));
+  return funder.isZero() ? undefined : funder;
 }
 
 /**

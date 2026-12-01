@@ -323,21 +323,27 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     if (config.modes.includes('fpc-funding')) {
-      const fpcFunding = FpcFunderCaller.create({
-        fpcFunder: currentPublicConfig.fpcFunder,
-        executor: currentPublicConfig.operationExecutor,
-        executorVersion: await readOperationExecutorVersion(
-          publicClient,
-          currentPublicConfig.operationExecutor.toString(),
-        ),
-        client: publicClient,
-        l1TxQueue,
-        priceOracle,
-        allowUnprofitable: config.allowUnprofitable,
-        pollIntervalMs: config.fpcFundingPollIntervalMs,
-      });
-      fpcFunding.start();
-      currentServices.push(fpcFunding);
+      const { fpcFunder } = currentPublicConfig;
+      if (fpcFunder !== undefined) {
+        const fpcFunding = FpcFunderCaller.create({
+          fpcFunder,
+          executor: currentPublicConfig.operationExecutor,
+          executorVersion: await readOperationExecutorVersion(
+            publicClient,
+            currentPublicConfig.operationExecutor.toString(),
+          ),
+          client: publicClient,
+          l1TxQueue,
+          priceOracle,
+          allowUnprofitable: config.allowUnprofitable,
+          pollIntervalMs: config.fpcFundingPollIntervalMs,
+        });
+        fpcFunding.start();
+        currentServices.push(fpcFunding);
+      }
+      if (fpcFunder === undefined && !manifest.fpcFunderFeePool) {
+        log.warn(`Bridge ${currentPublicConfig.portal} has no FPC funder and no FPCFunderFeePool to call`);
+      }
       if (manifest.fpcFunderFeePool) {
         if (!config.allowUnprofitable) {
           log.info('Not calling the FPCFunderFeePool: it pays no bounty, so it needs --allow-unprofitable');
