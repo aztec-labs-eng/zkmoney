@@ -104,7 +104,7 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
         await menu.getByRole("button", { name: destination, exact: true }).click()
         const sheet = page.getByRole("dialog", { name: destination, exact: true })
         await sheet.waitFor()
-        // The menu slides out under its destination's sheet, then unmounts (#4747).
+        // The menu slides out under its destination's sheet, then unmounts (#2710); its close waits on its animations (#4747).
         await menu.waitFor({ state: "detached" })
         assert.equal(await sheet.evaluate((node) => node.matches(":modal") && node.contains(document.activeElement)), true)
         assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), "hidden")
@@ -156,7 +156,7 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
       // Contacts left the phone menu in #2559; Activity is a destination only the menu offers.
       await page.getByRole("dialog", { name: "Wallet menu" }).getByRole("button", { name: "Activity", exact: true }).click()
       await page.waitForURL("**/activity")
-      // The menu slides out after the navigation, then unmounts (#4747).
+      // The menu slides out after the navigation, then unmounts (#2710).
       await page.locator("#wallet-menu").waitFor({ state: "detached" })
       await page.goto(`${origin}/contacts/ada?demo=activity`)
       await page.locator(".ww-chat__body .ww-bubble").last().waitFor()
