@@ -47,6 +47,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
   QueuedPayment,
+  Sent,
   SignedInAccount,
   SignInStep,
   SignUpStep,
@@ -247,6 +248,8 @@ const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>
 
 /** How many failures the page holds for the app to report: the newest ones. */
 const HELD_REPORTS = 20
+/** How long a prepared send waits at its passkey for the person to confirm it. */
+const PREPARED_MS = 45_000
 
 export function createEngine(deps: EngineDeps): Engine {
   const wallet = service<[], BootedWallet>(
@@ -408,6 +411,73 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** A payment runs, from its request until its flow ends. */
   let paying = false
+  /** A send the pay sheet prepared, held at its passkey until a `send` with the same params. */
+  let prepared:
+    | { key: string; at: number; made: Promise<Sent>; open(): void; cancel(): void }
+    | undefined
+  /** Drops the prepared send, and waits until its Operation is gone. */
+  const dropPrepared = async () => {
+    const dropped = prepared
+    prepared = undefined
+    if (!dropped) return
+    dropped.cancel()
+    await Promise.allSettled([dropped.made])
+  }
+  /**
+   * Runs `send` up to its gate, before the passkey: the entry sync, the simulation and the TEE's
+   * attestation. Only while no payment runs.
+   */
+  const prepareSend = async (held: OpenedAccount, send?: BridgedActions["send"]["params"]) => {
+    await dropPrepared()
+    if (!send || paying || held.running.get().length > 0) return
+    let open = () => {}
+    let stop: (e: Error) => void = () => {}
+    const gate = new Promise<void>((resolve, reject) => {
+      open = resolve
+      stop = reject
+    })
+    // A drop rejects the gate, which the send may not have reached.
+    void Promise.allSettled([gate])
+    const at = deps.now()
+    const made = held.bridged
+      .prepare()
+      .then(() => held.bridged.payments.send.run(send, () => {}, gate))
+    // ponytail: the prepared send holds the prover's user flow and the anchor it synced to, so it
+    // lasts PREPARED_MS; a later tap pays from scratch. Re-prepare on a timer if people linger.
+    const timer = setTimeout(() => {
+      if (prepared?.made === made) void dropPrepared()
+    }, PREPARED_MS)
+    prepared = {
+      key: JSON.stringify(send),
+      at,
+      made,
+      open: () => {
+        clearTimeout(timer)
+        open()
+      },
+      cancel: () => {
+        clearTimeout(timer)
+        // `flowCancelled` drops the Operation of a flow cancelled this way.
+        stop(new Error("Cancelled"))
+      },
+    }
+    // A prepare that failed leaves the confirm to pay from scratch.
+    void bestEffort("unknown", made).then((sent) => {
+      if (sent || prepared?.made !== made) return
+      clearTimeout(timer)
+      prepared = undefined
+    })
+  }
+  /** The prepared send, when `params` are its own; any other drops it. */
+  const takePrepared = async (kind: BusyWork, params: unknown) => {
+    const ready = prepared
+    if (kind === "send" && ready?.key === JSON.stringify(params)) {
+      prepared = undefined
+      return ready
+    }
+    await dropPrepared()
+    return undefined
+  }
   /**
    * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
    * is in a block, and the app allows a signature for two minutes from its request
@@ -420,7 +490,9 @@ export function createEngine(deps: EngineDeps): Engine {
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
-      if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
+      const ready = await takePrepared(kind, params)
+      if (paying || (!ready && held.running.get().length > 0))
+        throw new WalletError("operation.running")
       type Paid = { amount: string; tag?: unknown; address?: unknown }
       const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
@@ -431,15 +503,19 @@ export function createEngine(deps: EngineDeps): Engine {
         amount,
         ...(tag && { tag }),
         ...(typeof address === "string" && { address }),
+        ...(ready && { startedAt: ready.at }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
       const handed = new AbortController()
       // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
       paying = true
       try {
-        const made = held.bridged
-          .prepare()
-          .then(() => run(params, (url) => deps.payment.hear({ kind: "link", url })))
+        ready?.open()
+        const made = ready
+          ? (ready.made as Promise<BridgedActions[K]["result"]>)
+          : held.bridged
+              .prepare()
+              .then(() => run(params, (url) => deps.payment.hear({ kind: "link", url })))
         const hashed = until(
           held.bridged.stores.operations,
           ({ records }) =>
@@ -753,6 +829,10 @@ export function createEngine(deps: EngineDeps): Engine {
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    async prepareSend({ send }) {
+      await prepareSend(signedIn(), send)
+      return null
+    },
     async queueAction(params) {
       const { queued } = signedIn()
       if (params.action === "forget") {
