@@ -618,6 +618,17 @@ describe("the move's paylinks", () => {
       h.auth.providerFor = providerFor
     }
   })
+  it.each([
+    ["in the background when the pay's approval covers it", false, true],
+    ["as the user's own when it asks the user", true, false],
+  ])("takes a link back %s", async (_, prompt, background) => {
+    const { deps } = await linkDeps(link(1))
+    await deps.move.refund(fragment(1), attempt({ prompt }))
+    expect(fakes.recover.mock.calls.at(-1)?.[5]).toMatchObject({
+      operationId: "op-move",
+      background,
+    })
+  })
 })
 
 describe("the move's tokens", () => {
