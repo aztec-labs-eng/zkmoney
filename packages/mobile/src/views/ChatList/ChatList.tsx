@@ -17,12 +17,13 @@ interface Props {
 
 /**
  * The payments on a contact or wallet page, as chat bubbles under their days. It fills the space
- * between the page's head and Send, scrolls on its own, and keeps the latest payment in view.
+ * between the page's head and Send, scrolls on its own, and keeps the latest payment in view. Android
+ * runs a scroll before the layout that asked for it reaches the screen, so the scroll waits a frame.
  */
 export function ChatList({ chat, me, them, onOpen }: Props) {
   const scroll = useRef<ScrollViewInstance>(null)
   const { color } = usePalette()
-  const toEnd = () => scroll.current?.scrollToEnd({ animated: false })
+  const toEnd = () => requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }))
   const fade = (to: "top" | "bottom") => (
     <View
       pointerEvents="none"
@@ -78,9 +79,10 @@ export function ChatList({ chat, me, them, onOpen }: Props) {
 }
 
 // The list reaches into the gaps above and below it, where bubbles fade out as they scroll. On a
-// page too short for it, it keeps only those gaps.
+// page too short for it, it keeps only those gaps. Its height starts at nothing, so it takes the room
+// the page leaves it: a fixed page can scroll, so the payments' own height would otherwise set it.
 const styles = StyleSheet.create({
-  list: { flex: 1, minHeight: 2 * space[24], marginVertical: -space[24] },
+  list: { flex: 1, height: 0, minHeight: 2 * space[24], marginVertical: -space[24] },
   scroll: { flex: 1 },
   chat: { flexGrow: 1, gap: space[24], paddingVertical: space[24] },
   fade: { position: "absolute", left: 0, right: 0, height: space[24] },
