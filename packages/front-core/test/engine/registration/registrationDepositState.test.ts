@@ -5,6 +5,7 @@ import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { RegistrationStage } from "../../../src/core/services/registration/registrationStage"
 import { registrationDepositState } from "../../../src/engine/registration/registrationDepositState"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
+import { registrationAddressWithheld } from "../../../src/engine/registration/registrationReads"
 
 const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
 
@@ -47,6 +48,32 @@ describe("the deposit detail", () => {
       publishing,
       fundingOpen,
     })
+  })
+
+  it.each<[string, Partial<PendingRegistrationRecord>]>([
+    [
+      "a backup",
+      { backup: { pubkey: { qx: "0x01", qy: "0x02" }, credentialId: "0x03", envelope: "0x04" } },
+    ],
+    ["a sign-up passkey that stores nothing", { nonDiscoverable: true }],
+  ])(
+    "holding %s, the address waits on its broadcast: publishing, never the pay block",
+    (_, over) => {
+      const held = pendingRecord({ broadcast: false, ...over })
+      expect(registrationDepositState(held, null, "reserved", nothing)).toEqual({
+        needsRefund: false,
+        publishing: true,
+        fundingOpen: false,
+      })
+      expect(registrationAddressWithheld(held)).toBe(true)
+      const landed = pendingRecord({ broadcast: true, ...over })
+      expect(registrationAddressWithheld(landed)).toBe(false)
+      expect(registrationDepositState(landed, null, "reserved", nothing).fundingOpen).toBe(true)
+    },
+  )
+
+  it("an address whose passkeys any authenticator returns is offered before its broadcast", () => {
+    expect(registrationAddressWithheld(record)).toBe(false)
   })
 
   it("waits on the stage", () => {

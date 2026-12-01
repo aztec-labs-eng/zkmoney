@@ -79,6 +79,8 @@ export interface RegistrationSheetProps {
     address?: Address
     /** The address's broadcast has not landed. Shown only once funds wait on it. */
     publishing?: boolean
+    /** The address is offered only once its broadcast lands: the publishing row stands in for it. */
+    withheld?: boolean
     token?: Address
     chainId?: number
     /** Already at the address, in base units; drives the shortfall line. */
@@ -168,6 +170,7 @@ export function RegistrationSheet({
 function RegistrationSheetPayment({
   address: reserved,
   publishing,
+  withheld,
   token,
   chainId,
   chainLabel,
@@ -208,7 +211,7 @@ function RegistrationSheetPayment({
     ((floor !== undefined && seen >= floor) || (total !== undefined && seen >= total))
   // Once nothing more is asked, the address's capacity is not read.
   const registration = useRegistrationFunding({
-    address: funded || covered ? undefined : address,
+    address: funded || covered || withheld ? undefined : address,
     askAtomic: total,
     decimals: tokenDecimals,
     tokenSymbol,
@@ -312,7 +315,12 @@ function RegistrationSheetPayment({
       </p>
 
       <div className={styles.details}>
-        {address && (
+        {address && withheld && (
+          <div data-testid="registration-address-withheld">
+            <BroadcastStatusRow address={address} fallback={copy.publishing} />
+          </div>
+        )}
+        {address && !withheld && (
           <>
             <DepositAddressRow
               address={address}
@@ -356,7 +364,7 @@ function RegistrationSheetPayment({
           />
         </div>
         {/* The pay block encodes a figure to send: it waits for one rather than naming a guess. */}
-        {address && token && chainId !== undefined && total !== undefined ? (
+        {address && !withheld && token && chainId !== undefined && total !== undefined ? (
           <DepositPayBlock
             address={address}
             token={token}

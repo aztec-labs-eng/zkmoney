@@ -20,6 +20,7 @@ import {
   peekClaimStash,
   probeNameAvailability,
   type RememberedAccount,
+  requireTupleField,
   reservedNameHashes,
   type SignInKey,
   valueOf,
@@ -286,6 +287,16 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     return latest().gate.gate(options)
   }
 
+  /** The credential ids the tag's credential list names: the passkeys whose authenticators store nothing. */
+  const credentialsListed = async (tag: string) => {
+    const wallet = valueOf(session.wallet)
+    const contractService = valueOf(session.contractService)
+    if (!wallet || !contractService) throw new WalletError("wallet.notReady")
+    const ensDomain = requireTupleField(await session.page.chain.oxideTuple.read(), "ensDomain")
+    const reads = session.page.recoveryReads(wallet, contractService)
+    return reads.credentials(composeWireNameHash(tag, ensDomain))
+  }
+
   /**
    * Each tag's read, read afresh each time the field asks. A tag the list shows answers that it is
    * listed, and L1 reads nothing.
@@ -293,7 +304,11 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   const tagReads = session.page.query<[string, boolean], TagRead>("signInTag", {
     load: async (tag, listed) => {
       if (listed) return { kind: "listed" }
-      const found = await io.lookup(tag, { page: session.page, resolveTag: resolveSignInTag })
+      const found = await io.lookup(tag, {
+        page: session.page,
+        resolveTag: resolveSignInTag,
+        listed: credentialsListed,
+      })
       if (found.kind !== "notFound") return { kind: "read", found, reserved: false }
       const { status } = await io.probeName(session.page, tag)
       return {
@@ -740,6 +755,11 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         type: "field",
         found: { ...resolved, keys: keyOptions(platform, passkeyMap(), resolved) },
       })
+    }
+    // No account holds the tag yet, but its credential list names passkeys that store nothing: Login
+    // asks those, and the recovery entries their sign-up wrote take it from there.
+    if (found.kind === "notFound" && found.listed) {
+      return dispatch({ type: "field", found: { tag, hints: { credentialIds: found.listed } } })
     }
     failByTag(found.kind === "inconclusive" ? "INCONCLUSIVE" : found.kind)
     if (found.kind !== "notFound")

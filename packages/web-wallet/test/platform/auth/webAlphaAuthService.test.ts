@@ -1703,6 +1703,26 @@ describe("WebAlphaAuthService.beginRecovery", () => {
       service.beginRecovery({ credentialId: created.credentialId }),
     ).rejects.toMatchObject(UNASKED)
   })
+
+  it("a tag's listed credentials hold the sheet to them alone; another answering is refused", async () => {
+    const { service, ceremony } = laptop()
+    const created = await service.createPasskey("@alice")
+    service.clear()
+    const listed = [created.credentialId, "bGlzdGVkLWJhY2t1cA"]
+    ceremony.assertRequests = []
+    const begun = await service.beginRecovery({ credentialIds: listed })
+    expect(ceremony.assertRequests.at(-1)?.credentialIds).toEqual(listed)
+    expect(isUnsettled(begun)).toBe(true)
+    const other = await ceremony.create({
+      rpId: "localhost",
+      rpName: "test",
+      userName: "@bob",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const answer = ceremony.assert.bind(ceremony)
+    ceremony.assert = (request) => answer({ ...request, credentialIds: [other.credentialId] })
+    await expect(service.beginRecovery({ credentialIds: listed })).rejects.toMatchObject(UNASKED)
+  })
 })
 
 describe("WebAlphaAuthService.unlock", () => {

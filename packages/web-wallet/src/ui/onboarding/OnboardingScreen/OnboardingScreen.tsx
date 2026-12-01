@@ -13,6 +13,7 @@ import {
   peekTicketSignup,
   pendingRecordState,
   registrationAddressPublished,
+  registrationAddressWithheld,
   reservedUntil,
   selectPendingEntry,
   ticketSignupFunding,
@@ -1088,6 +1089,7 @@ export function OnboardingScreen({
               ? {
                   address: record.sipaAddress as Address,
                   publishing: !registrationAddressPublished(record),
+                  withheld: registrationAddressWithheld(record),
                   token: record.depositToken as Address,
                   chainId: record.l1ChainId,
                   chainLabel,
