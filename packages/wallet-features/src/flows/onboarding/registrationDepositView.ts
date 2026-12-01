@@ -1,5 +1,5 @@
-// What the registration deposit's detail and sheet offer of its address, over the record and what
-// reached the address.
+// What the registration deposit's detail offers of its address, over the record and what reached
+// the address.
 import {
   depositOwed,
   fundsIn,
@@ -9,17 +9,9 @@ import {
   type PendingRegistrationRecord,
   type RegistrationStage,
   type RegistrationTerms,
+  type SipaDeposit,
 } from "@obsidion/front-core/headless"
-
-/**
- * Whether the record's address waits for its broadcast before a surface offers it: this browser
- * holds a passkey no authenticator returns (a backup, or a sign-up passkey that stores nothing), and
- * only the recovery entries the broadcast writes let another browser rebuild the address.
- */
-export function selectRegistrationAddressWithheld(record: PendingRegistrationRecord): boolean {
-  if (registrationAddressPublished(record)) return false
-  return record.backup !== undefined || record.nonDiscoverable === true
-}
+import { selectRegistrationAddressWithheld } from "../../registration/registrationAddress"
 
 /**
  * What the registration deposit's detail offers: a refund, the publishing row, the pay block, and
@@ -33,11 +25,14 @@ export function selectRegistrationDeposit<Pay>(
     depositAdmitted,
     refunded,
     seen,
+    deposit,
     pay,
   }: {
     depositAdmitted: boolean
     refunded: boolean
     seen: bigint
+    /** The address's record on the deposit rail, which holds its broadcast. */
+    deposit: Pick<SipaDeposit, "broadcast"> | undefined
     /** The ask the pay block shows, while the address still needs funds. */
     pay?: Pay
   },
@@ -46,20 +41,19 @@ export function selectRegistrationDeposit<Pay>(
   const reached = depositAdmitted || refunded
   const needsRefund = registrationNeedsRefund(record, terms, reached, seen, sweepFee)
   const closed = isTerminalRegistrationPhase(record.phase) || record.sweptAt !== undefined
-  const withheld = selectRegistrationAddressWithheld(record)
+  const withheld = selectRegistrationAddressWithheld(record, deposit)
   // While the address still takes funds, its only copy is the pay block's, which the limits and
   // capacity gate; the record row shows the address without offering it. A withheld address is
   // offered once its broadcast lands.
   const fundingOpen = !!stage && depositOwed(stage) && !depositAdmitted && !needsRefund && !withheld
   return {
     needsRefund,
-    // Once funds wait on it, or while the address waits on it; one whose deposit must be recovered
-    // instead is not published.
+    // Once funds wait on an address not yet published, or while a withheld address waits on its
+    // broadcast; one whose deposit must be recovered instead is not published.
     publishing:
       !!stage &&
-      (fundsIn(stage) || withheld) &&
+      (withheld || (fundsIn(stage) && !registrationAddressPublished(record))) &&
       !needsRefund &&
-      !registrationAddressPublished(record) &&
       !closed,
     fundingOpen,
     pay: fundingOpen ? pay : undefined,

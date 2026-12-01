@@ -138,11 +138,12 @@ export function RegistrationDepositDetailModal({
   const seen = useDepositShown(session, record)
   const refunded = useRegistrationRefunded(session, record)
   const stage = useRegistrationStage(session, record)
+  const deposit = useSipaRecord(session, record.sipaAddress)
   const { needsRefund, publishing, pay, addressOffered } = selectRegistrationDeposit(
     record,
     terms,
     stage,
-    { depositAdmitted, refunded, seen, pay: ask },
+    { depositAdmitted, refunded, seen, deposit, pay: ask },
     sweepFee,
   )
   const status = needsRefund
