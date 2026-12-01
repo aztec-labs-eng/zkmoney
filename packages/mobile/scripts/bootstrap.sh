@@ -52,7 +52,7 @@ pnpm engine:sync
 if $PROVER; then pnpm prover:sync; fi
 if $ANDROID; then
   EXPO_NO_GIT_STATUS=1 pnpm exec expo prebuild --platform android --clean --no-install
-  pnpm exec expo run:android --variant release --device
+  pnpm exec expo run:android --variant release --device --no-bundler
   exit
 fi
 # expo run:ios takes an existing ios/ as it is, so regenerate it from app.config.ts. This also installs the pods.
