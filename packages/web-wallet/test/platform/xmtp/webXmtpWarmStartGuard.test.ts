@@ -618,3 +618,65 @@ describe("WebXmtpClient abandoned cold start", () => {
     }
   })
 })
+
+describe("WebXmtpClient page exit", () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+  let assign: ReturnType<typeof vi.fn>
+
+  /** A fresh page, whose exit no client from an earlier test holds. */
+  async function page() {
+    vi.resetModules()
+    const { leavePage } = await import("../../../src/platform/storage/walletStorage")
+    const { WebXmtpClient: Fresh } = await import("../../../src/platform/xmtp/WebXmtpClient")
+    const create = (signal?: AbortSignal) =>
+      Fresh.create({
+        msk: MSK,
+        dbEncryptionKey: new Uint8Array(32),
+        env: "local",
+        inbox: memoryInbox(),
+        signal,
+      })
+    return { leavePage, create }
+  }
+
+  beforeEach(() => {
+    assign = vi.fn()
+    vi.stubGlobal("location", { assign })
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("holds a page exit until the client has closed", async () => {
+    const fresh = fakeClient()
+    create.mockResolvedValue(fresh)
+    const p = await page()
+    const client = await p.create()
+    const leaving = p.leavePage("/claim")
+    await flush()
+    expect(assign).not.toHaveBeenCalled()
+    client.close()
+    await leaving
+    expect(fresh.close).toHaveBeenCalledTimes(1)
+    expect(assign).toHaveBeenCalledWith("/claim")
+  })
+
+  it("holds a page exit while it builds, until the abandoned build has closed", async () => {
+    const fresh = fakeClient()
+    let built!: () => void
+    create.mockReturnValue(new Promise((resolve) => (built = () => resolve(fresh))))
+    const p = await page()
+    const abandon = new AbortController()
+    const building = p.create(abandon.signal)
+    building.catch(() => {})
+    await flush()
+    const leaving = p.leavePage("/claim")
+    await flush()
+    expect(assign).not.toHaveBeenCalled()
+    abandon.abort()
+    built()
+    await leaving
+    expect(fresh.close).toHaveBeenCalledTimes(1)
+    expect(assign).toHaveBeenCalledWith("/claim")
+    await expect(building).rejects.toThrow("abandoned")
+  })
+})
