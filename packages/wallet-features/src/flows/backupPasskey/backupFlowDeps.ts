@@ -1045,7 +1045,6 @@ function quoteSweep(
     sender: args.owner,
     sipa: args.sipa,
     token: tuple.token,
-    depositSubsidy: tuple.depositSubsidy,
     funding: args.funding,
   })
 }

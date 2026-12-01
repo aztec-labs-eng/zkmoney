@@ -17,6 +17,8 @@ export default {
   "account.passkeyLocked": "Unlock the installed account passkey to sign",
   "account.assertionUnverified": "The passkey's assertion did not verify",
   "account.firstPasskeyRequired": "Use your first passkey to approve this change",
+  "passkey.signerKeyMismatch":
+    "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "withdrawal.interrupted":
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
@@ -72,6 +74,9 @@ export default {
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "connect.unreadable": "Couldn't read this code",
   "request.undelivered": "Request delivery failed: {reason}",
+  "request.undeclined": "We couldn't decline this request, so it's still open.",
+  "request.unread": "We couldn't open this request, so no funds were sent.",
+  "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":
@@ -100,6 +105,19 @@ export default {
   "deposit.switchNetwork": "Switch to the registration network first.",
   "deposit.feeChanged": "The fee changed. Check the new amounts before sending.",
   "deposit.capacityChanged": "Network capacity changed. Review your deposit.",
+  "desktop.updateRequired": "Update zk.money Desktop to send this from your browser wallet.",
+  "desktop.sendOpen":
+    "zk.money Desktop is still waiting on an earlier transaction from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
+  "desktop.requestExpired": "This transaction expired. Try again.",
+  "desktop.requestStopped": "This transaction was stopped. Try again.",
+  "desktop.helperStopped": "{reason}",
+  "desktop.requestReplaced": "This transaction request was replaced by a newer one",
+  "desktop.helperFailed": "The browser page reported an error",
+  "desktop.requestTimedOut":
+    "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
+  "desktop.recheckTimeout": "Checking this transaction took too long.",
+  "desktop.sendUnresolved":
+    "Your browser wallet may still send this transaction. If it does, zk.money detects it.",
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":
@@ -127,6 +145,8 @@ export default {
   "recovery.otherNetwork":
     "This deposit address is on another network. Switch networks and try again.",
   "recovery.notErc20": "That address is not an ERC-20 token on this network.",
+  "recovery.tokenUnread":
+    "Couldn't read this deposit address, so nothing moved. Check your connection and try again.",
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
@@ -230,6 +250,8 @@ export default {
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimTimedOut":
+    "The claim took too long to prepare. Nothing was sent, so you can try again.",
   "paylink.windowNotOpen": "This link isn't claimable yet. Try again in a moment.",
   "paylink.windowClosed":
     "The window for this action has closed. Refresh the link to see what it offers now.",
@@ -299,6 +321,8 @@ export default {
   "withdraw.oldVersionPending":
     "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
   "withdraw.nothingToSend": "Nothing is left to send. A withdrawal on its way shows in Activity.",
+  "withdraw.recordsUnread":
+    "Couldn't load your withdrawals from the old version, so nothing was sent. Try again.",
   "withdraw.limitUnvalued": "This token can't be checked against the {limit} withdrawal limit.",
   "withdraw.overPublicLimit": "This withdrawal is over the {limit} limit, fees included.",
   "withdraw.overNetworkMax": "This withdrawal is over the network's maximum per withdrawal.",

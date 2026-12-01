@@ -17,29 +17,28 @@ import {
   bridgeInReturned,
   INTERRUPTED_ERRORS,
   shownSipaPhase,
-} from "@obsidion/front-core"
-import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
-import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
-import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
-import type { AcrossBridge } from "@obsidion/config-client"
-import { itemNote } from "@obsidion/wallet-features/flows/migration/residualNotes"
-import {
-  rowLabels,
-  stepCounter,
-} from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/trackerSteps"
-import {
-  operationText,
-  type FailureWords,
-} from "@obsidion/wallet-features/operations/operationEntries"
-import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
-import { fmt } from "../../lib/fmt"
-import { shortL1Addr, tokenFigure, usdAtomicFloor } from "../parts/format"
-import { fixedCents } from "@obsidion/wallet-features/money"
-import copy from "./notifications.copy"
-import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
+} from "@obsidion/front-core/headless"
+import { savingsMoveLabel } from "../../savings/savingsMoveLabel"
+import processingReasonCopy from "../../deposit/processingReason.copy"
+import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"
+import { DEPOSIT_PHASE_COPY } from "../../depositPhase"
+import { truncateMiddle } from "../../truncateMiddle"
+import { shortenAddressSm } from "../../shortenAddr"
+import { itemNote } from "../migration/residualNotes"
+import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/trackerSteps"
+import { operationText, type FailureWords } from "../../operations/operationEntries"
+import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
+import { fmt } from "../../fmt"
+import { tokenFigure, usdAtomicFloor } from "../../format"
+import { shortL1Addr } from "../l1Address"
+import { fixedCents } from "../../money"
+import copy from "../../notifications/notifications.copy"
+import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
+
+/** The chains a bridge-in may come from, which name its origin. */
+export interface BridgeChains {
+  chains: readonly { chainId: number; name: string }[]
+}
 
 export interface NotificationText {
   title: string
@@ -226,7 +225,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
 /** Origin amounts in the origin token's decimals. A payment to someone else names its payee. */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
-  bridge?: AcrossBridge,
+  bridge?: BridgeChains,
 ): NotificationText {
   const { record } = about
   const words = copy.bridgeIn
@@ -344,7 +343,7 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
 /** `bridge` names a bridge-in's origin chain. */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
-  bridge?: AcrossBridge,
+  bridge?: BridgeChains,
 ): NotificationText {
   const { about } = entry
   switch (about.kind) {

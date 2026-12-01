@@ -12,7 +12,7 @@ import {
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
+import { bestEffort, savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
@@ -177,9 +177,9 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
             session.page.platform.errors.report(e, "withdraw:zk-money-fee")
           })
         // The estimate is optional: without it the screens name the gas without a figure.
-        refundGasUsd(session.page, reads)
-          .then((usd) => live && setGasUsd(usd))
-          .catch((e) => console.warn("withdraw: gas estimate failed", e))
+        void bestEffort("withdraw.gasUnestimated", refundGasUsd(session.page, reads)).then(
+          (usd) => live && setGasUsd(usd),
+        )
       })
       .catch((e) => {
         if (!live) return

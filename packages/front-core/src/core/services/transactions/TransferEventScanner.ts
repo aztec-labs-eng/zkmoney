@@ -570,9 +570,8 @@ export class TransferEventScanner {
       logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
       return false
     }
-    await this.opts.contacts
-      .registerL2?.({ tag, l2Address })
-      .catch((err) => logger.warn(`${LOG_PREFIX} contact auto-add failed:`, err))
+    const added = this.opts.contacts.registerL2?.({ tag, l2Address })
+    if (added) await bestEffort("contact.unsaved", added)
     return true
   }
 

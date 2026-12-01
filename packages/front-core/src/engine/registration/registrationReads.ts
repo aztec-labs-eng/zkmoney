@@ -4,7 +4,7 @@
  * rendering as claiming-in-progress until a confirmation write settles the identity, the logout
  * gate, and the one-shot notice a lost name owes the user.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import { matchWireNameHash } from "../../core/services/wireDomain"
 import type { RegistrationClose } from "../../oxide/oxideRegistration"
@@ -101,10 +101,6 @@ export async function closeRegistration(
   })
 }
 
-export function warnNameClaimCacheFailure(err: unknown): void {
-  console.warn("[registration] NameClaim cache write failed:", err)
-}
-
 /**
  * The NameClaim cache write for a session that saw confirmation itself — a precheck that found the
  * name already ours, or a sponsor 409 disambiguated to our own account. Fire-and-forget by
@@ -122,11 +118,14 @@ export function cacheConfirmedNameClaim(
   },
   subject: ConfirmedClaimSubject,
 ): void {
-  void (async () => {
-    const tuple = await chain.oxideTuple.read()
-    const registry = requireTupleField(tuple, "registry") as Address
-    await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
-  })().catch(warnNameClaimCacheFailure)
+  void bestEffort(
+    "registration.nameClaimUncached",
+    (async () => {
+      const tuple = await chain.oxideTuple.read()
+      const registry = requireTupleField(tuple, "registry") as Address
+      await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
+    })(),
+  )
 }
 
 /** Whether `record` is the claim of the identity the session presents. */

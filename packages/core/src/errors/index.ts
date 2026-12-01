@@ -16,6 +16,8 @@ export type ErrorCode =
   /** The node refused a send because this tab is not the active zk.money tab; `data.state` is its state. */
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
+  /** One withdrawal's tracking step failed this pass; `detail` is its L2 hash. */
+  | "withdrawal.stepUnfinished"
   | "operation.running"
   | "operation.sent"
   | "sponsorship.paused"
@@ -45,6 +47,14 @@ export type ErrorCode =
   | "account.assertionUnverified"
   /** Only the account's first passkey signs this change, and the session's is another. */
   | "account.firstPasskeyRequired"
+  /** This device has no passkey session to unlock or sign with; the screen re-enters through `/enter`. */
+  | "account.noPasskeySession"
+  /**
+   * The session changed while a passkey prompt was open or a flow ran on it (a commit or sign-out
+   * here, a logout or account switch in another tab): the result is dropped, and whoever changed
+   * it owns the tab.
+   */
+  | "account.sessionChanged"
   /** account-service refused a request: `data` has `status`, `error`, `reason`, `retryAfterSec`. */
   | "accountService.refused"
   /** account-service answered with a body the wallet cannot read; `detail` names the route. */
@@ -93,7 +103,7 @@ export type ErrorCode =
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
-  /** The contact book refused to save a scanned contact, so nothing was added. */
+  /** The contact book refused to save a contact, so nothing was added. */
   | "contact.unsaved"
   /** The Registry moved on since the search showed the tag, so its save added nothing. */
   | "contact.changed"
@@ -109,14 +119,26 @@ export type ErrorCode =
   /** A connect landing's preview failed to read its code. */
   | "connect.unreadable"
   | "request.undelivered"
+  /** A decline failed to read or write the request, so it is still open. */
+  | "request.undeclined"
+  /** A received request could not be read, so it did not open and nothing was sent. */
+  | "request.unread"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
   /** A request link declares other decimals than its token has; `detail` says both. */
   | "request.decimalsMismatch"
   /** A request link or code that is malformed, tampered, or of an unknown format. */
   | "request.linkInvalid"
+  /** A request link's address could not be checked against the active deployment. */
+  | "request.deploymentUnread"
+  /** No ready deposit address could be read for a receive code, so the code has none yet. */
+  | "receive.addressUnread"
+  /** Neither the share sheet nor a copy took a link, so nothing was shared. */
+  | "share.linkUncopied"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
+  /** The printed card did not draw to an image; `detail` says which step. */
+  | "receive.cardUnrendered"
   | "messaging.unsupported"
   | "messaging.failed"
   | "passkey.unasked"
@@ -129,6 +151,10 @@ export type ErrorCode =
    * The browser has no `crypto.subtle`, which the PRF salt and a backup passkey's envelope need.
    */
   | "passkey.cryptoUnavailable"
+  /** A recovery's hinted key is not one its signature recovers to, or not this browser's record's. */
+  | "passkey.hintedKeyMismatch"
+  /** The passkey signed, but not with the key this browser recorded for it. */
+  | "passkey.signerKeyMismatch"
   /** The in-app gate before a passkey prompt was cancelled, so no prompt opened. */
   | "passkey.gateCancelled"
   /** The passkey's account holds more keys than the sign-in could read; the tag-first sign-in reads them all. */
@@ -145,6 +171,8 @@ export type ErrorCode =
   | "passkey.capabilitiesUnread"
   /** Client Hints refused the platform version and architecture, so the UA string answers alone. */
   | "passkey.clientHintsUnread"
+  /** The passkey provider refused the signal that renames a passkey. */
+  | "passkey.renameRefused"
   /**
    * The phone has no screen lock, which iOS and Android need before they create or use a passkey,
    * so no passkey sheet opened. The person sets one in Settings; it is no fault to report.
@@ -158,6 +186,14 @@ export type ErrorCode =
   | "migration.noResolverRegistry"
   /** A direct migration batch's commitment does not derive from its coordinates. */
   | "migration.batchMismatch"
+  /** The account's L1 metadata record could not be read. */
+  | "migration.recordUnread"
+  /** A retired version read as empty was not recorded as settled; `detail` is its portal. */
+  | "migration.settledUnsaved"
+  /** An upgrade run stopped for the user; its dialog and the bell say why. `detail` is the run's error. */
+  | "migration.stopped"
+  /** This build has no source generation bundle that reads the node's Aztec version; `detail` says why. */
+  | "migration.generationUnsupported"
   /** The destination lists no migration route for the source's portal yet; `detail` names it. */
   | "migration.noRoute"
   /** A run this account saved on this deployment is unfinished, so the upgrade lock stays. */
@@ -264,6 +300,12 @@ export type ErrorCode =
   | "withdraw.oldVersionPending"
   /** Every refund of an old-version withdrawal is on its way or below its tip. */
   | "withdraw.nothingToSend"
+  /** This browser's old-version withdrawals didn't read, so a run can't tell which refunds are on their way. */
+  | "withdraw.recordsUnread"
+  /** The chain reads that time proofs failed, so speed estimates use the fallback latencies. */
+  | "withdraw.calibrationUnread"
+  /** An old version's refund gas could not be estimated, so the screens show no figure. */
+  | "withdraw.gasUnestimated"
   /** This wallet's account does not open an escrow's recovery commitment; `data.owner` names it. */
   | "escrow.recoveryAccountMismatch"
   | "deposit.overCap"
@@ -280,6 +322,28 @@ export type ErrorCode =
   | "deposit.capacityChanged"
   /** No reference L1 time bounds a capacity read; `data.reason` says why. */
   | "deposit.capacityUnbounded"
+  /** zk.money Desktop's launcher predates the send check this transfer needs. */
+  | "desktop.updateRequired"
+  /** zk.money Desktop holds an earlier send whose wallet prompt may still send. */
+  | "desktop.sendOpen"
+  /** The launcher refused the transaction; `detail` holds its answer. */
+  | "desktop.bridgeRefused"
+  /** The launcher no longer knows the transaction request. */
+  | "desktop.requestExpired"
+  /** The helper page stopped the request without saying why. */
+  | "desktop.requestStopped"
+  /** The helper page ended the request and said why; `data.reason` is its own text. */
+  | "desktop.helperStopped"
+  /** A newer transaction request replaced this one. */
+  | "desktop.requestReplaced"
+  /** The helper page failed without saying why. */
+  | "desktop.helperFailed"
+  /** No transaction hash came from the helper page before the deadline. */
+  | "desktop.requestTimedOut"
+  /** The send check did not settle within its budget, so the send was refused. */
+  | "desktop.recheckTimeout"
+  /** An approved send reported no hash: its wallet prompt may still send. `cause` ended the wait. */
+  | "desktop.sendUnresolved"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"
@@ -294,6 +358,8 @@ export type ErrorCode =
   | "recovery.addressesUnchecked"
   | "recovery.otherNetwork"
   | "recovery.notErc20"
+  /** A deposit address's token balance got no answer from the node, as opposed to `recovery.notErc20`. */
+  | "recovery.tokenUnread"
   | "recovery.noDepositAnyVersion"
   | "recovery.previousVersionUnreadable"
   /** The recovery signs with a passkey the recovery account has not installed. */
@@ -326,6 +392,10 @@ export type ErrorCode =
   | "registration.priceCommitted"
   | "registration.quoteUnusable"
   | "registration.capUnread"
+  /** The registration fee schedule or sweep fee could not be read, so it stays unknown. */
+  | "registration.feeUnread"
+  /** A confirmed NameClaim was not cached, so a later subscribe scans the logs for it. */
+  | "registration.nameClaimUncached"
   | "registration.depositShort"
   | "registration.sweepReverted"
   | "registration.sweepRevertedCapacity"
@@ -369,6 +439,8 @@ export type ErrorCode =
   | "name.blocked"
   | "pastUser.unsigned"
   | "pastUser.unchecked"
+  /** The wallet that signed is not on the past-user list. */
+  | "pastUser.notListed"
   /** The past user's address already spent its proof. */
   | "pastUser.alreadyUsed"
   /** Another account took the tag a past user's grant asked for. */
@@ -419,6 +491,8 @@ export type ErrorCode =
   | "paylink.overNetworkMax"
   /** A link's status could not be read from the chain. */
   | "paylink.statusUnread"
+  /** A sponsored claim's preparation ran past its budget, so nothing was sent. */
+  | "paylink.claimTimedOut"
   | "backupPasskey.changeMismatch"
   /** A backup passkey's rotation is moving the balance, so a sponsored spend waits. */
   | "backupPasskey.balanceMoving"
@@ -447,6 +521,11 @@ export type ErrorCode =
   | "config.invalid"
   /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
   | "config.unread"
+  /**
+   * The config profile's rollup version is not the one the wallet is pinned to; `data.profile` and
+   * `data.pinned` name them.
+   */
+  | "config.rollupSkew"
   /** The node returned no L2 block, so chain time cannot be read. */
   | "node.blockUnread"
   /** The browser's lock query failed, so the boot takes it that no other tab runs the wallet. */
@@ -500,10 +579,18 @@ export type ErrorCode =
   | "move.signerUnreachable"
   /** The node disagrees with L1 on `data.field`; `data.expected` is L1's, `data.got` the node's. */
   | "node.identityMismatch"
+  /** The prover's warm-up failed; the work that needs it starts it again. */
+  | "prover.unwarmed"
+  /** A circuit's assertion failed; `detail` holds the assertion it decoded. */
+  | "prover.assertionFailed"
+  /** The node did not answer a request; the transport error rides as `cause`. */
+  | "node.unreachable"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   /** The browser refused the memory the page asked for. */
   | "browser.outOfMemory"
+  /** The browser has no Web Locks, which the active-tab lock needs. */
+  | "tab.locksUnavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

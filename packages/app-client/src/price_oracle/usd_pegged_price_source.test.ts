@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { MAINNET_CHAIN_ID } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { addressKey } from './address_key.js';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 

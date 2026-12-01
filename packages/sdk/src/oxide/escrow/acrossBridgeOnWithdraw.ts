@@ -1,6 +1,5 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   AcrossBridgeEscrowFactoryAbi,
   encodeAcrossBridgeEscrowDeploy,
@@ -27,7 +26,6 @@ import type { WithdrawalOptions } from "../../services/withdrawal/plainWithdrawa
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
-import { PAR_TIP_TOKEN } from "../tip/tipQuote.js"
 
 export {
   encodeAcrossBridgeEscrowDeploy,
@@ -201,8 +199,6 @@ export interface BridgeOutDeployment {
   acrossBridgeEscrowFactory: Address
   operationExecutor: Address
   dai: Address
-  /** A withdrawal subsidy on the same chain; its `PRICE_FEED` prices the relayer's gas. */
-  withdrawalSubsidy: Address
 }
 
 export interface BridgeOutQuote {
@@ -220,7 +216,12 @@ export interface BridgeOutQuote {
 export async function quoteAcrossBridgeOnWithdraw(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
+    | "getBlock"
+    | "estimateMaxPriorityFeePerGas"
+    | "simulateBlocks"
+    | "readContract"
+    | "multicall"
+    | "getChainId"
   >,
   deployment: BridgeOutDeployment,
   args: {
@@ -256,19 +257,10 @@ export async function quoteAcrossBridgeOnWithdraw(
     deployment.acrossBridgeEscrowFactory,
     simulated,
   )
-  const [balanceOfSlot, ethUsdFeed] = await Promise.all([
-    findBalanceOfSlot(client, deployment.dai),
-    client.readContract({
-      address: deployment.withdrawalSubsidy,
-      abi: PlainWithdrawalSubsidyAbi,
-      functionName: "PRICE_FEED",
-    }),
-  ])
+  const balanceOfSlot = await findBalanceOfSlot(client, deployment.dai)
   const tip = await quoteL1OperationTip(client, {
     executor: deployment.operationExecutor,
     sender: args.sender,
-    eth: { feed: ethUsdFeed },
-    token: PAR_TIP_TOKEN,
     payout: SIMULATION_TIP,
     operation: {
       target: deployment.acrossBridgeEscrowFactory,

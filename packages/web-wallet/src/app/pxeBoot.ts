@@ -18,8 +18,6 @@ import type { WebWalletConfig } from "../config/env"
 import { errorMessage } from "../errors/catalog"
 import type { Analytics } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/pageExit"
-import { NodeUnreachableError } from "../platform/wallet"
-import { ProfileRollupSkewError } from "../session/chainIdentity"
 
 export type BootErrorKind =
   | "mismatch"
@@ -65,7 +63,8 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
       message: `It reports ${field} ${got}; ${said}. The wallet does not use a node that disagrees with L1.`,
     }
   }
-  if (e instanceof ProfileRollupSkewError) {
+  if (e instanceof WalletError && e.code === "config.rollupSkew") {
+    const { profile, pinned } = e.data ?? {}
     // Only a custom node or RPC can make the pinned version the user's doing; the enclave cannot.
     const { node, l1Rpc } = config.endpoints
     const custom = !node.isDefault || !l1Rpc.isDefault
@@ -74,7 +73,7 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
       field: "rollupVersion",
       title: "This wallet's configuration disagrees with L1",
       message:
-        `The config profile names rollup version ${e.profile}; the rollup is on ${e.pinned}. ` +
+        `The config profile names rollup version ${profile}; the rollup is on ${pinned}. ` +
         "The wallet stops rather than file your data under the wrong rollup. " +
         (custom
           ? "Your custom node or Ethereum RPC may be pointing at another rollup: go back to the defaults."
@@ -105,7 +104,7 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
       message: `Its ${e.call} read failed, so the node at ${config.nodeUrl} could not be checked against L1. A custom node only boots once L1 confirms it.`,
     }
   }
-  if (e instanceof NodeUnreachableError) {
+  if (e instanceof WalletError && e.code === "node.unreachable") {
     return {
       kind: "unreachable",
       title: "zk.money cannot reach the network",
@@ -151,7 +150,7 @@ export function reportBootFailure(
     attempts,
   })
   // The inline copy names no cause; devtools keeps the transport error.
-  if (e instanceof NodeUnreachableError) console.error(e)
+  if (e instanceof WalletError && e.code === "node.unreachable") console.error(e)
   // The identity refusals render in place with their exits.
   if (kind === "other")
     report(e, "pxe:boot", {

@@ -6,14 +6,14 @@ import {
   type OperationRecord,
   type TokenTransaction,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+} from "@obsidion/front-core/headless"
+import { truncateMiddle } from "../../src/truncateMiddle"
 import { describe, expect, it } from "vitest"
-import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
-import { fmt } from "../../src/lib/fmt"
-import copy from "../../src/ui/shell/notifications.copy"
-import { notificationText } from "../../src/ui/shell/notificationText"
+import { operationText } from "../../src/operations/operationEntries"
+import { errorCatalog } from "../../src/errorCatalog"
+import { fmt } from "../../src/fmt"
+import copy from "../../src/notifications/notifications.copy"
+import { notificationText } from "../../src/flows/notifications/notificationText"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)

@@ -66,10 +66,8 @@ module "oxide_periphery" {
     prod    = { reserved_concurrency = 100, provisioned_concurrency = 14, api_rate_limit = 5, api_burst_limit = 50 }
   }[var.environment]
   relayer_allow_unprofitable = local.relayer_allow_unprofitable
-  # Off until the target's switch-over has copied the cursor and the state files of oxide's observer.
-  l1_observer_schedule_enabled = false
-  l1_observer_token_symbols    = local.l1_observer_token_symbols
-  global_otel_endpoint         = local.global_otel_endpoint
+  l1_observer_token_symbols  = local.l1_observer_token_symbols
+  global_otel_endpoint       = local.global_otel_endpoint
 
   resolver           = local.releases.resolver
   resolver_bootstrap = var.resolver_bootstrap

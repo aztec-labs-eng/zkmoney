@@ -36,6 +36,9 @@ import { oldVersionScope } from "./oldVersionBalance"
 import type { UpgradeLockPage } from "./upgradeLock"
 import { FREEZE_POLL_MS, pause } from "./freezeWatch"
 
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
+
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
@@ -117,20 +120,16 @@ export async function createWebMetadataMigration(params: {
   const { config, chain: pageChain, platform } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = pageChain.l1MulticallClient()
-  const keys = await collectOnboardingKeys(
-    { auth: params.auth, page: params.own.page },
-    params.account,
-  )
+  const keys = await collectOnboardingKeys({ auth: params.auth }, params.account)
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore
   const { credentialId } = own.device.get()
-  if (!storageId || !balances || !platform.session.stillCommitted(own))
-    throw platform.errors.sessionChanged()
+  if (!storageId || !balances || !platform.session.stillCommitted(own)) throw sessionChanged()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!platform.session.stillCommitted(own) || own.device.get().credentialId !== credentialId) {
-      throw platform.errors.sessionChanged()
+      throw sessionChanged()
     }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)

@@ -18,9 +18,12 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimNote } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { errorMessage } from "../../../../src/errors/catalog"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import {
@@ -555,6 +558,27 @@ describe("an automatic claim that ends without a claim", () => {
     expect(h.calls.shown.length).toBe(shown)
     await vi.advanceTimersByTimeAsync(120_000)
     expect(h.calls.claims).toBe(1)
+  })
+
+  it("gives a signer key mismatch's catalog words to the review and the error sheet", async () => {
+    vi.useFakeTimers()
+    const h = await harness()
+    const mismatch = new WalletError("passkey.signerKeyMismatch")
+    h.fail(mismatch, "passkey.signerKeyMismatch")
+    h.start()
+    h.ready()
+    await vi.advanceTimersByTimeAsync(0)
+    const words = errorCatalog["passkey.signerKeyMismatch"].words
+    const review = selectClaimOffer({
+      state: { link: null, seedOnly: false, readSettled: true, noteMissed: false },
+      chainNow: undefined,
+      claims: h.claims.state.get(),
+      fragment: PAYLINK_FRAGMENT,
+      refused: false,
+    })
+    expect(review.failure).toBe(words)
+    expect(h.calls.shown).toEqual([mismatch])
+    expect(errorMessage(mismatch)).toBe(words)
   })
 
   it("is none for a claim the node already has: the bell follows it", async () => {

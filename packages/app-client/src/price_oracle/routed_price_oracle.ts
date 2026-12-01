@@ -1,7 +1,7 @@
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { ETH_USD_FEED_DECIMALS, priceFeedForChainId, readUsdPerEth } from '@obsidion/app-client/eth_usd_price_feed.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { ETH_USD_FEED_DECIMALS, priceFeedForChainId, readUsdPerEth } from '../eth_usd_price_feed.js';
+import { addressKey } from './address_key.js';
 
 import type { PublicClient } from 'viem';
 
@@ -32,7 +32,7 @@ export class RoutedPriceOracle implements PriceOracle, TokenPriceSource {
   }
 
   async supports(token: EthAddress): Promise<boolean> {
-    const route = await this.#routeOf(token);
+    const route = await this.routeOf(token);
     return route !== undefined;
   }
 
@@ -43,7 +43,7 @@ export class RoutedPriceOracle implements PriceOracle, TokenPriceSource {
   }
 
   async getTokenPrice(token: EthAddress): Promise<TokenPrice> {
-    const route = await this.#routeOf(token);
+    const route = await this.routeOf(token);
     if (!route) {
       throw new Error(`token ${token} has no price source`);
     }
@@ -54,7 +54,7 @@ export class RoutedPriceOracle implements PriceOracle, TokenPriceSource {
     return [...this.routes].map(([key, { token, source }]) => `${key} priced ${source.describe(token)}`);
   }
 
-  async #routeOf(token: EthAddress): Promise<{ token: EthAddress; source: RoutedSource } | undefined> {
+  private async routeOf(token: EthAddress): Promise<{ token: EthAddress; source: RoutedSource } | undefined> {
     const cached = this.routes.get(addressKey(token));
     if (cached) {
       return cached;
