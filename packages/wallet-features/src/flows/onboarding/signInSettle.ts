@@ -1,4 +1,5 @@
 /** The sign-in's pure readings: which card a failure or a miss shows, and the code it reports. */
+import { WalletError } from "@obsidion/core/errors"
 import {
   PasskeyEnvelopeError,
   StoredAddressMismatchError,
@@ -30,7 +31,7 @@ import {
   type MissDiagnosis,
   type UnknownDiagnosis,
 } from "./findPasskeyByTag"
-import { PasskeySetUnreadError, type EnterResult } from "./oxideOnboarding"
+import type { EnterResult } from "./oxideOnboarding"
 
 /** What a sign-in's readings take of the front: its passkey policy, words, codes and auth errors. */
 export type SettlePlatform = Pick<WalletPlatform, "passkey" | "errors" | "telemetry" | "authErrors">
@@ -254,11 +255,15 @@ export function classifyEntryFailure(
     }
   // A backup record's envelope did not open, or the account holds more keys than the sign-in
   // could read: the wallet's own cards, as the policy's are.
+  const setUnread = e instanceof WalletError && e.code === "passkey.setUnread"
   if (
     passkey.isRefusal(e) ||
-    (kind !== "probe" && (e instanceof PasskeyEnvelopeError || e instanceof PasskeySetUnreadError))
+    (kind !== "probe" && (e instanceof PasskeyEnvelopeError || setUnread))
   )
-    return { code: failureCode(e), refusal: refusalOf(platform, e) }
+    return {
+      code: failureCode(e),
+      refusal: refusalOf(platform, e, setUnread ? { name: SET_UNREAD } : undefined),
+    }
   // Committed, then a write failed: Retry re-probes the committed key, with no prompt.
   if (isCommittedFailure(e))
     return {

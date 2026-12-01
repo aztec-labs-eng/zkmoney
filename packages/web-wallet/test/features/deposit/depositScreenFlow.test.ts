@@ -193,7 +193,6 @@ function world(
       prover: createProver({ now: () => 0 }).state,
       holds: memoryStore<RecordSet<UnresolvedSend>>({ records: [], loaded: true, failed: false })
         .readonly,
-      friendlyError: String,
       ...account,
     },
     latest,

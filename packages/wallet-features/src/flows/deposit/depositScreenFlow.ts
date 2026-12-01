@@ -89,7 +89,6 @@ export interface DepositScreenDeps {
   prover: ReadonlyStore<ProvingState>
   /** The saved send that holds new funding. */
   holds: ReadonlyStore<RecordSet<UnresolvedSend>>
-  friendlyError: (e: unknown) => string
 }
 
 export interface DepositScreenFlow {
@@ -155,7 +154,6 @@ export function openDepositScreenFlow(
     demoDepositAddress,
     prover,
     holds,
-    friendlyError,
   }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
@@ -174,7 +172,6 @@ export function openDepositScreenFlow(
     () => ({ sheetOpen: state.get().sheet?.kind === "address" }),
     source,
     records,
-    friendlyError,
     platform,
   )
   const dispatch = (event: DepositScreenEvent) =>
