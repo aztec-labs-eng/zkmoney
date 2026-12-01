@@ -46,4 +46,25 @@ describe("createWalletSyncSource", () => {
     await expect(source.readSnapshot(1, 8)).rejects.toThrow("portal unreachable")
     expect(wallet.getPrivateEventsSnapshot).not.toHaveBeenCalled()
   })
+
+  it("warms the payment's contracts once per anchor a synced read lands on", async () => {
+    const wallet = {
+      getPrivateEventsSnapshot: vi.fn(async () => ({ events: [], projection: {}, anchorBlock: 7 })),
+      warmContractSyncs: vi.fn(async () => {}),
+    } as unknown as ObsidionWallet
+    const source = createWalletSyncSource({
+      wallet,
+      tokenAddress: (await AztecAddress.random()).toString(),
+      accountAddress: (await AztecAddress.random()).toString(),
+      readBalances: async () => ({ balances: {} }),
+      prepareToken: async () => {},
+      warmContracts: async () => [],
+    })
+
+    await source.readSnapshot(1, 8, { assumeSynced: true })
+    expect(wallet.warmContractSyncs).not.toHaveBeenCalled()
+    await source.readSnapshot(1, 8)
+    await source.readSnapshot(1, 8)
+    expect(wallet.warmContractSyncs).toHaveBeenCalledTimes(1)
+  })
 })

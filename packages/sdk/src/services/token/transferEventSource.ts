@@ -12,7 +12,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ObsidionWallet, SnapshotOpts } from "../../obsidion/ObsidionWallet.js"
 import type { PrivateEvent } from "@aztec-labs/aztec.js/wallet"
 import {
   decodeTransferMeta,
@@ -66,11 +66,11 @@ export interface WalletSyncSnapshot extends WalletBalanceRead {
 }
 
 export interface WalletSyncSource extends TransferEventSource {
-  /** `assumeSynced` reads at PXE's current anchor, for a later range of an already-synced pass. */
+  /** Reads on one sync; see `SnapshotOpts` for how that sync runs. */
   readSnapshot(
     fromBlock: number,
     toBlockExclusive: number,
-    opts?: { assumeSynced?: boolean },
+    opts?: SnapshotOpts,
   ): Promise<WalletSyncSnapshot>
   /** The balances alone, on one sync. */
   readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
@@ -148,7 +148,20 @@ export function createWalletSyncSource(deps: {
   readBalances: () => Promise<WalletBalanceRead>
   /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
   prepareToken: () => Promise<void>
+  /**
+   * The other contracts a payment runs, which a read at a new anchor then syncs there in the
+   * background, so a send that keeps that anchor skips their syncs.
+   */
+  warmContracts?: () => Promise<AztecAddress[]>
 }): WalletSyncSource {
+  const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
+  // Once per anchor: at the same anchor the PXE's sync cache already holds them.
+  let warmedAt: number | undefined
+  const warm = (anchorBlock: number) => {
+    if (!deps.warmContracts || anchorBlock === warmedAt) return
+    warmedAt = anchorBlock
+    void deps.wallet.warmContractSyncs(deps.warmContracts, scope)
+  }
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
@@ -162,11 +175,12 @@ export function createWalletSyncSource(deps: {
           contractAddress: AztecAddress.fromStringUnsafe(deps.tokenAddress),
           fromBlock: BlockNumber(fromBlock),
           toBlock: BlockNumber(toBlockExclusive),
-          scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
+          scopes: [scope],
         },
         deps.readBalances,
         opts,
       )
+      if (!opts?.assumeSynced) warm(anchorBlock)
       return {
         events: await decodeEvents(events, deps.contractService),
         ...projection,
@@ -175,6 +189,7 @@ export function createWalletSyncSource(deps: {
     },
     async readBalanceSnapshot() {
       const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
+      warm(anchorBlock)
       return { ...value, anchorBlock }
     },
   }

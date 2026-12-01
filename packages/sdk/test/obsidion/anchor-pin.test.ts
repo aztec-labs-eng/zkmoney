@@ -150,3 +150,65 @@ describe("anchorReusable", () => {
     expect(anchorReusable(anchor(20, 10 * 60_000), 0, now)).toBe(false)
   })
 })
+
+describe("anchor step", () => {
+  function steppedWallet(anchorBlock: number) {
+    let tip = anchorBlock
+    const stubPxe = {
+      sync: vi.fn(async () => {}),
+      executeUtility: vi.fn(async () => ({})),
+      getSyncedBlockHeader: vi.fn(async () => header(anchorBlock)),
+    }
+    const node = { getBlockNumber: vi.fn(async () => tip) }
+    const wallet = new ObsidionWallet(stubPxe as never, node as never, "0xrollup")
+    return { wallet, stubPxe, setTip: (block: number) => void (tip = block) }
+  }
+
+  it("moves the anchor only once the chain is five blocks ahead", async () => {
+    const { wallet, stubPxe, setTip } = steppedWallet(100)
+    setTip(104)
+    await wallet.executeUtility({} as never, {} as never)
+    await wallet.getSnapshot(async () => 1n)
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+    setTip(105)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+  })
+
+  it("moves the anchor at once for a fresh snapshot or after a reorg below it", async () => {
+    const { wallet, stubPxe, setTip } = steppedWallet(100)
+    setTip(101)
+    await wallet.getSnapshot(async () => 1n, { fresh: true })
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    setTip(98)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("warmContractSyncs", () => {
+  it("syncs each contract at the current anchor without moving it", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    const read: string[] = []
+    Object.assign(stubPxe, {
+      getPrivateEvents: vi.fn(async (_sel: unknown, f: { contractAddress: Fr }) => {
+        read.push(f.contractAddress.toString())
+        return []
+      }),
+    })
+    const scope = new Fr(9) as never
+    await wallet.warmContractSyncs(async () => [new Fr(1), new Fr(2)] as never, scope)
+    expect(read).toEqual([new Fr(1).toString(), new Fr(2).toString()])
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+  })
+
+  it("resolves when the contracts cannot be read", async () => {
+    const { wallet } = makeStubWallet()
+    await expect(
+      wallet.warmContractSyncs(
+        () => Promise.reject(new Error("rail unreadable")),
+        new Fr(9) as never,
+      ),
+    ).resolves.toBeUndefined()
+  })
+})
