@@ -4,7 +4,7 @@ import type { Logger } from '@aztec-labs/foundation/log';
 import { depositPayoutTokenFor, depositTokensFor, sweepTokensFor } from '@obsidion/l1-contracts/deposit_tokens.js';
 import { addressKey } from '@obsidion/watcher-lib/address-key';
 
-import { type TokenPriceSource, assertTokenPriced } from '../price_oracle/price_oracle.js';
+import { type TokenPriceSource, assertTokenPriced } from '@obsidion/app-client/price_oracle/price_oracle.js';
 
 /** What an L1-operations worker needs: whether it accepts a payout token. The answer can change while it runs. */
 export interface PayoutTokenFilter {

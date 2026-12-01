@@ -682,7 +682,8 @@ describe("activity scenario", () => {
     const records = (await withdrawalStore()).list.get().records
 
     // wdraw_demo_7 alone: proven on L2, past the delay threshold, nothing submitted for it.
-    expect(records.filter((r) => canSelfFinalizeWithdrawal(r)).map((r) => r.localId)).toEqual([
+    const now = Date.now()
+    expect(records.filter((r) => canSelfFinalizeWithdrawal(r, now)).map((r) => r.localId)).toEqual([
       "wdraw_demo_7",
     ])
     // Check-again-only carriers: wdraw_demo_3's L2 leg is still unfinished, wdraw_demo_8 already
@@ -690,7 +691,7 @@ describe("activity scenario", () => {
     expect(
       new Set(
         records
-          .filter((r) => isWithdrawalDelayed(r) && !canSelfFinalizeWithdrawal(r))
+          .filter((r) => isWithdrawalDelayed(r, now) && !canSelfFinalizeWithdrawal(r, now))
           .map((r) => r.localId),
       ),
     ).toEqual(new Set(["wdraw_demo_3", "wdraw_demo_8"]))
@@ -1103,7 +1104,7 @@ describe("withdrawal self-finalize", () => {
     expect(patched.phase).toBe("finalizing_l1")
     // The affordance withdraws the moment the finalization is in flight.
     const { canSelfFinalizeWithdrawal } = await import("@obsidion/front-core")
-    expect(canSelfFinalizeWithdrawal(patched)).toBe(false)
+    expect(canSelfFinalizeWithdrawal(patched, Date.now())).toBe(false)
   })
 })
 

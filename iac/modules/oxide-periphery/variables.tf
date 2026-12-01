@@ -92,11 +92,6 @@ variable "l1_observer" {
   default = null
 }
 
-variable "l1_observer_schedule_enabled" {
-  description = "Whether the observer's 5-minute schedule runs."
-  type        = bool
-}
-
 variable "l1_observer_token_symbols" {
   description = "Token symbols that get the observer's token balance alarms: the target's oxidePeriphery.l1ObserverTokenSymbols (targets/<target>.json)."
   type        = list(string)

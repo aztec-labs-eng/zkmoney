@@ -208,6 +208,7 @@ function drive(made: Made, pollMs: number) {
     owns: () => true,
     pollMs,
     pace: createPace(),
+    now: () => Date.now(),
   })
 }
 
@@ -551,6 +552,7 @@ describe("BackupPasskeyScreens", () => {
       owns: () => true,
       pollMs: NO_POLL,
       pace: createPace(),
+      now: () => Date.now(),
     })
     container = document.createElement("div")
     document.body.appendChild(container)

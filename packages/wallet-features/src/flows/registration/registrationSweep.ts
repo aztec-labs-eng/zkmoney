@@ -152,7 +152,8 @@ export async function manualRegistrationSweep(
             signup: session.signup,
             page: session.page,
             rules: opts.rules,
-            accountService: (keys, grantToken) => accountServiceFor(config, keys, grantToken),
+            accountService: (keys, grantToken) =>
+              accountServiceFor(config, keys, session.page.now, grantToken),
           },
           ...args,
         ),

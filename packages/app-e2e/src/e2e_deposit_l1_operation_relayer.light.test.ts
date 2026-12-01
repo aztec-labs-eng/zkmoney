@@ -31,7 +31,7 @@ import {
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
@@ -41,7 +41,7 @@ const DEPOSIT_AMOUNT = 10n ** 18n;
 const SUBSIDY_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 /**
- * The base fee the sweep is priced at. Anvil lowers the base fee towards zero across this suite's near-empty blocks,
+ * The base fee the sweep is priced at. The L1 lowers the base fee towards zero across this suite's near-empty blocks,
  * and a sweep mined there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
  * subsidy model is written for.
  */
@@ -55,7 +55,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   const relayerPrivateKey = getL1PrivateKey(9);
   const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
 
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let l1Client: ExtendedViemWalletClient;
   let readL1RpcUrl: string;
   let l1: DeployedDepositL1;
@@ -69,7 +69,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ mode: 'pipelined' });
+    rollupSetup = await LightRollupSetup.start();
     const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
     const { l1ContractAddresses } = deployL1ContractsValues;
     rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);

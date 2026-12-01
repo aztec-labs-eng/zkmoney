@@ -370,13 +370,28 @@ function ContactDetail() {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
-        onClick: () => void declineRequestById(session, m.id).catch(console.warn),
+        onClick: () =>
+          void declineRequestById(session, m.id).catch((cause: unknown) =>
+            session.page.platform.errors.report(
+              new WalletError("request.undeclined", m.id, { cause }),
+              "contact:decline",
+            ),
+          ),
         secondary: true,
       }
       if (notUpgraded) return [decline]
       return [
         decline,
-        { label: copy.actions.send, onClick: () => void payRequest(m).catch(console.warn) },
+        {
+          label: copy.actions.send,
+          onClick: () =>
+            void payRequest(m).catch((cause: unknown) =>
+              session.page.platform.errors.report(
+                new WalletError("request.unread", m.id, { cause }),
+                "contact:pay-request",
+              ),
+            ),
+        },
       ]
     }
     if (m.role === "request-out") {

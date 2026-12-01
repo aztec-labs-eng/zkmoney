@@ -67,8 +67,8 @@ export interface ReorgMonitorDeps {
   /** How long a demoted payment may stay un-re-included before the alert fires. */
   graceWindowMs?: number
   onOutcome?: ConfirmationListener
-  /** Optional clock for tests; defaults to `Date.now`. */
-  now?: () => number
+  /** The page's wall time, ms epoch. */
+  now: () => number
 }
 
 export interface ReorgPassSummary {
@@ -101,7 +101,7 @@ export class ReorgMonitor {
   constructor(deps: ReorgMonitorDeps) {
     this.deps = deps
     this.graceWindowMs = deps.graceWindowMs ?? DEFAULT_GRACE_WINDOW_MS
-    this.now = deps.now ?? Date.now
+    this.now = deps.now
   }
 
   private emit(outcome: ConfirmationOutcome): void {
@@ -125,11 +125,7 @@ export class ReorgMonitor {
 
     const jobs: Promise<void>[] = []
     const push = (fn: () => Promise<void>) => {
-      jobs.push(
-        limit(fn).catch((err) => {
-          console.warn("[ReorgMonitor] record reconcile failed:", err)
-        }),
-      )
+      jobs.push(bestEffort("storage.unavailable", limit(fn)))
     }
 
     // --- Activity rows: every txHash-bearing row across all kinds, including
