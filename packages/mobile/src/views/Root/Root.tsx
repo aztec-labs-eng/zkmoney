@@ -160,8 +160,6 @@ export function Root({
   const [paying, setPaying] = useState<{ to: PayTo; account: WalletAccount }>()
   /** The activity item whose detail is open. */
   const [detail, setDetail] = useState<ActivityItem>()
-  /** The shell's menu is open. */
-  const [menu, setMenu] = useState(false)
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /** Receive's sheet: who the funds come from, then Add money's token. */
@@ -227,15 +225,11 @@ export function Root({
     if (offered && paged) void engine.request("signUpOffered", null)
   }, [engine, offered, paged])
 
-  /**
-   * A sign-in or a sign-up opens its account on Wallet with nothing over it: a sign-out leaves the
-   * menu up, which would come back with the next account.
-   */
+  /** A sign-in or a sign-up opens its account on Wallet with nothing over it. */
   const toWallet = () => {
     setTab("wallet")
     setOver(undefined)
     setDetail(undefined)
-    setMenu(false)
     setScanning(false)
     setReceiving(undefined)
     setSending(false)
@@ -426,7 +420,6 @@ export function Root({
   const action =
     screen.name === "home"
       ? backAction(where, {
-          menu,
           sheet: !!(paying || detail || scanning || receiving || sending || signUp),
           signingOut: !!signOut.leaving,
         })
@@ -434,19 +427,16 @@ export function Root({
   useEffect(() => {
     if (!action) return
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (action.kind === "menu") setMenu(false)
-      else goBack(action.to)
+      goBack(action.to)
       return true
     })
     return () => handler.remove()
   })
 
-  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner
-  // and the menu.
+  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner.
   useEffect(() => {
     if (!link && !claiming) return
     setScanning(false)
-    setMenu(false)
   }, [link, claiming])
 
   // A pay link opens Send on its @tag, as a scanned one does, once an account is signed in.
@@ -636,8 +626,6 @@ export function Root({
         remembered={last?.tag}
         onLogIn={page.guest ? () => setGuest(false) : undefined}
         onLeaveDemo={engine.demo ? demo.leave : undefined}
-        menu={menu}
-        onMenu={setMenu}
         sheet={sheet}
       >
         {(holds) =>

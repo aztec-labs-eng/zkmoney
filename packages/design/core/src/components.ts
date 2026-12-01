@@ -85,7 +85,6 @@ export const components = {
     native: "Menu",
     note: "the system's own menu: a UIMenu on iOS, Material's dropdown menu on Android",
   },
-  MenuItem: { native: "MenuItem" },
   ModalBackground: { web: "ModalBackground" },
   MoreButton: { native: "MoreButton", note: "the web wallet's .homeTxnsViewall" },
   NextSteps: { web: "NextSteps" },

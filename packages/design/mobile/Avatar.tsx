@@ -3,7 +3,10 @@ import { pressable } from "./pressable"
 import { font, radius, size } from "./tokens"
 import { themedStyles } from "./theme"
 
-/** A person's initial on a disc. With `onPress`, a button that `label` names, as the menu's is. */
+/**
+ * A person's initial on a disc. With `onPress`, a button that `label` names. Without it, it can be
+ * the face of a `Menu`, as the top bar's menu button is.
+ */
 export function Avatar({
   name,
   size: diameter = size.avatar,
