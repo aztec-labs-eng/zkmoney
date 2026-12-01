@@ -34,6 +34,7 @@ import {
   quoteBackupSweep,
 } from "../../../src/oxide/tip/l1OperationQuote.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const EXECUTOR = addr("e0")
@@ -80,7 +81,7 @@ function fakeClient(opts: {
   const { payout, legacy = false, feedUpdatedAt = NOW, reverts } = opts
   const abi = legacy ? LegacyOperationExecutorAbi : OperationExecutorAbi
   const selector = toFunctionSelector(getAbiItem({ abi, name: "execute" }))
-  return {
+  return withMulticall({
     getCode: vi.fn(async () => `0x6080${selector.slice(2)}` as Hex),
     readContract: vi.fn(
       async ({
@@ -97,6 +98,8 @@ function fakeClient(opts: {
             return FEED
           case "latestRoundData":
             return [0n, ETH_USD, 0n, feedUpdatedAt, 0n]
+          case "decimals":
+            return 8
           case "balanceOf": {
             const wanted = mappingSlot(args![0] as Address, TOKEN_SLOT)
             const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -147,7 +150,7 @@ function fakeClient(opts: {
         ]
       },
     ),
-  }
+  })
 }
 
 const quote = (client: ReturnType<typeof fakeClient>) =>

@@ -285,7 +285,6 @@ function previewOf(
       l1ChainId,
       sipaAddress: `0x${"0".repeat(38)}c3`,
       fee: "0",
-      beneficiary: `0x${"0".repeat(38)}b5`,
       depositToken: `0x${"0".repeat(38)}d4`,
       broadcast: true,
       phase: mock.depositPhase,

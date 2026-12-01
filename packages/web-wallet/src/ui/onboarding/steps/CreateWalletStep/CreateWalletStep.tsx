@@ -5,7 +5,7 @@ import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/Ta
 import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
 import type { LandingRate } from "@obsidion/front-core"
 import { useSession } from "../../../../session/session"
-import { BootSplash } from "../../../shell/PxeBoot"
+import { BootSplash } from "../../../shell/PxeBoot/PxeBoot"
 import copy from "@obsidion/wallet-features/onboarding/steps/CreateWalletStep/CreateWalletStep.copy"
 import styles from "./CreateWalletStep.module.css"
 

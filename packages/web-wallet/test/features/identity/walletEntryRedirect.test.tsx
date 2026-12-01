@@ -3,8 +3,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { pageRoot } from "../../support/page"
 
-vi.mock("../../../src/ui/shell/PxeBoot", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/shell/PxeBoot")>()),
+vi.mock("../../../src/ui/shell/PxeBoot/PxeBoot", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/ui/shell/PxeBoot/PxeBoot")>()),
   usePxeBoot: () => ({ bootStatus: "booting" }),
 }))
 

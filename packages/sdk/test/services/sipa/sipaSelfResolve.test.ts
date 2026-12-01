@@ -4,7 +4,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex, PublicClient } from "viem"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { SipaSelfResolver } from "../../../src/services/sipa/sipaSelfResolve.js"
 import {
   deriveRecoveryPrivateKey,
@@ -12,6 +12,7 @@ import {
 } from "../../../src/services/sipa/sipaStealth.js"
 
 interface ReadRequest {
+  address: string
   functionName: string
   args: readonly unknown[]
   abi: readonly { inputs?: readonly { type: string }[] }[]
@@ -32,8 +33,7 @@ it("predicts a legacy SIPA with the recovery key the recipient can derive", asyn
     day: 123,
     nonce: 4,
     publicClient: { readContract } as unknown as PublicClient,
-    sipaFactory: `0x${"44".repeat(20)}`,
-    forwardingTable: `0x${"55".repeat(20)}`,
+    generation: { sipaFactory: `0x${"44".repeat(20)}`, forwardingTable: `0x${"55".repeat(20)}` },
     rollupVersion: 7n,
   })
   expect(result.sipaAddress).toBe(predicted)
@@ -53,7 +53,7 @@ it("predicts a legacy SIPA with the recovery key the recipient can derive", asyn
   expect(implementationRead.args).toEqual([SipaIntent.Deposit])
 })
 
-it("commits an account SIPA to the deployment's forwarding table", async () => {
+it("commits an intent-factory SIPA to the deployment's forwarding table", async () => {
   const resolver = new SipaSelfResolver({ stealthScalar: 123n, selfSipaKey: new Fr(789n) })
   const forwardingTable = `0x${"55".repeat(20)}` as Address
   const predicted = `0x${"22".repeat(20)}` as Address
@@ -67,8 +67,7 @@ it("commits an account SIPA to the deployment's forwarding table", async () => {
     day: 123,
     nonce: 4,
     publicClient: { readContract } as unknown as PublicClient,
-    sipaFactory: `0x${"44".repeat(20)}`,
-    forwardingTable,
+    generation: { sipaFactory: `0x${"44".repeat(20)}`, forwardingTable },
     rollupVersion: 7n,
   })
   expect(result.sipaAddress).toBe(predicted)
@@ -79,6 +78,36 @@ it("commits an account SIPA to the deployment's forwarding table", async () => {
     ([request]) => request.functionName === "predictSIPA",
   )![0]
   expect(call.args[5]).toBe(forwardingTable)
+})
+
+it("derives a per-type factory's SIPA on the deposit factory, which pins the table", async () => {
+  const resolver = new SipaSelfResolver({ stealthScalar: 123n, selfSipaKey: new Fr(789n) })
+  const depositFactory = `0x${"66".repeat(20)}` as Address
+  const predicted = `0x${"22".repeat(20)}` as Address
+  const readContract = vi.fn(async (request: ReadRequest) =>
+    request.functionName === "predictSIPA" ? predicted : `0x${"11".repeat(20)}`,
+  )
+  const result = await resolver.resolveAddress({
+    protocol: "account",
+    user: AztecAddress.fromBigIntUnsafe(10n),
+    recoveryAccount: `0x${"33".repeat(20)}`,
+    day: 123,
+    nonce: 4,
+    publicClient: { readContract } as unknown as PublicClient,
+    generation: {
+      depositSIPAFactory: depositFactory,
+      registrationSIPAFactory: `0x${"77".repeat(20)}`,
+      forwardingTable: `0x${"55".repeat(20)}`,
+    },
+    rollupVersion: 7n,
+  })
+  expect(result.sipaAddress).toBe(predicted)
+  expect("forwardingTable" in result.sipaArgs || "rollupVersion" in result.sipaArgs).toBe(false)
+  const call = readContract.mock.calls.find(
+    ([request]) => request.functionName === "predictSIPA",
+  )![0]
+  expect(call.address).toBe(depositFactory)
+  expect(call.args).toHaveLength(3)
 })
 
 it("replays the salt an address was derived with before the self key, in place of the key's", async () => {
