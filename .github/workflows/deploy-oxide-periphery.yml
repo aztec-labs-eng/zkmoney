@@ -56,7 +56,7 @@ on:
         required: false
         type: string
       features:
-        description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>
+        description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>. A table with a fee converter needs a fee-pool feature
         required: false
         type: string
       publication:
@@ -175,6 +175,16 @@ jobs:
             feature_pairs+=("$key=$id")
             unit_ids+=("$id")
           done
+          # A fee converter pays the FeePool of the run's fee-pool feature.
+          if jq -e 'has("feeConverter")' "$table_seed" > /dev/null; then
+            fee_pool=false
+            for pair in "${feature_pairs[@]}"; do
+              if [[ $(jq -r .project "$app_seeds/features/$(seed_of "${pair#*=}").json") == fee-pool ]]; then fee_pool=true; fi
+            done
+            [[ $fee_pool == true ]] || {
+              echo "$FORWARDING_TABLE_ID deploys a fee converter; add a fee-pool feature to features, e.g. feepool=fea-fee-pool-v6" >&2; exit 1;
+            }
+          fi
           declare -A seen=()
           for id in "${unit_ids[@]}" "$OXIDE_DEPLOYMENT"; do
             [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "Invalid unit ID: $id" >&2; exit 1; }
