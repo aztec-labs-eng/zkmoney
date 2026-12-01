@@ -5,6 +5,7 @@ import {
   passkeyReportEnvFor,
 } from "@obsidion/passkey-web"
 import { LIMITS_DOCS_URL } from "../lib/links"
+import { errorMessage } from "./catalog"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { reloadPage } from "../platform/storage/pageExit"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
@@ -97,7 +98,7 @@ export function showReportableError(
   if (isWedgedTabError(raw)) {
     showErrorModal({
       title: "Passkey request still open",
-      message: (raw as Error).message,
+      message: errorMessage(raw),
       context,
       retry: { label: "Reload page", run: () => void reloadPage() },
     })

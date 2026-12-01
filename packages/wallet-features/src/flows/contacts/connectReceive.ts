@@ -79,7 +79,7 @@ export type ConnectConfirmResult =
 
 export interface ConnectConfirmDeps {
   addOrMergeContact: (entry: Contact) => Promise<Contact>
-  /** The leader tab's live client. Absent while this tab holds no client: no connect-back goes. */
+  /** Over the account's client. Absent in a session that runs no messaging: no connect-back goes. */
   sendConnectBack?: (
     peerXmtp: string,
     content: { version: number; uuid: string; tag?: string },

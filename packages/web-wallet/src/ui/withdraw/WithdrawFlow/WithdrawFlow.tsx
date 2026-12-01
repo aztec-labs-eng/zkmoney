@@ -47,7 +47,7 @@ import {
   usdFigure,
 } from "../../parts/format"
 import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
-import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint"
+import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
   RING_TOKEN_SIZE,
@@ -77,8 +77,8 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
-import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
+import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import {
   bridgeAsk,
