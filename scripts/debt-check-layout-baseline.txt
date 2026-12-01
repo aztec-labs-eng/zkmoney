@@ -99,7 +99,6 @@ folder ui/deposit/FundingCapacityPanel.tsx no-css  # ZKM-1668
 folder ui/deposit/FundingCapacityPanel.tsx no-folder  # ZKM-1668
 folder ui/deposit/OneTimeAddressWarning.tsx no-css  # ZKM-1668
 folder ui/deposit/OneTimeAddressWarning.tsx no-folder  # ZKM-1668
-folder ui/deposit/RainbowKitModalLayer.tsx no-folder  # ZKM-1668
 folder ui/deposit/WaitingBlock/WaitingBlock.tsx no-css  # ZKM-1668
 folder ui/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
 folder ui/identity/InAppBrowserNotice.tsx no-folder  # ZKM-1668
