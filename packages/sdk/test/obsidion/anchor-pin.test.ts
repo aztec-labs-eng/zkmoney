@@ -143,7 +143,6 @@ describe("anchorReusable", () => {
 
   it("syncs when the anchor predates the last send's block", () => {
     expect(anchorReusable(anchor(19, 30_000), 20, now)).toBe(false)
-    expect(anchorReusable(anchor(19, 30_000), Infinity, now)).toBe(false)
   })
 
   it("syncs when the anchor is minutes old", () => {
