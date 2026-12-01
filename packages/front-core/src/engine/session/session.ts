@@ -23,7 +23,7 @@ import { createAccountRecord, openAccount, type AccountService } from "../accoun
 import { createIdentity } from "../account/identity"
 import { createNameClaims } from "../account/nameClaims"
 import { createSavedPreviousAccount } from "../account/savedPreviousAccount"
-import { createZkJwtProofs } from "../account/zkJwtProofs"
+import { createRotationMarks } from "../account/rotationMarks"
 import { createBackupFunnel } from "../backup/backupFunnel"
 import { createBackupRotations, type UnreadableRotationRow } from "../backup/backupRotations"
 import { createBalanceStore, createBalances, type Balances } from "../balances/balances"
@@ -38,7 +38,7 @@ import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
 import { createNotifications } from "../notifications/notifications"
 import { createBugReports } from "../bugReports/bugReports"
 import { createOperations } from "../operations/operations"
-import type { Page } from "../page/page"
+import type { Leaving, Page } from "../page/page"
 import { createPaylinks } from "../paylinks/paylinks"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import type { RegistrationChange } from "../registration/registrationTransition"
@@ -55,6 +55,7 @@ import type { Loaded } from "../store/recordSource"
 import { derived, memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createOwedClaims } from "../transfers/owedClaims"
 import { createReceiveCodes } from "../transfers/receiveCodes"
+import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
 import { createWithdrawFunnel } from "../withdrawals/withdrawFunnel"
@@ -92,7 +93,7 @@ export interface SessionDeps {
   namespace: Namespace
   /** The page's, as are `leaving` and `visible`. */
   database: Database
-  leaving: Store<boolean>
+  leaving: Store<Leaving>
   /** The page's: it outlives every session. */
   wallet: Service<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -207,7 +208,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     legacy: { db: deps.database.scoped(deps.storagePrefixes.root), scope: namespace.id },
     transfers,
   })
-  const zkJwtProofs = createZkJwtProofs({ db, now })
   const opened = deps.openedAddress
   const identity = createIdentity({ db, legacy: deps.database, opened })
   const unresolvedSends = createUnresolvedSends({
@@ -235,6 +235,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const receiveVisits = signIn ? createReceiveVisits() : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -267,18 +268,19 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaDeposits,
     registrations,
     nameClaims,
-    zkJwtProofs,
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
     bugReports: createBugReports({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
+    rotationMarks: createRotationMarks({ db }),
     accountRecord,
     contacts,
     backupRotations,
     backupFunnel,
     moves,
     receiveCodes,
+    receiveVisits,
     xmtpCursors,
     xmtpInbox,
     owedClaims: createOwedClaims({ db }),
@@ -392,14 +394,14 @@ export function openSession(deps: SessionDeps): Session {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
-    /** The account's sealed zkJWT proofs for email-locked links. */
-    zkJwtProofs: core.zkJwtProofs,
     /** The account's desktop deposit approved with no known hash, if one is held. */
     unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
     savedPreviousAccount: core.savedPreviousAccount,
+    /** The accounts a passkey rotation moved the identity onto here, each with the one it left. */
+    rotationMarks: core.rotationMarks,
     /** The bug reports this device sent, and which the team fixed. */
     bugReports: core.bugReports,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
@@ -426,6 +428,8 @@ export function openSession(deps: SessionDeps): Session {
     moves: core.moves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
+    /** Receive's showing now: its code and whether it was paid; a visitor has none. */
+    receiveVisits: core.receiveVisits,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */
@@ -496,8 +500,14 @@ export async function signerKitOf(
 }
 
 /** An account session's wallet, contracts, account and token, once each is ready. */
-export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
+export async function accountKitOf(
+  session: ChainSession & Pick<Session, "account" | "token">,
+  signal?: AbortSignal,
+) {
   if (!session.token) throw new WalletError("wallet.notReady", "no account session")
-  return { ...(await signerKitOf(session)), tokenService: await session.token.ready() }
+  return {
+    ...(await signerKitOf(session, signal)),
+    tokenService: await session.token.ready(signal),
+  }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>

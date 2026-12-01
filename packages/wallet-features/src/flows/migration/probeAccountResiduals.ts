@@ -5,6 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -18,6 +19,7 @@ import {
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   latestChainSeconds,
   linkedActivity,
+  loadRecords,
   type Page,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
@@ -29,6 +31,7 @@ import {
   frozenSourceSummary,
   migrationRouteFor,
   readSipaDepositsConsumed,
+  type AlphaAuthService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -58,6 +61,7 @@ import {
   retiredSourceSettled,
   type L1Tip,
   type UpgradeLockPage,
+  type UpgradeLockSession,
 } from "./upgradeLock"
 import {
   awaitingFreezeResidual,
@@ -101,8 +105,8 @@ function pendingPaylinkService(own: LinkSession, steps: ProbeSteps, checkSpent?:
   }
 }
 
-// eslint-disable-next-line local/no-swallow -- ZKM-1671
-const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
+const chainSeconds = async (wallet: ObsidionWallet) =>
+  (await bestEffort("unknown", latestChainSeconds(wallet.node))) ?? null
 
 export async function reconcilePendingPaylinks(
   session: LinkSession,
@@ -171,7 +175,9 @@ export interface ResidualDestination {
  * opens a retired rollup under.
  */
 export type ProbeSession = LinkSession & {
-  auth: SourceChainKeys
+  /** The source chains' keys, and the session's secret key for the probe's own derivations. */
+  auth: SourceChainKeys & Pick<AlphaAuthService, "getSecretKey">
+  rotationMarks: UpgradeLockSession["rotationMarks"]
   page: Page &
     UpgradeLockPage & {
       config: {
@@ -247,8 +253,9 @@ export async function probeAccountResiduals(
   const accountId = account.getAddress().toString()
   const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
   // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
+  await loadRecords(session.rotationMarks.view)
   const settled = listed.filter(
-    (tuple) => offRollup(tuple) && retiredSourceSettled(session.page, accountId, tuple.portal),
+    (tuple) => offRollup(tuple) && retiredSourceSettled(session, accountId, tuple.portal),
   )
   const reading = listed.filter((tuple) => !settled.includes(tuple))
   const readable = await Promise.all(reading.map((t) => isReadableSource(session.page, current, t)))
@@ -486,7 +493,7 @@ export async function probeAccountResiduals(
   for (const r of found) {
     if (!offRollup(r.tuple) || !r.frozen || r.incomplete) continue
     if (r.hasResiduals || r.unverifiedMoves) {
-      recordRetiredSourceRead(session.page, accountId, r.tuple.portal, { empty: false })
+      recordRetiredSourceRead(session, accountId, r.tuple.portal, { empty: false })
       continue
     }
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
@@ -494,7 +501,7 @@ export async function probeAccountResiduals(
         if (!done || !platform.session.stillCommitted(session)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
-        recordRetiredSourceRead(session.page, accountId, r.tuple.portal, {
+        recordRetiredSourceRead(session, accountId, r.tuple.portal, {
           empty: true,
           tip: { number: tip.number, hash: tip.hash },
           priorFinal: await onFinalChain(

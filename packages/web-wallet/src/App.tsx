@@ -1,8 +1,8 @@
 import { setPerfLogFlag } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
+import { lazy, Suspense, useState, type ReactNode } from "react"
 import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
-import { ScreeningProvider, useStartAssets, useStore } from "@obsidion/front-core/react"
+import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
   Navigate,
@@ -16,6 +16,10 @@ import { ScanNavigationProvider } from "./ui/scan/ScanNavigation"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { useDemoMode } from "./dev/demoFlag"
+import { Modal, ModalHost } from "./ui/parts/Modal"
+import flowStyles from "./ui/parts/flow/flow.module.css"
+import { OnboardingSpinnerBody } from "./ui/onboarding/OnboardingCard"
+import signupCopy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { useAnalytics, type Analytics } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
@@ -48,33 +52,28 @@ import {
 import { DepositScreen } from "./ui/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "./app/askRules"
-import { ReceiveScreen } from "./ui/receive/ReceiveScreen"
+import { ReceiveScreen } from "./ui/receive/ReceiveScreen/ReceiveScreen"
 import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./ui/contacts/ContactPayScreen/ContactPayScreen"
-import { ConnectReceiveScreen } from "./ui/contacts/ConnectReceiveScreen"
+import { ConnectReceiveScreen } from "./ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
-import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen"
-import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen"
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
-import { useSession } from "./session/session"
+import { useSession, useSessionKey } from "./session/session"
 import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
 import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
 import { PreBootRouterBridge, type PreBoot } from "./session/preBoot"
-import {
-  BootStarter,
-  BootSplash,
-  PxeBootProvider,
-  usePxeBoot,
-  type PxeBootTarget,
-} from "./ui/shell/PxeBoot"
+import { BootStarter, BootSplash, PxeBootProvider, usePxeBoot } from "./ui/shell/PxeBoot/PxeBoot"
+import type { PxeBootTarget } from "./platform/wallet"
+import { Opened } from "./ui/parts/useScreenFlow"
 import { WagmiProvider } from "wagmi"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -95,11 +94,14 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
+const OnboardingMockList = import.meta.env.DEV
+  ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
+  : null
 import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/home/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
 import { SettingsScreen } from "./ui/settings/SettingsScreen"
-import { LeaveGuardMount } from "./ui/operations/LeaveGuardMount"
+import { LeaveGuard } from "./ui/operations/LeaveGuard/LeaveGuard"
 import { KeepOpenNotice } from "./ui/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
 import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
@@ -139,18 +141,19 @@ function useBootReady(): boolean {
   return bootStatus === "ready" && (contractService === "ready" || demoMode.active())
 }
 
-/** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
+/**
+ * Holds a surface until the PXE and the contract service are up. BootStarter wants the wallet on
+ * each route that needs it, and a pay page's "Pay with zk.money" wants it before its signup shows.
+ */
 export function BootHold() {
   const session = useSession()
   const { page } = session
-  const { bootStatus, bootError, retryBoot, startBoot } = usePxeBoot(page)
+  const { bootStatus, bootError, retryBoot } = usePxeBoot(page)
   const ready = useBootReady()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(startBoot, [startBoot])
   if (bootStatus === "error")
     return (
       <BootErrorScreen
-        error={bootError}
+        stopped={bootError}
         onRetry={retryBoot}
         walletOpen
         config={page.config}
@@ -171,10 +174,16 @@ export function BootHold() {
  * They wait for the boot: before the contract service exists the TEE signer source has no oxide
  * client to load from.
  */
-function AssetGate() {
+export function AssetGate() {
   const ready = useBootReady()
-  useStartAssets(useSession(), ready)
-  return <Outlet />
+  const { assetsWanted } = useSession()
+  const sessionKey = useSessionKey()
+  return (
+    <>
+      <Outlet />
+      {ready && <Opened key={sessionKey} fire={() => assetsWanted.set(true)} />}
+    </>
+  )
 }
 
 /**
@@ -194,8 +203,7 @@ export function WalletEntryGate() {
     device.passkeyMap,
     session.page.config.rpId,
   )
-  const leaving = useStore(session.leaving)
-  if (entered === null && !draft && !leaving)
+  if (entered === null && !draft)
     return (
       <>
         <Navigate to={session.auth.retiredSession() ? "/enter" : "/claim"} replace />
@@ -230,9 +238,6 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
-      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
-          network identity to register, so it renders the seeded stores as-is. */}
-      {!demoMode.active() && <XmtpMount />}
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
@@ -285,9 +290,12 @@ export function ActionGate({ action }: { action: WalletAction }) {
 
 /** Leaves an action's route for `to`, asking for the upgrade first. */
 function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => openMigrationDialog({ action }), [action])
-  return <Navigate to={to} replace />
+  return (
+    <>
+      <Navigate to={to} replace />
+      <Opened key={action} fire={() => openMigrationDialog({ action })} />
+    </>
+  )
 }
 
 /**
@@ -311,6 +319,36 @@ export function ContactRoute() {
       {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
       {pay}
     </>
+  )
+}
+
+/**
+ * The page's sheet overlay. While Home's deposit sheet is asked for and has yet to mount, it holds
+ * a loader, so the sheet a signup leaves and the deposit that follows are one sheet.
+ */
+function SheetHost({ children }: { children: ReactNode }) {
+  const { page } = useSession()
+  const asked = useStore(page.depositSheet)
+  const leaving = useStore(page.leaving)
+  return (
+    <ModalHost
+      label={signupCopy.sheetLabel}
+      pending={
+        asked &&
+        leaving === "no" && (
+          <Modal
+            variant="bare"
+            step="preparing"
+            className={`ww-deposit-warning ww-deposit-sheet ${flowStyles.card}`}
+            onClose={() => page.depositSheet.set(false)}
+          >
+            <OnboardingSpinnerBody label={signupCopy.busyLabel.preparing} />
+          </Modal>
+        )
+      }
+    >
+      {children}
+    </ModalHost>
   )
 }
 
@@ -347,7 +385,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <style>{rainbowkitLightCss}</style>
           <RainbowKitModalLayer>
-            <LeaveGuardMount tab={page.tabState} />
+            <LeaveGuard tab={page.tabState} />
             <KeepOpenNotice />
             {ProfilePanel && (
               <Suspense fallback={null}>
@@ -358,66 +396,40 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
               <AppRouter preBoot={boot.page.preBoot}>
                 <BootStarter wantWallet={page.wantWallet} />
                 {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
-                <ScanNavigationProvider>
-                  <ScreeningProvider screenings={page.screening}>
-                    <Routes>
-                      <Route
-                        element={
-                          <AppShell
-                            notice={
-                              boot.bootedFromBakedProfile && boot.bakedProfile ? (
-                                <BakedProfileNotice
-                                  publishedAt={boot.bakedProfile.publishedAt}
-                                  forced={boot.bakedProfile.forced}
-                                  expired={boot.bakedProfile.expired}
-                                  settingsPath={getDesktopSettingsPath() ?? undefined}
-                                  session={session}
-                                />
-                              ) : boot.customProfileUrl ? (
-                                <CustomProfileNotice
-                                  url={boot.customProfileUrl}
-                                  settingsPath={getDesktopSettingsPath() ?? undefined}
-                                />
-                              ) : undefined
-                            }
-                          />
-                        }
-                      >
-                        {/* The pay page, and the older request-link entry. The SIPA pay-QR paints
+                <SheetHost>
+                  <ScanNavigationProvider>
+                    <ScreeningProvider screenings={page.screening}>
+                      <Routes>
+                        <Route
+                          element={
+                            <AppShell
+                              notice={
+                                boot.bootedFromBakedProfile && boot.bakedProfile ? (
+                                  <BakedProfileNotice
+                                    publishedAt={boot.bakedProfile.publishedAt}
+                                    forced={boot.bakedProfile.forced}
+                                    expired={boot.bakedProfile.expired}
+                                    settingsPath={getDesktopSettingsPath() ?? undefined}
+                                    session={session}
+                                  />
+                                ) : boot.customProfileUrl ? (
+                                  <CustomProfileNotice
+                                    url={boot.customProfileUrl}
+                                    settingsPath={getDesktopSettingsPath() ?? undefined}
+                                  />
+                                ) : undefined
+                              }
+                            />
+                          }
+                        >
+                          {/* The pay page, and the older request-link entry. The SIPA pay-QR paints
                       before the PXE is up; the accountless right pane nests the /claim wizard. */}
-                        {["pay/:tag", "request", "r"].map((path) => (
-                          <Route
-                            key={path}
-                            path={path}
-                            element={
-                              <RequestLandingScreen
-                                node={services.node}
-                                chainIdentity={
-                                  activeTab.pxeBoot.kind === "pxe"
-                                    ? activeTab.pxeBoot.identity
-                                    : undefined
-                                }
-                              />
-                            }
-                          >
-                            <Route element={<BootHold />}>
-                              <Route index element={<OnboardingScreen embedded />} />
-                            </Route>
-                          </Route>
-                        ))}
-                        {/* A donation link: public, and a visitor signs up from it. */}
-                        <Route path="d" element={<DonateLanding />}>
-                          <Route element={<BootHold />}>
-                            <Route index element={<OnboardingScreen embedded />} />
-                          </Route>
-                        </Route>
-                        {DevMock && (
-                          <Route
-                            path="dev/mock/pay/:name?"
-                            element={
-                              <Suspense fallback={null}>
-                                <DevMock
-                                  area="pay"
+                          {["pay/:tag", "request", "r"].map((path) => (
+                            <Route
+                              key={path}
+                              path={path}
+                              element={
+                                <RequestLandingScreen
                                   node={services.node}
                                   chainIdentity={
                                     activeTab.pxeBoot.kind === "pxe"
@@ -425,131 +437,185 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       : undefined
                                   }
                                 />
-                              </Suspense>
-                            }
-                          />
-                        )}
-                        {/* BootHold PXE-gates each surface. */}
-                        <Route>
-                          {/* Onboarding starts no token, except the resume of a registration a
+                              }
+                            >
+                              <Route element={<BootHold />}>
+                                <Route index element={<OnboardingScreen embedded />} />
+                              </Route>
+                            </Route>
+                          ))}
+                          {/* A donation link: public, and a visitor signs up from it. */}
+                          <Route path="d" element={<DonateLanding />}>
+                            <Route element={<BootHold />}>
+                              <Route index element={<OnboardingScreen embedded />} />
+                            </Route>
+                          </Route>
+                          {DevMock && (
+                            <Route
+                              path="dev/mock/pay/:name?"
+                              element={
+                                <Suspense fallback={null}>
+                                  <DevMock
+                                    area="pay"
+                                    node={services.node}
+                                    chainIdentity={
+                                      activeTab.pxeBoot.kind === "pxe"
+                                        ? activeTab.pxeBoot.identity
+                                        : undefined
+                                    }
+                                  />
+                                </Suspense>
+                              }
+                            />
+                          )}
+                          {/* BootHold PXE-gates each surface. */}
+                          <Route>
+                            {/* Onboarding starts no token, except the resume of a registration a
                         payment link funds (ClaimRoute). The signup wizard is
                         full-bleed (it carries its own invitation chrome). */}
-                          <Route element={<BootHold />}>
-                            <Route path="claim/:handle?" element={<ClaimRoute />} />
-                            <Route path="enter" element={<EnterAppScreen />} />
-                          </Route>
-                          {/* Wallet + paylink surfaces start the token and its co-signer. */}
-                          <Route element={<AssetGate />}>
-                            {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
+                            <Route element={<BootHold />}>
+                              <Route path="claim/:handle?" element={<ClaimRoute />} />
+                              <Route path="enter" element={<EnterAppScreen />} />
+                            </Route>
+                            {OnboardingMockList && (
+                              <Route
+                                path="dev/mock/onboarding"
+                                element={
+                                  <Suspense fallback={null}>
+                                    <OnboardingMockList />
+                                  </Suspense>
+                                }
+                              />
+                            )}
+                            {/* Wallet + paylink surfaces start the token and its co-signer. */}
+                            <Route element={<AssetGate />}>
+                              {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                           unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                            <Route element={<WalletEntryGate />}>
-                              <Route element={<BootHold />}>
-                                <Route
-                                  element={
-                                    <SidebarLayout
-                                      mobilePageHeaderPaths={["/contacts", "/connect"]}
-                                      enablePhoneScan
-                                    />
-                                  }
-                                >
-                                  <Route element={<WalletGate />}>
-                                    <Route index element={<HomeScreen />} />
-                                    <Route path="savings" element={<HomeScreen />} />
-                                    <Route path="settings" element={<SettingsScreen />} />
-                                    <Route path={BUG_REPORTS_PATH} element={<BugReportsScreen />} />
-                                    <Route path="activity" element={<ActivityScreen />} />
-                                    <Route element={<ActionGate action="receive" />}>
-                                      <Route path="receive" element={<ReceiveScreen />} />
-                                    </Route>
-                                    <Route element={<ClaimPendingGate />}>
-                                      {/* A picker: each way out is gated on its own. */}
-                                      <Route path="send" element={<SendScreen />} />
-                                      <Route path="contacts" element={<ContactsScreen />} />
-                                      <Route element={<ActionGate action="requests" />}>
-                                        <Route path={REQUESTS_PATH} element={<RequestsScreen />} />
-                                        <Route
-                                          path={NON_CONTACT_REQUESTS_PATH}
-                                          element={<NonContactRequestsScreen />}
-                                        />
-                                      </Route>
-                                      <Route path="connect" element={<ConnectReceiveScreen />} />
-                                      <Route path="contacts/:idOrTag" element={<ContactRoute />}>
-                                        <Route
-                                          path="send"
-                                          element={<ContactPayScreen mode="send" />}
-                                        />
-                                      </Route>
-                                    </Route>
-                                    <Route element={<ActionGate action="deposit" />}>
-                                      <Route
-                                        path="deposit"
-                                        element={
-                                          <DepositScreen claimName={claimChosenName(askRules)} />
-                                        }
+                              <Route element={<WalletEntryGate />}>
+                                <Route element={<BootHold />}>
+                                  <Route
+                                    element={
+                                      <SidebarLayout
+                                        mobilePageHeaderPaths={["/contacts", "/connect"]}
+                                        enablePhoneScan
                                       />
+                                    }
+                                  >
+                                    <Route element={<WalletGate />}>
+                                      <Route index element={<HomeScreen />} />
+                                      <Route path="savings" element={<HomeScreen />} />
                                       {DevMock && (
                                         <Route
-                                          path="dev/mock/deposit/:name?"
+                                          path="dev/mock/home/:name?"
                                           element={
                                             <Suspense fallback={null}>
-                                              <DevMock area="deposit" node={services.node} />
+                                              <DevMock area="home" node={services.node} />
                                             </Suspense>
                                           }
                                         />
                                       )}
-                                    </Route>
-                                    <Route element={<ActionGate action="link" />}>
-                                      <Route path="links/new" element={<NewLinkScreen />} />
-                                    </Route>
-                                    <Route element={<ActionGate action="withdraw" />}>
-                                      <Route path="withdraw" element={<WithdrawMethodScreen />}>
-                                        <Route index element={null} />
-                                        <Route path="fresh" element={null} />
-                                        <Route path="bridge" element={null} />
-                                        <Route path="etherfi" element={null} />
+                                      <Route path="settings" element={<SettingsScreen />} />
+                                      <Route
+                                        path={BUG_REPORTS_PATH}
+                                        element={<BugReportsScreen />}
+                                      />
+                                      <Route path="activity" element={<ActivityScreen />} />
+                                      <Route element={<ActionGate action="receive" />}>
+                                        <Route path="receive" element={<ReceiveScreen />} />
                                       </Route>
-                                      {DevMock && (
+                                      <Route element={<ClaimPendingGate />}>
+                                        {/* A picker: each way out is gated on its own. */}
+                                        <Route path="send" element={<SendScreen />} />
+                                        <Route path="contacts" element={<ContactsScreen />} />
+                                        <Route element={<ActionGate action="requests" />}>
+                                          <Route
+                                            path={REQUESTS_PATH}
+                                            element={<RequestsScreen />}
+                                          />
+                                          <Route
+                                            path={NON_CONTACT_REQUESTS_PATH}
+                                            element={<NonContactRequestsScreen />}
+                                          />
+                                        </Route>
+                                        <Route path="connect" element={<ConnectReceiveScreen />} />
+                                        <Route path="contacts/:idOrTag" element={<ContactRoute />}>
+                                          <Route
+                                            path="send"
+                                            element={<ContactPayScreen mode="send" />}
+                                          />
+                                        </Route>
+                                      </Route>
+                                      <Route element={<ActionGate action="deposit" />}>
                                         <Route
-                                          path="dev/mock/withdraw/:name?"
+                                          path="deposit"
                                           element={
-                                            <Suspense fallback={null}>
-                                              <DevMock area="withdraw" node={services.node} />
-                                            </Suspense>
+                                            <DepositScreen claimName={claimChosenName(askRules)} />
                                           }
                                         />
-                                      )}
+                                        {DevMock && (
+                                          <Route
+                                            path="dev/mock/deposit/:name?"
+                                            element={
+                                              <Suspense fallback={null}>
+                                                <DevMock area="deposit" node={services.node} />
+                                              </Suspense>
+                                            }
+                                          />
+                                        )}
+                                      </Route>
+                                      <Route element={<ActionGate action="link" />}>
+                                        <Route path="links/new" element={<NewLinkScreen />} />
+                                      </Route>
+                                      <Route element={<ActionGate action="withdraw" />}>
+                                        <Route path="withdraw" element={<WithdrawMethodScreen />}>
+                                          <Route index element={null} />
+                                          <Route path="fresh" element={null} />
+                                          <Route path="bridge" element={null} />
+                                          <Route path="etherfi" element={null} />
+                                        </Route>
+                                        {DevMock && (
+                                          <Route
+                                            path="dev/mock/withdraw/:name?"
+                                            element={
+                                              <Suspense fallback={null}>
+                                                <DevMock area="withdraw" node={services.node} />
+                                              </Suspense>
+                                            }
+                                          />
+                                        )}
+                                      </Route>
                                     </Route>
                                   </Route>
-                                </Route>
-                                {/* A donation from an unlocked account: full-bleed, no sidebar. */}
-                                <Route element={<WalletGate />}>
-                                  <Route element={<ActionGate action="withdraw" />}>
-                                    <Route
-                                      path="d/give"
-                                      element={
-                                        <DonationLookup>
-                                          {(found) => <DonateScreen {...found} />}
-                                        </DonationLookup>
-                                      }
-                                    />
+                                  {/* A donation from an unlocked account: full-bleed, no sidebar. */}
+                                  <Route element={<WalletGate />}>
+                                    <Route element={<ActionGate action="withdraw" />}>
+                                      <Route
+                                        path="d/give"
+                                        element={
+                                          <DonationLookup>
+                                            {(found) => <DonateScreen {...found} />}
+                                          </DonationLookup>
+                                        }
+                                      />
+                                    </Route>
                                   </Route>
                                 </Route>
                               </Route>
-                            </Route>
-                            {/* Link view is identity-free but needs the token or co-signer to claim. */}
-                            <Route element={<BootHold />}>
-                              <Route path="link" element={<LinkViewScreen />} />
-                              {/* The zk.money apex's short paylink path. */}
-                              <Route path="p" element={<LinkViewScreen />} />
+                              {/* Link view is identity-free but needs the token or co-signer to claim. */}
+                              <Route element={<BootHold />}>
+                                <Route path="link" element={<LinkViewScreen />} />
+                                {/* The zk.money apex's short paylink path. */}
+                                <Route path="p" element={<LinkViewScreen />} />
+                              </Route>
                             </Route>
                           </Route>
+                          {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
+                          <Route path="*" element={<NotFoundScreen />} />
                         </Route>
-                        {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
-                        <Route path="*" element={<NotFoundScreen />} />
-                      </Route>
-                    </Routes>
-                  </ScreeningProvider>
-                </ScanNavigationProvider>
+                      </Routes>
+                    </ScreeningProvider>
+                  </ScanNavigationProvider>
+                </SheetHost>
               </AppRouter>
               {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
               <ErrorModalHost network={page.config.network} />

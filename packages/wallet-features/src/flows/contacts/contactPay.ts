@@ -7,6 +7,7 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
@@ -17,17 +18,21 @@ import {
   accountKitOf,
   type AccountKit,
   type Page,
+  type QueryEntry,
+  type RegistryTagResolution,
   type Requests,
   type Session,
   type SponsorParts,
   RAIL_REGISTERED,
+  RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
+import { messagingClient } from "./inbox"
+import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -55,19 +60,21 @@ export class RecipientNotUpgradedError extends Error {
   }
 }
 
+/** A page that reads a tag's Registry resolution through its one Query. */
+export type TagResolutionPage = {
+  page: { chain: { tagResolution(tag: string): QueryEntry<RegistryTagResolution> } }
+}
+
 /**
  * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
  * failed read answers true: the commit-time resolution is the guard.
  */
-export async function recipientUpgraded(
-  session: Pick<ContactSession, "page">,
-  tag: string,
-): Promise<boolean> {
-  try {
-    return (await resolveTagViaRegistry(session.page, tag)).status !== "staleRollup"
-  } catch {
-    return true
-  }
+export async function recipientUpgraded(session: TagResolutionPage, tag: string): Promise<boolean> {
+  const resolution = await bestEffort(
+    "contact.unavailable",
+    (async () => session.page.chain.tagResolution(tag).read())(),
+  )
+  return resolution?.status !== "staleRollup"
 }
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
@@ -243,18 +250,28 @@ async function sendResolved(
   return { txHash }
 }
 
-/** Announce a payment request over XMTP and persist the outgoing row on delivery. */
+/** A payment request to a contact, as its screen typed it. */
+export interface ContactRequest {
+  tag: string
+  requesterTag: string
+  amountDisplay: string
+  note?: string
+}
+
+/**
+ * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
+ * account's services, then its client, until `signal`, the screen's, aborts. The services come
+ * first because waiting for them asks for the wallet, and the client builds only from a built
+ * account.
+ */
 export async function requestFromContact(
   session: ContactSession,
-  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
+  args: ContactRequest,
+  signal: AbortSignal,
 ): Promise<void> {
-  const { messaging } = session.page.platform
-  const broadcaster = messaging.broadcaster()
-  if (!broadcaster) {
-    throw new WalletError(messaging.unavailableCode())
-  }
+  const { tokenService, wallet } = await accountKitOf(session, signal)
+  const broadcaster = new RequestBroadcaster(await messagingClient(session, signal))
   const resolved = await resolveContact(session, args.tag)
-  const { tokenService, wallet } = await accountKitOf(session)
   const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
@@ -317,6 +334,8 @@ type RunContactPayArgs =
       senderTag: string
       amountDisplay: string
       note?: string
+      /** The screen's: the request stops waiting for its client once it aborts. */
+      signal: AbortSignal
     }
 
 /** Confirm-CTA body: send or request, then fulfill if this send closes a request. */
@@ -344,11 +363,15 @@ export async function runContactPay(
     return { txHash }
   }
   onStage("submitting")
-  await requestFromContact(args.session, {
-    tag: args.tag,
-    requesterTag: args.senderTag,
-    amountDisplay: args.amountDisplay,
-    note: args.note,
-  })
+  await requestFromContact(
+    args.session,
+    {
+      tag: args.tag,
+      requesterTag: args.senderTag,
+      amountDisplay: args.amountDisplay,
+      note: args.note,
+    },
+    args.signal,
+  )
   return {}
 }

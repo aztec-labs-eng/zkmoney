@@ -12,9 +12,10 @@ resource "aws_iam_policy" "deploy_boundary" {
 module "deploy" {
   source = "../../modules/lib/github-oidc-role"
 
-  env       = local.env
-  role_name = "github-actions-admin-staging"
-  repo      = var.github_repo
+  env              = local.env
+  role_name        = "github-actions-admin-staging"
+  repo             = var.github_repo
+  sub_claim_prefix = var.github_sub_claim_prefix
 
   # Branch eligibility is each environment's deployment branch policy in repo settings, not IaC.
   allowed_refs = ["environment:staging"]

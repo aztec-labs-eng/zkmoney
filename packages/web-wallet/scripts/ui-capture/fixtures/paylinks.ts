@@ -11,6 +11,7 @@ import {
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import {
+  DEMO_L2_ADDRESS,
   demoClaimFragments,
   demoEscrowAmount,
   demoFundingTxHash,
@@ -18,9 +19,14 @@ import {
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 
-/** The deps' payer: its override, else the session's account. */
-const signerOf = (deps: actual.SponsoredPaylinkDeps) =>
-  (deps.account ?? valueOf(deps.session.account!))!
+/**
+ * The deps' payer: its override, else the session's account, else the demo account the UI reads,
+ * since a capture never builds the wallet the session's account needs.
+ */
+const payerAddress = (deps: actual.SponsoredPaylinkDeps) =>
+  (deps.account ?? (deps.session.account ? valueOf(deps.session.account) : undefined))
+    ?.getAddress()
+    .toString() ?? DEMO_L2_ADDRESS
 export * from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
@@ -89,7 +95,7 @@ const fakeCreate = async (
   const [deps, amount, onStage, opts] = args
   onStage?.("building")
   const fragments = demoClaimFragments()
-  const fragment = opts?.email ? fragments.email : fragments.direct
+  const fragment = fragments.direct
   const params = decodePaylinkInline(fragment)
   const { txHash } = await fixtureIdentity("paylink-create", demoFundingTxHash(fragment))
   // Synthetic fields for rendering; no escrow or funding transaction is created.
@@ -97,7 +103,6 @@ const fakeCreate = async (
   const link = {
     ...actual.decodeLink(deps.session.page, encodePaylinkInline(prepared)),
     amount,
-    email: opts?.email,
     memo: opts?.memo,
   }
   const now = Math.floor(Date.now() / 1000)
@@ -108,10 +113,9 @@ const fakeCreate = async (
     networkId: ROLLUP,
     flavor: link.flavor,
     kind: "paylink-create" as const,
-    to: opts?.email,
     token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
-    obsidionAccountAddress: signerOf(deps).getAddress().toString(),
+    obsidionAccountAddress: payerAddress(deps),
     tokenAddress: TOKEN_INFO.address,
     memo: opts?.memo,
   }
@@ -149,12 +153,10 @@ async function fakeClaim(
   op: OperationHandle,
   ...args: Parameters<typeof actual.claimSponsoredLink>
 ) {
-  const [deps, fragment, onStage, zkProof] = args
+  const [deps, fragment, onStage] = args
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
   const link = actual.decodeLink(deps.session.page, fragment)
-  if (link.flavor === "email" && !zkProof)
-    throw new Error("This link is locked to an email — sign in first to prove ownership")
   const { txHash } = await fixtureIdentity("paylink-claim", demoFundingTxHash(fragment))
   // Capture has no PXE note; this fragment is ours, so its amount is the demo escrow.
   const amount = demoEscrowAmount(fragment)
@@ -178,7 +180,7 @@ async function fakeClaim(
     txHash,
     onTxHash: op.sent,
   })
-  await actual.markLinkClaimed(deps.session, params, signerOf(deps).getAddress().toString())
+  await actual.markLinkClaimed(deps.session, params, payerAddress(deps))
   return txHash
 }
 export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = (...args) =>
@@ -200,7 +202,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   await actual.markLinkRefunded(
     args[0].session,
     params,
-    signerOf(args[0]).getAddress().toString(),
+    payerAddress(args[0]),
     refundHash,
     "cancel",
   )
@@ -215,6 +217,8 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
     ...actual.decodeLink(deps.session.page, fragment),
     amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
+    // Funded a day ago, so the claim window is open.
+    claimableFrom: Math.floor(Date.now() / 1000) - 86_400,
     memo: "Dinner and groceries for the weekend, including the train tickets home.",
   }
 }

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "@obsidion/front-core/headless"
@@ -21,12 +22,12 @@ export function watchForFreeze(
 ): () => void {
   let stopped = false
   const poll = async () => {
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    const frozen = await Promise.all(tuples.map((t) => isFrozen(t).catch(() => false)))
+    const frozen = await Promise.all(tuples.map((t) => bestEffort("unknown", isFrozen(t))))
     if (stopped || !frozen.some(Boolean)) return
     stop()
     onFrozen()
   }
+  // eslint-disable-next-line local/timer-in-view -- ZKM-1625
   const id = pace.every(intervalMs, poll)
   const stop = () => {
     stopped = true
@@ -58,6 +59,7 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
       clearTimeout(timer)
       reject(signal!.reason)
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const timer = setTimeout(done, ms)
     if (signal?.aborted) stop()
     else signal?.addEventListener("abort", stop, { once: true })
@@ -90,6 +92,7 @@ export function watchForFeature(
       reading = false
     }
   }
+  // eslint-disable-next-line local/timer-in-view -- ZKM-1625
   const id = pace.every(intervalMs, poll)
   return () => {
     stopped = true

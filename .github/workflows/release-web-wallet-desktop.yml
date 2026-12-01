@@ -22,14 +22,18 @@ name: Release Web Wallet Desktop
 # records both in build-meta.json, and every installer composes config from that artifact.
 # Local development uses localhost for both.
 #
-# Trigger: push a tag like `desktop-v0.1.0` (the version after `desktop-v`
-# becomes the installer version via extraMetadata). workflow_dispatch builds
-# the same artifacts without creating a release.
+# Deploy Production Release calls this workflow after a successful vX.Y.Z deployment.
+# The version after `v` becomes the installer version via extraMetadata.
+# workflow_dispatch from a branch builds artifacts without creating a release.
 # ─────────────────────────────────────────────────────────────────────────────
 
 on:
-  push:
-    tags: ["desktop-v*"]
+  workflow_call:
+    inputs:
+      target:
+        description: Deployment environment (staging or prod)
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       target:
@@ -55,22 +59,21 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.target.outputs.environment }}
-      # A tag push has no inputs, so every later job reads the target from here.
+      # Both callers and manual runs select the tier explicitly.
       target: ${{ steps.target.outputs.target }}
     steps:
       - name: Select deployment environment
         id: target
         env:
-          EVENT: ${{ github.event_name }}
-          TAG: ${{ github.ref_name }}
           TARGET: ${{ inputs.target }}
         run: |
-          tier=staging target=staging
-          if [[ "$EVENT" = push && "${TAG#desktop-v}" != *-* ]] || [[ "$TARGET" = prod ]]; then
-            tier=production target=prod
-          fi
+          case "$TARGET" in
+            prod) tier=production ;;
+            staging) tier=staging ;;
+            *) echo "::error::Unsupported desktop target: $TARGET"; exit 1 ;;
+          esac
           echo "environment=$tier" >> "$GITHUB_OUTPUT"
-          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
 
   config:
     needs: gate
@@ -213,7 +216,6 @@ jobs:
           VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
-          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
@@ -222,7 +224,6 @@ jobs:
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           source packages/tooling/deployctl/bash/lib/web_common.sh && load_wallet_target_env "$TARGET"
           DESKTOP_PAGE_HOSTNAME="$(jq -r .walletOrigin "$TARGET_FILE")"
@@ -322,7 +323,7 @@ jobs:
           DESKTOP_WIN_AZURE_CERT_PROFILE: ${{ secrets.DESKTOP_WIN_AZURE_CERT_PROFILE }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#desktop-v}"
+            VERSION="${GITHUB_REF_NAME#v}"
           else
             VERSION="$(node -p "require('./package.json').version")-$(git rev-parse --short HEAD)"
           fi
@@ -393,6 +394,11 @@ jobs:
             fi
           fi
 
+          # An unset secret arrives as an empty variable, and electron-builder reads an empty CSC_LINK as a path.
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            [[ -n "${!name}" ]] || unset "$name"
+          done
+
           npx electron-builder "${EB_ARGS[@]}"
 
       - name: Upload installers
@@ -438,7 +444,7 @@ jobs:
       # `releases/latest/download/<asset>` permalinks (version-less artifactNames, see
       # package.json `build`) resolve to it; publishing as a PRE-RELEASE is the staging
       # channel — GitHub excludes pre-releases from `latest`, so permalinks and default
-      # updaters never see it. A hyphenated version (desktop-v1.2.3-rc1) drafts as
+      # updaters never see it. A hyphenated version (v1.2.3-rc1) drafts as
       # pre-release automatically; the human can still toggle the box before publishing.
       # latest*.yml are electron-updater's metadata (auto-update is a follow-up; attaching
       # them now means already-shipped releases update once the app gains the updater).
@@ -451,7 +457,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           PRERELEASE_FLAG=()
-          [[ "${TAG#desktop-v}" != *-* ]] || PRERELEASE_FLAG=(--prerelease)
+          [[ "${TAG#v}" != *-* ]] || PRERELEASE_FLAG=(--prerelease)
           DOCS="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/packages/desktop-download-web/content"
           NOTES="$RUNNER_TEMP/notes.md"
           cat > "$NOTES" <<EOF

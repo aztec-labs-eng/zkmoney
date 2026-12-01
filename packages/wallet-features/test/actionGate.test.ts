@@ -12,6 +12,7 @@ type Action = Parameters<typeof actionVerdict>[0]
 const ready: State = {
   named: true,
   claimPending: false,
+  registrationsUnread: false,
   depositOwed: false,
   railPending: false,
   upgrade: "none",
@@ -102,6 +103,14 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, claiming)).toBe("home")
     expect(actionVerdict("deposit", { ...claiming, depositOwed: true })).toBe("open")
     expect(actionVerdict("savings", claiming)).toBe("open")
+  })
+
+  it("opens Receive while the registrations can't be read, still behind the upgrade", () => {
+    const unread = { ...ready, claimPending: true, registrationsUnread: true }
+    expect(actionVerdict("receive", unread)).toBe("open")
+    expect(actionVerdict("receive", { ...unread, upgrade: "offered" })).toBe("upgrade")
+    for (const action of ["send", "withdraw", "link", "deposit", "requests"] as const)
+      expect(actionVerdict(action, unread)).toBe("home")
   })
 
   it("keeps a deposit the registration owes open, whatever the upgrade's state", () => {

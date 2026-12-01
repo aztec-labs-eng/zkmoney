@@ -600,6 +600,7 @@ describe("a rebuilt claim in the bell", () => {
       links: await loadRecords(storage.paylinks.view),
       oldVersionWithdrawals: [],
       bugReports: [],
+      rotations: [],
       bridgeIns: { records: [], hydrated: true },
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },

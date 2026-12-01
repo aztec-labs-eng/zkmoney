@@ -5,12 +5,15 @@ import {
   type BackupRotationRecord,
   type BackupRotations,
   type PasskeyPolicy,
+  type ReadonlyStore,
   type Session,
 } from "@obsidion/front-core/headless"
+import { WalletError } from "@obsidion/core/errors"
+import type { UpgradeStatus } from "../../migration/upgradeState"
 import type { Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
-import type { BackupAddChoice } from "./backupScreen"
+import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {
@@ -26,6 +29,8 @@ export interface BackupAddDeps {
   /** Writes the passkey's handle as its record keeps it. */
   passkey: Pick<PasskeyPolicy, "base64Url">
   store: BackupRotations
+  /** An upgrade run has yet to finish: the add would move the account out from under it. */
+  upgradeUnfinished(): boolean
   seal?: typeof sealMasterKey
   /** Wall time, ms epoch. */
   now: () => number
@@ -40,6 +45,8 @@ export interface BackupPasskeyDeps {
     owner: Address
     choice?: BackupAddChoice
     attempt?: number
+    /** Where the account's upgrade stands, read when the add starts. */
+    upgrade: Pick<ReadonlyStore<UpgradeStatus>, "get">
   }): Promise<BackupAddDeps>
   /** The rotation flow's deps for the session and `owner`. */
   flow(input: Omit<BackupFlowInput, "front">): Promise<BackupFlowDeps>
@@ -55,14 +62,16 @@ const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
 /**
  * Create the backup passkey, seal the master key under its PRF and save the attempt. One attempt
- * per account: a record already saved refuses the new one. The attempt's report settles on the
- * saved record: a refusal, a seal error, an abort or a failed write ends the attempt with nothing
- * kept.
+ * per account: a record already saved refuses the new one, and so does an upgrade run that has yet
+ * to finish, before any prompt. The attempt's report settles on the saved record: a refusal, a seal
+ * error, an abort or a failed write ends the attempt with nothing kept.
  */
 export function startBackupAdd(
   deps: BackupAddDeps,
   signal?: AbortSignal,
 ): Promise<BackupRotationRecord> {
+  if (deps.upgradeUnfinished())
+    return Promise.reject(new WalletError("backupPasskey.upgradeUnfinished"))
   return deps.create(async (creation) => {
     try {
       return await saveCreated(deps, creation, signal)
@@ -72,11 +81,14 @@ export function startBackupAdd(
   }, signal)
 }
 
-async function saveCreated(
-  deps: BackupAddDeps,
+/**
+ * Seals the master key under the new backup passkey's PRF output for `owner`, and returns the
+ * backup's record fields. The PRF output and the master key copy are zeroed either way.
+ */
+export async function sealBackup(
   creation: BackupKeyCreation,
-  signal?: AbortSignal,
-): Promise<BackupRotationRecord> {
+  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal">,
+): Promise<BackupRotationRecord["backup"] & { envelopeHex: string }> {
   const { created } = creation
   let masterKey: Uint8Array | undefined
   let envelope: Uint8Array
@@ -93,21 +105,30 @@ async function saveCreated(
     creation.prfOutput.fill(0)
     masterKey?.fill(0)
   }
+  return {
+    credentialId: created.credentialId,
+    pubkeyHex: toHex(created.pubkey),
+    envelopeHex: toHex(envelope),
+    userHandle: deps.passkey.base64Url(created.userHandle),
+    prfSlot: creation.slot,
+    prfAaguid: created.aaguid,
+    securityKey: creation.securityKey,
+    transports: created.transports,
+  }
+}
+
+async function saveCreated(
+  deps: BackupAddDeps,
+  creation: BackupKeyCreation,
+  signal?: AbortSignal,
+): Promise<BackupRotationRecord> {
+  const backup = await sealBackup(creation, deps)
   const at = deps.now()
   const record: BackupRotationRecord = {
     owner: deps.owner,
     attemptId: deps.attemptId?.() ?? crypto.randomUUID(),
     phase: "created",
-    backup: {
-      credentialId: created.credentialId,
-      pubkeyHex: toHex(created.pubkey),
-      envelopeHex: toHex(envelope),
-      userHandle: deps.passkey.base64Url(created.userHandle),
-      prfSlot: creation.slot,
-      prfAaguid: created.aaguid,
-      securityKey: creation.securityKey,
-      transports: created.transports,
-    },
+    backup,
     fundings: [],
     createdAt: at,
     updatedAt: at,

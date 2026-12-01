@@ -1,6 +1,6 @@
 import { migrated } from "@obsidion/lint-config"
 
-export default migrated({
+const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
   domEffects: ["src/ui/parts/useDomEffect.ts"],
@@ -10,39 +10,19 @@ export default migrated({
   // Direct storage access the slices have not removed yet: seedDemo.ts goes with ZKM-1625.
   storageBaseline: ["src/dev/seedDemo.ts"],
   browserStorage: ["src/dev/**/*.ts"],
+  messageReaders: ["src/dev/**"],
   // fakeL1Rpc.ts says beside its `globalThis.fetch` assignment why the demo patches the page's fetch.
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
+  pageTime: ["src/platform/**", "src/dev/**"],
+  timerFree: ["src/platform/**", "src/dev/**"],
   // Components that still hold text of their own, by the issue whose slice moves it into a copy file.
   copyBaseline: [
     // ZKM-1625
     "src/ui/cutover/parts.tsx",
     "src/ui/cutover/withdrawSheets.tsx",
     "src/ui/migration/OldVersionLeftoversNotice.tsx",
-    // ZKM-1941
-    "src/ui/receive/PrintedCard.tsx",
-    "src/ui/receive/ReceiveCodeFace.tsx",
-    "src/ui/receive/ReceiveScreen.tsx",
-    "src/ui/requests/NonContactRequestsScreen.tsx",
-    // ZKM-1942
-    "src/ui/paylink/ClaimProgressModal.tsx",
-    "src/ui/paylink/LinkRecoverModal.tsx",
-    "src/ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
-    "src/ui/paylink/PaylinkInfoModal.tsx",
-    "src/ui/paylink/PaylinkVisitorScreen.tsx",
-    // ZKM-1943
-    "src/ui/contacts/ConnectPendingNotice.tsx",
-    "src/ui/contacts/ConnectReceiveScreen.tsx",
-    "src/ui/contacts/PayAmountForm.tsx",
-    "src/ui/contacts/PayConfirmForm.tsx",
-    "src/ui/contacts/PayWorking.tsx",
-    "src/ui/contacts/TagSearchBar.tsx",
-    "src/ui/withdraw/ExitWalletRow.tsx",
-    "src/ui/withdraw/ManualExitSheet.tsx",
-    "src/ui/withdraw/OldVersionRefundExitModal.tsx",
-    "src/ui/withdraw/WithdrawalExitModal.tsx",
-    "src/ui/withdraw/withdrawQuote.tsx",
     // ZKM-1944
     "src/ui/backupPasskey/BackupPasskeyPanel.tsx",
     "src/ui/backupPasskey/LinkWaitsScreen.tsx",
@@ -66,9 +46,7 @@ export default migrated({
     "src/dev/PreviewDraftRecovery.tsx",
     "src/errors/ErrorModalHost.tsx",
     "src/ui/limits/AboutLimitsSheet.tsx",
-    "src/ui/scan/ScannerModal.tsx",
     "src/main.tsx",
-    "src/profiling/ProfilePanel.tsx",
     "src/ui/shell/BootErrorScreen.tsx",
     "src/ui/parts/BrandLockup.tsx",
     "src/ui/shell/ConfigNotice.tsx",
@@ -76,12 +54,9 @@ export default migrated({
     "src/ui/parts/EndpointsModal.tsx",
     "src/ui/parts/FeedbackModals.tsx",
     "src/ui/parts/L1AddressLabel.tsx",
-    "src/ui/identity/LocalPasskeyHint.tsx",
     "src/ui/parts/LogoutBlockedModal.tsx",
     "src/ui/parts/LogoutModal.tsx",
-    "src/ui/shell/MobileMenu.tsx",
     "src/ui/parts/OnboardingLayout.tsx",
-    "src/ui/shell/PxeBoot.tsx",
     "src/ui/shell/ResetScreen.tsx",
     "src/ui/shell/UnsupportedBrowser.tsx",
     "src/ui/parts/Warning.tsx",
@@ -190,7 +165,6 @@ export default migrated({
     "test/support/fakeReads.ts",
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
-    "test/features/backupPasskey/backupNudge.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
     "test/features/savings/savingsEstimate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",
@@ -199,5 +173,24 @@ export default migrated({
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
+    "test/ui/mobileMenu.test.tsx",
+    "test/app/bootScreen.test.ts",
   ],
 })
+
+export default [
+  ...lint,
+  // viewportSettled waits for the visual viewport to stop resizing, and no event marks that end, so
+  // its quiet window and its cap stay timers. The file says why beside them.
+  { files: ["src/ui/parts/viewportSettled.ts"], rules: { "local/timer-in-view": "off" } },
+  // The browser platform is where the Page's clock comes from, so it hands `Date.now` to the page.
+  { files: ["src/platform/browserPlatform.ts"], rules: { "local/wall-clock": "off" } },
+  // The past-user proof worker runs in its own realm, with no Page to read the time from.
+  {
+    files: ["src/platform/pastUser/pastUserProof.worker.ts"],
+    rules: { "local/wall-clock": "off" },
+  },
+  // noEventWait waits for what the wallet cannot wait on, such as kv-store's OPFS pool, whose lock
+  // name kv-store keeps private, so its wait stays a timer. Every caller says what it waits for.
+  { files: ["src/platform/noEventWait.ts"], rules: { "local/timer-in-view": "off" } },
+]

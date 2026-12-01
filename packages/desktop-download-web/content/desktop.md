@@ -137,6 +137,22 @@ Only use addresses from a source you trust. Never paste one a stranger sent you.
 Aztec node you use sees your IP address and can tell which transactions your wallet sends and
 receives, but not what is in them.
 
+## <span id="old-network"></span>Funds on the old network
+
+Refunds and withdrawals from the previous zk.money version, on Aztec v5, read the old network
+through the **Old network node URL** endpoint. If zk.money's old network node stops answering, you
+can serve the old network from your own computer instead.
+
+A copy of the frozen v5 chain is stored permanently and immutably on Arweave, with the software that
+serves it and a guide. Its file list is at
+<https://arweave.ar.io/MVo3KqBjIuJgZYSmvkZU2_atf1PRKoxQ6DOb4R0DnLI/>. If that address does not load,
+replace `arweave.ar.io` with another Arweave gateway, such as `ardrive.net`. Start with the guide,
+`README.md`.
+
+Download every file on the list into one folder, check them with `SHA256SUMS`, and run
+`recover.sh`. When it prints a local address, paste that address into **Old network node URL** and
+save. Keep `recover.sh` running until your refund or withdrawal is done.
+
 ## Troubleshooting the desktop app
 
 If the app does not work, one of these is usually the cause:

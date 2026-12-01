@@ -15,7 +15,6 @@ import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
-import {Intents} from "@periphery/Intent.sol";
 
 contract DepositSubsidySweepGasTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -39,8 +38,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.prank(OWNER);
@@ -81,27 +79,27 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     console2.log("deposit re-sweep through the deploy entry, priced at most", dearestPriced);
     assertLt(
       dearestPriced,
-      sm.$sweepGasCeilings(Intents.DEPOSIT),
+      SweepGasCeilings.gasOf(sm, depositSIPAFactory),
       "a warm re-sweep through the deploy entry draws the ceiling payout: the cap prices it, not the meter"
     );
   }
 
   function test_GivenTheCheapestRegistration_ThenTheMeterBindsRatherThanTheCeiling() external {
     _warmInbox(8);
-    _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
+    _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"), 1)));
 
     bytes memory cd = _cd(
       address(regCheapestSipa),
       rdCheapest,
-      _proofsWithConsent(_r1ConsentSig(0, r1PrivateKey, rdCheapest), kCheapest, rdCheapest, keccak256("gas.cheapest"))
+      _proofsWithConsent(_r1ConsentSig(0, r1PrivateKey, rdCheapest), kCheapest, keccak256("gas.cheapest"), 1)
     );
     uint256 fee = REGISTRATION_SWEEP_TIP;
     uint256 priced = _pricedGas(_submit(cd), fee);
 
-    console2.log("registration, priced", priced, "ceiling", sm.$sweepGasCeilings(Intents.REGISTRATION));
+    console2.log("registration, priced", priced, "ceiling", SweepGasCeilings.gasOf(sm, registrationSIPAFactory));
     assertLt(
       priced,
-      sm.$sweepGasCeilings(Intents.REGISTRATION),
+      SweepGasCeilings.gasOf(sm, registrationSIPAFactory),
       "the cheapest registration draws the ceiling payout: the cap prices it, not the meter"
     );
   }
@@ -111,24 +109,15 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_intent),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
+    return
+      DepositSIPA(payable(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true)));
   }
 
   function _deployCd(bytes memory _intentData) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
       (
-        forwardingTable,
-        Intents.DEPOSIT,
+        depositSIPAFactory,
         _recoveryCommitment("recovery"),
         true,
         address(underlying),

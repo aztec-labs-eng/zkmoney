@@ -214,9 +214,9 @@ aws ssm delete-parameter --region $AWS_REGION --name /obsidion/$ENV/zkmoney-api/
 
 To replace a key, create the new one in Sentry, run step 1 with it, re-roll the service, and then revoke the old key in Sentry.
 
-## oidc-jwk-cron
+## OIDC JWK cron (deleted)
 
-The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration.
+The scheduled backend was deleted with the email paylink removal; its source is in git history. It has no package, image recipe, ECS task, hourly schedule, or alarms.
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
@@ -227,7 +227,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../docs/conventions/package-graph.md).
 2. **Image.** Add an entry to [`packages/backend/images.json`](../../packages/backend/images.json): `dir`, `entry`, `kind` (`service` or `scheduled`), `maxBytes`, and `migrations` plus `migrationsDir` if it has a database.
 3. **Terraform.** In `iac/modules/app-tier/`:
-   - Add `<name>.tf` using `../lib/ecs-service` (HTTP) or `../lib/eventbridge-cron-task` (scheduled). Pick an unused listener rule priority.
+   - Add `<name>.tf` using `../lib/ecs-service`. Pick an unused listener rule priority.
    - For a public HTTP service, add a `../lib/cloudfront-origin` distribution with `web_acl_arn = module.waf_cloudfront.web_acl_arn`, list every header the service reads in `forward_headers`, and add a Route 53 record gated by `publish_dns`.
    - Add the service to `local.secret_services` in `main.tf` and to the `backend_services` output in `outputs.tf`. CI builds and rolls exactly that list.
    - Add an enable flag in `variables.tf`, set it in `iac/zkmoney-app/environment.tf`, and add alarms in `observability.tf`.

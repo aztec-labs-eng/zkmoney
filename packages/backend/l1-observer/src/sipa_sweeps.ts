@@ -1,11 +1,18 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
+import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
+import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { SIPAFactoryAbi } from '@obsidion/l1-contracts/abis/SIPAFactory.js';
-import { depositPayoutTokenFor } from '@obsidion/l1-contracts/deposit_tokens.js';
+import {
+  MAINNET_CHAIN_ID,
+  NATIVE_ETH,
+  depositPayoutPerSentFor,
+  depositPayoutTokenFor,
+  depositTokenBalanceRead,
+} from '@obsidion/l1-contracts/deposit_tokens.js';
 import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
-import { type SipaIntent, predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
   type SipaDeployCall,
   type SipaSweepTarget,
@@ -23,9 +30,7 @@ import {
   ContractFunctionZeroDataError,
   ExecutionRevertedError,
   type PublicClient,
-  erc20Abi,
   getAddress,
-  zeroAddress,
 } from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
@@ -40,7 +45,7 @@ import {
   scanBroadcasts,
 } from './broadcast_scan.js';
 import { type CheckResult, type Deadline, type LabelFailure, labelFailure } from './checks.js';
-import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import { type Deployment, type DeploymentManifest, sipaFactoriesOf } from './deployment_manifest.js';
 import { type ReadResult, multicallInChunks } from './multicall.js';
 import type { SipaSweepRow, SipaSweepState, SipaSweepStatus, SipaSweepStore } from './sipa_sweep_store.js';
 
@@ -63,9 +68,8 @@ export type SipaSweepStatsByLabel = Map<string, SipaSweepStats>;
 
 interface EntryRef {
   label: string;
-  sipaFactory: Address;
+  sipaFactories: Address[];
   depositSubsidy: Address;
-  rollupVersion: bigint;
   chainId: bigint;
 }
 
@@ -126,15 +130,15 @@ export async function updateSipaSweeps(args: {
 }
 
 function entryRefOf(deployment: Deployment): EntryRef | undefined {
-  if (deployment.sipaFactory === undefined) {
-    log.info(`entry ${deployment.label} has no sipaFactory; the SIPA sweep check skips it`);
+  const sipaFactories = sipaFactoriesOf(deployment);
+  if (sipaFactories.length === 0) {
+    log.info(`entry ${deployment.label} has no SIPA factory; the SIPA sweep check skips it`);
     return undefined;
   }
   return {
     label: deployment.label,
-    sipaFactory: deployment.sipaFactory,
+    sipaFactories,
     depositSubsidy: deployment.depositSubsidy,
-    rollupVersion: BigInt(deployment.rollupVersion),
     chainId: BigInt(deployment.chainId),
   };
 }
@@ -177,7 +181,8 @@ async function recordOperation(
     ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_foreign', why: 'is not for a SIPA of a manifest entry' });
     return;
   }
-  if (!(await hasCode(client, sweep.token))) {
+  const sweepsMainnetEth = entry.chainId === MAINNET_CHAIN_ID && isNativeEth(sweep.token);
+  if (!sweepsMainnetEth && !(await hasCode(client, sweep.token))) {
     ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_token_without_code', why: 'names a token without code' });
     return;
   }
@@ -200,29 +205,22 @@ async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Pro
   if (call === undefined || entry === undefined) {
     return undefined;
   }
-  const implementation = await readSIPAImplementation(scan.client, entry.sipaFactory, call.intent);
-  if (sameAddress(implementation, zeroAddress)) {
-    return undefined;
-  }
   const args = {
-    implementation,
     intentHash: call.intentHash,
     recoveryCommitment: call.recoveryCommitment,
-    rollupVersion: entry.rollupVersion,
     resweepable: call.resweepable,
-    forwardingTable: call.forwardingTable,
   };
-  const sipa = await predictSIPA(
-    scan.client,
-    entry.sipaFactory,
-    implementation,
-    args.intentHash,
-    args.recoveryCommitment,
-    args.rollupVersion,
-    args.resweepable,
-    args.forwardingTable,
-  );
-  return { sipa, token: call.token, deploy: { factory: entry.sipaFactory, args } };
+  const [listed] = await scan.client.readContract({
+    address: call.depositSubsidy,
+    abi: DepositSubsidyAbi,
+    functionName: '$sweepGasCeilings',
+    args: [call.sipaFactory],
+  });
+  if (!listed) {
+    return undefined;
+  }
+  const sipa = await predictSIPA(scan.client, call.sipaFactory, args);
+  return { sipa, token: call.token, deploy: { factory: call.sipaFactory, args } };
 }
 
 function ignoreSweep(broadcast: Broadcast, sweep: SipaSweepTarget, reason: { event: string; why: string }): void {
@@ -247,34 +245,31 @@ function awaitsFunding(operation: BroadcastL1Operation): boolean | undefined {
 
 async function sweepEntry(scan: Scan, sweep: SipaSweepTarget): Promise<EntryRef | undefined> {
   const { deploy } = sweep;
+  const entryOf = (factory: Address) =>
+    scan.target.entries.find(candidate => candidate.sipaFactories.some(known => sameAddress(known, factory)));
   if (deploy !== undefined) {
-    const entry = scan.target.entries.find(candidate => sameAddress(candidate.sipaFactory, deploy.factory));
+    const entry = entryOf(deploy.factory);
     if (entry === undefined || !(await predictsSipa(scan.client, deploy, sweep.sipa))) {
       return undefined;
     }
     return entry;
   }
-  for (const entry of scan.target.entries) {
-    if (await isBlessed(scan.client, entry.sipaFactory, sweep.sipa)) {
-      return entry;
-    }
+  const factory = await unlessReverted(
+    scan.client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'SIPA_FACTORY' }),
+  );
+  if (factory === undefined) {
+    return undefined;
   }
-  return undefined;
+  const entry = entryOf(factory);
+  return entry !== undefined && (await isSIPA(scan.client, factory, sweep.sipa)) ? entry : undefined;
 }
 
-function isBlessed(client: PublicClient, factory: Address, sipa: Address): Promise<boolean> {
-  return client.readContract({ address: factory, abi: SIPAFactoryAbi, functionName: 'isBlessed', args: [sipa] });
+function isSIPA(client: PublicClient, factory: Address, sipa: Address): Promise<boolean> {
+  return client.readContract({ address: factory, abi: ISIPAFactoryAbi, functionName: 'isSIPA', args: [sipa] });
 }
 
 async function predictsSipa(client: PublicClient, deploy: SipaDeployCall, sipa: Address): Promise<boolean> {
-  const { implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable } = deploy.args;
-  const predicted = await client.readContract({
-    address: deploy.factory,
-    abi: SIPAFactoryAbi,
-    functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable],
-  });
-  return sameAddress(predicted, sipa);
+  return sameAddress(await predictSIPA(client, deploy.factory, deploy.args), sipa);
 }
 
 async function hasCode(client: PublicClient, address: Address): Promise<boolean> {
@@ -289,28 +284,51 @@ async function readSweepCharges(client: PublicClient, sweep: SipaSweepTarget, ch
   }
   const sent = EthAddress.fromString(sweep.token);
   const payout = depositPayoutTokenFor(chainId, sent);
-  const row = await readForwardingTableRow(client, routing.table, getAddress(payout.toString()), routing.intent);
+  const row = await readForwardingTableRow(client, routing.table, getAddress(payout.toString()), routing.sipaFactory);
   if (row === undefined) {
     return 0n;
   }
   const charges = row.sweepTip + row.beneficiaryFee;
-  return payout.equals(sent) ? charges : charges / 10n ** 12n;
+  return charges / depositPayoutPerSentFor(chainId, sent);
 }
 
 async function sweepRouting(
   client: PublicClient,
   sweep: SipaSweepTarget,
-): Promise<{ table: Address; intent: SipaIntent } | undefined> {
+): Promise<{ table: Address; sipaFactory: Address } | undefined> {
   const { deploy } = sweep;
   try {
-    const [table, intent] = await Promise.all([
-      deploy?.args.forwardingTable ??
-        client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'forwardingTable' }),
-      client.readContract({ address: deploy?.args.implementation ?? sweep.sipa, abi: SIPAAbi, functionName: 'INTENT' }),
+    if (deploy !== undefined) {
+      const table = await client.readContract({
+        address: deploy.factory,
+        abi: ISIPAFactoryAbi,
+        functionName: 'FORWARDING_TABLE',
+      });
+      return { table, sipaFactory: deploy.factory };
+    }
+    const [table, sipaFactory] = await Promise.all([
+      client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'FORWARDING_TABLE' }),
+      client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'SIPA_FACTORY' }),
     ]);
-    return { table, intent: intent as SipaIntent };
+    return { table, sipaFactory };
   } catch (error) {
     if (isRevert(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+async function unlessReverted<T>(read: Promise<T>): Promise<T | undefined> {
+  try {
+    return await read;
+  } catch (error) {
+    if (
+      error instanceof BaseError &&
+      error.walk(
+        cause => cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError,
+      ) !== null
+    ) {
       return undefined;
     }
     throw error;
@@ -356,7 +374,7 @@ async function settleRows(args: {
   const { client, state } = args;
   const balances = await multicallInChunks<bigint>(
     client,
-    state.rows.map(row => ({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.sipa] })),
+    state.rows.map(row => depositTokenBalanceRead(EthAddress.fromString(row.token), EthAddress.fromString(row.sipa))),
   );
   const candidates = state.rows.filter((row, index) => row.status !== 'stranded' && aboveFee(row, balances[index]));
   const context: SettleContext = {
@@ -367,6 +385,10 @@ async function settleRows(args: {
   };
   state.rows = state.rows.filter((row, index) => keepRow(row, balances[index], context));
   return context.failures;
+}
+
+function isNativeEth(token: string): boolean {
+  return sameAddress(token, NATIVE_ETH.toString());
 }
 
 function aboveFee(row: SipaSweepRow, balance: ReadResult<bigint>): boolean {

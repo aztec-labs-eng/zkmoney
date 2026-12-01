@@ -14,7 +14,7 @@ import {
 import { queries } from "../../src/engine/runtime/query"
 import { createSipaProcessingObserver } from "../../src/oxide/sipaProcessingObserver"
 import type { SipaRecordRoute } from "../../src/oxide/sipaRoute"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 
 const E18 = 10n ** 18n
 const CHAIN = 11155111
@@ -38,6 +38,7 @@ const TERMS: Record<string, SipaPortalTerms> = {
 const route = (forwardingTable: Address): SipaRecordRoute => ({
   forwardingTable,
   intent: SipaIntent.Deposit,
+  rowKey: SipaIntent.Deposit,
 })
 
 function snapshot(portal: Address, availableAtomic: bigint): PortalCapacitySnapshot {

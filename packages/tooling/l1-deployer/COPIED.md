@@ -1,6 +1,6 @@
 # Copied from Oxide
 
-Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, or the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"). The seeds are byte for byte.
+Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, or the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
 
 ## Generic copies
 
@@ -90,8 +90,8 @@ oxide#1678 deletes these files.
 | `environments/deployments/seeds/devnext/name-cores/nc.json` | `environments/deployments/seeds/devnext/name-cores/nc.json` | byte for byte |
 | `environments/deployments/seeds/global-dev/features/fea-multistep.json` | `environments/deployments/seeds/global-dev/features/fea-multistep.json` | byte for byte |
 | `environments/deployments/seeds/global-dev/features/fea-sky.json` | `environments/deployments/seeds/global-dev/features/fea-sky.json` | byte for byte |
-| `environments/deployments/seeds/global-dev/forwarding-tables/ftb.json` | `environments/deployments/seeds/global-dev/forwarding-tables/ftb.json` | byte for byte |
-| `environments/deployments/seeds/global-dev/name-cores/nc.json` | `environments/deployments/seeds/global-dev/name-cores/nc.json` | byte for byte |
+| `environments/deployments/seeds/global-dev/forwarding-tables/ftb.json` | `environments/deployments/seeds/global-dev/forwarding-tables/ftb.json` | adapted |
+| `environments/deployments/seeds/global-dev/name-cores/nc.json` | `environments/deployments/seeds/global-dev/name-cores/nc.json` | adapted |
 | `environments/deployments/seeds/local/name-cores/example.json` | `environments/deployments/seeds/local/name-cores/example.json` | byte for byte |
 | `environments/deployments/seeds/sky-prod/accounts/acc-v1.json` | `environments/deployments/seeds/sky-prod/accounts/acc-v1.json` | byte for byte |
 | `environments/deployments/seeds/sky-prod/features/sky-example.json` | `environments/deployments/seeds/sky-prod/features/sky-example.json` | byte for byte |
@@ -133,13 +133,13 @@ oxide#1678 deletes these files.
 | `etherplan/modules/features/swap/main.ethp` | `etherplan/modules/features/swap/main.ethp` | adapted |
 | `etherplan/modules/features/swap/variables.ethp` | `etherplan/modules/features/swap/variables.ethp` | byte for byte |
 | `etherplan/modules/forwarding-table/main.ethp` | `etherplan/modules/forwarding-table/main.ethp` | adapted |
-| `etherplan/modules/forwarding-table/row/main.ethp` | `etherplan/modules/forwarding-table/row/main.ethp` | byte for byte |
+| `etherplan/modules/forwarding-table/row/main.ethp` | `etherplan/modules/forwarding-table/row/main.ethp` | adapted |
 | `etherplan/modules/forwarding-table/variables.ethp` | `etherplan/modules/forwarding-table/variables.ethp` | byte for byte |
 | `etherplan/modules/name-core/main.ethp` | `etherplan/modules/name-core/main.ethp` | adapted |
-| `etherplan/modules/name-core/variables.ethp` | `etherplan/modules/name-core/variables.ethp` | byte for byte |
-| `etherplan/modules/name-row/ceiling/main.ethp` | `etherplan/modules/name-row/ceiling/main.ethp` | byte for byte |
+| `etherplan/modules/name-core/variables.ethp` | `etherplan/modules/name-core/variables.ethp` | adapted |
+| `etherplan/modules/name-row/ceiling/main.ethp` | `etherplan/modules/name-row/ceiling/main.ethp` | adapted |
 | `etherplan/modules/name-row/main.ethp` | `etherplan/modules/name-row/main.ethp` | adapted |
-| `etherplan/modules/name-row/variables.ethp` | `etherplan/modules/name-row/variables.ethp` | byte for byte |
+| `etherplan/modules/name-row/variables.ethp` | `etherplan/modules/name-row/variables.ethp` | adapted |
 | `deployer/src/bridge/derive_claim_fpc_address.ts` | `src/bridge/derive_claim_fpc_address.ts` | byte for byte |
 | `deployer/src/bridge/withdrawal_executor_pins.ts` | `src/bridge/withdrawal_executor_pins.ts` | adapted |
 | `deployer/src/channel/channel_record.ts` | `src/channel/channel_record.ts` | byte for byte |
@@ -155,7 +155,7 @@ oxide#1678 deletes these files.
 | `deployer/src/forwarding_table/forwarding_table.ts` | `src/forwarding_table/forwarding_table.ts` | adapted |
 | `deployer/src/lib/unit_salt.ts` | `src/lib/unit_salt.ts` | byte for byte |
 | `deployer/src/names/accounts.ts` | `src/names/accounts.ts` | byte for byte |
-| `deployer/src/names/common.ts` | `src/names/common.ts` | byte for byte |
+| `deployer/src/names/common.ts` | `src/names/common.ts` | adapted |
 | `deployer/src/names/name_core.ts` | `src/names/name_core.ts` | adapted |
 | `deployer/src/names/names_smoke.ts` | `src/names/names_smoke.ts` | adapted |
 | `deployer/src/operations/common.ts` | `src/operations/common.ts` | byte for byte |
@@ -184,13 +184,23 @@ oxide#1678 deletes these files.
 | `deployer/src/test/test_feature.ts` | `src/test/test_feature.ts` | adapted |
 | `deployer/src/test/test_names.ts` | `src/test/test_names.ts` | adapted |
 | `deployer/src/test/test_operator_image_record.ts` | `src/test/test_operator_image_record.ts` | byte for byte |
-| `deployer/src/test/test_owner_call_inputs.ts` | `src/test/test_owner_call_inputs.ts` | byte for byte |
+| `deployer/src/test/test_owner_call_inputs.ts` | `src/test/test_owner_call_inputs.ts` | adapted |
 | `deployer/src/test/test_owner_call_recovery.ts` | `src/test/test_owner_call_recovery.ts` | byte for byte |
 | `deployer/src/test/test_relayer_host_prepare.ts` | `src/test/test_relayer_host_prepare.ts` | adapted |
 | `deployer/src/test/test_relayer_prepare.ts` | `src/test/test_relayer_prepare.ts` | adapted |
 | `deployer/src/test/test_serving_relayer.ts` | `src/test/test_serving_relayer.ts` | adapted |
 | `deployer/src/test/test_verify_etherscan.ts` | `src/test/test_verify_etherscan.ts` | byte for byte |
 | `deployer/src/test/test_withdrawal_executor_pins.ts` | `src/test/test_withdrawal_executor_pins.ts` | byte for byte |
+
+## Ported from Oxide temp-main
+
+Oxide temp-main f7496754 adds these files. The wallet keeps only the parts its root calls.
+
+| Oxide path at f7496754 | Wallet path | |
+| --- | --- | --- |
+| `deployer/src/names/row_bridges.ts` | `src/names/row_bridges.ts` | adapted |
+| `deployer/src/names/sipa_factories.ts` | `src/names/sipa_factories.ts` | adapted |
+| `deployer/src/names/table_rows.ts` | `src/names/table_rows.ts` | adapted |
 
 ## New in the wallet
 
@@ -199,8 +209,11 @@ oxide#1678 deletes these files.
 - `bash/shared/build_service_image.sh`
 - `bash/lib/service_images.sh`, `bash/lib/targets.sh`, `src/lib/targets.ts`, `src/deployment/run_local_root.ts`, `src/test/test_run_local_root.ts`
 - `src/bridge/bridges_file.ts`
+- `etherplan/modules/name-core/registration-factory/main.ethp`
+- `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`, `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6d.json`
 - `src/test/fixtures/oxide-c6806ecc-root.json`
 - `src/test/fixtures/root-inputs.json`
 - `src/test/test_root_reuse.ts`
+- `src/test/test_table_rows.ts`
 - `package.json`, `tsconfig.json`, `.gitignore`, `.prettierrc`
 - `iac/oxide-periphery/env.json`: the root's inputs, from Oxide's `infra/root/env.json` without the TEE and per-service state entries, with facts in place of Oxide's Terraform-managed parameters

@@ -39,6 +39,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   links: [],
   oldVersionWithdrawals: [],
   bugReports: [],
+  rotations: [],
   deposits: { records: [], loaded: true, failed: false },
   withdrawals: { records: [], hydrated: true },
   bridgeIns: { records: [], hydrated: true },

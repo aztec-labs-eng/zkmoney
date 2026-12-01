@@ -31,6 +31,7 @@ export function operationEntry(record: OperationRecord) {
       links: [],
       oldVersionWithdrawals: [],
       bugReports: [],
+      rotations: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: none,
       bridgeIns: none,

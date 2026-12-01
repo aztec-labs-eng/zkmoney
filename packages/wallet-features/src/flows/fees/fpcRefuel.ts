@@ -4,9 +4,11 @@
  * runs and a user flow waits out one in flight.
  */
 import {
+  clockPasses,
   memoryStore,
   task,
   type Prover,
+  type ReadonlyStore,
   type Service,
   type Store,
   type Task,
@@ -28,6 +30,7 @@ export interface FeesPage {
   fpcRefuel: Service<Pick<FpcRefuelService, "refuel">>
   prover: Pick<Prover, "runBackground">
   now: () => number
+  seconds: ReadonlyStore<number>
 }
 
 /** Builds a session's refuel task over the page's refuel check, prover and clock. */
@@ -40,20 +43,13 @@ export function feeWork(page: FeesPage): FeeWork {
       refuel: page.fpcRefuel,
       prover: page.prover,
       now: page.now,
+      seconds: page.seconds,
     }),
     oweFpcRefuel(fpc) {
       owed.set(new Map(owed.get()).set(fpc.address.toString(), fpc))
     },
   }
 }
-
-/** Ends after `ms`, or at once when `signal` aborts. A timer: no chain change ends it. */
-const quiet = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (ms <= 0) return resolve()
-    const timer = setTimeout(resolve, ms)
-    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true })
-  })
 
 /**
  * The task that runs the refuel checks a session owes. A burst checks each owed FPC once, then the
@@ -66,6 +62,7 @@ export function fpcRefuels(deps: {
   refuel: Service<Pick<FpcRefuelService, "refuel">>
   prover: Pick<Prover, "runBackground">
   now: () => number
+  seconds: ReadonlyStore<number>
 }): Task {
   const { owed } = deps
   /** The FPCs the open burst checked; undefined between bursts. */
@@ -85,7 +82,7 @@ export function fpcRefuels(deps: {
       while (!signal.aborted) {
         if (!burst) {
           if (owed.get().size === 0) return
-          await quiet(quietUntil - deps.now(), signal)
+          await clockPasses(deps.seconds, quietUntil, signal)
           if (signal.aborted) return
           burst = new Set()
         }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits, type Address } from "viem"
 import {
@@ -31,7 +31,9 @@ import {
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { errorCopy, errorMessage } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
+import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -104,13 +106,13 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import {
   openDepositScreenFlow,
   type DepositScreenInputs,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
 import { depositScreenStart } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import {
+  selectDemoAddress,
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
@@ -120,7 +122,7 @@ import {
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
@@ -240,8 +242,7 @@ function DepositScreenBody({
   const analytics = useAnalytics()
   const navigate = useNavigate()
   const session = useSession()
-  const identity = useStore(session.identity).value
-  const handle = identity?.handle
+  const handle = useStore(session.identity).value?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending(session)
@@ -251,9 +252,6 @@ function DepositScreenBody({
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
   const tagConfirmed = useRegistrationTagConfirmed(session, registration)
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const contracts = useStore(session.contractService, serviceStatus) === "ready"
-  const { sipaAddresses } = session
   const { config } = session.page
   const { l1Chain, l1ChainId, l1RpcUrl } = config
   const chainName = l1Chain.name
@@ -280,6 +278,12 @@ function DepositScreenBody({
         owed: registrationOwed(session),
         quotes: session.page.depositQuote,
         target: registrationDepositTarget(session),
+        identity: session.identity,
+        registrations: session.registrations,
+        sipaAddresses: session.sipaAddresses,
+        demoDepositAddress: session.demoDepositAddress,
+        prover: session.page.prover.state,
+        holds: session.unresolvedSends.view,
         friendlyError,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the
         // privacy step. The default pick, when Main offers it: a pinned product row is never offered.
@@ -308,18 +312,14 @@ function DepositScreenBody({
   const step = screen.awaiting ? "awaiting" : "address"
 
   const target = useStore(steps.target)
-  const addresses = (walletBuilt && contracts && !claiming && sipaAddresses) || undefined
   const { handOut } = steps
   const handedOut = useStore(handOut.state)
   // A start that holds the address back as creating or capped.
   const seededAddress = opening?.address
   const heldBack = seededAddress === "creating" || seededAddress === "capped"
   // A demo page's fixture address stands in for a derived one.
-  const { demoDepositAddress } = session
-  const demo =
-    demoDepositAddress && !heldBack && !claiming && handle ? demoDepositAddress(handle) : undefined
+  const demo = selectDemoAddress(session.demoDepositAddress, screen, handle, claiming)
   const deposit = handedOut.address ?? demo
-  const resolveFailed = handedOut.failed
   const generating = !!handedOut.running || heldBack
   const capped = handedOut.capped || seededAddress === "capped"
   const shown = target ? target.address : deposit
@@ -382,15 +382,6 @@ function DepositScreenBody({
   const sentRecord = sent
     ? sentDepositRecord(sent, stored, l1ChainId, sentFacts, session.page.now())
     : undefined
-
-  // The address appears on open when the pool holds one nobody was shown; the coin row derives. While
-  // a sent deposit's detail is open, the next address waits for the user to come back to the sheet.
-  const opens =
-    !target && !deposit && !capped && !resolveFailed && !busy && !sent && hold.status === "none"
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945 the view, not the flow, starts the pool read on open
-  useEffect(() => {
-    if (opens) void handOut.handOut(0)
-  }, [opens, handle, addresses, handOut])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
@@ -531,6 +522,7 @@ function DepositScreenBody({
       action={
         checkAgain && (
           <CheckAgainPill
+            clock={session.page}
             checking={capacityEligibility.kind === "checking"}
             onClick={capacity.retry}
             testId="funding-capacity-retry"
@@ -632,10 +624,6 @@ function DepositScreenBody({
     pickerShown: l1.pickerShown,
     resume: (kind, saved) =>
       kind === "pick" ? steps.entry({ intent: "wallet" }) : beginWallet(kind, saved),
-    handle,
-    account: identity?.address,
-    addresses,
-    demo,
     watching: !!qrToken && !(import.meta.env.DEV && demoMode.active()),
     decimals,
     leave: () => (onClose ? onClose() : navigate("/", { replace: true })),
@@ -852,8 +840,7 @@ function DepositScreenBody({
       address={shown?.address}
       paymentUri={paymentUri}
       publishing={!!shown?.publishing}
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
-      creatingNote={capped ? new AddressesPublishingError().message : undefined}
+      creatingNote={capped ? errorWords["deposit.addressesPublishing"] : undefined}
       canCopy={ready}
       copied={screen.copied}
       onCopy={copyAddress}
@@ -1034,7 +1021,8 @@ function DepositScreenBody({
   )
 
   const symbols = listed(coins.map((coin) => coin.symbol))
-  const flowStep = !sheetOpen && !fundOpen && !sentRecord && !arrivedShown ? flow : "closed"
+  const flowStep =
+    !sheetOpen && !fundOpen && !sentRecord && !arrivedShown && !aboutLimits ? flow : "closed"
   const bridgeSheet = (flow?: InFlow & { nav: DepositFlowNav }) =>
     bridging &&
     bridge &&
@@ -1175,7 +1163,7 @@ function DepositScreenBody({
     return (
       <>
         {flowModals}
-        {sheets}
+        {aboutLimits ? otherSheets : sheets}
       </>
     )
 

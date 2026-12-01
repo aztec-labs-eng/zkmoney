@@ -68,6 +68,29 @@ export default {
     oneTransferUnpriced: "1 transfer",
     transfersUnpriced: "{count} transfers",
   },
+  // A backup add: live with the tracker's step, then how it ended.
+  backupAdd: {
+    live: "Adding your backup",
+    // It waits on the user's approval or payment.
+    you: "Finish adding your backup",
+    delayed: "Taking longer than usual",
+    step: "{counter} · {row}",
+    protected: "Your account is protected",
+    protectedDescription: "Your backup passkey is added",
+    stopped: "Backup not added",
+    stoppedDescription: "Open Passkeys to see why",
+    attention: "Your backup needs attention",
+    attentionDescription: "Open Passkeys to continue",
+  },
+  // Money at the earlier address after a backup add moved the account.
+  previousMove: {
+    moving: "Moving your money",
+    movingDescription: "From your earlier address",
+    left: "Finish moving your money",
+    leftDescription: "Some of your money is still at your earlier address",
+    moved: "Money moved",
+    movedDescription: "Everything from your earlier address is in your account",
+  },
   registration: {
     claimingTag: "Claiming your tag",
     securing: "Securing @{tag}",

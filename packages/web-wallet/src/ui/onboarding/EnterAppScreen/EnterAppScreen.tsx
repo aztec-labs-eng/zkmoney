@@ -8,10 +8,10 @@ import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
 import { EndpointsModal } from "../../parts/EndpointsModal"
-import { useHoldEndpoints } from "../../../session/endpointsHold"
+import { EndpointsHold } from "../EndpointsHold/EndpointsHold"
 import { useNextRoute } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { useCeremonyGate } from "@obsidion/wallet-features/flows/identity/useCeremonyGate"
+import { openCeremonyGate } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
@@ -74,13 +74,11 @@ export function EnterAppScreen() {
   const opened = useSession()
   const { device, page } = opened
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
-  const {
-    gate,
-    state: gateState,
-    cancel: cancelGate,
-  } = useCeremonyGate(opened, {
-    holdsSignIn: false,
-  })
+  const ceremony = useScreenFlow(opened, (latest) =>
+    openCeremonyGate(latest, { holdsSignIn: false }),
+  )
+  const { gate, cancel: cancelGate } = ceremony
+  const gateState = useStore(ceremony.state)
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
     (latest) =>
@@ -118,12 +116,6 @@ export function EnterAppScreen() {
   // These two cards leave for a signup already begun rather than a new one: the tag is reserved
   // under this account's own key, and the claim server settles that when it is submitted.
   const resuming = refusal?.name === GRANTED_REGISTRATION
-
-  // The spinner and the security-key step: a sign-in is running.
-  useHoldEndpoints(
-    page.endpointHolds,
-    !confirming && !refusal && (gateState.kind === "awaiting-action" || !start),
-  )
 
   if (refusal && !confirming) {
     const notOffered = refusal.name === PASSKEY_NOT_OFFERED
@@ -238,12 +230,13 @@ export function EnterAppScreen() {
       returning={hasOpeningBreadcrumb(device.get().passkeyMap, page.config.rpId)}
       onCreate={() => {}}
       onLogIn={() => {}}
-      onCancel={() => {}}
     />
   )
+  // The security-key step and the spinner hold the endpoints: a sign-in is running.
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
       <InvitationChrome landing page={page}>
+        <EndpointsHold holds={page.endpointHolds} />
         <div className={styles.sheet}>
           <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel={copy.cancel} />
         </div>
@@ -324,6 +317,7 @@ export function EnterAppScreen() {
   if (!confirming) {
     return (
       <InvitationChrome landing page={page}>
+        <EndpointsHold holds={page.endpointHolds} />
         <div className={styles.sheet}>
           <div className="ww-invite-spinner" data-testid="enter-passkey">
             <IosFloorNotice />

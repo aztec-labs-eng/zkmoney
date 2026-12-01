@@ -24,7 +24,6 @@ const analytics = createAnalytics(captureLanding(), pageDemo)
 const { telemetry } = (await import("../../src/app/browserHost")).browserHost(
   currentSession(),
   analytics,
-  pageDemo,
 )
 const ends: (() => void)[] = []
 beforeEach(() => {

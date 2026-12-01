@@ -174,7 +174,7 @@ Detail: [Withdrawals](../bridge/withdrawals.md).
 
 ## JWK refresh
 
-The `oidc-jwk-cron` backend task is retired. Backend deployments do not build its image or provision its hourly schedule. Its source remains available for operator use.
+The OIDC JWK cron was deleted with the email paylink removal; its source is in git history. Nothing refreshes the OidcKeyRegistry JWKS on a schedule; the contract deploy seeds them add-only.
 
 ## Tag link
 
