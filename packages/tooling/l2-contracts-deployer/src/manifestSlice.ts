@@ -28,7 +28,7 @@ const CATALOG_ENTRIES = [
   "paylinkEmail",
   "obsidionAccountAlpha",
   "linkLocator",
-  "recoveryLocator",
+  "noticeboard",
 ] as const satisfies readonly ContractName[]
 
 /**
@@ -43,7 +43,7 @@ const CLASS_ONLY = [
   "paylinkEmail",
   "obsidionAccountAlpha",
   "linkLocator",
-  "recoveryLocator",
+  "noticeboard",
 ] as const
 
 /**

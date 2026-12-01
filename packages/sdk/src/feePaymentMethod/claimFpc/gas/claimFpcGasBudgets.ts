@@ -23,13 +23,13 @@ import {
   giftVoucherEffects,
   linkAnnounceEffects,
   mergeEffects,
-  MAX_RECOVERY_ENTRIES,
+  MAX_NOTICEBOARD_POSTS,
   operationAvmExecutionGas,
   operationBroadcastMarginal,
   paylinkClaimTxGas,
   privateSideEffectGas,
   publicSideEffectGas,
-  recoveryAnnounceEffects,
+  noticeboardPostEffects,
   registrationGateEffects,
   sipaNotifyEffects,
   worstPaylinkClaimMarginal,
@@ -158,10 +158,10 @@ export function deriveClaimFpcGasBudgets(
     privateSideEffectGas(linkAnnounceEffects()),
     gasSub(measuredTx("sponsor[link_locator.announce]"), base, "link_locator.announce"),
   )
-  // A recovery entry is the same log as a link announcement, so that row measures one entry.
+  // A post is the same log as a link announcement, so that row measures one post.
   assertModelExact(
-    "recovery_locator.announce_entries, one entry",
-    privateSideEffectGas(recoveryAnnounceEffects(1)),
+    "noticeboard.post, one post",
+    privateSideEffectGas(noticeboardPostEffects(1)),
     gasSub(measuredTx("sponsor[link_locator.announce]"), base, "link_locator.announce"),
   )
   // The broadcast's execution gas, read off the lone broadcast, has to reproduce the first
@@ -180,7 +180,7 @@ export function deriveClaimFpcGasBudgets(
   const mGift = worstGiftVoucherMarginal()
   const mSipaNotify = publicSideEffectGas(sipaNotifyEffects())
   const mLinkAnnounce = publicSideEffectGas(linkAnnounceEffects())
-  const mRecoveryAnnounce = publicSideEffectGas(recoveryAnnounceEffects(MAX_RECOVERY_ENTRIES))
+  const mNoticeboardPost = publicSideEffectGas(noticeboardPostEffects(MAX_NOTICEBOARD_POSTS))
   const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base)
   const mL1Operation4k = operationBroadcastMarginal(
     measuredTx("sponsor[broadcaster.broadcast_l1_operation_4k]"),
@@ -261,7 +261,7 @@ export function deriveClaimFpcGasBudgets(
     mGift,
     mSipaNotify,
     mLinkAnnounce,
-    mRecoveryAnnounce,
+    mNoticeboardPost,
     mL1Operation,
     mL1Operation4k,
     mL1OperationPair,

@@ -103,7 +103,7 @@ export const PER_INSTANCE_CONTRACTS = [
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
   "linkLocator",
-  "recoveryLocator",
+  "noticeboard",
 ] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>

@@ -1,5 +1,5 @@
 [package]
-name = "recovery_locator"
+name = "noticeboard"
 type = "contract"
 authors = ["Obsidion"]
 compiler_version = ">=0.25.0"

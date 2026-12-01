@@ -26,7 +26,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
   [DEFAULT_CONTRACTS.linkLocator]: () => import("../artifacts/lazy/link_locator.js"),
-  [DEFAULT_CONTRACTS.recoveryLocator]: () => import("../artifacts/lazy/recovery_locator.js"),
+  [DEFAULT_CONTRACTS.noticeboard]: () => import("../artifacts/lazy/noticeboard.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {

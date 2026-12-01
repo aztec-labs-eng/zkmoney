@@ -257,14 +257,14 @@ export const linkAnnounceEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** The most entries recovery_locator.announce_entries emits in one call (its `MAX_ENTRIES`). */
-export const MAX_RECOVERY_ENTRIES = 4
+/** The most logs noticeboard.post emits in one call (its `MAX_POSTS`). */
+export const MAX_NOTICEBOARD_POSTS = 4
 
-/** recovery_locator.announce_entries: one log per entry, each the tag plus a full ciphertext. */
-export const recoveryAnnounceEffects = (entries: number): SideEffects => ({
+/** noticeboard.post: one log per post, each the tag plus a full ciphertext. */
+export const noticeboardPostEffects = (posts: number): SideEffects => ({
   nullifiers: 0,
   noteHashes: 0,
-  privateLogEmittedLengths: Array.from({ length: entries }, () => 1 + PRIVATE_LOG_CIPHERTEXT_LEN),
+  privateLogEmittedLengths: Array.from({ length: posts }, () => 1 + PRIVATE_LOG_CIPHERTEXT_LEN),
   l2ToL1Msgs: 0,
 })
 
