@@ -68,3 +68,13 @@ resource "check" "appendFpcFunderResult" {
   before = false
   equals = true
 }
+
+# Outputs
+
+output "feePool" {
+  value = contracts.feePool.address
+}
+
+output "feeAsset" {
+  value = externals.feeAsset.address
+}

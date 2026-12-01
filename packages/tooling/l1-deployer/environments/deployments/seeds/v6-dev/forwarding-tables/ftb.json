@@ -1,3 +1,10 @@
 {
-  "beneficiaryRow": "dai"
+  "beneficiaryRow": "dai",
+  "feeConverter": {
+    "factoryAddress": "0xfac70eeee259f2140cbbb8e3157b75a52ce39fee",
+    "factoryCodeHash": "0x5bcf2717892edec6f1c69535436c70017f9031d660c1933b1dfc54050dc0fa86",
+    "ethUsdFeedAddress": "0x694aa1769357215de4fac081bf1f309adc325306",
+    "ethUsdFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
+    "targetUsd": "50000000000000000000"
+  }
 }

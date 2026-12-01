@@ -33,8 +33,8 @@ const redesigned = (id: string) =>
 const resourceId = (module: string, key: string, name: string) =>
   `module2_${module.length}_${module}_k${key.length}_${key}_${name}`;
 
-// Loads a root with the inputs that it declares.
-async function loadRoot(main: string) {
+// Loads a root with the inputs that it declares, after `changed`.
+async function loadRoot(main: string, changed: Json = {}) {
   const declared = new Set(
     [...readFileSync(path.join(path.dirname(main), 'variables.ethp'), 'utf8').matchAll(/^variable "([A-Za-z0-9_]+)"/gm)].map(
       match => match[1]!,
@@ -45,7 +45,7 @@ async function loadRoot(main: string) {
     const file = path.join(directory, 'root.ethpvars');
     writeFileSync(
       file,
-      Object.entries(inputs)
+      Object.entries({ ...inputs, ...changed })
         .filter(([name]) => declared.has(name))
         .map(([name, value]) => `${name} = ${JSON.stringify(value)}\n`)
         .join(''),
@@ -56,8 +56,18 @@ async function loadRoot(main: string) {
   }
 }
 
+// Oxide's earlier root had no fee converter, so the comparisons load the table without the converter.
+const withoutConverter = {
+  forwardingTables: Object.fromEntries(
+    Object.entries(inputs.forwardingTables as Record<string, Json>).map(([key, table]) => [
+      key,
+      { ...table, feeConverter: null },
+    ]),
+  ),
+};
+
 async function rootIds(main: string): Promise<RootIds> {
-  const spec = await loadRoot(main);
+  const spec = await loadRoot(main, withoutConverter);
   const ids = spec.modules!.instances
     .flatMap(instance =>
       Object.values(instance.resources).flatMap(byName => Object.values(byName as Record<string, string>)),
@@ -116,4 +126,64 @@ test('the NameRegistry points at the controller only after the whitelist and the
   const after = spec.calls.find(call => call.id === 'module2_8_nameCore_k4_main_setRegistrationController')?.after ?? [];
   assert.ok(after.includes('call:module4_8_nameCore_k4_main_19_registrationFactory_k12_f44444444444_setRegistrationFactory'));
   assert.ok(after.includes('call:module2_13_forwardingRow_k11_row2abcdef0_configure'));
+});
+
+test("a forwarding table deployed with a fee converter pays the converter's jar, which pays the run's FeePool", async () => {
+  const main = path.join(root, 'etherplan/deployment/main.ethp');
+  const id = (name: string) => resourceId('forwardingTable', 'main', name);
+  const table = (inputs.forwardingTables as Record<string, Json>).main!;
+  const converter = table.feeConverter as Json;
+  const feePool = { ref: `contracts.${resourceId('feePool', 'feepool', 'feePool')}.address` };
+  const spec = await loadRoot(main);
+  const call = spec.calls.find(item => item.id === id('deployFeeJar'));
+  assert.deepEqual(call?.args, [
+    { ref: `externals.${resourceId('feePool', 'feepool', 'feeAsset')}.address` },
+    feePool,
+    (2n ** 256n - 1n).toString(),
+    '0x000000000000000000000000000000000000dEaD',
+    { ref: `contracts.${id('feeJarThresholdSetter')}.address` },
+    converter.salt,
+  ]);
+  assert.equal(call?.check.address, converter.jar);
+  assert.deepEqual(call?.before, { absent: true });
+  assert.ok(Object.keys(spec.externals ?? {}).includes(id('feeJarFactory')));
+  assert.deepEqual(spec.contracts.find(item => item.id === id('feeJarThresholdSetter'))?.args?.slice(2), [
+    { ref: `externals.${id('ethUsdFeed')}.address` },
+    feePool,
+    converter.targetUsd,
+  ]);
+  // The setter writes its quote to the jar's releaser, unless the quote leaves nothing to write.
+  const update = spec.calls.find(item => item.id === id('updateFeeJar'));
+  assert.deepEqual(update?.args, [converter.releaser]);
+  assert.deepEqual(update?.after, [`call:${id('deployFeeJar')}`]);
+  assert.deepEqual(update?.check, { function: 'canUpdate', args: [converter.releaser], equals: false });
+  assert.deepEqual(update?.before, { equals: true });
+  // While the deployer measures the root's addresses, the releaser is unknown and the update waits.
+  const measuring = await loadRoot(main, {
+    forwardingTables: { main: { ...table, feeConverter: { ...converter, releaser: null } } },
+  });
+  assert.ok(!measuring.calls.some(item => item.id === id('updateFeeJar')));
+  assert.ok(measuring.calls.some(item => item.id === id('deployFeeJar')));
+  const setBeneficiary = spec.calls.find(item => item.id === id('setBeneficiary'));
+  assert.deepEqual(setBeneficiary?.args, [converter.jar]);
+  assert.deepEqual(setBeneficiary?.after, [`call:${id('deployFeeJar')}`]);
+  // Each row's checks expect the jar as the beneficiary, so the row waits for setBeneficiary.
+  type RowCall = { additionalChecks: { check: { function: string; equals: unknown[] } }[] };
+  const row = spec.calls.find(item => item.id === 'module2_13_forwardingRow_k11_row0abcdef0_configure') as RowCall;
+  const rowFor = row.additionalChecks.filter(item => item.check.function === 'rowFor');
+  assert.ok(rowFor.length > 0);
+  for (const item of rowFor) assert.equal(item.check.equals[1], converter.jar);
+  assert.ok(
+    spec.calls
+      .find(item => item.id === 'module2_13_forwardingRow_k11_row0abcdef0_configure')
+      ?.after?.includes(`call:${id('setBeneficiary')}`),
+  );
+
+  const plain = await loadRoot(main, withoutConverter);
+  const ids = [...[...plain.contracts, ...plain.calls].map(item => item.id), ...Object.keys(plain.externals ?? {})];
+  for (const name of ['feeJarThresholdSetter', 'deployFeeJar', 'feeJarFactory', 'ethUsdFeed'])
+    assert.ok(!ids.includes(id(name)), name);
+  assert.deepEqual(plain.calls.find(item => item.id === id('setBeneficiary'))?.args, [
+    { ref: `contracts.${resourceId('bridge', 'dai', 'fpcFunder')}.address` },
+  ]);
 });

@@ -31,8 +31,13 @@ import { accountsInputsFor } from '../names/accounts.js';
 import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
 import { prepareOwnerCallInputs } from './owner_call_inputs.js';
-import { anvilKey, measureRootPins, moduleContractAddresses } from './prepare_root_bindings.js';
-import { commonVariables, operationExecutorRuntimeHash, rootResources } from './prepare_root_inputs.js';
+import { anvilKey, measureRootPins } from './prepare_root_bindings.js';
+import {
+  commonVariables,
+  moduleContractAddresses,
+  operationExecutorRuntimeHash,
+  rootResources,
+} from './prepare_root_inputs.js';
 
 const environment = 'local';
 // The CREATE2 factory of every Anvil chain, which deploys the local price feed at one address per chain.
@@ -356,7 +361,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     overrides.domainOwner ?? owner,
     head,
   );
-  const table = forwardingTableInputs(environment, ids.forwardingTable, owner, rollupVersion, bridges, store);
+  const table = forwardingTableInputs(environment, ids.forwardingTable, owner, rollupVersion, bridges, store, null);
   const rootVariables = (names: Awaited<ReturnType<typeof nameCoreInputs>>): Record<string, unknown> => ({
     ...commonVariables(common),
     operationExecutorCodeHash: operationExecutorRuntimeHash(),

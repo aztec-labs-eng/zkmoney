@@ -69,6 +69,20 @@ module "forwardingTable" {
   initialBeneficiary = each.value.initialBeneficiary
   beneficiary = module.bridge[each.value.beneficiaryBridge].fpcFunder
   previousBeneficiary = each.value.previousBeneficiary
+  feeJarFactoryAddress = each.value.feeConverter.factoryAddress
+  feeJarFactoryCodeHash = each.value.feeConverter.factoryCodeHash
+  ethUsdFeedAddress = each.value.feeConverter.ethUsdFeedAddress
+  ethUsdFeedCodeHash = each.value.feeConverter.ethUsdFeedCodeHash
+  feeJarTargetUsd = each.value.feeConverter.targetUsd
+  registry = each.value.feeConverter == null ? null : var.registryAddress
+  rollup = each.value.feeConverter.rollup
+  feePool = each.value.feeConverter == null ? null : module.feePool[each.value.feeConverter.feePoolKey].feePool
+  feeAsset = each.value.feeConverter == null ? null : module.feePool[each.value.feeConverter.feePoolKey].feeAsset
+  feeJarOwner = each.value.feeConverter.jarOwner
+  feeJarClosedThreshold = each.value.feeConverter.closedThreshold
+  feeJarSalt = each.value.feeConverter.salt
+  feeJar = each.value.feeConverter.jar
+  feeJarReleaser = each.value.feeConverter.releaser
 }
 
 # The rows that name-core writes on its table, with the fees of its SIPA factories. Each waits for the one before it.

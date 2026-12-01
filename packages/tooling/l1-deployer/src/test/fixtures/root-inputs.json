@@ -248,7 +248,21 @@
       "owner": "0x9999999999999999999999999999999999999999",
       "initialBeneficiary": "0x2222222222222222222222222222222222222222",
       "previousBeneficiary": null,
-      "beneficiaryBridge": "dai"
+      "beneficiaryBridge": "dai",
+      "feeConverter": {
+        "factoryAddress": "0xdddddddddddddddddddddddddddddddddddddddd",
+        "factoryCodeHash": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "ethUsdFeedAddress": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "ethUsdFeedCodeHash": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "targetUsd": "50000000000000000000",
+        "rollup": "0x4444444444444444444444444444444444444444",
+        "feePoolKey": "feepool",
+        "jarOwner": "0x000000000000000000000000000000000000dEaD",
+        "closedThreshold": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        "salt": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "jar": "0xffffffffffffffffffffffffffffffffffffffff",
+        "releaser": "0xcccccccccccccccccccccccccccccccccccccccc"
+      }
     }
   },
   "forwardingRows": {

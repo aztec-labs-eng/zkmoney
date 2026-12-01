@@ -422,6 +422,33 @@ test("the forwarding-table seed names the beneficiary row, whose bridge's FPC fu
   );
 });
 
+test('a forwarding-table seed names the whole fee converter, with a nonzero uint256 target', () => {
+  const converter = {
+    factoryAddress: hex('A', 40),
+    factoryCodeHash: hex('b', 64),
+    ethUsdFeedAddress: hex('C', 40),
+    ethUsdFeedCodeHash: hex('d', 64),
+    targetUsd: '50000000000000000000',
+  };
+  assert.deepEqual(parseForwardingTableSeedDocument({ beneficiaryRow: 'dai', feeConverter: converter }), {
+    beneficiaryRow: 'dai',
+    feeConverter: {
+      ...converter,
+      factoryAddress: converter.factoryAddress.toLowerCase(),
+      ethUsdFeedAddress: converter.ethUsdFeedAddress.toLowerCase(),
+    },
+  });
+  const { targetUsd: _targetUsd, ...partial } = converter;
+  for (const [feeConverter, message] of [
+    [partial, /fee converter must contain exactly/],
+    [{ ...converter, jar: hex('e', 40) }, /fee converter must contain exactly/],
+    [{ ...converter, factoryCodeHash: hex('b', 40) }, /factoryCodeHash/],
+    [{ ...converter, targetUsd: '0' }, /targetUsd/],
+    [{ ...converter, targetUsd: (2n ** 256n).toString() }, /must fit a uint256/],
+  ] as const)
+    assert.throws(() => parseForwardingTableSeedDocument({ beneficiaryRow: 'dai', feeConverter }), message);
+});
+
 test('a forwarding table keeps its address and beneficiary row, and only its beneficiary moves', () => {
   const f = units();
   // The constructor inputs, the table address and the beneficiary row are fixed for the ID.
@@ -445,10 +472,37 @@ test('a forwarding table keeps its address and beneficiary row, and only its ben
       }),
     /beneficiaryRow is fixed for ftb-v1/,
   );
-  // The beneficiary can move.
+  // A table deployed without a fee converter repeats its revision.
+  assert.equal(publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate()).published, false);
+  // The beneficiary can move, also to the jar of a fee converter.
   assert.equal(
     publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate({ beneficiary: hex('c', 40) })).published,
     true,
+  );
+  const feeConverter = {
+    feePoolFeature: 'fea-fee-pool-v1',
+    feePool: hex('d', 40),
+    thresholdSetter: hex('e', 40),
+    jar: hex('a', 40),
+    releaser: hex('b', 40),
+  };
+  const withJar = f.tableCandidate({
+    beneficiary: feeConverter.jar,
+    feeConverter,
+    calls: { setBeneficiary: feeConverter.jar },
+  });
+  assert.equal(publishRevision(f.store, forwardingTableUnit, 'ftb-v1', withJar).published, true);
+  assert.throws(
+    () => publishRevision(f.store, forwardingTableUnit, 'ftb-v1', { ...withJar, beneficiary: hex('c', 40) }),
+    /a forwarding table deployed with a fee converter pays its jar/,
+  );
+  assert.throws(
+    () =>
+      publishRevision(f.store, forwardingTableUnit, 'ftb-v1', {
+        ...withJar,
+        feeConverter: { ...feeConverter, jar: 'jar' },
+      }),
+    /fee converter jar/,
   );
   // The table requires only the bridge of its beneficiary row.
   assert.throws(

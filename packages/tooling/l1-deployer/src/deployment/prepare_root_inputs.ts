@@ -1,4 +1,4 @@
-import { loadArtifacts, loadProject, prepareResources } from 'etherplan';
+import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, prepareResources } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Hex, createPublicClient, http, keccak256 } from 'viem';
@@ -8,7 +8,7 @@ import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.j
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
-import { featureModuleCallName } from '../feature/feature_seed.js';
+import { featureModuleCallName, readFeatureSeedFile } from '../feature/feature_seed.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import {
   address,
@@ -225,6 +225,34 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     );
   const accounts = accountsId ? await accountsInputs(bucket, environment, accountsId) : null;
   requireValue(Object.keys(tableIds).length === 0 || accounts, 'forwarding tables need selected accounts');
+  // Each fee converter pays the FeePool of the run's fee-pool feature. The bindings give the addresses of the
+  // setter and the FeePool once they are measured.
+  const feePool = Object.entries(featureIds)
+    .map(([key, id]) => ({ key, id, seed: readFeatureSeedFile(environment, id) }))
+    .find(item => item.seed.project === 'fee-pool');
+  const setters = record(bindings.feeJarThresholdSetters ?? {}, 'fee-jar setter addresses');
+  const pools = record(bindings.feePools ?? {}, 'FeePool addresses');
+  const converterRun = (key: string) => ({
+    rollup: common.rollup,
+    feePool: feePool
+      ? {
+          key: feePool.key,
+          id: feePool.id,
+          feeAsset: stringField(
+            feePool.seed.variables.feeAssetAddress,
+            'fee-pool feeAssetAddress',
+            address,
+          ).toLowerCase(),
+        }
+      : null,
+    measured:
+      feePool && setters[key] !== undefined && pools[feePool.key] !== undefined
+        ? {
+            thresholdSetter: stringField(setters[key], `table ${key} setter address`, address),
+            feePool: stringField(pools[feePool.key], 'FeePool address', address),
+          }
+        : null,
+  });
   const tables = Object.fromEntries(
     Object.entries(tableIds).map(([key, id]) => [
       key,
@@ -235,6 +263,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         common.rollupVersion,
         bridges,
         store,
+        converterRun(key),
       ),
     ]),
   );
@@ -325,6 +354,29 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       features: Object.fromEntries(Object.entries(features).map(([key, feature]) => [key, feature.evidence])),
     },
   };
+}
+
+// The address of one contract in each instance of a root module, by module key: the forwarding table, at which
+// name-core reads the rows that its factories need, the deposit subsidy of each name row, which keeps its recorded
+// config and ceilings only while its address is the recorded one, and the fee converter's setter and FeePool, which
+// give the jar's releaser. An `optional` contract is left out of the instances that lack it.
+export function moduleContractAddresses(
+  spec: ParsedSpec,
+  resources: PreparedResource[],
+  module: 'forwardingTable' | 'nameRow' | 'feePool',
+  contract: string,
+  { optional }: { optional: boolean } = { optional: false },
+): Record<string, string> {
+  const addresses: Record<string, string> = {};
+  for (const instance of spec.modules!.instances) {
+    if (instance.path[0] !== module || instance.path.length !== 2) continue;
+    const id = instance.resources.contract?.[contract];
+    if (optional && id === undefined) continue;
+    const resource = resources.find(item => item.id === id);
+    requireValue(resource?.kind === 'contract', `missing ${module} contract ${contract}`);
+    addresses[(instance.path[1] as { key: string }).key] = resource.address.toLowerCase();
+  }
+  return addresses;
 }
 
 // Requires a runtime pin for each pinned contract of one module instance, which the spec deploys exactly as the pin
@@ -420,6 +472,22 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
         feature.evidence.pins,
         `feature ${key}`,
       );
+    // Each fee jar's releaser was found for the setter and the FeePool that the root deploys.
+    const setters = moduleContractAddresses(spec, resources, 'forwardingTable', 'feeJarThresholdSetter', {
+      optional: true,
+    });
+    const pools = moduleContractAddresses(spec, resources, 'feePool', 'feePool');
+    for (const [key, table] of Object.entries(prepared.evidence.forwardingTables)) {
+      const converter = table.feeConverter;
+      if (!converter) continue;
+      requireValue(
+        converter.releaser !== null &&
+          converter.measured !== null &&
+          converter.measured.thresholdSetter === setters[key] &&
+          converter.measured.feePool === pools[converter.feePoolKey],
+        `forwarding table ${key}: the fee jar's releaser was found for other addresses than the root deploys`,
+      );
+    }
     if (prepared.evidence.nameCore)
       requireModulePins(
         spec,

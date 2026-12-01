@@ -3,8 +3,15 @@
 # beneficiary change never moves the table. Each SIPA factory of name-core pins the table, and checked row calls in
 # the deployment root list the fees of those factories on the row of each token. The table is append-only, so a new
 # Portal for a listed token or a new fee for a listed factory needs a new table ID, and so new SIPA factories.
+# A seed that names a fee converter deploys it with the table, and the table pays its jar
+# (docs/oxide-periphery/fpc-funding.md#fee-converter).
 
 mixer = var.mixer
+
+locals {
+  fee_converter = var.feeJarFactoryAddress != null
+  beneficiary = local.fee_converter ? var.feeJar : var.beneficiary
+}
 
 resource "contract" "forwardingTable" {
   artifact = "../../../../../l1-contracts/solidity/out/ForwardingTable.sol/ForwardingTable.json"
@@ -20,19 +27,107 @@ resource "check" "forwardingTableState" {
   ROLLUP_VERSION = var.rollupVersion
 }
 
+# Fee converter
+
+resource "external" "feeJarFactory" {
+  enabled = local.fee_converter
+  address = var.feeJarFactoryAddress
+  code_hash = var.feeJarFactoryCodeHash
+}
+
+resource "external" "ethUsdFeed" {
+  enabled = local.fee_converter
+  address = var.ethUsdFeedAddress
+  code_hash = var.ethUsdFeedCodeHash
+}
+
+resource "contract" "feeJarThresholdSetter" {
+  enabled = local.fee_converter
+  artifact = "../../../../../l1-contracts/solidity/out/TokenJarThresholdSetter.sol/TokenJarThresholdSetter.json"
+  source = "src/periphery/token_jar/TokenJarThresholdSetter.sol"
+  name = "TokenJarThresholdSetter"
+  salt = derive
+  args = [var.registry, var.rollupVersion, externals.ethUsdFeed.address, var.feePool, var.feeJarTargetUsd]
+  after = [externals.ethUsdFeed, var.feePool]
+}
+
+resource "check" "feeJarThresholdSetterState" {
+  enabled = local.fee_converter
+  target = contracts.feeJarThresholdSetter
+  REGISTRY = var.registry
+  ROLLUP = var.rollup
+  ETH_USD_FEED = externals.ethUsdFeed.address
+  AZTEC = var.feeAsset
+  RECIPIENT = var.feePool
+  TARGET_USD = var.feeJarTargetUsd
+}
+
+# The factory creates the jar and its ExchangeReleaser. The factory's code is pinned, so a jar at its predicted address
+# has the terms of this call.
+resource "call" "deployFeeJar" {
+  enabled = local.fee_converter
+  signer_role = "nameOwner"
+  target = externals.feeJarFactory
+  abi = [
+    { type = "function", name = "deploy", stateMutability = "nonpayable", inputs = [{ name = "revenueToken", type = "address" }, { name = "revenueRecipient", type = "address" }, { name = "threshold", type = "uint256" }, { name = "owner", type = "address" }, { name = "configSetter", type = "address" }, { name = "salt", type = "bytes32" }], outputs = [{ name = "jar", type = "address" }, { name = "releaser", type = "address" }] },
+    { type = "function", name = "owner", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+  ]
+  method = "deploy"
+  args = [
+    var.feeAsset,
+    var.feePool,
+    var.feeJarClosedThreshold,
+    var.feeJarOwner,
+    contracts.feeJarThresholdSetter.address,
+    var.feeJarSalt,
+  ]
+  after = [contracts.feeJarThresholdSetter, externals.feeJarFactory, var.feePool]
+}
+
+resource "check" "deployFeeJarResult" {
+  enabled = local.fee_converter
+  target = calls.deployFeeJar
+  address = var.feeJar
+  getter = "owner"
+  before_absent = true
+  equals = var.feeJarOwner
+}
+
+# Writes the setter's quote to the releaser, which opens the jar. Etherplan skips it while the quote leaves no change to
+# write, such as while the price is stale. Between deploys, anyone can call `update`.
+# The releaser is unknown while the deployer measures the root's addresses.
+resource "call" "updateFeeJar" {
+  enabled = var.feeJarReleaser != null
+  signer_role = "nameOwner"
+  target = contracts.feeJarThresholdSetter
+  method = "update"
+  args = [var.feeJarReleaser]
+  after = [calls.deployFeeJar]
+}
+
+resource "check" "updateFeeJarResult" {
+  enabled = var.feeJarReleaser != null
+  target = calls.updateFeeJar
+  getter = "canUpdate"
+  args = [var.feeJarReleaser]
+  before = true
+  equals = false
+}
+
 resource "call" "setBeneficiary" {
   signer_role = "nameOwner"
   target = contracts.forwardingTable
   method = "setBeneficiary"
-  args = [var.beneficiary]
+  args = [local.beneficiary]
   owner_only = true
+  after = local.fee_converter ? [calls.deployFeeJar] : []
 }
 
 resource "check" "setBeneficiaryResult" {
   target = calls.setBeneficiary
   getter = "$beneficiary"
   before = var.previousBeneficiary
-  equals = var.beneficiary
+  equals = local.beneficiary
 }
 
 # Outputs
@@ -41,12 +136,16 @@ output "forwardingTable" {
   value = contracts.forwardingTable.address
 }
 
+# Each row checks the beneficiary, so it waits until the table names it.
 output "beneficiary" {
-  value = var.beneficiary
+  value = local.beneficiary
+  after = [calls.setBeneficiary]
 }
 
 execution_assumptions = [
   {
+    # The jar has code before setBeneficiary.
+    enabled = !local.fee_converter
     consumer = calls.setBeneficiary
     location = "args[0]"
     reference = var.beneficiary

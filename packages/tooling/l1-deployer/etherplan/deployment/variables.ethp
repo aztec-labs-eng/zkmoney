@@ -48,7 +48,7 @@ variable "accounts" {
 
 variable "forwardingTables" {
   type = any
-  description = "One field for each table, with mixer, owner, initialBeneficiary, previousBeneficiary and beneficiaryBridge. beneficiaryBridge is the key of the bridge whose FPC funder is the beneficiary. initialBeneficiary is fixed at the first deployment of the table."
+  description = "One field for each table, with mixer, owner, initialBeneficiary, previousBeneficiary and beneficiaryBridge. beneficiaryBridge is the key of the bridge whose FPC funder is the beneficiary. initialBeneficiary is fixed at the first deployment of the table. feeConverter is null, or it gives the TJAR factory, the ETH/USD feed, the target, the rollup, the key of the fee-pool feature whose FeePool the jar pays, the salt, and the predicted jar and releaser."
 }
 
 variable "nameCores" {

@@ -13,9 +13,71 @@ variable "initialBeneficiary" {
 }
 variable "beneficiary" {
   type = address
-  description = "The FPC funder of the beneficiary row: an output of its bridge."
+  description = "The FPC funder of the beneficiary row: an output of its bridge. The fee converter's jar replaces it where the module deploys one."
 }
 variable "previousBeneficiary" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
+}
+
+# The fee converter: the Uniswap TJAR factory, the Chainlink ETH/USD feed that the setter reads, the value of each
+# release in USD with 18 decimals, and the FeePool and fee asset of the run's fee-pool feature. Null without one.
+variable "feeJarFactoryAddress" {
+  type = address
+  default = null
+}
+variable "feeJarFactoryCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "ethUsdFeedAddress" {
+  type = address
+  default = null
+}
+variable "ethUsdFeedCodeHash" {
+  type = bytes32
+  default = null
+}
+variable "feeJarTargetUsd" {
+  type = string
+  default = null
+}
+variable "registry" {
+  type = address
+  default = null
+}
+variable "rollup" {
+  type = address
+  default = null
+}
+variable "feePool" {
+  type = address
+  default = null
+}
+variable "feeAsset" {
+  type = address
+  default = null
+}
+
+# The deployer sets these: the owner and the starting threshold of the jar, the salt of the factory call, the jar
+# address that the factory predicts for the name owner and that salt, and the jar's releaser.
+variable "feeJarOwner" {
+  type = address
+  default = null
+}
+variable "feeJarClosedThreshold" {
+  type = string
+  default = null
+}
+variable "feeJarSalt" {
+  type = bytes32
+  default = null
+}
+variable "feeJar" {
+  type = address
+  default = null
+}
+variable "feeJarReleaser" {
+  type = address
+  default = null
 }

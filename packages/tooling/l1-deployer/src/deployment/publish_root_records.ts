@@ -123,14 +123,17 @@ export async function publishRootRecords(args: string[]): Promise<void> {
 
   const tableRefs: Record<string, CatalogRef> = {};
   for (const key of Object.keys(selection.tableIds)) {
+    const table = evidence('forwardingTables', key);
+    const converter = table.feeConverter == null ? null : record(table.feeConverter, `fee converter deployed with table ${key}`);
     tableRefs[key] = await publishForwardingTable({
       bucket,
       environment,
       sourceCommit,
-      evidence: evidence('forwardingTables', key),
+      evidence: table,
       owner: stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address),
       bridges: bridgeRefs,
       unit: unit('forwardingTable', key),
+      feePool: converter ? unit('feePool', stringField(converter.feePoolKey, 'fee-pool feature key')) : undefined,
     });
   }
 

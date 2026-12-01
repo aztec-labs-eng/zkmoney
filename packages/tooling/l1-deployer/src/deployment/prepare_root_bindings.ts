@@ -25,7 +25,14 @@ import {
 } from '../lib/commands.js';
 import { l1Rpc } from '../lib/l2.js';
 import { ethpvars, writeJson } from '../names/common.js';
-import { prepareRootInputs, rootBridgesFile, rootInputs, rootResources, rootSelection } from './prepare_root_inputs.js';
+import {
+  moduleContractAddresses,
+  prepareRootInputs,
+  rootBridgesFile,
+  rootInputs,
+  rootResources,
+  rootSelection,
+} from './prepare_root_inputs.js';
 import { readRootState } from './root_result.js';
 
 export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -119,26 +126,6 @@ export function retainedRootPins(
     }
   }
   return pins;
-}
-
-// The address of one contract in each instance of a root module, by module key: the forwarding table, at which
-// name-core reads the rows that its factories need, and the deposit subsidy of each name row, which keeps its recorded
-// config and ceilings only while its address is the recorded one.
-export function moduleContractAddresses(
-  spec: ParsedSpec,
-  resources: PreparedResource[],
-  module: 'forwardingTable' | 'nameRow',
-  contract: string,
-): Record<string, string> {
-  const addresses: Record<string, string> = {};
-  for (const instance of spec.modules!.instances) {
-    if (instance.path[0] !== module || instance.path.length !== 2) continue;
-    const id = instance.resources.contract?.[contract];
-    const resource = resources.find(item => item.id === id);
-    requireValue(resource?.kind === 'contract', `missing ${module} contract ${contract}`);
-    addresses[(instance.path[1] as { key: string }).key] = resource.address.toLowerCase();
-  }
-  return addresses;
 }
 
 // Execute only the prerequisites of pinned parents, on the throwaway chain. Etherplan supplies
@@ -261,6 +248,8 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       nameCores: {} as Record<string, FeaturePins>,
       forwardingTables: {} as Record<string, string>,
       depositSubsidies: {} as Record<string, string>,
+      feeJarThresholdSetters: {} as Record<string, string>,
+      feePools: {} as Record<string, string>,
     };
     const prepared = await rootInputs(selection, bindings, bucket);
     const vars = path.join(temporary, 'root.ethpvars');
@@ -279,6 +268,14 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     bindings.nameCores = measured.nameCores;
     bindings.forwardingTables = moduleContractAddresses(spec, resources, 'forwardingTable', 'forwardingTable');
     bindings.depositSubsidies = moduleContractAddresses(spec, resources, 'nameRow', 'depositSubsidy');
+    bindings.feeJarThresholdSetters = moduleContractAddresses(
+      spec,
+      resources,
+      'forwardingTable',
+      'feeJarThresholdSetter',
+      { optional: true },
+    );
+    bindings.feePools = moduleContractAddresses(spec, resources, 'feePool', 'feePool');
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
   } finally {
     rmSync(temporary, { recursive: true, force: true });
