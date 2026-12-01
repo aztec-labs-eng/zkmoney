@@ -85,6 +85,8 @@ export interface PageDeps {
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
 const TEE_READY_MS = 90_000
+/** How long a lookup of who to pay keeps the scan syncing the payment's other contracts. */
+const PAYMENT_NEAR_MS = 120_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -185,6 +187,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       oxideClient: () => contracts.getOxideClient(),
     })
     const resolveTag = (tag: string) => chain.resolveTag(tag, { fresh: false, signIn: false })
+    // ponytail: a tag lookup or a scan opens the window; a contact picked without either leaves it shut.
+    let nearUntil = 0
+    const expectPayment = () => void (nearUntil = page.now() + PAYMENT_NEAR_MS)
     const session = await openAccountSession(ctx.page, {
       account,
       token: main,
@@ -195,6 +200,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         display: { symbol, decimals },
         resolveTag,
         linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
+        paymentNear: () => page.now() < nearUntil,
       },
       passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
       signerOver,
@@ -244,12 +250,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     return {
       ...payments,
+      findTag: (query) => {
+        expectPayment()
+        return payments.findTag(query)
+      },
       running: session.operations.running,
       activity,
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
-        prepare: connected,
+        // Once a payment begins, no warm-up starts: its own PXE calls before the passkey go first.
+        prepare: () => {
+          nearUntil = 0
+          return connected()
+        },
         feesTooHigh: ctx.page.highFees.aboveCap,
         tag,
         networkId: wallet.networkId,
@@ -272,12 +286,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         tag,
         credentialId,
       },
-      readScan: async (text) =>
-        readScan(text, {
+      readScan: async (text) => {
+        expectPayment()
+        return readScan(text, {
           ownTag: tag,
           ownL2Address: recipient.toString(),
           contacts: await book.all(),
-        }),
+        })
+      },
       balance: session.accountSync.balance,
       registering: derived([session.registrations.view, session.identity], () =>
         isLogoutBlockedByRegistration(session),
