@@ -153,6 +153,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  seconds: memoryStore(0).readonly,
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
@@ -1500,7 +1501,11 @@ describe("engine payments", () => {
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
-  it("pays at once when the prepared send was for other params, while it is still on its way to its passkey", async () => {
+  /**
+   * A page whose sends stop at their gate until `simulated` passes, as a simulation ignores a drop
+   * until it ends. Each send's Operation runs until its flow ends.
+   */
+  const preparing = async (seconds = memoryStore(0)) => {
     const simulated = gate()
     const ops = memoryStore<readonly OperationRecord[]>([])
     let runs = 0
@@ -1508,19 +1513,19 @@ describe("engine payments", () => {
       holding(
         account({
           running: ops.readonly,
+          seconds: seconds.readonly,
           bridged: bridged({
             send: async (_params, _link, confirm) => {
               runs++
               if (!confirm) return SENT
-              // The prepare's Operation runs, and its simulation ignores a drop until it ends.
-              const operation = { operationId: "prepared", flow: "send", startedAt: Date.now() }
-              ops.set([operation as OperationRecord])
+              const operation = { operationId: `send-${runs}`, flow: "send", startedAt: Date.now() }
+              ops.set([...ops.get(), operation as OperationRecord])
               try {
                 await simulated.passed
                 await confirm
                 return SENT
               } finally {
-                ops.set([])
+                ops.set(ops.get().filter((r) => r !== operation))
               }
             },
           }),
@@ -1531,45 +1536,41 @@ describe("engine payments", () => {
     await page.request("signIn", SIGN_IN)
     await page.request("prepareSend", JSON.stringify({ send: JSON.parse(PAYMENT) }))
     await vi.waitFor(() => expect(ops.get()).toHaveLength(1))
+    return { page, ops, simulated, runs: () => runs }
+  }
+
+  it("pays at once when the prepared send was for other params, while it is still on its way to its passkey", async () => {
+    const { page, simulated, runs } = await preparing()
     const reply = page.request("send", JSON.stringify({ amount: "6", tag: "bob" }))
-    await vi.waitFor(() => expect(runs).toBe(2))
+    await vi.waitFor(() => expect(runs()).toBe(2))
     expect(await reply).toEqual({ ok: true, value: SENT })
     simulated.pass()
   })
 
-  it("pays at once when an edit's prepare dropped the last one, while that one is still on its way to its passkey", async () => {
-    const simulated = gate()
-    const ops = memoryStore<readonly OperationRecord[]>([])
-    const page = (open = running(
-      holding(
-        account({
-          running: ops.readonly,
-          bridged: bridged({
-            send: async (_params, _link, confirm) => {
-              if (!confirm) return SENT
-              const operation = { operationId: "prepared", flow: "send", startedAt: Date.now() }
-              ops.set([operation as OperationRecord])
-              try {
-                await simulated.passed
-                await confirm
-                return SENT
-              } finally {
-                ops.set([])
-              }
-            },
-          }),
-        }),
-      ),
-    ))
-    await page.settled()
-    await page.request("signIn", SIGN_IN)
-    await page.request("prepareSend", JSON.stringify({ send: JSON.parse(PAYMENT) }))
-    await vi.waitFor(() => expect(ops.get()).toHaveLength(1))
+  it("prepares an edited send while the one it replaced is still on its way to its passkey, and pays with it", async () => {
+    const { page, simulated, runs } = await preparing()
     const edited = { amount: "6", tag: "bob" }
-    const reprepared = page.request("prepareSend", JSON.stringify({ send: edited }))
-    expect(await page.request("send", JSON.stringify(edited))).toEqual({ ok: true, value: SENT })
+    await page.request("prepareSend", JSON.stringify({ send: edited }))
+    await vi.waitFor(() => expect(runs()).toBe(2))
+    const reply = page.request("send", JSON.stringify(edited))
     simulated.pass()
-    await reprepared
+    expect(await reply).toEqual({ ok: true, value: SENT })
+    expect(runs()).toBe(2)
+  })
+
+  it("drops a prepared send the person leaves until the page's clock passes its wait", async () => {
+    const seconds = memoryStore(0)
+    const { ops, simulated } = await preparing(seconds)
+    simulated.pass()
+    seconds.set(Date.now() + 60_000)
+    await vi.waitFor(() => expect(ops.get()).toEqual([]))
+  })
+
+  it("drops the prepared send once the form makes none", async () => {
+    const { page, ops, simulated } = await preparing()
+    await page.request("prepareSend", "{}")
+    simulated.pass()
+    await vi.waitFor(() => expect(ops.get()).toEqual([]))
   })
 
   it("holds background time until the payment's Operation has its transaction", async () => {

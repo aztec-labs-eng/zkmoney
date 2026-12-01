@@ -1,5 +1,7 @@
 import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
+  clockPasses,
+  debounced,
   derived,
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
@@ -97,6 +99,8 @@ export interface OpenedAccount extends Payments {
   claim: ClaimAccount
   /** The account's Operations still running, this page's or an earlier page's. */
   running: ReadonlyStore<readonly OperationRecord[]>
+  /** The Page's wall time each second, which a prepared send's wait reads. */
+  seconds: ReadonlyStore<number>
   /** The Session's Stores and payments that the app reaches by name. */
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
@@ -250,6 +254,8 @@ const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>
 const HELD_REPORTS = 20
 /** How long a prepared send waits at its passkey for the person to confirm it. */
 const PREPARED_MS = 45_000
+/** How long the pay form holds still before the page prepares its send. */
+const PREPARE_AFTER_MS = 500
 
 export function createEngine(deps: EngineDeps): Engine {
   const wallet = service<[], BootedWallet>(
@@ -435,13 +441,15 @@ export function createEngine(deps: EngineDeps): Engine {
     held.running
       .get()
       .some((r) => !(r.flow === "send" && [...draining].some((at) => r.startedAt >= at)))
+  /** The send the pay form makes now, as JSON, or none: the page prepares it once it holds still. */
+  const draft = memoryStore<string | undefined>(undefined)
   /**
-   * Runs `send` up to its gate, before the passkey: the entry sync, the simulation and the TEE's
-   * attestation. Only while no payment runs.
+   * Runs the send `key` makes up to its gate, before the passkey: the entry sync, the simulation and
+   * the TEE's attestation. Only while no other payment runs.
    */
-  const prepareSend = async (held: OpenedAccount, send?: BridgedActions["send"]["params"]) => {
-    await dropPrepared()
-    if (!send || paying || held.running.get().length > 0) return
+  const prepareSend = (held: OpenedAccount, key: string) => {
+    if (paying || othersRunning(held)) return
+    const send = JSON.parse(key) as BridgedActions["send"]["params"]
     let open = () => {}
     let stop: (e: Error) => void = () => {}
     const gate = new Promise<void>((resolve, reject) => {
@@ -455,20 +463,21 @@ export function createEngine(deps: EngineDeps): Engine {
       .prepare()
       .then(() => held.bridged.payments.send.run(send, () => {}, gate))
     // ponytail: the prepared send holds the prover's user flow and the anchor it synced to, so it
-    // lasts PREPARED_MS; a later tap pays from scratch. Re-prepare on a timer if people linger.
-    const timer = setTimeout(() => {
-      if (prepared?.made === made) void dropPrepared()
-    }, PREPARED_MS)
+    // lasts PREPARED_MS by the Page's clock; a later tap pays from scratch. Re-prepare if people linger.
+    const waiting = new AbortController()
+    void clockPasses(held.seconds, at + PREPARED_MS, waiting.signal).then((passed) => {
+      if (passed && prepared?.made === made) void dropPrepared()
+    })
     prepared = {
-      key: JSON.stringify(send),
+      key,
       at,
       made,
       open: () => {
-        clearTimeout(timer)
+        waiting.abort()
         open()
       },
       cancel: () => {
-        clearTimeout(timer)
+        waiting.abort()
         // `flowCancelled` drops the Operation of a flow cancelled this way.
         stop(new Error("Cancelled"))
       },
@@ -476,8 +485,18 @@ export function createEngine(deps: EngineDeps): Engine {
     // A prepare that failed leaves the confirm to pay from scratch.
     void bestEffort("unknown", made).then((sent) => {
       if (sent || prepared?.made !== made) return
-      clearTimeout(timer)
+      waiting.abort()
       prepared = undefined
+    })
+  }
+  /** Once the pay form holds still, swaps the prepared send for the one the form makes, if any. */
+  const followDraft = (held: OpenedAccount) => {
+    const settled = debounced(draft, PREPARE_AFTER_MS)
+    return settled.subscribe(() => {
+      const { key } = settled.get()
+      if (prepared?.key === key) return
+      void dropPrepared()
+      if (key) prepareSend(held, key)
     })
   }
   /**
@@ -589,6 +608,7 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   }
   let stopEndings = () => {}
+  let stopDraft = () => {}
   let stopBalance = () => {}
   let stopDropped = () => {}
   let stopFees = () => {}
@@ -622,6 +642,7 @@ export function createEngine(deps: EngineDeps): Engine {
     stopFees = held.feesTooHigh.subscribe(() => fees.set(held.feesTooHigh.get()))
     opened.set(held)
     stopEndings = followEndings(held)
+    stopDraft = followDraft(held)
     await keepFor(held)
     return { address: held.address, ...(held.tag && { tag: held.tag }) }
   }
@@ -844,7 +865,7 @@ export function createEngine(deps: EngineDeps): Engine {
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     async prepareSend({ send }) {
-      await prepareSend(signedIn(), send)
+      draft.set(send && JSON.stringify(send))
       return null
     },
     async queueAction(params) {
@@ -919,6 +940,7 @@ export function createEngine(deps: EngineDeps): Engine {
       bridge.close()
       links.close()
       stopEndings()
+      stopDraft()
       stopBalance()
       stopDropped()
       stopFees()

@@ -94,8 +94,26 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
-/** How long the send form holds still before the page prepares its send. */
-const PREPARE_AFTER_MS = 500
+
+/**
+ * Tells the page the send `form` makes to `to`, which it prepares once the form holds still, or that
+ * the form makes none, which drops the send it prepared.
+ */
+export function draftSend(
+  engine: EngineClient,
+  to: PayTo,
+  form: { amount: string; note: string },
+  balance: WalletAccount["balance"],
+) {
+  const tag = to.kind === "tag" ? to.tag : ""
+  const request = payRequest(
+    "send",
+    { ...form, target: to.kind, tag },
+    to.kind === "tag" ? { status: "payable", tag, typed: tag } : IDLE,
+    spendable(balance, engine.payment.get()),
+  )
+  void engine.request("prepareSend", request?.method === "send" ? { send: request.params } : {})
+}
 
 /**
  * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
@@ -173,18 +191,13 @@ export function PaySheet({
     tag,
     balance,
   )
-  // The page runs a send up to its passkey once the form holds still, so the confirm starts there.
-  const prepare = request?.method === "send" ? JSON.stringify(request.params) : undefined
-  useEffect(() => {
-    if (!prepare) return
-    const send = JSON.parse(prepare) as Extract<PayRequest, { method: "send" }>["params"]
-    const timer = setTimeout(() => void engine.request("prepareSend", { send }), PREPARE_AFTER_MS)
-    // An edit, an invalid form or a closed sheet drops the prepared send, which holds the prover.
-    return () => {
-      clearTimeout(timer)
-      void engine.request("prepareSend", {})
-    }
-  }, [prepare, engine])
+  // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
+  // holds still, so the confirm starts there.
+  const edit = (next: { amount: string; note: string }) => {
+    setAmount(next.amount)
+    setNote(next.note)
+    draftSend(engine, to, next, account.balance)
+  }
   const figure = shownAmount(amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = to.kind !== "link" && !!ours && onWallet(ours)
@@ -370,7 +383,7 @@ export function PaySheet({
       <AmountField
         label={copy.amount}
         value={amount}
-        onChangeText={(text) => setAmount(amountText(text))}
+        onChangeText={(text) => edit({ amount: amountText(text), note })}
         autoFocus
         note={fill(copy.available, {
           amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
@@ -379,7 +392,7 @@ export function PaySheet({
         action={
           balance && {
             label: copy.max,
-            onPress: () => setAmount(maxAmount(balance.atomic, balance.decimals)),
+            onPress: () => edit({ amount: maxAmount(balance.atomic, balance.decimals), note }),
           }
         }
         error={error}
@@ -390,7 +403,7 @@ export function PaySheet({
           label={copy.note}
           placeholder={copy.notePlaceholder}
           value={note}
-          onChangeText={setNote}
+          onChangeText={(text) => edit({ amount, note: text })}
           autoCorrect
         />
       )}

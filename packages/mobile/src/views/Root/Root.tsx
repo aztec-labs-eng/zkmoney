@@ -56,7 +56,7 @@ import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
-import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
+import { PaySheet, draftSend, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
@@ -354,14 +354,19 @@ export function Root({
     onShare(share)
   }
   const onUnlock = (on: boolean) => void engine.request("savePrefs", { biometricUnlock: on })
-  const closePay = useCallback(() => setPaying(undefined), [])
+  /** A closed pay sheet leaves no send for the page to prepare. */
+  const closePay = useCallback(() => {
+    setPaying(undefined)
+    void engine.request("prepareSend", {})
+  }, [engine])
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
     setPaying(undefined)
+    void engine.request("prepareSend", {})
     setTab("wallet")
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
-  }, [])
+  }, [engine])
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
@@ -428,7 +433,12 @@ export function Root({
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
   const tag = account?.tag
-  const pay = (to: PayTo) => account && setPaying({ to, account })
+  const pay = (to: PayTo) => {
+    if (!account) return
+    setPaying({ to, account })
+    // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
+    draftSend(engine, to, { amount: to.amount ?? "", note: "" }, account.balance)
+  }
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
