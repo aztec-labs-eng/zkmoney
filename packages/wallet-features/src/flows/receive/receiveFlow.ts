@@ -63,9 +63,10 @@ export interface ReceiveFlow {
   /**
    * Requests the typed amount from a contact, then drops the code's amount: the contact's request
    * is the one row, and a code holding the same amount would be a second. Rejects with `aborted`
-   * once the screen goes while the request waits.
+   * once the screen goes while the request waits. Resolves to whether the screen still shows once
+   * the request went, so the view leaves for Requests only from Receive.
    */
-  requestContact(args: ContactRequest): Promise<void>
+  requestContact(args: ContactRequest): Promise<boolean>
   start(signal: AbortSignal): void
 }
 
@@ -167,6 +168,7 @@ export function openReceiveFlow(
       if (!current) throw new WalletError("aborted", "the receive screen has not shown")
       await request(args, current)
       await bestEffort("unknown", clearAmount())
+      return !current.aborted
     },
     showCode() {
       dispatch({ type: "receiptSeen" })

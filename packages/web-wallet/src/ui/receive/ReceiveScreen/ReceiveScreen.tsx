@@ -164,7 +164,7 @@ export function ReceiveScreen() {
     setSendError("")
     setSendHint("")
     try {
-      await flow.requestContact({
+      const shows = await flow.requestContact({
         tag: contact,
         requesterTag,
         amountDisplay: String(amount),
@@ -174,7 +174,7 @@ export function ReceiveScreen() {
         source: "contact",
         amount_bucket: requestAmountBucket(amount),
       })
-      navigate(REQUESTS_PATH)
+      if (shows) navigate(REQUESTS_PATH)
     } catch (e) {
       if (e instanceof RecipientNotUpgradedError) {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))

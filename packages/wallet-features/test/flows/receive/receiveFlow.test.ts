@@ -83,7 +83,7 @@ it("mints the settled form onto the code once, and a code from elsewhere resets 
   await vi.advanceTimersByTimeAsync(1)
   expect(shown()).toMatchObject({ amount: "5", note: "Lunch", code: { amount: 5, note: "Lunch" } })
   expect(work.minted).toHaveLength(2)
-  await flow.requestContact(ALICE_REQUEST)
+  expect(await flow.requestContact(ALICE_REQUEST)).toBe(true)
   expect(shown()).toMatchObject({ amount: "", note: "", code: { amount: 0, address: addr(1) } })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(work.minted).toHaveLength(3)
@@ -106,6 +106,22 @@ it("stops a contact request that still waits when the screen goes, and keeps the
 
   await expect(requested).rejects.toMatchObject({ code: "aborted" })
   expect(shown().code).toMatchObject({ amount: 5 })
+})
+
+it("resolves false for a contact request that goes after the screen closes, so the view stays where it went", async () => {
+  const work = receiveWork([at(1)])
+  let went!: () => void
+  const going: RequestContact = () => new Promise<void>((resolve) => (went = resolve))
+  const { flow, leave } = receiveScreen(work, undefined, undefined, going)
+  await vi.advanceTimersByTimeAsync(0)
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+
+  const requested = flow.requestContact(ALICE_REQUEST)
+  leave()
+  went()
+
+  expect(await requested).toBe(false)
 })
 
 it("marks a form the code didn't take, until a later form is minted", async () => {
