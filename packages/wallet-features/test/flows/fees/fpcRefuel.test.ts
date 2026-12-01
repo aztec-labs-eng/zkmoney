@@ -7,13 +7,14 @@ import {
   createFpcRefuelCursors,
   createProver,
   fixed,
+  type FpcRefuelCursor,
   memoryBackend,
   memoryStore,
   openDatabase,
   startRuntime,
   type Runtime,
 } from "@obsidion/front-core"
-import type { FpcRefuelTarget, RefuelCursor } from "@obsidion/sdk"
+import type { FpcRefuelTarget } from "@obsidion/sdk"
 import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/flows/fees/fpcRefuel"
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
@@ -51,7 +52,7 @@ async function refuels(failing = new Set<string>()) {
   const checked = deferred()
   const log: string[] = []
   const refuel = {
-    async refuel(target: FpcRefuelTarget, cursor?: RefuelCursor) {
+    async refuel(target: FpcRefuelTarget, cursor?: FpcRefuelCursor) {
       const address = target.address.toString()
       log.push(address)
       await checked.promise

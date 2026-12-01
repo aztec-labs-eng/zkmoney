@@ -1,22 +1,25 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
-import { computeFeeJuiceMessageNullifier } from "@aztec-labs/stdlib/messaging"
-import { computeSecretHash, siloNullifier } from "@aztec-labs/stdlib/hash"
+import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { BlockTag } from "@aztec-labs/stdlib/block"
 import { MAX_RPC_LEN } from "@aztec-labs/stdlib/interfaces/api-limit"
+import { FeeJuicePortalAbi } from "@aztec-foundation/l1-artifacts/FeeJuicePortalAbi"
 import { chunk } from "@aztec-labs/foundation/collection"
-import { createLogger } from "@aztec-labs/foundation/log"
-import { parseAbiItem, type Hex, type PublicClient } from "viem"
-import { chunkedContractEvents } from "../helpers/l1Logs.js"
+import {
+  chunkedContractEvents,
+  type FpcRefuelService,
+  type FpcRefuelTarget,
+  type RefuelDeposit,
+} from "@obsidion/sdk"
+import type { Hex, PublicClient } from "viem"
+import { logger } from "../../utils/logger"
+import type { FpcRefuelCursor } from "./fpcRefuelCursors"
 
 /** The most L1 blocks one scan reads. Without a scan floor, a scan reads the last ones. */
 export const SCAN_BLOCKS = 50_000n
-
-/** Where an FPC's next scan starts: a block of one fee juice portal's L1 logs. */
-export type RefuelCursor = { portal: string; block: bigint }
 
 /**
  * Finds the oldest claimable skim deposit to an FPC. A deposit stays claimable however old it is,
@@ -30,25 +33,27 @@ export class FpcRefuelDeposits {
     private readonly l1: Pick<PublicClient, "getBlockNumber" | "getBlock" | "getContractEvents">,
     private readonly node: Pick<
       AztecNode,
-      | "getNodeInfo"
-      | "getProtocolContractAddresses"
-      | "findLeavesIndexes"
-      | "getL1ToL2MessageIndex"
-      | "getBlockData"
+      "getNodeInfo" | "findLeavesIndexes" | "getL1ToL2MessageIndex" | "getBlockData"
     >,
-    private readonly scanFloor: () => Promise<bigint | undefined>,
+    /** The FPC's claim secret and the nullifiers its claims leave. */
+    private readonly claims: Pick<FpcRefuelService, "claimSecret" | "claimNullifiers">,
+    private readonly options: {
+      /** The first L1 block a deposit to the FPC can be in; undefined when unknown. */
+      scanFloor: () => Promise<bigint | undefined>
+      /** The least a deposit holds for `refuel` to claim it. */
+      minAmount: bigint
+    },
   ) {}
 
   /**
    * Scans up to `SCAN_BLOCKS` blocks from `cursor`, which a new portal's scan ignores. The scan
-   * returns no cursor when it started at neither a cursor nor the floor. `claimSecret` is read only
-   * when the scan finds a deposit to the FPC.
+   * returns no cursor when it started at neither a cursor nor the floor. The FPC's claim secret is
+   * read only when the scan finds a deposit to it.
    */
   async scan(
-    fpc: AztecAddress,
-    claimSecret: () => Promise<Fr>,
-    cursor?: RefuelCursor,
-  ): Promise<{ deposit?: RefuelDeposit; cursor?: RefuelCursor }> {
+    fpc: FpcRefuelTarget,
+    cursor?: FpcRefuelCursor,
+  ): Promise<{ deposit?: RefuelDeposit; cursor?: FpcRefuelCursor }> {
     const [head, finalized, nodeInfo] = await Promise.all([
       this.l1.getBlockNumber({ cacheTime: 0 }),
       this.l1.getBlock({ blockTag: "finalized" }),
@@ -59,9 +64,9 @@ export class FpcRefuelDeposits {
     const fromBlock = start ?? (head > SCAN_BLOCKS ? head - SCAN_BLOCKS + 1n : 0n)
     const windowEnd = fromBlock + SCAN_BLOCKS - 1n
     const toBlock = windowEnd < head ? windowEnd : head
-    const logs = await this.depositLogs(portal, fpc, fromBlock, toBlock)
+    const logs = await this.depositLogs(portal, fpc.address, fromBlock, toBlock)
 
-    const deposits = logs.length ? await this.skimDeposits(logs, claimSecret) : []
+    const deposits = logs.length ? await this.refuelable(fpc, logs) : []
     const nullifiers = deposits.map((deposit) => deposit.nullifier)
     const [atFinalized, atLatest] = await Promise.all([
       this.consumed(nullifiers, "finalized"),
@@ -84,10 +89,12 @@ export class FpcRefuelDeposits {
     }
   }
 
-  private async startOf(portal: string, cursor?: RefuelCursor): Promise<bigint | undefined> {
+  private async startOf(portal: string, cursor?: FpcRefuelCursor): Promise<bigint | undefined> {
     if (cursor?.portal === portal) return cursor.block
-    const floor = await this.scanFloor()
-    if (floor === undefined) log.warn(`no scan floor, scanning the last ${SCAN_BLOCKS} blocks`)
+    const floor = await this.options.scanFloor()
+    if (floor === undefined) {
+      logger.warn(`[fpc-refuel] no scan floor, scanning the last ${SCAN_BLOCKS} blocks`)
+    }
     return floor
   }
 
@@ -97,7 +104,7 @@ export class FpcRefuelDeposits {
       this.l1,
       {
         address: portal as Hex,
-        abi: [DEPOSIT_TO_AZTEC_PUBLIC],
+        abi: FeeJuicePortalAbi,
         eventName: "DepositToAztecPublic",
         args: { to: fpc.toString() as Hex },
       },
@@ -107,33 +114,31 @@ export class FpcRefuelDeposits {
     return logs as DepositLog[]
   }
 
-  /** Only skim deposits carry the hash of the FPC's claim secret, so only they can be refueled. */
-  private async skimDeposits(logs: DepositLog[], claimSecret: () => Promise<Fr>) {
-    const [secret, { feeJuice }] = await Promise.all([
-      claimSecret(),
-      this.node.getProtocolContractAddresses(),
-    ])
-    const secretHash = await computeSecretHash(secret)
-    const skimSecretHash = secretHash.toString().toLowerCase()
-    const isSkim = (entry: DepositLog): entry is SkimLog =>
-      entry.args.amount !== undefined &&
-      entry.args.key !== undefined &&
-      entry.args.index !== undefined &&
-      entry.args.secretHash?.toLowerCase() === skimSecretHash
-    return Promise.all(
-      logs.filter(isSkim).map(async ({ blockNumber, args }) => {
-        const messageHash = Fr.fromHexString(args.key)
-        const messageNullifier = await computeFeeJuiceMessageNullifier(messageHash, secret)
-        return {
-          blockNumber,
-          amount: args.amount,
-          leafIndex: args.index,
-          messageHash,
-          // The tree holds the nullifier siloed by the consuming contract (the canonical FeeJuice).
-          nullifier: await siloNullifier(feeJuice, messageNullifier),
-        }
-      }),
+  /**
+   * The deposits `refuel` can claim. Only skim deposits carry the hash of the FPC's claim secret,
+   * and `refuel` caps its fee at the deposit it claims, so a deposit below `minAmount` can never
+   * pay for its own claim. No other deposit holds the cursor.
+   */
+  private async refuelable(fpc: FpcRefuelTarget, logs: DepositLog[]) {
+    const secret = await this.claims.claimSecret(fpc)
+    const skimSecretHash = (await computeSecretHash(secret)).toString().toLowerCase()
+    const claimable = logs.filter(
+      (entry): entry is SkimLog =>
+        entry.args.amount !== undefined &&
+        entry.args.amount >= this.options.minAmount &&
+        entry.args.key !== undefined &&
+        entry.args.index !== undefined &&
+        entry.args.secretHash?.toLowerCase() === skimSecretHash,
     )
+    const messageHashes = claimable.map(({ args }) => Fr.fromHexString(args.key))
+    const nullifiers = await this.claims.claimNullifiers(secret, messageHashes)
+    return claimable.map(({ blockNumber, args }, i) => ({
+      blockNumber,
+      amount: args.amount,
+      leafIndex: args.index,
+      messageHash: messageHashes[i]!,
+      nullifier: nullifiers[i]!,
+    }))
   }
 
   /** Whether the chain at `block` holds each nullifier. */
@@ -147,21 +152,9 @@ export class FpcRefuelDeposits {
   }
 }
 
-/** A skim deposit `refuel` can consume. */
-type RefuelDeposit = {
-  amount: bigint
-  leafIndex: bigint
-}
-
 type DepositLog = {
   blockNumber: bigint
   args: { amount?: bigint; secretHash?: Hex; key?: Hex; index?: bigint }
 }
 
 type SkimLog = DepositLog & { args: { amount: bigint; key: Hex; index: bigint } }
-
-const log = createLogger("wallet-sdk:fpc-refuel")
-
-const DEPOSIT_TO_AZTEC_PUBLIC = parseAbiItem(
-  "event DepositToAztecPublic(bytes32 indexed to, uint256 amount, bytes32 secretHash, bytes32 key, uint256 index)",
-)

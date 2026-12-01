@@ -1,16 +1,16 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
-import {
-  FpcRefuelDeposits,
-  SCAN_BLOCKS,
-  type RefuelCursor,
-} from "../../../src/services/claimFpc/fpcRefuelDeposits.js"
+import type { FpcRefuelCursor } from "../../../src/engine/fees/fpcRefuelCursors"
+import { FpcRefuelDeposits, SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefuelDeposits"
 
-const FPC = AztecAddress.fromBigIntUnsafe(0xfcn)
+const FPC = { address: AztecAddress.fromBigIntUnsafe(0xfcn), artifact: {} as never }
 const SECRET = new Fr(7n)
 const SECRET_HASH = (await computeSecretHash(SECRET)).toString()
+/** The least a deposit holds for `refuel` to claim it. */
+const MIN_AMOUNT = 100n
 const HEAD = 200_000n
 const OLD_BLOCK = HEAD - SCAN_BLOCKS - 1_000n
 
@@ -40,14 +40,20 @@ describe("FpcRefuelDeposits", () => {
     expect(reads).toEqual([SCAN_BLOCKS, SCAN_BLOCKS, SCAN_BLOCKS])
   })
 
+  it("starts each scan at the block after the last one the scan before it read", async () => {
+    const fixture = chain([{ block: 1n + SCAN_BLOCKS, index: 0n }])
+    expect(await firstLeaf(scanner(fixture, async () => 1n))).toBe(0n)
+  })
+
   it("fails a scan whose floor read fails", async () => {
     const fixture = chain([{ block: OLD_BLOCK, index: 0n }])
+    const outage = new Error("manifest down")
     let down = true
     const scan = scanner(fixture, async () => {
-      if (down) throw new Error("manifest down")
+      if (down) throw outage
       return 1n
     })
-    await expect(scan()).rejects.toThrow("manifest down")
+    await expect(scan()).rejects.toBe(outage)
 
     down = false
     expect(await firstLeaf(scan)).toBe(0n)
@@ -64,6 +70,17 @@ describe("FpcRefuelDeposits", () => {
     ])
     fixture.state.inserted = inserted
     expect(await leafOf(scanner(fixture, async () => 1n))).toBe(leaf)
+  })
+
+  it.each([
+    ["isn't a skim deposit", { secretHash: new Fr(8n).toString() }],
+    ["can't pay for its own claim", { amount: MIN_AMOUNT - 1n }],
+  ])("passes over a deposit that %s, so it never holds the scans", async (_, deposit) => {
+    const fixture = chain([
+      { block: OLD_BLOCK, index: 0n, ...deposit },
+      { block: OLD_BLOCK + SCAN_BLOCKS, index: 1n },
+    ])
+    expect(await firstLeaf(scanner(fixture, async () => 1n))).toBe(1n)
   })
 
   it("starts a later scan at the oldest open deposit", async () => {
@@ -123,13 +140,17 @@ describe("FpcRefuelDeposits", () => {
 type Deposit = {
   block: bigint
   index: bigint
-  /** The oldest L2 tip that holds its nullifier: "finalized" means finalized and latest. */
+  /** The oldest L2 tip that holds its claim: "finalized" means finalized and latest. */
   consumed?: "finalized" | "latest"
+  /** By default, enough to pay for its claim. */
+  amount?: bigint
+  /** By default, the FPC's claim secret's: a skim deposit. */
+  secretHash?: string
 }
 
 /**
- * One L1 and one L2 node over the same deposits. The node answers each nullifier lookup by its
- * position among the deposits the last log read served, so the test never derives a nullifier.
+ * One L1 and one L2 node over the same deposits, and the FPC's claims. A claim's nullifier is
+ * stubbed as its message hash, the deposit's key, so the node finds a claim by that key.
  */
 function chain(deposits: Deposit[]) {
   const state = {
@@ -144,35 +165,34 @@ function chain(deposits: Deposit[]) {
     /** The blocks the log reads covered. */
     read: 0n,
   }
-  let served: Deposit[] = []
+  const keyOf = (deposit: Deposit) => new Fr(deposit.index + 1n)
   const l1 = {
     getBlockNumber: async () => state.head,
     getBlock: async () => ({ number: state.finalized }),
     getContractEvents: async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
       if (fromBlock < state.prunedBelow) throw new Error("archive request")
       state.read += toBlock - fromBlock + 1n
-      served = state.deposits
+      return state.deposits
         .filter((deposit) => deposit.block >= fromBlock && deposit.block <= toBlock)
         .sort((a, b) => Number(a.block - b.block))
-      return served.map((deposit) => ({
-        blockNumber: deposit.block,
-        args: {
-          amount: 10n + deposit.index,
-          secretHash: SECRET_HASH,
-          key: new Fr(deposit.index + 1n).toString(),
-          index: deposit.index,
-        },
-      }))
+        .map((deposit) => ({
+          blockNumber: deposit.block,
+          args: {
+            amount: deposit.amount ?? MIN_AMOUNT + deposit.index,
+            secretHash: deposit.secretHash ?? SECRET_HASH,
+            key: keyOf(deposit).toString(),
+            index: deposit.index,
+          },
+        }))
     },
   }
   const node = {
     getNodeInfo: async () => ({
       l1ContractAddresses: { feeJuicePortalAddress: { toString: () => state.portal } },
     }),
-    getProtocolContractAddresses: async () => ({ feeJuice: AztecAddress.fromBigIntUnsafe(5n) }),
-    findLeavesIndexes: async (tag: string, _tree: unknown, leaves: unknown[]) =>
-      leaves.map((_, i) => {
-        const consumed = served[i]!.consumed
+    findLeavesIndexes: async (tag: string, _tree: unknown, leaves: Fr[]) =>
+      leaves.map((leaf) => {
+        const consumed = state.deposits.find((deposit) => keyOf(deposit).equals(leaf))?.consumed
         return consumed === "finalized" || (consumed === "latest" && tag === "latest")
           ? { data: 0n }
           : undefined
@@ -182,15 +202,27 @@ function chain(deposits: Deposit[]) {
       header: { state: { l1ToL2MessageTree: { nextAvailableLeafIndex: state.inserted } } },
     }),
   }
-  return { state, l1, node }
+  const claims = {
+    claimSecret: async () => SECRET,
+    claimNullifiers: async (_secret: Fr, messageHashes: readonly Fr[]) => [...messageHashes],
+  }
+  return { state, l1, node, claims }
 }
 
 /** Scans that each start at the cursor the last one returned, as the refuel task's are. */
 function scanner(fixture: ReturnType<typeof chain>, floor: () => Promise<bigint | undefined>) {
-  const deposits = new FpcRefuelDeposits(fixture.l1 as never, fixture.node as never, floor)
-  let cursor: RefuelCursor | undefined
+  const deposits = new FpcRefuelDeposits(
+    fixture.l1 as never,
+    fixture.node as never,
+    fixture.claims,
+    {
+      scanFloor: floor,
+      minAmount: MIN_AMOUNT,
+    },
+  )
+  let cursor: FpcRefuelCursor | undefined
   return async () => {
-    const scan = await deposits.scan(FPC, async () => SECRET, cursor)
+    const scan = await deposits.scan(FPC, cursor)
     cursor = scan.cursor ?? cursor
     return scan.deposit
   }

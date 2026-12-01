@@ -6,6 +6,7 @@
 import {
   clockPasses,
   memoryStore,
+  type FpcRefuel,
   type FpcRefuelCursors,
   task,
   type Prover,
@@ -14,7 +15,7 @@ import {
   type Store,
   type Task,
 } from "@obsidion/front-core/headless"
-import type { FpcRefuelService, FpcRefuelTarget } from "@obsidion/sdk"
+import type { FpcRefuelTarget } from "@obsidion/sdk"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
 export const REFUEL_COOLDOWN_MS = 60_000
@@ -31,7 +32,7 @@ export interface FeeWork {
  * next check scans from, its prover and its clock.
  */
 export interface FeesPage {
-  fpcRefuel: Service<Pick<FpcRefuelService, "refuel">>
+  fpcRefuel: Service<FpcRefuel>
   fpcRefuelCursors: FpcRefuelCursors
   prover: Pick<Prover, "runBackground">
   now: () => number
@@ -65,7 +66,7 @@ export function feeWork(page: FeesPage): FeeWork {
  */
 export function fpcRefuels(deps: {
   owed: Store<ReadonlyMap<string, FpcRefuelTarget>>
-  refuel: Service<Pick<FpcRefuelService, "refuel">>
+  refuel: Service<FpcRefuel>
   cursors: FpcRefuelCursors
   prover: Pick<Prover, "runBackground">
   now: () => number
