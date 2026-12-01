@@ -57,9 +57,11 @@ export type * from "./protocol/withdraw"
  * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
  * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
  * app asks as its sign-up sheet opens. Version 14 adds a made paylink's cancel: the activity item's
- * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`.
+ * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
+ * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
+ * and the page fails it as `passkey.noScreenLock`.
  */
-export type ProtocolVersion = 14
+export type ProtocolVersion = 15
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -79,7 +81,8 @@ export interface EngineFailure {
   linkCancel?: "spent" | "windowClosed"
   /**
    * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
-   * failure that is no fault to report: a closed sheet, a refusal, or a network out of reach.
+   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, or a
+   * network out of reach.
    */
   report?: string
 }

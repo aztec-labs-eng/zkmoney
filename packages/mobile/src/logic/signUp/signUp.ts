@@ -45,6 +45,8 @@ export function afterSignUp({ reached }: SignUp, failure: EngineFailure): SignUp
 /** What the sheet says once a try ended without an account. */
 export type SignUpTrouble =
   | { kind: "closed" }
+  /** The phone has no screen lock, so no passkey sheet came up. Nothing to report. */
+  | { kind: "noScreenLock"; failure: EngineFailure }
   /** passkey-web refused the new passkey, in its own words. */
   | { kind: "refused"; failure: EngineFailure }
   /** The account wasn't created, and no passkey was saved for it. */
@@ -57,6 +59,7 @@ export function troubleOf(signUp: SignUp): SignUpTrouble | undefined {
   if (signUp.closed) return { kind: "closed" }
   const { failure, reached } = signUp
   if (!failure) return undefined
+  if (failure.code === "passkey.noScreenLock") return { kind: "noScreenLock", failure }
   if (failure.refusal) return { kind: "refused", failure }
   return { kind: reached === "opening" || reached === "claiming" ? "saved" : "failed", failure }
 }

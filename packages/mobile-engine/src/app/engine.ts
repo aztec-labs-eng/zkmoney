@@ -196,7 +196,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 14
+const PROTOCOL: ProtocolVersion = 15
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -276,6 +276,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
+      failure.code === "passkey.noScreenLock" ||
       failure.code === "aborted" ||
       failure.refusal ||
       failure.unreachable ||
