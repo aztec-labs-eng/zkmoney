@@ -77,6 +77,16 @@ describe("rotationTransition", () => {
   it.each<[string, BackupRotationRecord, (basis: BackupRotationRecord) => RotationStep]>([
     ["appliedPending", signedRecord("published"), (basis) => ({ type: "appliedPending", basis })],
     ["parked", signedRecord("funded"), (basis) => ({ type: "parked", reason: "route", basis })],
+    [
+      "parked for a move refused for good",
+      signedRecord("done"),
+      (basis) => ({ type: "parked", reason: "move", basis }),
+    ],
+    [
+      "parked for a corrupt change",
+      signedRecord("published"),
+      (basis) => ({ type: "parked", reason: "corrupt", basis }),
+    ],
     ["conflicted", signedRecord("published"), (basis) => ({ type: "conflicted", basis })],
     ["restarted", signedRecord("signed"), (basis) => ({ type: "restarted", basis })],
     [
