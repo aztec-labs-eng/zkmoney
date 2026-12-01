@@ -973,6 +973,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       await tracker.syncOnce()
 
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
       expect(warnSpy).toHaveBeenCalledWith(
         "[withdrawal.stepUnfinished]",
         expect.objectContaining({ detail: L2TX_1, cause: down }),

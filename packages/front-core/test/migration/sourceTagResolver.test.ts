@@ -38,7 +38,7 @@ describe("sourceTagResolver", () => {
       },
     } as unknown as PublicClient
 
-    await sourceTagResolver(client, tuple, 200n)!("alice")
+    expect(await sourceTagResolver(client, tuple, 200n)!("alice")).toBeNull()
 
     expect(warn).toHaveBeenCalledWith(
       "[contact.unavailable]",
