@@ -56,7 +56,11 @@ const sweep = (
   operations: Operations = createOperations({ db: storage.db, now: () => Date.now() }),
   signal?: AbortSignal,
 ) =>
-  sweepLinks({ checkSpent, links: storage.paylinks, operations, transfers: storage }, NET, signal)
+  sweepLinks(
+    { now: () => Date.now(), checkSpent, links: storage.paylinks, operations, transfers: storage },
+    NET,
+    signal,
+  )
 
 describe("PaylinkClaimReconciler", () => {
   it("flips isClaimed on a genuine claim", async () => {

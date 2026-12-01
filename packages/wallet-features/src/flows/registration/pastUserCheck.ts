@@ -47,6 +47,7 @@ export function createPastUser(
   prover: PastUserProver,
   auth: KeyedSession["auth"],
   config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
+  now: () => number,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
 ): PastUser {
   const state = memoryStore({
@@ -104,7 +105,7 @@ export function createPastUser(
           const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           listed = await claimPastUser(signature, {
             keys,
-            accountService: accountServiceFor(config, keys),
+            accountService: accountServiceFor(config, keys, now),
             prove: prover.prove,
           })
         } else {

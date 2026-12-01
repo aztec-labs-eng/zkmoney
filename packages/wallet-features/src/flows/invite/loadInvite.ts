@@ -17,13 +17,13 @@ export interface Invite {
 /** What the invite read takes of a session: its key, and the account-service its page names. */
 export type InviteSession = {
   auth: { getSecretKey(): Promise<Fr | undefined> }
-  page: Pick<Page, "config">
+  page: Pick<Page, "config" | "now">
 }
 
 export async function loadInvite(session: InviteSession): Promise<Invite> {
   const secretKey = await session.auth.getSecretKey()
   if (!secretKey) return { credited: false }
-  const client = accountServiceFor(session.page.config, { secretKey })
+  const client = accountServiceFor(session.page.config, { secretKey }, session.page.now)
   const [code, status] = await Promise.all([client.inviteCode(), client.inviteStatus()])
   return { code, credited: status.credited > 0 }
 }

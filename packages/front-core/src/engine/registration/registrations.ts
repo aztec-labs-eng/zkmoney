@@ -262,6 +262,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
             legacy,
             deposits: deps.deposits,
             owesBroadcast,
+            now: deps.now,
           }),
         load: "all",
       }),

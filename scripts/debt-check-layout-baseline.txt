@@ -147,7 +147,6 @@ folder ui/paylink/LinkRecoverModal.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkInfoModal.tsx no-css  # ZKM-1668
 folder ui/paylink/PaylinkInfoModal.tsx no-folder  # ZKM-1668
 folder ui/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
-folder ui/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.tsx no-css  # ZKM-1668
 folder ui/receive/PrintedCard/PrintedCard.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-folder  # ZKM-1668
