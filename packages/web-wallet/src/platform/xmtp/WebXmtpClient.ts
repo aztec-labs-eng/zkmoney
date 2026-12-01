@@ -268,20 +268,6 @@ async function coldStart(
   return client
 }
 
-/**
- * Holds a page exit until the returned release. The exit's earlier step, the session's stop,
- * closes the client or abandons its build.
- */
-function holdPageExit(): () => void {
-  let release!: () => void
-  const released = new Promise<void>((resolve) => (release = resolve))
-  const off = beforePageExit(() => released)
-  return () => {
-    off()
-    release()
-  }
-}
-
 export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, DeviceSyncPort {
   private constructor(
     private readonly client: NativeClient,
@@ -289,31 +275,23 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     readonly xmtpAddress: string,
     /** True on the cold `Client.create` path — the mount imports history then (KTD-10). */
     readonly isFirstInstallation: boolean,
-    private readonly releaseExit: () => void,
   ) {}
 
-  /** A page exit waits while the client builds and until it closes: its worker writes OPFS. */
+  /**
+   * A page exit waits for a build in flight: its worker writes OPFS until the session's stop, an
+   * earlier exit step, abandons the build and the build closes what it built.
+   */
   static async create(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
-    const release = holdPageExit()
+    const building = WebXmtpClient.start(options)
+    const offExit = beforePageExit(async () => void (await Promise.allSettled([building])))
     try {
-      const { client, address, isFirstInstallation } = await WebXmtpClient.start(options)
-      return new WebXmtpClient(client, address, isFirstInstallation, release)
-    } catch (err) {
-      release()
-      throw err
-    }
-  }
-
-  close(): void {
-    try {
-      this.client.close()
+      return await building
     } finally {
-      this.releaseExit()
+      offExit()
     }
   }
 
-  /** The warm start, else the cold one. */
-  private static async start(options: WebXmtpClientOptions) {
+  private static async start(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
     if (options.dbEncryptionKey.length !== 32) {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("dbEncryptionKey must be the 32-byte derived xmtp-store key")
@@ -343,14 +321,23 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
         options.signal,
       ))
     const isFirstInstallation = !warm
-    if (client.inboxId) await options.inbox.markBuilt(bootstrap.address, client.inboxId)
+    try {
+      if (client.inboxId) await options.inbox.markBuilt(bootstrap.address, client.inboxId)
+    } catch (err) {
+      closeQuietly(client)
+      throw err
+    }
     // The installation is registered and cached either way; an abandoned attempt just lets it go.
     if (options.signal?.aborted) {
       closeQuietly(client)
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(XMTP_ABANDONED)
     }
-    return { client, address: bootstrap.address, isFirstInstallation }
+    return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
+  }
+
+  close(): void {
+    this.client.close()
   }
 
   // ── Port surface (XmtpClientManagerLike) ──────────────────────────────────
