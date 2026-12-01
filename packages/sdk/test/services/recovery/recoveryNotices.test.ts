@@ -148,4 +148,12 @@ describe("recovery reads", () => {
     expect(listed[0]).toBe(real)
     expect(listed).toEqual([real, ...junk].slice(0, MAX_LISTED_CREDENTIAL_IDS))
   })
+
+  it("lists a credential id longer than one log", async () => {
+    const nameHash = hex(32, 4)
+    const long = hex(1023, 1)
+    const entries = await credentialListEntries(nameHash, [long, hex(128, 2)])
+    const listed = await readCredentialList(await nodeWith(entries), bundledNoticeboard, nameHash)
+    expect(listed).toEqual([hex(128, 2), long])
+  })
 })

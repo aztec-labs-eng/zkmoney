@@ -228,8 +228,11 @@ class Reader {
     const bytes = this.short()
     return bytes.length === 0 ? 0n : BigInt(bytesToHex(bytes))
   }
+  atEnd(): boolean {
+    return this.offset === this.data.length
+  }
   end(): void {
-    if (this.offset !== this.data.length) throw new RangeError("recovery entry: trailing bytes")
+    if (!this.atEnd()) throw new RangeError("recovery entry: trailing bytes")
   }
 }
 
@@ -380,34 +383,118 @@ export function decodeBackupPointer(data: Uint8Array): BackupPointer | undefined
   }))
 }
 
-/** The credential list's logs for `credentialIds` (raw bytes), packed into as few as hold them. */
+/**
+ * The credential list's logs for `credentialIds` (raw bytes), packed into as few as hold them. A log
+ * is a count ‖ that many ids, each a u16 length ‖ its bytes, then the parts of ids too long for one
+ * log, each an id digest ‖ index ‖ count ‖ u16 length ‖ its bytes, to the log's end.
+ */
 export async function credentialListEntries(
   nameHash: Hex,
   credentialIds: readonly Hex[],
 ): Promise<RecoveryEntry[]> {
   const key = await recoveryKey(RecoveryEntryKind.CredentialList, hexToBytes(nameHash))
-  const logs: Uint8Array[][] = []
-  let used = MAX_RECOVERY_DATA_BYTES
-  for (const id of credentialIds) {
-    const bytes = hexToBytes(id)
-    const size = 2 + bytes.length
-    if (1 + size > MAX_RECOVERY_DATA_BYTES) throw new Error("a credential id is too long to list")
-    if (used + size > MAX_RECOVERY_DATA_BYTES) {
-      logs.push([])
-      used = 1
-    }
-    logs.at(-1)!.push(bytes)
-    used += size
+  const ids = credentialIds.map((id) => hexToBytes(id))
+  const fits = (id: Uint8Array) => 1 + 2 + id.length <= MAX_RECOVERY_DATA_BYTES
+  const logs: { ids: Uint8Array[]; parts: CredentialIdPart[]; used: number }[] = []
+  const room = (needed: number) => {
+    const last = logs.at(-1)
+    if (last && last.used + needed <= MAX_RECOVERY_DATA_BYTES) return last
+    logs.push({ ids: [], parts: [], used: 1 })
+    return logs.at(-1)!
   }
-  return logs.map((ids) => {
-    const writer = new Writer().u8(ids.length)
-    for (const id of ids) writer.u16(id.length).bytes(id)
+  for (const id of ids.filter(fits)) {
+    const log = room(2 + id.length)
+    log.ids.push(id)
+    log.used += 2 + id.length
+  }
+  for (const id of ids.filter((id) => !fits(id))) {
+    const digest = sha256(id).subarray(0, ID_DIGEST_BYTES)
+    const parts: CredentialIdPart[] = []
+    for (let offset = 0; offset < id.length; ) {
+      const log = room(ID_PART_HEADER_BYTES + 1)
+      const bytes = id.subarray(
+        offset,
+        offset + MAX_RECOVERY_DATA_BYTES - log.used - ID_PART_HEADER_BYTES,
+      )
+      const part = { digest, index: parts.length, count: 0, bytes }
+      parts.push(part)
+      log.parts.push(part)
+      log.used += ID_PART_HEADER_BYTES + bytes.length
+      offset += bytes.length
+    }
+    for (const part of parts) part.count = parts.length
+  }
+  return logs.map((log) => {
+    const writer = new Writer().u8(log.ids.length)
+    for (const id of log.ids) writer.u16(id.length).bytes(id)
+    for (const part of log.parts) {
+      writer
+        .bytes(part.digest)
+        .u8(part.index)
+        .u8(part.count)
+        .u16(part.bytes.length)
+        .bytes(part.bytes)
+    }
     return seal(key, writer.done())
   })
 }
 
+// A part of an id too long for one log, filed under the first bytes of the id's SHA-256.
+const ID_DIGEST_BYTES = 8
+const ID_PART_HEADER_BYTES = ID_DIGEST_BYTES + 4
+
+interface CredentialIdPart {
+  digest: Uint8Array
+  index: number
+  count: number
+  bytes: Uint8Array
+}
+
+function readCredentialList(data: Uint8Array) {
+  return decode(data, (reader) => {
+    const ids = Array.from({ length: reader.u8() }, () => bytesToHex(reader.bytes(reader.u16())))
+    const parts: CredentialIdPart[] = []
+    while (!reader.atEnd()) {
+      const digest = reader.bytes(ID_DIGEST_BYTES)
+      const index = reader.u8()
+      const count = reader.u8()
+      if (index >= count) throw new RangeError("recovery entry: bad id part header")
+      parts.push({ digest, index, count, bytes: reader.bytes(reader.u16()) })
+    }
+    return { ids, parts }
+  })
+}
+
+/** The ids one credential-list log holds whole. */
 export function decodeCredentialList(data: Uint8Array): Hex[] | undefined {
-  return decode(data, (reader) =>
-    Array.from({ length: reader.u8() }, () => bytesToHex(reader.bytes(reader.u16()))),
-  )
+  return readCredentialList(data)?.ids
+}
+
+/**
+ * The credential ids the credential-list logs `logs` name, in the order they complete: a whole id
+ * where its log appears, a split one where its last part does. A part repeated at its index keeps
+ * its first copy, and a joined id whose digest does not match is dropped.
+ */
+export function credentialListIds(logs: readonly Uint8Array[]): Hex[] {
+  const ids: Hex[] = []
+  const byDigest = new Map<Hex, Map<number, CredentialIdPart>>()
+  for (const log of logs) {
+    const list = readCredentialList(log)
+    if (!list) continue
+    ids.push(...list.ids)
+    for (const part of list.parts) {
+      const digest = bytesToHex(part.digest)
+      const parts = byDigest.get(digest) ?? new Map<number, CredentialIdPart>()
+      byDigest.set(digest, parts)
+      const first = parts.values().next().value
+      if ((first && first.count !== part.count) || parts.has(part.index)) continue
+      parts.set(part.index, part)
+      if (parts.size !== part.count) continue
+      const id = Uint8Array.from(
+        Array.from({ length: part.count }, (_, i) => [...parts.get(i)!.bytes]).flat(),
+      )
+      if (bytesToHex(sha256(id).subarray(0, ID_DIGEST_BYTES)) === digest) ids.push(bytesToHex(id))
+    }
+  }
+  return ids
 }
