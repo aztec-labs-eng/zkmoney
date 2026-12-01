@@ -4,6 +4,7 @@
  * transfer's sender, and a note read that never answers or fails leaves the link unclaimed without
  * its note.
  */
+import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
@@ -55,7 +56,7 @@ const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
   config,
-  platform: browserHost(currentSession(), testAnalytics()),
+  platform: browserHost(currentSession(), testAnalytics(), testErrors().report),
   chain: { resolveTag: (tag: string) => resolveTagViaRegistry(tag) },
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never

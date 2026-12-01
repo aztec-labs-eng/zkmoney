@@ -138,7 +138,7 @@ export function ReceiveScreen() {
 
   const amountProblem = amountError(form.amount.trim())
   const phone = usePhoneLayout()
-  const card = useSaveCard(tag ?? "")
+  const card = useSaveCard(tag ?? "", session.page.platform.errors.report)
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)

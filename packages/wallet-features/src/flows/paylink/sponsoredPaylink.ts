@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -55,8 +55,6 @@ import {
   paylinkWindows,
   type PendingRegistrationRecord,
   quoteExpired,
-  RAIL_REGISTERED,
-  RAIL_VOUCHER,
   readPaylinkNote,
   recordBurnDuration,
   refundRuns,
@@ -76,14 +74,16 @@ import {
   type WalletPlatform,
   withdrawalAmounts,
   withdrawalExecutorFee,
-  withdrawalFailure,
   withdrawalRecipients,
   type WithdrawalRecord,
   within,
   type Write,
   type PageChainCore,
+  paylinkWindowRevert,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
   PaylinkService,
   type ContractService,
   encodePaylinkInline,
@@ -115,6 +115,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import { runOperation, type OperationHandle } from "../../operations/operations"
+import { claimWindowRevertCode } from "../../paylink/claimWindowRevert"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
@@ -140,7 +141,6 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 import type { CreateStage, LinkFlavor, PaymentLink } from "../../paylink/types"
-import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -1033,7 +1033,11 @@ async function claimSponsoredLinkFlow(
     )
   } catch (e) {
     if (e instanceof TxInFlightError) throw e
-    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const windowCode = failure === e && claimWindowRevertCode(paylinkWindowRevert(e))
+    throw windowCode
+      ? new WalletError(windowCode, e instanceof Error ? e.message : String(e), { cause: e })
+      : failure
   } finally {
     submission.stop()
   }
@@ -1368,13 +1372,10 @@ async function seedRegistrationBurn(
           void deps.session.wake(deps.session.withdrawalTracker)
           return broadcast
         }
-        const message =
-          sponsorshipErrorCopy(err, "registration:burn")?.message ??
-          (err instanceof Error ? err.message : "Withdrawal failed")
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
-          const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+          const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
           await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
         }
         return null

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { WalletError } from "@obsidion/core/errors"
-import { showReportableError } from "../../../errors/errorModal"
+import type { PlatformErrors } from "@obsidion/front-core"
 import { StyledQr } from "../../parts/StyledQr"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { CODE_LOGO } from "../ReceiveCodeFace"
@@ -103,7 +103,7 @@ export function PrintedCard({ tag }: { tag: string }) {
 }
 
 /** Downloads the printed card for `tag` as a PNG. A card it can't make opens the error sheet. */
-export function useSaveCard(tag: string) {
+export function useSaveCard(tag: string, report: PlatformErrors["report"]) {
   const [saving, setSaving] = useState(false)
   /** The last saved card: its URL lives until the next save replaces it or the screen goes. */
   const [saved, setSaved] = useState<string>()
@@ -129,10 +129,7 @@ export function useSaveCard(tag: string) {
       if (closed.current) URL.revokeObjectURL(url)
       else setSaved(url)
     } catch (err) {
-      showReportableError(
-        new WalletError("receive.cardUnsaved", undefined, { cause: err }),
-        "receive:save-card",
-      )
+      report(new WalletError("receive.cardUnsaved", undefined, { cause: err }), "receive:save-card")
     } finally {
       setSaving(false)
     }

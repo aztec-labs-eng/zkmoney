@@ -3,7 +3,8 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported, testErrors } from "../../support/errors"
 
 const { PrintedCard, useSaveCard } = await import("../../../src/ui/receive/PrintedCard/PrintedCard")
 
@@ -20,11 +21,11 @@ it("prints only the tag's pay link, never an address", () => {
 
 it("tells the person the card wasn't saved when its image can't be made", async () => {
   const shown: ErrorModalPayload[] = []
-  const unsubscribe = subscribeErrorModal((payload) => shown.push(payload))
+  const unsubscribe = onReported((payload) => shown.push(payload))
   const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"))
   let save!: () => Promise<void>
   function Screen() {
-    save = useSaveCard("river").save
+    save = useSaveCard("river", testErrors().report).save
     return <PrintedCard tag="river" />
   }
   const host = document.body.appendChild(document.createElement("div"))
