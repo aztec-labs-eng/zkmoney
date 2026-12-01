@@ -34,6 +34,7 @@ import {
   backupKeyEntry,
   type BackupPasskeyAdd,
   type DomainAuthArg,
+  type RecoveryEntry,
   type SignedTermsArg,
   type SipaDeployArgs,
 } from "@obsidion/sdk"
@@ -41,6 +42,7 @@ import {
 import { composeWireNameHash } from "../core/services/wireDomain"
 import {
   isTerminalRegistrationPhase,
+  type PendingRegistrationBackup,
   type PendingRegistrationRecord,
   type RegistrationRoute,
   type RegistrationTerms,
@@ -68,6 +70,7 @@ import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort } from "../engine/errors"
 import type { Turn } from "../engine/store/turns"
 import { logger } from "../utils/logger"
+import { registrationRecoveryEntries } from "./accountRecovery"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
@@ -230,6 +233,8 @@ export interface RegistrationBroadcastPayload {
   recipient: Hex
   /** The `SIPA` event's `shared_secret_salt` the recipient commitment binds to. */
   sharedSecretSalt: Hex
+  /** The recovery entries the broadcast writes, so a cleared browser can get back in before the sweep. */
+  recovery: RecoveryEntry[]
 }
 
 /**
@@ -288,6 +293,7 @@ function assemblePayload(
   consentSig: Hex,
   r1Install: R1InstallArg,
   bootstrap: Address,
+  recovery: RecoveryEntry[],
 ): RegistrationBroadcastPayload {
   return {
     sipaAddress: derivation.sipaAddress,
@@ -304,6 +310,7 @@ function assemblePayload(
     r1Install,
     recipient: derivation.recipient,
     sharedSecretSalt: derivation.sharedSecretSalt,
+    recovery,
   }
 }
 
@@ -457,8 +464,10 @@ export interface OxideRegistrationDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
+  /** The device passkey's authenticator stores nothing, so the tag's credential list names it. */
+  nonDiscoverable?: true
   /** A backup passkey the sweep installs after the device passkey. */
-  backup?: BackupPasskeyAdd
+  backup?: PendingRegistrationBackup
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
@@ -697,6 +706,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       l2Address: deps.l2Address,
       r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
       credentialId: deps.credentialId,
+      ...(deps.nonDiscoverable ? { nonDiscoverable: true } : {}),
       ...(deps.backup ? { backup: deps.backup } : {}),
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
@@ -731,7 +741,21 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     derivation.sipaArgs.implementation,
     started.backup,
   )
-  const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
+  const recovery = await registrationRecoveryEntries({
+    masterSecret: deps.masterSecret,
+    record: started,
+    env,
+    keys: r1Install.keys,
+    salt: derivation.sharedSecretSalt,
+  })
+  const payload = assemblePayload(
+    derivation,
+    claim,
+    consentSig,
+    r1Install,
+    bootstrap.address,
+    recovery,
+  )
 
   // The broadcast is the ledger's: the caller owes it, and it retries until it lands. A predecessor
   // that spent the account's one-shot rail leaves nothing to broadcast.
@@ -1094,8 +1118,15 @@ async function rebuildBody(
   // The scalar re-derives from the master secret.
   if (signDeps.persistStealthScalar)
     await bestEffort("unknown", signDeps.persistStealthScalar(derivation.stealthScalar))
+  const recovery = await registrationRecoveryEntries({
+    masterSecret: signDeps.masterSecret,
+    record,
+    env,
+    keys: r1Install.keys,
+    salt: derivation.sharedSecretSalt,
+  })
   return {
     kind: "payload",
-    payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
+    payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address, recovery),
   }
 }

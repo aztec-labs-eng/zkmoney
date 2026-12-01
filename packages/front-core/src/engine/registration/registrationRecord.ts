@@ -31,6 +31,10 @@ export interface PendingRegistrationBackup {
   credentialId: Hex
   /** The wallet key sealed under the backup passkey's PRF output. */
   envelope: Hex
+  /** The backup's recovery pointer, sealed under its PRF output when it was made. */
+  pointer?: Hex
+  /** The authenticator stores nothing, so the tag's credential list names its id. */
+  nonDiscoverable?: true
 }
 
 export interface PendingRegistrationRecord {
@@ -47,6 +51,8 @@ export interface PendingRegistrationRecord {
   /** The passkey credential id (base64url) the install records as the r1 key's metadata — pinned so a
    *  resumed rebuild is identical. */
   credentialId?: string
+  /** The authenticator behind `credentialId` stores nothing, so the tag's credential list names it. */
+  nonDiscoverable?: true
   /** The backup passkey the install adds after the r1 key — pinned so a resumed rebuild is identical. */
   backup?: PendingRegistrationBackup
   /** Chain the session started on; a tick under a different chain no-ops. */

@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
-import { isIntentDeployArgs, type PersistedRotation } from "@obsidion/sdk"
+import { isIntentDeployArgs, RECOVERY_LOG_FIELDS, type PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
@@ -48,6 +48,10 @@ export interface BackupRotationPasskey {
   pubkeyHex: string
   /** The master key sealed under this passkey's PRF, hex; absent from `done` on. */
   envelopeHex?: string
+  /** The recovery pointer to that envelope, sealed under the same PRF output and kept as hex. */
+  pointer?: Hex
+  /** The authenticator stores nothing, so the tag's credential list names its id. */
+  nonDiscoverable?: true
   /** The WebAuthn user handle it was created with, base64url; the identity map takes it at install. */
   userHandle: string
   prfSlot: PrfSlot
@@ -705,6 +709,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
       : !isHexBytes(b.envelopeHex, PASSKEY_ENVELOPE_BYTES)
   )
     return false
+  if (!optional(b.pointer, (p) => isHexOf(p, 32 * (1 + RECOVERY_LOG_FIELDS)))) return false
   if (v.plan === undefined ? PLANNED.includes(v.phase) : !isPlan(v.plan)) return false
   if (
     v.rotation === undefined
@@ -893,13 +898,14 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
 }
 
 /**
- * The record as `done` keeps it: the signature, the envelope and the moves' pre-authorization gone,
- * the salt too once no funding can land unswept, nothing is held and the sweep is no longer re-read.
+ * The record as `done` keeps it: the signature, the envelope, its recovery pointer and the moves'
+ * pre-authorization gone, the salt too once no funding can land unswept, nothing is held and the
+ * sweep is no longer re-read.
  * A record whose funding resolves later is stripped again by the same function.
  */
 export function stripSettled(settled: BackupRotationRecord): BackupRotationRecord {
   const { preauth: _preauth, ...record } = settled
-  const { envelopeHex: _envelope, ...backup } = record.backup
+  const { envelopeHex: _envelope, pointer: _pointer, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
   const { envelope: _sealed, ...addRest } = add

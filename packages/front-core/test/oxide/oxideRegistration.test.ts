@@ -23,6 +23,20 @@ import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
 import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
+import { recoverySecret } from "../../src/oxide/accountRecovery"
+import { credentialIdToMetadata } from "../../src/oxide/oxideWebAuthn"
+import {
+  assembleAccountRecords,
+  backupPointerEntry,
+  decodeBackupPointer,
+  decodeCredentialList,
+  decodeRecordChunk,
+  openRecoveryPayload,
+  recoveryEntryToHex,
+  RecoveryEntryKind,
+  recoveryKey,
+  type RecoveryEntry,
+} from "@obsidion/sdk"
 import {
   AMR,
   BACKUP,
@@ -352,6 +366,64 @@ describe("startOxideRegistrationSession", () => {
       envelope: hexToBytes(BACKUP.envelope),
       credentialId: Buffer.from(hexToBytes(BACKUP.credentialId)).toString("base64url"),
     })
+  })
+
+  it("writes what the sweep installs to the recovery entries, before it is swept", async () => {
+    const prf = new Uint8Array(32).fill(9)
+    const pointer = recoveryEntryToHex(
+      await backupPointerEntry(prf, { account: OWNER, envelope: BACKUP.envelope }),
+    )
+    const { deps, at } = sessionDeps({
+      nonDiscoverable: true,
+      backup: { ...BACKUP, pointer, nonDiscoverable: true },
+    })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const opened = async (kind: RecoveryEntryKind, secret: Uint8Array) => {
+      const key = await recoveryKey(kind, secret)
+      return out.payload.recovery
+        .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+        .map((entry: RecoveryEntry) => openRecoveryPayload(key, entry.payload)!)
+    }
+    const chunks = await opened(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))).toEqual([
+      expect.objectContaining({
+        factory: getAddress(ENV.factory),
+        rollupVersion: ENV.rollupVersion,
+        tag: "alice",
+        fee: 1n,
+        salt: DERIVATION.sharedSecretSalt,
+        keys: out.payload.r1Install.keys,
+      }),
+    ])
+    const [opens] = await opened(RecoveryEntryKind.BackupPointer, prf)
+    expect(decodeBackupPointer(opens!)).toEqual({
+      account: getAddress(OWNER),
+      envelope: BACKUP.envelope,
+    })
+    const record = await at(SIPA)
+    expect(record).toMatchObject({ nonDiscoverable: true, backup: { pointer } })
+    const [listed] = await opened(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(decodeCredentialList(listed!)).toEqual([
+      credentialIdToMetadata(CREDENTIAL_ID),
+      BACKUP.credentialId,
+    ])
+  })
+
+  it("lists no credential id when every passkey's authenticator stores it", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const record = await at(SIPA)
+    const listKey = await recoveryKey(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(out.payload.recovery.some((entry) => entry.tag.equals(listKey.tag))).toBe(false)
+    expect(out.payload.recovery.length).toBeGreaterThan(0)
   })
 
   it("derives the SIPA, claims, and returns the broadcast it owes without sending it", async () => {

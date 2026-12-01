@@ -8,6 +8,13 @@ import {
   openMasterKey,
   type MemoryBackend,
 } from "@obsidion/front-core/headless"
+import {
+  decodeBackupPointer,
+  openRecoveryPayload,
+  recoveryEntryFromHex,
+  RecoveryEntryKind,
+  recoveryKey,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import {
@@ -97,6 +104,19 @@ describe("starting a backup add", () => {
     expect(record.backup.transports).toEqual(["internal"])
     expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
     expect(outcomes).toEqual(["succeeded"])
+  })
+
+  it("seals a recovery pointer to the envelope under the same PRF output, kept across a reload", async () => {
+    const { deps, backend } = makeAddDeps()
+    const record = await startBackupAdd(deps)
+    const reloaded = await createBackupRotations({ db: openDatabase(backend) }).get(OWNER)
+    const pointer = recoveryEntryFromHex(reloaded!.backup.pointer!)
+    const key = await recoveryKey(RecoveryEntryKind.BackupPointer, PRF)
+    expect(pointer.tag.equals(key.tag)).toBe(true)
+    expect(decodeBackupPointer(openRecoveryPayload(key, pointer.payload)!)).toEqual({
+      account: OWNER,
+      envelope: `0x${record.backup.envelopeHex}`,
+    })
   })
 
   it("refuses a second attempt while one is saved, and leaves the saved one as it is", async () => {

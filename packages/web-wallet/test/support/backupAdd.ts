@@ -1,3 +1,4 @@
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import {
@@ -26,7 +27,12 @@ import {
   passkeyWritten,
   providerNameFor,
 } from "@obsidion/passkey-web"
-import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
+import {
+  RECOVERY_LOG_FIELDS,
+  type PersistedRotationVerdict,
+  type RecoveryEntry,
+  type SpendShape,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
@@ -88,6 +94,15 @@ export const fakeDriver =
     }
   }
 
+/**
+ * A fixed recovery pointer. Sealing a real one hashes its tag in Barretenberg, which refuses jsdom's
+ * typed arrays; the codec is covered in the sdk.
+ */
+const sealPointerStub = async (): Promise<RecoveryEntry> => ({
+  tag: new Fr(1n),
+  payload: Array.from({ length: RECOVERY_LOG_FIELDS }, () => new Fr(2n)),
+})
+
 export function makeBackupAddDeps(
   opts: {
     driver?: BackupCreationDriver
@@ -130,6 +145,7 @@ export function makeBackupAddDeps(
     store,
     upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
     ...(opts.seal ? { seal: opts.seal } : {}),
+    sealPointer: sealPointerStub,
     now: () => ++now,
     attemptId: () => "attempt-1",
   }

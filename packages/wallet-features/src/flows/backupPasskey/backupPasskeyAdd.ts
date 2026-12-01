@@ -10,7 +10,8 @@ import {
 } from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
-import type { Address } from "viem"
+import { backupPointerEntry, recoveryEntryToHex, type RecoveryEntry } from "@obsidion/sdk"
+import { bytesToHex, type Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
@@ -32,6 +33,8 @@ export interface BackupAddDeps {
   /** An upgrade run has yet to finish: the add would move the account out from under it. */
   upgradeUnfinished(): boolean
   seal?: typeof sealMasterKey
+  /** Seals the recovery pointer; a test seam, and `backupPointerEntry` in production. */
+  sealPointer?: typeof backupPointerEntry
   /** Wall time, ms epoch. */
   now: () => number
   attemptId?: () => string
@@ -82,16 +85,18 @@ export function startBackupAdd(
 }
 
 /**
- * Seals the master key under the new backup passkey's PRF output for `owner`, and returns the
- * backup's record fields. The PRF output and the master key copy are zeroed either way.
+ * Seals the master key under the new backup passkey's PRF output for `owner`, and the recovery
+ * pointer to that envelope, and returns the backup's record fields. The PRF output and the master
+ * key copy are zeroed either way.
  */
 export async function sealBackup(
   creation: BackupKeyCreation,
-  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal">,
+  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal" | "sealPointer">,
 ): Promise<BackupRotationRecord["backup"] & { envelopeHex: string }> {
   const { created } = creation
   let masterKey: Uint8Array | undefined
   let envelope: Uint8Array
+  let pointer: RecoveryEntry
   try {
     masterKey = deps.masterKey()
     envelope = await (deps.seal ?? sealMasterKey)({
@@ -101,6 +106,10 @@ export async function sealBackup(
       account: deps.owner,
       credentialId: created.credentialId,
     })
+    pointer = await (deps.sealPointer ?? backupPointerEntry)(creation.prfOutput, {
+      account: deps.owner,
+      envelope: bytesToHex(envelope),
+    })
   } finally {
     creation.prfOutput.fill(0)
     masterKey?.fill(0)
@@ -109,11 +118,13 @@ export async function sealBackup(
     credentialId: created.credentialId,
     pubkeyHex: toHex(created.pubkey),
     envelopeHex: toHex(envelope),
+    pointer: recoveryEntryToHex(pointer),
     userHandle: deps.passkey.base64Url(created.userHandle),
     prfSlot: creation.slot,
     prfAaguid: created.aaguid,
     securityKey: creation.securityKey,
     transports: created.transports,
+    ...(creation.nonDiscoverable && { nonDiscoverable: true }),
   }
 }
 
