@@ -4,6 +4,10 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
+import {
+  findPasskeyTestAccount,
+  passkeyRefundRecipient,
+} from '@oxide/end-to-end/dest/src/test_utils/rollup/passkey_accounts.js';
 import { OxidePortalAbi } from '@oxide/l1-contracts';
 import { type ArchiveRef, resolveFreezeArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
@@ -42,7 +46,7 @@ import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
 import { type Portal, plainExecutorCall } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 300_000;
 const REFUND_AMOUNT = 1_000n * 10n ** 18n;
@@ -50,7 +54,7 @@ const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
 /** Pays the gas of each refund at the feed price, so the relayer runs it with no subsidy. */
 const REFUND_TIP = 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-// The gas price the relayer quotes and pays: anvil's minimum suggested tip of 1 gwei, capped at the priority fee that
+// The gas price the relayer quotes and pays: the L1's suggested tip of 1 gwei, capped at the priority fee that
 // the subsidies pay for, on a zero base fee.
 const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
 // bb's optimized verifier reverts from assembly with the selector of its error and declares no errors in its ABI, so
@@ -76,7 +80,7 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
 // A relayer runs each refund to an L1 address, and the tip that comes out of the refund is its only payment.
 // `inter_rollup.migration.ts` tests refunds into a new portal.
 describe('e2e_l1_operation_refunds', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let portal: Portal;
   let relayer: RelayerHarness | undefined;
   let relayerAddress: Address;
@@ -89,7 +93,7 @@ describe('e2e_l1_operation_refunds', () => {
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ accounts: { amount: 4 } });
+    rollupSetup = await LightRollupSetup.start({ accounts: { amount: 4 } });
     logger.info('Rollup setup complete');
     const { accounts, aztecNode, deployL1ContractsValues, wallet } = rollupSetup.context;
     const [alice, bob, carol, dave] = accounts;
@@ -110,29 +114,34 @@ describe('e2e_l1_operation_refunds', () => {
     await rollupSetup.waitForReceiptProven(materializeReceipt);
     logger.info('Frozen-note and frozen-deposit state complete');
 
-    logger.info('Creating a deposit that an L2 block inserts after the last proven checkpoint');
+    // The light node proves each block when it seals it, so an unprocessed deposit is one that no L2 block takes in
+    // before the freeze: the tree of the freeze archive does not hold its message.
+    logger.info('Creating a deposit that no L2 block takes in before the freeze');
     const unprocessedDepositSecret = Fr.random();
     const unprocessedDeposit = await portal.deposit(dave, REFUND_AMOUNT, unprocessedDepositSecret);
-    await rollupSetup.makeInboxMessageConsumable(unprocessedDeposit.event!.messageKey);
-    expect(await rollupSetup.isL1ToL2MessageProven(unprocessedDeposit.event!.messageKey)).toBe(false);
     logger.info('Unprocessed-deposit state complete');
 
     await portal.freeze();
     logger.info('Portal freeze complete');
+    // The portal reads its record of an unprocessed deposit at the finalized L1 block. The L1 sim finalizes a block two
+    // epochs of slots after it, so mine until the freeze, and the deposit before it, are final.
+    const frozenAt = await l1Client.getBlockNumber();
+    const finalized = (await l1Client.getBlock({ blockTag: 'finalized' })).number;
+    await rollupSetup.context.cheatCodes.eth.mine(Number(frozenAt - finalized));
 
     const depositCandidate = async (
       recipient: AztecAddress,
       sharedSecretSalt: Fr,
       { event }: DepositResult,
     ): Promise<DepositRefundCandidate> => {
-      const { secret, instance } = rollupSetup.fundedAccount(recipient);
+      const { secret, instance } = findPasskeyTestAccount(rollupSetup.fundedAccounts, recipient);
       return {
         messageKey: event!.messageKey,
         messageLeafIndex: event!.leafIndex,
         sharedSecretSalt,
         amount: event!.amount,
         recipient: await CompleteAddress.fromSecretKeyAndInstance(secret, instance),
-        recipientMasterNullifierHidingKey: (await rollupSetup.refundRecipient(recipient))
+        recipientMasterNullifierHidingKey: (await passkeyRefundRecipient(rollupSetup.fundedAccounts, recipient))
           .l2RecipientMasterNullifierHidingKey,
       };
     };
@@ -162,8 +171,8 @@ describe('e2e_l1_operation_refunds', () => {
     );
     expect(notesToRefund).toHaveLength(1);
 
-    const carolRefundRecipient = await rollupSetup.refundRecipient(carol);
-    const daveRefundRecipient = await rollupSetup.refundRecipient(dave);
+    const carolRefundRecipient = await passkeyRefundRecipient(rollupSetup.fundedAccounts, carol);
+    const daveRefundRecipient = await passkeyRefundRecipient(rollupSetup.fundedAccounts, dave);
     const executor = await deployOperationExecutor(l1Client);
     // The OperationExecutor collects the tip, then pays the relayer that ran the operation.
     const executorCallFor = (recipient: EthAddress) =>
@@ -171,7 +180,7 @@ describe('e2e_l1_operation_refunds', () => {
         relayerTip: REFUND_TIP,
         tipRecipient: executor,
       });
-    const bobOwner = rollupSetup.passkeyAccount(bob);
+    const bobOwner = findPasskeyTestAccount(rollupSetup.fundedAccounts, bob).account;
     const frozenNotesCall = executorCallFor(frozenNotesRecipient);
     const frozenDepositCall = executorCallFor(frozenDepositRecipient);
     const unprocessedDepositCall = executorCallFor(unprocessedDepositRecipient);
@@ -226,8 +235,8 @@ describe('e2e_l1_operation_refunds', () => {
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
-    // The sequencer and the relayer price their tip on recent blocks. Blocks with no transactions clear the setup
-    // transactions from them, so both tip anvil's minimum suggestion, and the relayer pays GAS_PRICE_WEI.
+    // On a zero base fee the relayer pays only its tip, the L1's suggestion capped at the subsidies' priority fee:
+    // GAS_PRICE_WEI.
     await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
