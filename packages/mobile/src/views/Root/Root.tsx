@@ -51,6 +51,7 @@ import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
+import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
@@ -500,7 +501,7 @@ export function Root({
         onClose={openedLinks.done}
       />
     ) : opened ? (
-      <TxDetailSheet item={opened} onClose={closeDetail} contact={contact} />
+      <TxDetailSheet engine={engine} item={opened} onClose={closeDetail} contact={contact} />
     ) : asked && askedLine?.request ? (
       <RequestSheet
         engine={engine}
@@ -674,6 +675,7 @@ export function Root({
                           <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
                         ) : null}
                         {engine.demo && <DemoNotice />}
+                        {account?.feesTooHigh && <FeesNotice />}
                         <PaymentNotice
                           payment={payment}
                           dropped={account?.dropped}

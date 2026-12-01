@@ -14,6 +14,7 @@ export const copy: FailureCopy = {
     "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
     "sponsorship.paused": "Payments aren't available on this network yet.",
+    "sponsorship.feesTooHigh": "Network fees are too high right now. Your money wasn't sent.",
     // Proposed copy, pending review: a request to a contact that didn't reach them. No money moves.
     "contact.cannotReceive":
       "This contact can't receive requests yet. Share a request link from Receive instead.",

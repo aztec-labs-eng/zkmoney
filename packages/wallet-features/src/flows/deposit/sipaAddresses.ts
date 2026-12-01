@@ -16,7 +16,9 @@ import {
   epochDay,
   readDepositSIPAImplementation,
   fetchSipaEvents,
+  OxideSipaIntent,
   selfSipaNonce,
+  sipaFactoryOf,
   SipaSelfResolver,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -50,6 +52,7 @@ import {
   type RailQuery,
   l1PublicClient,
   requireTupleField,
+  sipaOriginOf,
   type Page,
 } from "@obsidion/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
@@ -97,7 +100,8 @@ export function inSipaPool(
   tuple: OxideEnvTuple,
   oldestDay: number,
 ): boolean {
-  const table = record.origin?.protocol === "account" ? record.origin.forwardingTable : undefined
+  const origin = record.origin
+  const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
   return (
     record.broadcast?.kind === "pool" &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
@@ -166,7 +170,7 @@ export async function deriveSipa(
   const { config } = page
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
   const user = keys.recipient
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Deposit)
   const {
     sipaAddress: address,
     sipaArgs,
@@ -179,30 +183,18 @@ export async function deriveSipa(
     day,
     nonce,
     publicClient: l1PublicClient(config),
-    sipaFactory,
-    forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+    generation: tuple,
     rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
   })
   const meta = await pinnedToken(page, tuple)
   const fields: SipaDepositFields = {
     sipaAddress: address,
     phase: "resolved",
-    origin:
-      "recoveryAddress" in sipaArgs
-        ? {
-            protocol: "legacy-eoa",
-            sipaFactory,
-            ...sipaArgs,
-            rollupVersion: sipaArgs.rollupVersion.toString(),
-          }
-        : {
-            protocol: "account",
-            sipaFactory,
-            ...sipaArgs,
-            rollupVersion: sipaArgs.rollupVersion.toString(),
-            recoveryAccount: resolution.recoveryAccount.toString() as Address,
-            accountFactory: requireTupleField(tuple, "accountFactory") as Address,
-          },
+    origin: sipaOriginOf(sipaFactory, sipaArgs, {
+      recoveryAccount: resolution.recoveryAccount.toString() as Address,
+      accountFactory: requireTupleField(tuple, "accountFactory") as Address,
+      forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
+    }),
     recipientL2Address: user.toString(),
     messageSecret: resolution.messageSecret.toString(),
     recipientHash: resolution.recipientHash.toString(),
@@ -439,10 +431,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async recordShown(sipa: Address): Promise<boolean> {
       const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
       const tuple = await deps.page.chain.oxideTuple.read()
-      const factory = requireTupleField(tuple, "sipaFactory") as Address
       const implementation = await readDepositSIPAImplementation(
         l1PublicClient(deps.page.config),
-        factory,
+        tuple,
       )
       const deployment = selfDeployment(tuple, implementation, keys.recoveryAccount, [])
       if (!deployment) return false

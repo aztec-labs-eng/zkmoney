@@ -144,7 +144,6 @@ export type ErrorCode =
   | "registration.earnedUnconfirmed"
   | "registration.nameLocked"
   | "registration.nameConfirmed"
-  | "registration.noBeneficiary"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
   | "registration.restartWrongWallet"

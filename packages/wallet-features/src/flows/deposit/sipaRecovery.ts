@@ -51,7 +51,9 @@ import {
   predictAccountAddress,
   encodeAccountInitCode,
   detectHistoricDeployments,
+  OxideSipaIntent,
   readDepositSIPAImplementation,
+  sipaFactoryOf,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
@@ -106,7 +108,7 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
     })
   const stranded = deps.stranded
   if (stranded) addToken(stranded)
-  const account = record.origin?.protocol === "account"
+  const account = !!record.origin && record.origin.protocol !== "legacy-eoa"
   const listed = account ? [...erc20s, NATIVE_ETH] : erc20s
   const balances = await Promise.all(
     listed.map((t) =>
@@ -267,17 +269,18 @@ export async function recoverDeposit(
   const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(publicClient)
   let accountInitCode: Hex | undefined
-  if (record.origin?.protocol === "account") {
+  const origin = record.origin
+  if (origin && origin.protocol !== "legacy-eoa") {
     const predicted = await predictAccountAddress(
       publicClient,
-      record.origin.accountFactory,
+      origin.accountFactory,
       bootstrap.address,
     )
-    if (predicted.toLowerCase() !== record.origin.recoveryAccount.toLowerCase())
+    if (predicted.toLowerCase() !== origin.recoveryAccount.toLowerCase())
       throw new WalletError("recovery.keysMismatch")
     const code = await reader.getCode(predicted)
     if (!code || code === "0x")
-      accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
+      accountInitCode = encodeAccountInitCode(origin.accountFactory, bootstrap.address)
   }
 
   return await recoverSipaDeposit(record, {
@@ -356,10 +359,7 @@ async function recoveryDeployment(
         continue
       const implementation =
         (candidate.depositSIPAImplementation as Address | undefined) ??
-        (await bestEffort(
-          "unknown",
-          readDepositSIPAImplementation(publicClient, candidate.sipaFactory as Address),
-        ))
+        (await bestEffort("unknown", readDepositSIPAImplementation(publicClient, candidate)))
       if (implementation)
         deployments.push({
           sipaFactory: candidate.sipaFactory as Address,
@@ -394,7 +394,7 @@ async function registrationCandidate(
 ): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(session.registrations, record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
-  if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
+  if (!pending || pending.fee === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
   const { tuple, env, publicClient } = await session.page.chain.oxideEnv.read()
@@ -408,11 +408,11 @@ async function registrationCandidate(
     nameHash: pending.nameHash,
     l2Address: pending.l2Address,
     fee: BigInt(pending.fee),
-    beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
-  return "recoveryAddress" in derivation.sipaArgs
-    ? { protocol: "legacy-eoa", sipaFactory, args: derivation.sipaArgs }
-    : { protocol: "account", sipaFactory, args: derivation.sipaArgs }
+  return {
+    protocol: "account",
+    sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.Registration),
+    args: derivation.sipaArgs,
+  }
 }

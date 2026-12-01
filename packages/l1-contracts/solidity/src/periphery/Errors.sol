@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Intent} from "@periphery/Intent.sol";
-
 library Errors {
   error AddPasskeySIPA__ZeroAccountFactory();
   error AddPasskeySIPA__ZeroNameRegistry();
@@ -65,33 +63,33 @@ library Errors {
   error OxideAccountFactory__InvalidBootstrapOwner();
 
   error RegistrationRouter__ZeroAmount();
-  error RegistrationRouter__ZeroNameRegistry();
+  error RegistrationSIPA__ZeroAccountFactory();
   error RegistrationSIPA__ZeroNameRegistry();
+  error RegistrationSIPA__ZeroNamePortal();
+  error RegistrationSIPA__InvalidConsent(address owner);
+  error RegistrationSIPA__AccountMismatch(address account, address owner);
+  error RegistrationSIPA__R1KeyNotInstalled();
+  error RegistrationSIPA__TooManyR1Keys(uint256 count, uint256 max);
   error RegistrationSIPA__BalanceBelowBeneficiaryFee(uint256 balance, uint256 beneficiaryFee);
-  error RegistrationRouter__TableNotApproved(address table);
-  error RegistrationRouter__NoRegistrationImplementation();
 
-  error SIPAFactory__ZeroImplementation();
-  error SIPAFactory__ZeroTable();
-  error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
+  error SIPAFactoryBase__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
+  error SIPAFactoryBase__ZeroForwardingTable();
 
   error ForwardingTable__ZeroPortal();
-  error ForwardingTable__NoIntents();
-  error ForwardingTable__NoneIntent();
-  error ForwardingTable__IntentAlreadyListed(address token, Intent intent);
+  error ForwardingTable__NoFactories();
+  error ForwardingTable__ZeroFactory();
+  error ForwardingTable__FactoryAlreadyListed(address token, address sipaFactory);
   error ForwardingTable__TokenAlreadyListed(address token);
   error ForwardingTable__ZeroSweepTip();
   error ForwardingTable__ZeroBeneficiary();
   error ForwardingTable__TokenNotListed(address token);
-  error ForwardingTable__IntentNotListed(address token, Intent intent);
+  error ForwardingTable__FactoryNotListed(address token, address sipaFactory);
   error ForwardingTable__TokenNotPortalUnderlying(address token, address underlying);
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
-  error Resolver__TableNotApproved(address table);
-  error Resolver__NoDepositImplementation();
   error Resolver__MalformedResolveData();
-  error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
+  error Resolver__RollupVersionMismatch(uint256 tableVersion, uint256 userVersion);
   error Resolver__InvalidProof();
   error Resolver__StaleProof(uint32 proofDay, uint32 currentDay);
   error Resolver__UserRecordMismatch();
@@ -122,25 +120,16 @@ library Errors {
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
   error RegistrationController__ZeroNameRegistry();
-  error RegistrationController__ZeroSIPAFactory();
-  error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();
-  error RegistrationController__ZeroNamePortal();
-  error RegistrationController__InvalidConsent(address owner);
-  error RegistrationController__AccountMismatch(address account, address owner);
-  error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotRegistryOwner();
   error RegistrationController__CallerNotSIPA(address caller);
-  error RegistrationController__RegistrationDataMismatch();
   error RegistrationController__FeeTokenMismatch(address token, address feeToken);
   error RegistrationController__BalanceBelowFloor(uint256 balance, uint256 required);
   error RegistrationController__FeeMismatch(uint256 fee, uint256 expected);
-  error RegistrationController__FeeBelowRelayerFee(uint256 fee, uint256 relayerFee);
-  error RegistrationController__BeneficiaryNotAllowlisted(address beneficiary);
+  error RegistrationController__FeeBelowSweepTip(uint256 fee, uint256 sweepTip);
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
-  error RegistrationController__R1KeyNotInstalled();
 
   error NamePortal__ZeroNameRegistry();
   error NamePortal__ZeroAztecRegistry();
@@ -161,12 +150,13 @@ library Errors {
   error SIPA__FeeBelowSweepTip(uint256 fee, uint256 sweepTip);
   error SIPA__SweepBelowCharges(uint256 balance, uint256 charges);
 
-  error DepositSubsidy__NotASIPA(address sipa);
+  error SwapOnDepositLib__InsufficientOutput(uint256 amountOut, uint256 minAmountOut);
+
+  error DepositSubsidy__NotASIPA(address sipaFactory, address sipa);
   error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
   error DepositSubsidy__FeedWithoutCode();
   error DepositSubsidy__UnexpectedFeedDecimals(uint8 decimals);
-  error DepositSubsidy__NoImplementationForIntent(Intent intent);
-  error DepositSubsidy__TableNotApproved(address table);
+  error DepositSubsidy__FactoryNotListed(address sipaFactory);
 
   error PlainWithdrawalSubsidy__UnauthorizedExecutor();
   error PlainWithdrawalSubsidy__ZeroTipRecipient();

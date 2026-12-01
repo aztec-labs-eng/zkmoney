@@ -46,6 +46,11 @@ export type ActivityItem = {
       url?: string
       /** When its claim window ends, in seconds since 1970. */
       claimableUntil?: number
+      /**
+       * A link this account made that nobody has claimed, inside its cancel window by the chain's
+       * time: `cancelPaylink` takes its money back to the balance.
+       */
+      cancellable?: true
     }
   | {
       kind: "deposit"

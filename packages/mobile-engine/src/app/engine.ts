@@ -1,6 +1,8 @@
 import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
   memoryStore,
   normalizeTag,
   service,
@@ -8,6 +10,7 @@ import {
   valueOf,
   type Backoff,
   type OperationRecord,
+  type QueryState,
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
@@ -103,6 +106,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
   kept: KeptAccount
+  /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
+  feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, and whether the account sent there before. */
   quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
@@ -197,7 +202,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 14
+const PROTOCOL: ProtocolVersion = 15
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -242,6 +247,10 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...(unreachable(e) && { unreachable: true as const }),
 })
 
+/** Why a paylink's cancel moved nothing, as wallet-features' recovery reverts say it. */
+const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>
+  isPaylinkAlreadySpentRevert(e) ? "spent" : isPaylinkWindowRevert(e) ? "windowClosed" : undefined
+
 /** How many failures the page holds for the app to report: the newest ones. */
 const HELD_REPORTS = 20
 
@@ -269,12 +278,14 @@ export function createEngine(deps: EngineDeps): Engine {
    * the same error keeps however often the app hears it.
    */
   const failed = (e: unknown, context: string): EngineFailure => {
-    const failure = failureOf(e)
+    const linkCancel = context === "cancelPaylink" ? cancelRefusal(e) : undefined
+    const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
       failure.code === "aborted" ||
       failure.refusal ||
-      failure.unreachable
+      failure.unreachable ||
+      failure.linkCancel
     )
       return failure
     let id = reportIds.get(e)
@@ -290,6 +301,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const balance = memoryStore<EngineBalance | undefined>(undefined)
   /** The open account's queued payment that a restart dropped, as `balance` follows its own. */
   const dropped = memoryStore<QueuedPayment | undefined>(undefined)
+  /** The open account's fee read, which it polls while the page follows it. */
+  const fees = memoryStore<QueryState<boolean> | undefined>(undefined)
   /** The open account's @tag is still registering, as `balance` follows its own. */
   const registering = memoryStore(false)
   /** The open account's @tag never registered and nothing holds Log out, as `registering` follows its own. */
@@ -321,8 +334,22 @@ export function createEngine(deps: EngineDeps): Engine {
       unregistered,
       deps.lifecycle.busy,
       prefs,
+      fees,
     ],
-    (booted, held, at, entering, joining, figure, lost, owes, lapsed, busy, set): EngineState => ({
+    (
+      booted,
+      held,
+      at,
+      entering,
+      joining,
+      figure,
+      lost,
+      owes,
+      lapsed,
+      busy,
+      set,
+      fee,
+    ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -343,6 +370,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(held.tag && { tag: held.tag }),
           ...(at !== undefined && { openedAt: at }),
           ...(figure && { balance: figure }),
+          ...(fee?.status === "ready" && fee.value && { feesTooHigh: true as const }),
           ...(lost && { dropped: lost }),
           ...(owes && { registering: true as const }),
           ...(lapsed && { unregistered: true as const }),
@@ -399,7 +427,7 @@ export function createEngine(deps: EngineDeps): Engine {
       void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
       type Paid = { amount: string; tag?: unknown; address?: unknown }
-      const { amount, tag: typed, address }: Paid = about?.() ?? (params as Paid)
+      const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
       const { requestId } = params as { requestId?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
@@ -459,6 +487,7 @@ export function createEngine(deps: EngineDeps): Engine {
               run: ({ id }) => links.claim(id),
               about: links.about,
             }),
+            cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
             withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
           },
         }
@@ -480,6 +509,7 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopEndings = () => {}
   let stopBalance = () => {}
   let stopDropped = () => {}
+  let stopFees = () => {}
   let stopRegistering = () => {}
   let stopUnregistered = () => {}
   /**
@@ -506,6 +536,8 @@ export function createEngine(deps: EngineDeps): Engine {
     stopRegistering = held.registering.subscribe(() => registering.set(held.registering.get()))
     unregistered.set(held.unregistered.get())
     stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
+    fees.set(held.feesTooHigh.get())
+    stopFees = held.feesTooHigh.subscribe(() => fees.set(held.feesTooHigh.get()))
     opened.set(held)
     stopEndings = followEndings(held)
     await keepFor(held)
@@ -807,6 +839,7 @@ export function createEngine(deps: EngineDeps): Engine {
       stopEndings()
       stopBalance()
       stopDropped()
+      stopFees()
       stopRegistering()
       stopUnregistered()
       opened.get()?.close()

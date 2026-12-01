@@ -16,6 +16,7 @@ import {
   isLogoutBlockedByRegistration,
   loadedRegistrations,
   registrationUiState,
+  sponsoredRailPending,
   within,
   type ReadonlyStore,
   type Usage,
@@ -211,10 +212,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       signerOver,
     })
     const { teeSigner } = session
-    // A sign-in and a balance need neither, so each exists once a payment asks for it. A request to a
-    // contact asks only for the token, whose details it names, and never for the TEE signer.
+    // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
+    // first payment does not wait for it between its confirm and its passkey.
+    session.assetsWanted.set(true)
+    // The web's route gate asks this before a payment too. The answer for an account already
+    // subscribed stays known for the session, and the sponsor's contract stays registered.
+    void sponsoredRailPending({ session, wallet, account, contractService: contracts })
     const connected = async () => {
-      session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
@@ -230,7 +234,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       linkOrigin: ctx.linkOrigin,
       requests: session.requests,
       askContact: async (request) => {
-        session.assetsWanted.set(true)
         if (session.token) await within(session.token.ready(), "token", { ms: TOKEN_READY_MS })
         await requestFromContact(session, request)
       },
@@ -248,6 +251,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       nodeUrl: ctx.nodeUrl,
       contacts: book,
       clock: ctx.page.wallClock,
+      chainClock: ctx.page.chainClock,
     })
     const contacts = openContacts({
       book,
@@ -264,17 +268,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
         prepare: connected,
+        feesTooHigh: ctx.page.highFees.aboveCap,
         tag,
         networkId: wallet.networkId,
         screener: ctx.page.screener,
         decimals,
         book,
+        madeLink: activity.madeLink,
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
         cancelRequest: ({ id }) => cancelRequestById(session, id),
         remindRequest: ({ id }) => remindRequestById(session, id, tag, mainToken),
       },
+      feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
         quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),
       address: recipient.toString(),

@@ -28,7 +28,7 @@ import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyId
 import { useAsyncAction } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
-import { BootSplash } from "../../shell/PxeBoot"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"

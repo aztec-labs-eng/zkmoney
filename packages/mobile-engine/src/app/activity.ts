@@ -1,6 +1,7 @@
 // The account's activity: the Session's feed, in the web wallet's words for each row.
 import type { Network } from "@obsidion/core/constants"
 import {
+  chainSeconds,
   derived,
   fulfillingReceive,
   isZeroAddress,
@@ -12,10 +13,12 @@ import {
   selectContactDirectory,
   selectFeed,
   validateAddress,
+  type ChainClock,
   type ContactRow,
   type Contacts,
   type FeedItem,
   type FeedSources,
+  type PaylinkRecord,
   type ReadonlyStore,
   type TokenTransaction,
   type Transaction,
@@ -47,12 +50,16 @@ export interface ActivityDeps {
   contacts: Contacts
   /** The time, which ends a request that expires and moves a day's label. */
   clock: ReadonlyStore<number>
+  /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
+  chainClock: ChainClock
 }
 
 export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
   /** Each person's chat, which the web's contact page builds from the same feed. */
   chats: ReadonlyStore<EngineChats>
+  /** The paylink this account made that `list` names `id`. */
+  madeLink(id: string): PaylinkRecord | undefined
 }
 
 const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
@@ -62,20 +69,26 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const { wallet, account } = deps
   const accountAddress = account.getAddress().toString()
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
-  const read = derived([deps.feed, deps.contacts.view] as const, (sources, book) => {
-    const { contacts, hydrated, failed } = selectContactDirectory(book)
-    const feed = selectFeed(sources, {
-      contacts: { rows: contacts, hydrated, failed },
-      registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
-      account: accountAddress,
-      activeNetworkId: wallet.networkId,
-    })
-    const items = activityItems(feed.items, (hash) => `${explorer}${hash}`, {
-      rows: sources.rows.records,
-      contacts,
-    })
-    return { sources, book: book.records, feed, items }
-  })
+  // Each poll reads a new time, and only a new block's moves the seconds.
+  const chainNowSec = derived([deps.chainClock], chainSeconds)
+  const read = derived(
+    [deps.feed, deps.contacts.view, chainNowSec] as const,
+    (sources, book, nowSec) => {
+      const { contacts, hydrated, failed } = selectContactDirectory(book)
+      const feed = selectFeed(sources, {
+        contacts: { rows: contacts, hydrated, failed },
+        registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
+        account: accountAddress,
+        activeNetworkId: wallet.networkId,
+        ...(nowSec !== undefined && { chainNowSec: nowSec }),
+      })
+      const items = activityItems(feed.items, (hash) => `${explorer}${hash}`, {
+        rows: sources.rows.records,
+        contacts,
+      })
+      return { sources, book: book.records, feed, items }
+    },
+  )
   const list = derived(
     [read],
     ({ feed, items }): EngineActivity => ({ items, complete: feed.hydrated }),
@@ -97,7 +110,14 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     sameJson,
   )
 
-  return { list, chats }
+  return {
+    list,
+    chats,
+    madeLink(id) {
+      const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
+      return item?.kind === "link" ? item.link : undefined
+    },
+  }
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)
@@ -170,6 +190,7 @@ export function activityItems(
             ...(item.link.untilClaimable !== undefined && {
               claimableUntil: item.link.untilClaimable,
             }),
+            ...(item.creatorAction === "cancel" && { cancellable: true as const }),
           },
         ]
       }

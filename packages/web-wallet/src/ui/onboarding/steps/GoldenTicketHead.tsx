@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react"
+import { useRef, useState, type ComponentProps } from "react"
 import { createPortal } from "react-dom"
 import { floorToCents } from "../../parts/format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
-import { useDomLayoutEffect } from "../../parts/useDomEffect"
+import { useStore } from "@obsidion/front-core/react"
+import { openTicketIntroFlow } from "@obsidion/wallet-features/flows/onboarding/ticketIntroFlow"
+import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
 export function ticketAmountFigure(amount: bigint, decimals: number): string {
@@ -92,8 +95,6 @@ export function GoldenTicketArt(props: TicketProps) {
   )
 }
 
-const INTRO_MS = 2800
-
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches
 
 /**
@@ -103,57 +104,52 @@ const matches = (query: string) => typeof matchMedia === "function" && matchMedi
 /** Whether the intro opens over the form: on a phone, once per device. */
 export const ticketIntroShows = (seen: boolean) => matches("(max-width: 959px)") && !seen
 
-/** The leaving animation's full run; past it the form is handed back whether or not one ran. */
-const LEAVE_FALLBACK_MS = 800
-
 /** Covers the form until opened; `onGone` hands focus back to it. */
 export function GoldenTicketIntro({
   onGone,
   ...props
 }: Omit<TicketProps, "tag"> & { onGone: () => void }) {
-  const { database, device } = useSession()
-  const [state, setState] = useState<"shown" | "leaving" | "gone">(() =>
-    ticketIntroShows(device.get().ticketIntroSeen) ? "shown" : "gone",
+  const { database, device, page } = useSession()
+  const flow = useScreenFlow(
+    {
+      reducedMotion: () => matches("(prefers-reduced-motion: reduce)"),
+      // Seen once it hands the form back: a reload while it covers the form shows it again.
+      handBack: () => {
+        savePrefs(database, { ticketIntroSeen: "true" })
+        onGone()
+      },
+    },
+    (latest) =>
+      openTicketIntroFlow(
+        { clock: page, shows: ticketIntroShows(device.get().ticketIntroSeen) },
+        latest,
+      ),
   )
-  const done = useRef(state === "gone")
-  // Seen once it hands the form back: a reload while it covers the form shows it again.
-  const gone = () => {
-    if (done.current) return
-    done.current = true
-    savePrefs(database, { ticketIntroSeen: "true" })
-    setState("gone")
-    onGone()
-  }
-  const open = () => {
-    if (matches("(prefers-reduced-motion: reduce)")) gone()
-    else setState((now) => (now === "shown" ? "leaving" : now))
-  }
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    if (state === "gone") return
-    if (state === "leaving") {
-      // The animation's end dismisses the intro; a stylesheet that runs none never fires it.
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-      const timer = setTimeout(gone, LEAVE_FALLBACK_MS)
-      return () => clearTimeout(timer)
+  const state = useStore(flow.state)
+  const button = useRef<HTMLButtonElement>(null)
+  // Leaving hands the form back once the intro's animations finish or are cancelled; at once when
+  // its stylesheet runs none.
+  useDomLayoutEffect(() => {
+    if (state !== "leaving") return
+    let shown = true
+    const running = button.current?.getAnimations?.() ?? []
+    void Promise.allSettled(running.map((animation) => animation.finished)).then(() => {
+      if (shown) flow.ended()
+    })
+    return () => {
+      shown = false
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    const timer = setTimeout(open, INTRO_MS)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944
-  }, [state])
+  }, [state, flow])
   // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
+  useDomEffect(() => {
     if (typeof matchMedia !== "function") return
     const wide = matchMedia("(min-width: 960px)")
     const widened = () => {
-      if (wide.matches) gone()
+      if (wide.matches) flow.widened()
     }
     wide.addEventListener("change", widened)
     return () => wide.removeEventListener("change", widened)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944
-  }, [])
+  }, [flow])
   // Inside the sheet, a fixed intro takes the sheet's box until its slide-in ends, then jumps to the
   // screen's: it renders in the dialog itself, which never moves, so it covers the screen from its
   // first frame. Outside a dialog it stays where it is.
@@ -164,16 +160,14 @@ export function GoldenTicketIntro({
   if (host === undefined) return <span ref={anchor} hidden />
   const intro = (
     <button
+      ref={button}
       type="button"
       className="zkm-btn-reset ww-ticket-intro"
       data-leaving={state === "leaving" || undefined}
       aria-label={props.paid ? "Open your payment" : "Open your golden ticket"}
       // The dialog's first focus lands here while the form behind is inert.
       data-autofocus
-      onClick={open}
-      onAnimationEnd={(e) => {
-        if (e.target === e.currentTarget && state === "leaving") gone()
-      }}
+      onClick={flow.open}
     >
       <GoldenTicket {...props} tag="" />
       <span className="ww-ticket-intro__hint">

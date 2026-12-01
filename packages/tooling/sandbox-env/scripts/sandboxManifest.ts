@@ -104,7 +104,9 @@ export type OxideSandboxOutputs = {
   accountMetadataRegistry: string
   accountFactory: string
   paymaster: string
-  sipaFactory: string
+  depositSIPAFactory: string
+  registrationSIPAFactory: string
+  addPasskeySIPAFactory: string
   sipaResolver: string
   resolverProofVerifier: string
   zkTranscriptLib?: string
@@ -117,10 +119,10 @@ export type OxideSandboxOutputs = {
   /** The table every SIPA of this generation commits to, and the token registrations settle in. */
   forwardingTable: string
   feeToken: string
-  /** The blessed implementations this generation's SIPA addresses commit to. A consumer derives
-   *  against these, never against a live factory read. */
+  /** The implementations this generation's factories deployed, which its SIPA addresses commit to. */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   depositSubsidy: string
   withdrawalSubsidy: string
   proverSubsidy: string
@@ -263,6 +265,7 @@ export function sandboxDeployment(
     withdrawalProtocol: "l1-operation",
     ...optional("depositSIPAImplementation", outputs.depositSIPAImplementation),
     ...optional("registrationSIPAImplementation", outputs.registrationSIPAImplementation),
+    ...optional("addPasskeySIPAImplementation", outputs.addPasskeySIPAImplementation),
     l2Broadcaster: outputs.l2Broadcaster,
     enclaveUrl: meta.enclaveUrl,
     pcr0: bareHex(meta.pcr0, 96),
@@ -294,7 +297,9 @@ export function sandboxDeployment(
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),
     namePortal: outputs.namePortal ?? ZERO_L1,
-    sipaFactory: outputs.sipaFactory,
+    depositSIPAFactory: outputs.depositSIPAFactory,
+    registrationSIPAFactory: outputs.registrationSIPAFactory,
+    addPasskeySIPAFactory: outputs.addPasskeySIPAFactory,
     sipaResolver: outputs.sipaResolver,
     resolverProofVerifier: outputs.resolverProofVerifier,
     zkTranscriptLib: outputs.zkTranscriptLib ?? ZERO_L1,

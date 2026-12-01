@@ -19,16 +19,16 @@ const TUPLE = {
   token: "0x0000000000000000000000000000000000000004",
   l2Token: `0x${"0a".repeat(32)}`,
   portal: "0x0000000000000000000000000000000000000012",
-  sipaFactory: FACTORY,
+  registrationSIPAFactory: FACTORY,
   forwardingTable: "0x0000000000000000000000000000000000000014",
   sipaRecoveryProtocol: "account",
 } as unknown as OxideEnvTuple
 
 /** A chain whose registry names `CONTROLLER`, which sweeps from `accepted`. */
 const chain = (accepted: Address) => ({
-  readContract: async ({ functionName }: { functionName: string }) => {
+  readContract: async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
     if (functionName === "registrationController") return CONTROLLER
-    if (functionName === "SIPA_FACTORY") return accepted
+    if (functionName === "isRegistrationFactory") return args?.[0] === accepted
     // The factory's registration implementation.
     return "0x00000000000000000000000000000000000000b2"
   },
@@ -44,18 +44,14 @@ const deriveOn = (accepted: Address, mints?: true) =>
       namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
     }),
     tuple: TUPLE,
-    predict: {
-      legacy: async () => "0x00000000000000000000000000000000000000a1",
-      sipa: async (_client: unknown, _factory: unknown, _impl: unknown, intentHash: Hex) =>
-        `0x${intentHash.slice(-40)}` as Address,
-    } as never,
+    predict: (async (_client: unknown, _factory: unknown, args: { intentHash: Hex }) =>
+      `0x${args.intentHash.slice(-40)}` as Address) as never,
     ...(mints ? { mints } : {}),
   })({
     owner: "0x00000000000000000000000000000000000000c3",
     nameHash: `0x${"0d".repeat(32)}`,
     l2Address: `0x${"0e".repeat(32)}`,
     fee: 5n * 10n ** 17n,
-    beneficiary: "0x00000000000000000000000000000000000000f4",
     masterSecret: new Fr(7n),
   })
 

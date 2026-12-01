@@ -1,17 +1,23 @@
-import type {
-  ContactRow,
-  FeedItem,
-  PaylinkRecord,
-  PaymentRequest,
-  SipaDeposit,
-  TokenTransaction,
+import {
+  createContacts,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type ChainTime,
+  type ContactRow,
+  type FeedItem,
+  type FeedSources,
+  type PaylinkRecord,
+  type PaymentRequest,
+  type SipaDeposit,
+  type TokenTransaction,
 } from "@obsidion/front-core/headless"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { describe, expect, it } from "vitest"
-import { activityItems } from "../src/app/activity"
+import { activityItems, openActivity } from "../src/app/activity"
 
 const ME = `0x${"1f".repeat(32)}`
 const BOB = `0x${"2e".repeat(32)}`
@@ -183,6 +189,14 @@ describe("activityItems", () => {
     })
     expect(claimed).not.toHaveProperty("url")
     expect(claimed).toMatchObject({ label: "Claimed" })
+  })
+
+  it("offers a made link's cancel only while the feed offers one, and no reclaim", () => {
+    const offered = (creatorAction?: "cancel" | "reclaim") =>
+      activityItems([{ ...link(true), creatorAction } as FeedItem], url)[0]
+    expect(offered("cancel")).toMatchObject({ cancellable: true })
+    expect(offered("reclaim")).not.toHaveProperty("cancellable")
+    expect(offered()).not.toHaveProperty("cancellable")
   })
 
   it("credits only a net headed for the balance, and shows any other deposit's gross unsigned", () => {
@@ -393,5 +407,105 @@ describe("a withdrawal", () => {
       "0xa9",
       "w-1",
     ])
+  })
+})
+
+describe("openActivity", () => {
+  const nowSec = 1_900_000_000
+  const made = {
+    id: "0xl1",
+    txHash: "0xl1",
+    flavor: "direct",
+    timestamp: (nowSec - 60) * 1000,
+    amountAtomic: 3n * DAI,
+    token: { address: "0xd", name: "DAI", symbol: "DAI", decimals: 18, logo: "" },
+    payToEmailSecret: "0xs",
+    paylink: "https://wallet.test/link#s",
+    fallbackSecret: "0xf",
+    obsidionAccountAddress: ME,
+    fromClaimable: 0,
+    untilClaimable: nowSec + 86_400,
+    refundableUntil: nowSec + 3_600,
+  } as PaylinkRecord
+  const sources = (links: PaylinkRecord[], operations: never[] = []): FeedSources =>
+    ({
+      rows: { records: [], loaded: true, failed: false },
+      links: { records: links, loaded: true, failed: false },
+      operations: { records: operations, loaded: true, failed: false },
+      requests: [],
+      deposits: { records: [], loaded: true, failed: false },
+      withdrawals: { records: [], hydrated: true },
+      bridgeIns: { records: [], hydrated: true },
+      upgrades: { items: [], recipients: new Set(), loaded: true },
+      moves: { records: [], loaded: true, failed: false },
+      movesReplayed: true,
+      oldVersionWithdrawals: [],
+      processing: new Map(),
+      rotations: [],
+      catchingUp: false,
+      now: nowSec * 1000,
+    } as FeedSources)
+  const opened = (links: PaylinkRecord[], operations: never[] = []) => {
+    const chainClock = memoryStore<ChainTime | undefined>(undefined)
+    const activity = openActivity({
+      feed: memoryStore(sources(links, operations)).readonly,
+      wallet: { networkId: "net" } as never,
+      account: { getAddress: () => ({ toString: () => ME }) } as never,
+      network: "testnet" as never,
+      nodeUrl: "https://node.test",
+      contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
+      chainClock: chainClock.readonly,
+      clock: memoryStore(1).readonly,
+    })
+    return { activity, chainClock }
+  }
+  const linkItem = (activity: ReturnType<typeof openActivity>) => {
+    const off = activity.list.subscribe(() => {})
+    const item = activity.list.get().items.find((i) => i.id === made.id)
+    off()
+    return item
+  }
+
+  it("offers a made link's cancel only once it has read the chain's time", () => {
+    const { activity, chainClock } = opened([made])
+    const before = linkItem(activity)
+    expect(before?.kind).toBe("paylink")
+    expect(before).not.toHaveProperty("cancellable")
+    chainClock.set({ seconds: nowSec, lead: undefined })
+    expect(linkItem(activity)).toMatchObject({ kind: "paylink", cancellable: true })
+  })
+
+  it("withholds a made link's cancel while one runs, and offers it again once that one failed", () => {
+    const refund = (state: "local" | "sent" | "failed", txHash?: string) =>
+      ({
+        operationId: "op-1",
+        flow: "paylink-reclaim",
+        state,
+        startedAt: nowSec * 1000,
+        ...(txHash && { txHash }),
+        kind: "paylink-refund",
+        payload: {
+          networkId: "net",
+          token: made.token,
+          amountAtomic: "3000000000000000000",
+          flavor: "direct",
+          linkId: made.id,
+        },
+      } as never)
+    const cancellableWith = (link: PaylinkRecord, op: never) => {
+      const { activity, chainClock } = opened([link], [op])
+      chainClock.set({ seconds: nowSec, lead: undefined })
+      return linkItem(activity)
+    }
+    expect(cancellableWith(made, refund("local"))).not.toHaveProperty("cancellable")
+    const sent = { ...made, refundTxHash: "0xr1", refundKind: "cancel" } as PaylinkRecord
+    expect(cancellableWith(sent, refund("sent", "0xr1"))).not.toHaveProperty("cancellable")
+    expect(cancellableWith(sent, refund("failed", "0xr1"))).toMatchObject({ cancellable: true })
+  })
+
+  it("finds the link a cancel names by its activity id, and no other", () => {
+    const { activity } = opened([made])
+    expect(activity.madeLink(made.id)).toBe(made)
+    expect(activity.madeLink("0xother")).toBeUndefined()
   })
 })
