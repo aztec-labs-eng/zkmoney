@@ -87,6 +87,7 @@ export const errorCatalog = {
   "passkey.keyUnrecovered": {},
   "passkey.capabilitiesUnread": {},
   "passkey.clientHintsUnread": {},
+  "passkey.noScreenLock": { words: copy["passkey.noScreenLock"] },
   "deposit.registrationMoved": { words: copy["deposit.registrationMoved"] },
   "migration.nameClaimMissing": {},
   "migration.allowanceSpent": {},
