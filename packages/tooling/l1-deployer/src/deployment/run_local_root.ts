@@ -373,6 +373,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
+    feePoolFeatures: {},
   });
   const vars = path.join(out, 'root.ethpvars');
   // The SIPA factories pin their runtimes, so a first spec measures them on a fork of the local chain. The rows that
