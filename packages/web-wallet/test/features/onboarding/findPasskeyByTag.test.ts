@@ -311,6 +311,12 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   })
+  const tab = new Map<string, string>()
+  vi.stubGlobal("sessionStorage", {
+    getItem: (k: string) => tab.get(k) ?? null,
+    setItem: (k: string, v: string) => void tab.set(k, v),
+    removeItem: (k: string) => void tab.delete(k),
+  })
   h.readNameOf.mockResolvedValue(nameOf("alice"))
   // No L1 account for an unhinted sign-in's installed-key read.
   h.getCode.mockResolvedValue(undefined)

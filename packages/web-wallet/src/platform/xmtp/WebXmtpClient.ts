@@ -381,7 +381,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
   }
 
   async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
-    try {
+    const read = async () => {
       const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
       if (typeof native.peerInboxId !== "function") return []
       const peerInboxId = await native.peerInboxId()
@@ -391,9 +391,8 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       return (states?.[0]?.accountIdentifiers ?? [])
         .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
         .map((identity) => identity.identifier)
-    } catch {
-      return []
     }
+    return (await bestEffort("messaging.failed", read())) ?? []
   }
 
   // ── Sender surface (front-core's `IXmtpSender` + the connect-back outbox port) ─

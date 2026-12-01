@@ -40,6 +40,7 @@
  *     cursors would replay the inbox.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import type { XmtpCursorMap, XmtpCursors } from "../engine/messaging/xmtpCursors"
@@ -689,14 +690,10 @@ export class XmtpInboxReceiverDriver {
         unknown.push(c)
         continue
       }
-      try {
-        const state = await c.consentState()
-        if (state === "denied") continue
-        if (state === "allowed") allowed.push(c)
-        else unknown.push(c)
-      } catch {
-        unknown.push(c)
-      }
+      const state = await bestEffort("messaging.failed", (async () => c.consentState?.())())
+      if (state === "denied") continue
+      if (state === "allowed") allowed.push(c)
+      else unknown.push(c)
     }
     return [...allowed, ...unknown]
   }
@@ -719,15 +716,11 @@ export class XmtpInboxReceiverDriver {
         consented.push(c)
         continue
       }
-      try {
-        const state = await c.consentState()
-        if (state === "denied") {
-          deniedCount += 1
-        } else {
-          consented.push(c)
-        }
-      } catch {
-        // Treat throw as unknown — eligible.
+      // A failed read is unknown: eligible.
+      const state = await bestEffort("messaging.failed", (async () => c.consentState?.())())
+      if (state === "denied") {
+        deniedCount += 1
+      } else {
         consented.push(c)
       }
     }
