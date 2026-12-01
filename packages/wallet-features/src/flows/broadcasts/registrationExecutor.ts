@@ -47,6 +47,8 @@ export type RegistrationBroadcastStores = DetectionStores &
   KeyedSession & {
     registrationPayloads: RegistrationPayloads
     accountRecord: Pick<AccountRecord, "get"> | null
+    page: Pick<Page, "platform">
+    device: ReadonlyStore<{ passkeyMap: string | null }>
   }
 
 /** What a rebuild reads from the front: this build's registration asks, and its detection deps. */
