@@ -158,14 +158,15 @@ export async function resolveAccountlessRequest(
       ? { rollupVersion: requireTupleField(deps.tuple, "rollupVersion") }
       : {}),
   })
-  let deployment = await linkDeployment(
-    packet,
-    (preimage) => predictActiveSipa(deps.publicClient, deps.tuple, implementation, preimage),
-    activeTag,
-  ).catch((err): LinkDeployment => {
-    console.warn("[request] could not check the link's deployment", err)
-    return "unproven"
-  })
+  let deployment: LinkDeployment =
+    (await bestEffort(
+      "request.deploymentUnread",
+      linkDeployment(
+        packet,
+        (preimage) => predictActiveSipa(deps.publicClient, deps.tuple, implementation, preimage),
+        activeTag,
+      ),
+    )) ?? "unproven"
   // An expired link is shown as expired, never replaced.
   if (
     sipaAddress &&

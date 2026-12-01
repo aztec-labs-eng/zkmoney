@@ -157,12 +157,17 @@ async function sendToContactFlow(
   let added = false
   if (args.saveContact) {
     const unapproved = { ...contact, autoAdded: true }
-    added = (await deps.contacts.addOrMergeContact(unapproved).catch(console.warn)) === unapproved
+    added =
+      (await bestEffort("contact.unsaved", deps.contacts.addOrMergeContact(unapproved))) ===
+      unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
-      await deps.contacts.removeEntry({ address: contact.address }).catch(console.warn)
+      await bestEffort(
+        "storage.unavailable",
+        deps.contacts.removeEntry({ address: contact.address }),
+      )
     }
     throw err
   })
@@ -244,7 +249,7 @@ async function sendResolved(
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
   if (args.saveContact) void deps.contacts.addEntry(contact).catch(console.warn)
-  else void deps.contacts.approveAutoAdded(l2Address).catch(console.warn)
+  else void bestEffort("contact.unsaved", deps.contacts.approveAutoAdded(l2Address))
   return { txHash }
 }
 
