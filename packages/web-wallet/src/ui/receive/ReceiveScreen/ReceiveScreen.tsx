@@ -69,8 +69,12 @@ export function ReceiveScreen() {
     import.meta.env.DEV && session.page.demo.active() && codes
       ? (demoTag: string) => demoCode(demoTag, codes)
       : undefined
-  const flow = useScreenFlow({ contacts: contacts.contacts }, (latest) =>
-    openReceiveFlow({ session, demo }, latest),
+  const openRequests = () => navigate(REQUESTS_PATH)
+  const flow = useScreenFlow({ contacts: contacts.contacts, openRequests }, (latest) =>
+    openReceiveFlow(
+      { session, demo, request: (args, signal) => requestFromContact(session, args, signal) },
+      latest,
+    ),
   )
   const form = useStore(flow.state)
   const { code } = form
@@ -161,7 +165,7 @@ export function ReceiveScreen() {
     setSendError("")
     setSendHint("")
     try {
-      await requestFromContact(session, {
+      await flow.requestContact({
         tag: contact,
         requesterTag,
         amountDisplay: String(amount),
@@ -171,9 +175,6 @@ export function ReceiveScreen() {
         source: "contact",
         amount_bucket: requestAmountBucket(amount),
       })
-      // The contact's request is the one row; the code holding the same amount would be a second.
-      await bestEffort("unknown", flow.clearAmount())
-      navigate(REQUESTS_PATH)
     } catch (e) {
       if (e instanceof RecipientNotUpgradedError) {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))

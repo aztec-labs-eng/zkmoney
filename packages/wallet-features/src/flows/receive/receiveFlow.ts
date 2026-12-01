@@ -17,6 +17,7 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { clearCode, openCode, setCodeAmount, type CodeDeps } from "../../receive/receiveCode"
+import type { ContactRequest } from "../contacts/contactPay"
 import type { CodeWrite } from "./receiveCodeTask"
 import {
   RECEIVE_SCREEN,
@@ -33,6 +34,8 @@ const SETTLE_MS = 800
 export interface ReceiveInputs {
   /** The account's contacts: a private payment names its payer from them. */
   contacts: readonly ContactRow[]
+  /** Leaves for Requests, where a contact request that went shows. */
+  openRequests: () => void
 }
 
 /** Dev demo: what stands in for the code of the account's name, and a payment to show. */
@@ -57,18 +60,30 @@ export interface ReceiveFlow {
   state: ReadonlyStore<ReceiveView>
   setAmount(value: string): void
   setNote(value: string): void
-  /** Drops the code's amount and note. */
-  clearAmount(): Promise<void>
   /** Leaves the receipt for the next code. */
   showCode(): void
+  /**
+   * Requests the typed amount from a contact, then drops the code's amount: the contact's request
+   * is the one row, and a code holding the same amount would be a second. Rejects with `aborted`
+   * once the screen goes while the request waits. Once the request went, it leaves for Requests
+   * only while the screen still shows.
+   */
+  requestContact(args: ContactRequest): Promise<void>
   start(signal: AbortSignal): void
 }
+
+/** Sends a contact a request, waiting for what it needs until `signal` aborts. */
+export type RequestContact = (args: ContactRequest, signal: AbortSignal) => Promise<void>
 
 /** The form's amount: empty is any amount, and null is one that doesn't read. */
 const formAmount = (amount: string) => (amount.trim() ? parseRequestAmount(amount) : 0)
 
 export function openReceiveFlow(
-  { session, demo }: { session: ReceiveSession; demo?: ReceiveDemo },
+  {
+    session,
+    demo,
+    request,
+  }: { session: ReceiveSession; demo?: ReceiveDemo; request: RequestContact },
   latest: () => ReceiveInputs,
 ): ReceiveFlow {
   const work = session.receiveCode
@@ -108,6 +123,12 @@ export function openReceiveFlow(
       () => dispatch({ type: "submitFailed" }),
     )
   }
+  /** Drops the code's amount and note. */
+  const clearAmount = async () => {
+    if (!current) return
+    const deps = await codeDeps(current)
+    if (deps) await work.write(deps, clearCode, current)
+  }
   const paid = (code: ReceiveCode, found: Omit<PaidCode, "hadAddress">) => {
     visits.apply({ type: "paid", visit: visits.visit.get().id, requestId: code.requestId })
     dispatch({ type: "paid", payment: { ...found, hadAddress: !!code.address } })
@@ -145,10 +166,11 @@ export function openReceiveFlow(
     ),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
     setNote: (value) => dispatch({ type: "note", value }),
-    async clearAmount() {
-      if (!current) return
-      const deps = await codeDeps(current)
-      if (deps) await work.write(deps, clearCode, current)
+    async requestContact(args) {
+      if (!current) throw new WalletError("aborted", "the receive screen has not shown")
+      await request(args, current)
+      await bestEffort("unknown", clearAmount())
+      if (!current.aborted) latest().openRequests()
     },
     showCode() {
       dispatch({ type: "receiptSeen" })

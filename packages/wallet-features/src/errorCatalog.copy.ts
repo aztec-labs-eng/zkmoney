@@ -67,10 +67,9 @@ export default {
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
   "request.invalidAmount": "Enter a valid amount",
-  "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
-  "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
-  "messaging.starting": "Messaging is still starting up — try again in a moment",
+  "messaging.failed":
+    "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
   "passkey.tabWedged":
     "Your browser is still holding an earlier passkey request. Close any open passkey dialog, reload this page, and try again.",

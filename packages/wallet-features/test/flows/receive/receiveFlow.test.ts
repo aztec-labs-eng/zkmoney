@@ -11,10 +11,15 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  WalletError,
   type IdentityView,
   type SipaDepositFields,
 } from "@obsidion/front-core/headless"
-import { openReceiveFlow, type ReceiveDemo } from "../../../src/flows/receive/receiveFlow"
+import {
+  openReceiveFlow,
+  type ReceiveDemo,
+  type RequestContact,
+} from "../../../src/flows/receive/receiveFlow"
 import { addr, harness } from "../../receive/codeHarness"
 import { NOW, at, receiveClock, receiveWork } from "./receiveWork"
 
@@ -31,6 +36,7 @@ function receiveScreen(
   work: ReturnType<typeof receiveWork>,
   demo?: ReceiveDemo,
   identity = memoryStore(river),
+  request: RequestContact = async () => {},
 ) {
   const db = openDatabase(memoryBackend())
   const now = () => Date.now()
@@ -55,12 +61,26 @@ function receiveScreen(
       }),
     },
   }
-  const flow = openReceiveFlow({ session, demo }, () => ({ contacts: [] }))
+  let requestsOpened = 0
+  const flow = openReceiveFlow({ session, demo, request }, () => ({
+    contacts: [],
+    openRequests: () => void requestsOpened++,
+  }))
   const leave = new AbortController()
   flow.start(leave.signal)
   work.end(() => leave.abort())
-  return { flow, session, railWatched, leave: () => leave.abort(), shown: () => flow.state.get() }
+  return {
+    flow,
+    session,
+    railWatched,
+    leave: () => leave.abort(),
+    shown: () => flow.state.get(),
+    requestsOpened: () => requestsOpened,
+  }
 }
+
+/** A request for 5 from alice, as Receive's contact picker sends it. */
+const ALICE_REQUEST = { tag: "alice", requesterTag: "river", amountDisplay: "5" }
 
 it("mints the settled form onto the code once, and a code from elsewhere resets the form", async () => {
   const work = receiveWork([at(1)])
@@ -74,10 +94,58 @@ it("mints the settled form onto the code once, and a code from elsewhere resets 
   await vi.advanceTimersByTimeAsync(1)
   expect(shown()).toMatchObject({ amount: "5", note: "Lunch", code: { amount: 5, note: "Lunch" } })
   expect(work.minted).toHaveLength(2)
-  await flow.clearAmount()
+  await flow.requestContact(ALICE_REQUEST)
   expect(shown()).toMatchObject({ amount: "", note: "", code: { amount: 0, address: addr(1) } })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(work.minted).toHaveLength(3)
+})
+
+it("stops a contact request that still waits when the screen goes, and keeps the code's amount", async () => {
+  const work = receiveWork([at(1)])
+  const waiting: RequestContact = (_, signal) =>
+    new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(new WalletError("aborted", "screen gone"))),
+    )
+  const { flow, shown, leave } = receiveScreen(work, undefined, undefined, waiting)
+  await vi.advanceTimersByTimeAsync(0)
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown().code).toMatchObject({ amount: 5 })
+
+  const requested = flow.requestContact(ALICE_REQUEST)
+  leave()
+
+  await expect(requested).rejects.toMatchObject({ code: "aborted" })
+  expect(shown().code).toMatchObject({ amount: 5 })
+})
+
+it("leaves for Requests once a contact request goes while Receive shows", async () => {
+  const work = receiveWork([at(1)])
+  const { flow, requestsOpened } = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+
+  await flow.requestContact(ALICE_REQUEST)
+
+  expect(requestsOpened()).toBe(1)
+})
+
+it("stays where the person went when a contact request goes after Receive closes", async () => {
+  const work = receiveWork([at(1)])
+  let went!: () => void
+  const going: RequestContact = () => new Promise<void>((resolve) => (went = resolve))
+  const { flow, leave, requestsOpened } = receiveScreen(work, undefined, undefined, going)
+  await vi.advanceTimersByTimeAsync(0)
+  flow.setAmount("5")
+  await vi.advanceTimersByTimeAsync(800)
+
+  const requested = flow.requestContact(ALICE_REQUEST)
+  leave()
+  went()
+  await requested
+
+  expect(requestsOpened()).toBe(0)
 })
 
 it("marks a form the code didn't take, until a later form is minted", async () => {
