@@ -23,9 +23,9 @@ import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
 import type { EntryAction, EntryCondition } from "../../backupPasskey/backupPasskeyEntry"
+import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 import {
   blockedScreen,
-  type BackupAddChoice,
   type BackupAddState,
   type BackupDelay,
   type BackupScreenId,

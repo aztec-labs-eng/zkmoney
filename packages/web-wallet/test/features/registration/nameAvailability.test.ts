@@ -84,6 +84,19 @@ describe("probeNameAvailability", () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect((await probe).status).toBe("unknown")
   })
+
+  it("answers unknown as soon as its reader leaves, without waiting out the timeout", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("fetch", () => new Promise<Response>(() => {}))
+    const reader = new AbortController()
+    let status: string | undefined
+    void probeNameAvailability(page, "satoshi", undefined, reader.signal).then(
+      (probe) => (status = probe.status),
+    )
+    reader.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(status).toBe("unknown")
+  })
 })
 
 describe("nameCheck", () => {

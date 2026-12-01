@@ -16,7 +16,7 @@
  *
  * Decode is **fail-closed**: malformed base64url / CBOR, an unknown format int,
  * an unknown map key, a wrong-typed field, an out-of-range amount, or a payload
- * over the size cap all collapse to a single opaque `RequestDecodeError` — no
+ * over the size cap all collapse to a single opaque `request.linkInvalid` `WalletError` — no
  * partial packet ever escapes. Expiry is checked SOFT at the UI, never here.
  *
  * Lives in `@obsidion/front-core` (pure transform, only strings/numbers — no
@@ -26,6 +26,7 @@
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { plainText } from "@obsidion/core/text"
+import { WalletError } from "../../engine/errors"
 
 /* -------------------------------------------------------------------------- */
 /*  Packet type                                                               */
@@ -169,25 +170,8 @@ const DEPLOYMENT_TAG_BYTES = 4
 const REQUESTER_PIN_BYTES = 8
 const BN254_FR_MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
 
-/* -------------------------------------------------------------------------- */
-/*  Errors                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/** The single opaque decode reject. No field detail escapes (fail-closed). */
-export class RequestDecodeError extends Error {
-  constructor() {
-    super("Invalid payment-request link")
-    this.name = "RequestDecodeError"
-  }
-}
-
-/** Thrown by `encodeRequestInline` when handed a packet it cannot represent. */
-export class RequestEncodeError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "RequestEncodeError"
-  }
-}
+/** The detail of every decode reject. No field detail escapes (fail-closed). */
+const INVALID_LINK = "Invalid payment-request link"
 
 /* -------------------------------------------------------------------------- */
 /*  Encode                                                                    */
@@ -202,10 +186,10 @@ export function randomCodeRequestId(): string {
 
 export function encodeRequestInline(packet: RequestInlinePacket): string {
   if (packet.compact) return encodeCode(packet)
-  if (!packet.requestId) throw new RequestEncodeError("Missing requestId")
-  if (!packet.requesterTag) throw new RequestEncodeError("Missing requesterTag")
-  if (!packet.networkId) throw new RequestEncodeError("Missing networkId")
-  if (!packet.tokenAddress) throw new RequestEncodeError("Missing tokenAddress")
+  if (!packet.requestId) throw new WalletError("invariant", "Missing requestId")
+  if (!packet.requesterTag) throw new WalletError("invariant", "Missing requesterTag")
+  if (!packet.networkId) throw new WalletError("invariant", "Missing networkId")
+  if (!packet.tokenAddress) throw new WalletError("invariant", "Missing tokenAddress")
 
   const map = new Map<number, unknown>()
   map.set(KEY_FORMAT, FORMAT)
@@ -222,17 +206,18 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
   }
   if (packet.sipaPreimage !== undefined) {
     if (packet.sipaAddress === undefined)
-      throw new RequestEncodeError("sipaPreimage without sipaAddress")
+      throw new WalletError("invariant", "sipaPreimage without sipaAddress")
     map.set(KEY_SIPA_PREIMAGE, preimageToBytes(packet.sipaPreimage))
   }
   if (packet.tokenSymbol !== undefined) map.set(KEY_TOKEN_SYMBOL, packet.tokenSymbol)
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
   if (packet.expiresAt !== undefined) {
-    if (!isWireTime(packet.expiresAt)) throw new RequestEncodeError("Invalid expiresAt")
+    if (!isWireTime(packet.expiresAt)) throw new WalletError("invariant", "Invalid expiresAt")
     map.set(KEY_EXPIRES_AT, packet.expiresAt)
   }
   if (packet.tokenDecimals !== undefined) {
-    if (!isDecimals(packet.tokenDecimals)) throw new RequestEncodeError("Invalid tokenDecimals")
+    if (!isDecimals(packet.tokenDecimals))
+      throw new WalletError("invariant", "Invalid tokenDecimals")
     map.set(KEY_DECIMALS, packet.tokenDecimals)
   }
 
@@ -241,10 +226,11 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
 
 /** Format 4. The amount is its minimal big-endian bytes and needs its decimals. */
 function encodeCode(packet: RequestInlinePacket): string {
-  if (!packet.requestId) throw new RequestEncodeError("Missing requestId")
-  if (!packet.requesterTag) throw new RequestEncodeError("Missing requesterTag")
+  if (!packet.requestId) throw new WalletError("invariant", "Missing requestId")
+  if (!packet.requesterTag) throw new WalletError("invariant", "Missing requesterTag")
   const id = BigInt(packet.requestId)
-  if (id === 0n || id >= 1n << 128n) throw new RequestEncodeError("requestId does not fit a code")
+  if (id === 0n || id >= 1n << 128n)
+    throw new WalletError("invariant", "requestId does not fit a code")
 
   const map = new Map<number, unknown>()
   map.set(KEY_FORMAT, FORMAT_CODE)
@@ -258,20 +244,20 @@ function encodeCode(packet: RequestInlinePacket): string {
   }
   if (packet.amountAtomic > 0n) {
     if (packet.tokenDecimals === undefined || !isDecimals(packet.tokenDecimals))
-      throw new RequestEncodeError("A code's amount needs its decimals")
+      throw new WalletError("invariant", "A code's amount needs its decimals")
     const amount = amountToBytes(packet.amountAtomic)
     map.set(KEY_AMOUNT, amount.subarray(amount.findIndex((b) => b !== 0)))
     map.set(KEY_DECIMALS, packet.tokenDecimals)
   }
   if (packet.sipaAddress !== undefined) {
     if (packet.sipaDeployment === undefined)
-      throw new RequestEncodeError("A code's address needs its deployment")
+      throw new WalletError("invariant", "A code's address needs its deployment")
     map.set(KEY_SIPA_ADDRESS, hexToAddressBytes(packet.sipaAddress))
     map.set(KEY_SIPA_DEPLOYMENT, hexToBytes(packet.sipaDeployment, DEPLOYMENT_TAG_BYTES))
   }
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
   if (packet.expiresAt !== undefined) {
-    if (!isWireTime(packet.expiresAt)) throw new RequestEncodeError("Invalid expiresAt")
+    if (!isWireTime(packet.expiresAt)) throw new WalletError("invariant", "Invalid expiresAt")
     map.set(KEY_EXPIRES_AT, packet.expiresAt)
   }
   return toBase64Url(cborEncode(map))
@@ -285,29 +271,30 @@ export function decodeRequestInline(b64url: string): RequestInlinePacket {
   try {
     return decodeStrict(b64url)
   } catch (err) {
-    if (err instanceof RequestDecodeError) throw err
-    throw new RequestDecodeError()
+    if (err instanceof WalletError && err.code === "request.linkInvalid") throw err
+    throw new WalletError("request.linkInvalid", INVALID_LINK, { cause: err })
   }
 }
 
 function decodeStrict(b64url: string): RequestInlinePacket {
   const bytes = fromBase64Url(b64url)
-  if (bytes.length === 0 || bytes.length > MAX_FRAGMENT_BYTES) throw new RequestDecodeError()
+  if (bytes.length === 0 || bytes.length > MAX_FRAGMENT_BYTES)
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
 
   let decoded: unknown
   try {
     decoded = cborDecode(bytes)
   } catch {
-    throw new RequestDecodeError()
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   }
 
   const format = asUint(readRequired(decoded, KEY_FORMAT))
-  if (!SUPPORTED_FORMATS.has(format)) throw new RequestDecodeError()
+  if (!SUPPORTED_FORMATS.has(format)) throw new WalletError("request.linkInvalid", INVALID_LINK)
   if (format === FORMAT_CODE) return decodeCode(decoded)
 
   const knownKeys = format >= 3 ? KNOWN_KEYS_V3 : KNOWN_KEYS_LEGACY
   for (const k of allKeys(decoded)) {
-    if (!knownKeys.has(k)) throw new RequestDecodeError()
+    if (!knownKeys.has(k)) throw new WalletError("request.linkInvalid", INVALID_LINK)
   }
 
   const packet: RequestInlinePacket = {
@@ -329,7 +316,7 @@ function decodeStrict(b64url: string): RequestInlinePacket {
     if (sipaAddress !== undefined) packet.sipaAddress = addressBytesToHex(sipaAddress)
     const preimage = readField(decoded, KEY_SIPA_PREIMAGE)
     if (preimage !== undefined) {
-      if (sipaAddress === undefined) throw new RequestDecodeError()
+      if (sipaAddress === undefined) throw new WalletError("request.linkInvalid", INVALID_LINK)
       packet.sipaPreimage = bytesToPreimage(preimage)
     }
   }
@@ -342,7 +329,7 @@ function decodeStrict(b64url: string): RequestInlinePacket {
 
   const expiresAt = readOptional(decoded, KEY_EXPIRES_AT)
   if (expiresAt !== undefined) {
-    if (!isWireTime(expiresAt)) throw new RequestDecodeError()
+    if (!isWireTime(expiresAt)) throw new WalletError("request.linkInvalid", INVALID_LINK)
     packet.expiresAt = expiresAt
   }
 
@@ -357,10 +344,11 @@ function decodeStrict(b64url: string): RequestInlinePacket {
 
 function decodeCode(decoded: unknown): RequestInlinePacket {
   for (const k of allKeys(decoded)) {
-    if (!KNOWN_KEYS_CODE.has(k)) throw new RequestDecodeError()
+    if (!KNOWN_KEYS_CODE.has(k)) throw new WalletError("request.linkInvalid", INVALID_LINK)
   }
   const id = readRequired(decoded, KEY_REQUEST_ID)
-  if (!(id instanceof Uint8Array) || id.length !== AMOUNT_BYTES) throw new RequestDecodeError()
+  if (!(id instanceof Uint8Array) || id.length !== AMOUNT_BYTES)
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   const packet: RequestInlinePacket = {
     requestId: bytesToHex(
       Buffer.concat([Buffer.alloc(FIELD_BYTES - AMOUNT_BYTES), id]),
@@ -379,21 +367,22 @@ function decodeCode(decoded: unknown): RequestInlinePacket {
       amount.length > AMOUNT_BYTES ||
       amount[0] === 0
     )
-      throw new RequestDecodeError()
+      throw new WalletError("request.linkInvalid", INVALID_LINK)
     packet.amountAtomic = bytesToAmount(amount)
     packet.tokenDecimals = asDecimals(readRequired(decoded, KEY_DECIMALS))
   } else if (readField(decoded, KEY_DECIMALS) !== undefined) {
-    throw new RequestDecodeError()
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   }
   const pin = readField(decoded, KEY_REQUESTER_ADDRESS)
   if (pin !== undefined) {
     if (!(pin instanceof Uint8Array) || pin.length !== REQUESTER_PIN_BYTES)
-      throw new RequestDecodeError()
+      throw new WalletError("request.linkInvalid", INVALID_LINK)
     packet.requesterPin = `0x${Buffer.from(pin).toString("hex")}`
   }
   const sipaAddress = readField(decoded, KEY_SIPA_ADDRESS)
   const deployment = readField(decoded, KEY_SIPA_DEPLOYMENT)
-  if ((sipaAddress === undefined) !== (deployment === undefined)) throw new RequestDecodeError()
+  if ((sipaAddress === undefined) !== (deployment === undefined))
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   if (sipaAddress !== undefined) {
     packet.sipaAddress = addressBytesToHex(sipaAddress)
     packet.sipaDeployment = bytesToHex(deployment, DEPLOYMENT_TAG_BYTES)
@@ -402,7 +391,7 @@ function decodeCode(decoded: unknown): RequestInlinePacket {
   if (note !== undefined) packet.note = plainText(asString(note))
   const expiresAt = readOptional(decoded, KEY_EXPIRES_AT)
   if (expiresAt !== undefined) {
-    if (!isWireTime(expiresAt)) throw new RequestDecodeError()
+    if (!isWireTime(expiresAt)) throw new WalletError("request.linkInvalid", INVALID_LINK)
     packet.expiresAt = expiresAt
   }
   return packet
@@ -417,12 +406,12 @@ function allKeys(decoded: unknown): number[] {
   if (decoded !== null && typeof decoded === "object" && !Array.isArray(decoded)) {
     return Object.keys(decoded).map(toKeyNumber)
   }
-  throw new RequestDecodeError()
+  throw new WalletError("request.linkInvalid", INVALID_LINK)
 }
 
 function toKeyNumber(k: unknown): number {
   const n = Number(k)
-  if (!Number.isInteger(n)) throw new RequestDecodeError()
+  if (!Number.isInteger(n)) throw new WalletError("request.linkInvalid", INVALID_LINK)
   return n
 }
 
@@ -431,12 +420,13 @@ function readField(decoded: unknown, key: number): unknown {
   if (decoded !== null && typeof decoded === "object") {
     return (decoded as Record<string, unknown>)[String(key)]
   }
-  throw new RequestDecodeError()
+  throw new WalletError("request.linkInvalid", INVALID_LINK)
 }
 
 function readRequired(decoded: unknown, key: number): unknown {
   const value = readField(decoded, key)
-  if (value === undefined || value === null) throw new RequestDecodeError()
+  if (value === undefined || value === null)
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   return value
 }
 
@@ -450,7 +440,8 @@ function readOptional(decoded: unknown, key: number): unknown {
 /* -------------------------------------------------------------------------- */
 
 function amountToBytes(amount: bigint): Buffer {
-  if (amount < 0n || amount >= 1n << 128n) throw new RequestEncodeError("amount out of u128 range")
+  if (amount < 0n || amount >= 1n << 128n)
+    throw new WalletError("invariant", "amount out of u128 range")
   const b = Buffer.alloc(AMOUNT_BYTES)
   let x = amount
   for (let i = AMOUNT_BYTES - 1; i >= 0; i--) {
@@ -469,7 +460,7 @@ function bytesToAmount(b: Uint8Array): bigint {
 function asAmountBytes(value: unknown): Uint8Array {
   // Buffer is a Uint8Array subclass, so this also accepts cbor-x's Node output.
   if (!(value instanceof Uint8Array) || value.length !== AMOUNT_BYTES)
-    throw new RequestDecodeError()
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   return value
 }
 
@@ -479,18 +470,21 @@ function asAmountBytes(value: unknown): Uint8Array {
  */
 function hexToBytes(hex: string, len: number, max?: bigint): Buffer {
   if (!new RegExp(`^0x[0-9a-fA-F]{${len * 2}}$`).test(hex)) {
-    throw new RequestEncodeError("Invalid hex")
+    throw new WalletError("invariant", "Invalid hex")
   }
   const v = BigInt(hex)
-  if (v === 0n || (max !== undefined && v >= max)) throw new RequestEncodeError("Out of range")
+  if (v === 0n || (max !== undefined && v >= max))
+    throw new WalletError("invariant", "Out of range")
   return Buffer.from(hex.slice(2), "hex")
 }
 
 /** Decode side: `len` BE bytes → lowercase 0x-hex. Fail-closed on length, zero, and `max`. */
 function bytesToHex(value: unknown, len: number, max?: bigint): string {
-  if (!(value instanceof Uint8Array) || value.length !== len) throw new RequestDecodeError()
+  if (!(value instanceof Uint8Array) || value.length !== len)
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   const v = bytesToAmount(value)
-  if (v === 0n || (max !== undefined && v >= max)) throw new RequestDecodeError()
+  if (v === 0n || (max !== undefined && v >= max))
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   return `0x${Buffer.from(value).toString("hex")}`
 }
 
@@ -509,7 +503,7 @@ function preimageToBytes(preimage: SipaLinkPreimage): Buffer {
 function bytesToPreimage(value: unknown): SipaLinkPreimage {
   const len = value instanceof Uint8Array ? value.length : 0
   if (len !== HASH_BYTES + ETH_ADDRESS_BYTES && len !== 2 * HASH_BYTES)
-    throw new RequestDecodeError()
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   const bytes = value as Uint8Array
   return {
     intentHash: bytesToHex(bytes.subarray(0, HASH_BYTES), HASH_BYTES),
@@ -518,13 +512,14 @@ function bytesToPreimage(value: unknown): SipaLinkPreimage {
 }
 
 function asString(value: unknown): string {
-  if (typeof value !== "string" || value.length === 0) throw new RequestDecodeError()
+  if (typeof value !== "string" || value.length === 0)
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   return value
 }
 
 function asUint(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new RequestDecodeError()
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   }
   return value
 }
@@ -535,7 +530,8 @@ function isDecimals(value: number): boolean {
 }
 
 function asDecimals(value: unknown): number {
-  if (typeof value !== "number" || !isDecimals(value)) throw new RequestDecodeError()
+  if (typeof value !== "number" || !isDecimals(value))
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   return value
 }
 
@@ -556,10 +552,11 @@ function toBase64Url(bytes: Uint8Array): string {
 }
 
 function fromBase64Url(b64url: string): Uint8Array {
-  if (typeof b64url !== "string" || b64url.length === 0) throw new RequestDecodeError()
+  if (typeof b64url !== "string" || b64url.length === 0)
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
   // Reject anything outside the base64url alphabet up front — `Buffer.from(…,
   // "base64")` is lenient and would silently drop stray characters.
-  if (!/^[A-Za-z0-9_-]+$/.test(b64url)) throw new RequestDecodeError()
+  if (!/^[A-Za-z0-9_-]+$/.test(b64url)) throw new WalletError("request.linkInvalid", INVALID_LINK)
   let b64 = b64url.replace(/-/g, "+").replace(/_/g, "/")
   while (b64.length % 4) b64 += "="
   return Uint8Array.from(Buffer.from(b64, "base64"))

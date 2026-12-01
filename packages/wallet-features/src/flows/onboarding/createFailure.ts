@@ -1,5 +1,6 @@
 import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
 import type { ExtensionAdvice, RouteRefusal, WalletPlatform } from "@obsidion/front-core/headless"
+import { phoneInReach } from "../identity/ceremonyGate"
 import { onboardingErrors } from "./onboardingErrorCopy"
 
 /**
@@ -61,6 +62,17 @@ export const retryChoiceFor = <P extends CreateTypes>(
   refusal: CreateRefusal<P>,
 ): P["choice"] | "1password" | undefined =>
   refusal.extensionAdvice === "use" && refusal.choice === "computer" ? "1password" : refusal.choice
+
+/**
+ * Where the picker opens again after a refusal: 1Password where its extension can answer, else the
+ * phone where one can take over from this computer, which stays a pick away.
+ */
+export const reopenChoiceFor = <P extends CreateTypes>(refusal: CreateRefusal<P>) =>
+  refusal.extensionAdvice === "use"
+    ? retryChoiceFor(refusal)
+    : phoneInReach(refusal)
+    ? ("phone" as const)
+    : undefined
 
 /** How a failed passkey step ends: its card, the sheet again, an error line, or nothing at all. */
 export type CreateFailure<P extends CreateTypes = CreateTypes> =

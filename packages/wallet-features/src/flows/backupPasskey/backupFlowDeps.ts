@@ -205,6 +205,13 @@ export type BackupFlowSession = Session &
     device: ReadonlyStore<{ credentialId?: string | null }>
   }
 
+/** What the re-root reads and writes of its session: its auth, its device and its stores. */
+export type RerootSession = Session & {
+  page: Page
+  auth: BackupFlowAuth
+  device: ReadonlyStore<{ credentialId?: string | null }>
+}
+
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
 export async function sessionRootKey(session: KeyedSession, wallet: ObsidionWallet) {
   const keys = await unlockedSessionKeys(session, wallet)
@@ -299,15 +306,17 @@ export function signedChangeFor(
  * account's signer when the stored account names none.
  */
 export function rerootDeps(input: {
-  session: BackupFlowSession
+  session: RerootSession
   wallet: Pick<ObsidionWallet, "deriveAccountAddress" | "createObsidionAccount">
   secretKey: OnboardingKeys["secretKey"]
   /** The one-key account's address, which the root's record still names. */
   oneKeyAddress: string
   root: { credentialId: string; pubkeyHex: string }
   switchAccount: (account: ObsidionAccount) => void
+  /** Stages what else commits with the two-key account, in the same write. */
+  stage?: (w: Write, account: ObsidionAccount) => void
 }): RerootDeps {
-  const { session, wallet, secretKey, oneKeyAddress, root, switchAccount } = input
+  const { session, wallet, secretKey, oneKeyAddress, root, switchAccount, stage } = input
   const { auth, device, page } = session
   const signer = { credentialId: root.credentialId, pubkey: root.pubkeyHex }
   return {
@@ -325,6 +334,7 @@ export function rerootDeps(input: {
       await session.database.write(async (w) => {
         await auth.stageRecoveryMetadata(w, records)
         await accounts.apply({ type: "moved", completeAddress, signer }, w.scoped(prefix))
+        stage?.(w, account)
         // Asked after the write's reads, so a sign-out that began during them saves nothing.
         if (!held()) throw sessionChanged()
       })
@@ -924,7 +934,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           }),
       )
       if (!result) return
-      noteSponsoredMine(sponsorDeps, sponsor, "funding")
+      noteSponsoredMine(sponsorDeps, sponsor)
     },
     reroot: (record, checkpoint) =>
       rerootToPasskeySet(

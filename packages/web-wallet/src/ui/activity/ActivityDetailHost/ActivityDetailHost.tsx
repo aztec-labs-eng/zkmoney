@@ -2,7 +2,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useState,
   type Context,
   type ReactNode,
@@ -50,7 +49,9 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
@@ -77,7 +78,6 @@ import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetail
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
-import { ledgerNote } from "@obsidion/front-core"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../withdraw/OldVersionRefundExitModal"
 import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -205,11 +205,20 @@ export function useActivityHost(): ActivityHost {
   return host
 }
 
-/** Share sheet where the browser has one; clipboard otherwise. */
-function shareLink(url: string, text: string): void {
-  const done = (err: unknown) => console.warn("[activity] share failed:", err)
-  if (typeof navigator.share === "function") void navigator.share({ text, url }).catch(done)
-  else void navigator.clipboard?.writeText(url).catch(done)
+/**
+ * Share sheet where the browser has one, and a copy where it has none or refuses one; the person
+ * closing the sheet ends it. False when the link went nowhere.
+ */
+async function shareLink(url: string, text: string): Promise<boolean> {
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ text, url })
+      return true
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return true
+    }
+  }
+  return writeClipboard(url)
 }
 
 /**
@@ -226,7 +235,14 @@ export function ActivityDetailHost({
 }) {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -234,7 +250,6 @@ export function ActivityDetailHost({
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps(session)
   const { checkAgain } = useWithdrawals(session)
-  const savingsLine = useStore(session.savingsLine)
   const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>
     holdingId === undefined ? undefined : holdingPrices.get(holdingId)
@@ -317,8 +332,11 @@ export function ActivityDetailHost({
       }),
     )
   const decline = (id: string) =>
-    void declineRequestById(session, id).catch((err) =>
-      console.warn("[activity] decline failed:", err),
+    void declineRequestById(session, id).catch((cause: unknown) =>
+      session.page.platform.errors.report(
+        new WalletError("request.undeclined", id, { cause }),
+        "activity:decline",
+      ),
     )
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
@@ -340,13 +358,6 @@ export function ActivityDetailHost({
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
   const routed = routedDetail(feed, routerState)
-
-  // The savings ledger's figure may be off: the console says why, once per change.
-  const ledgerOff = ledgerNote(savingsLine)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (ledgerOff) console.info(`[savings] earnings: ${ledgerOff}`)
-  }, [ledgerOff])
 
   const host: ActivityHost = {
     feed,
@@ -380,7 +391,14 @@ export function ActivityDetailHost({
     send,
     remind,
     remindState: stateOf,
-    shareLink,
+    shareLink: (url, text) =>
+      void shareLink(url, text).then((shared) => {
+        if (!shared)
+          session.page.platform.errors.report(
+            new WalletError("share.linkUncopied"),
+            "activity:share",
+          )
+      }),
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
     links: session.page.platform.links,

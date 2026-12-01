@@ -14,10 +14,14 @@ import {
   type ContactPayInputs,
 } from "../../../src/flows/contacts/contactPayFlow"
 import {
+  contactPayBlocked,
+  contactPayChecking,
+  contactPayNotFound,
   contactPaySavesPayee,
   contactPayStart,
   contactPayUpgraded,
   type ContactPayRoute,
+  type ContactPayState,
 } from "../../../src/flows/contacts/contactPayTransition"
 
 const ALICE: Contact = { name: "Alice", tag: "alice", address: "0x11", addressKind: "aztec-l2" }
@@ -29,7 +33,7 @@ const PASSKEY_CLOSED = new Error("prompt closed")
 interface Paying {
   args: ContactPayArgs
   stage(stage: PayStage): void
-  resolve(result: { txHash?: string }): void
+  resolve(result: { txHash?: string; contactUnsaved?: boolean }): void
   reject(error: unknown): void
 }
 
@@ -41,10 +45,11 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
   const paying: Paying[] = []
   let now = 10_000
   const seconds = memoryStore(now)
-  /** Moves the page's clock on, ticking its seconds as the page does. */
-  const pass = (ms: number) => {
+  /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
+  const pass = async (ms: number) => {
     now += ms
     seconds.set(Math.floor(now / 1000) * 1000)
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
   const deps: ContactPayDeps = {
     route: { mode: "send", idOrTag: "alice", ...route },
@@ -137,14 +142,25 @@ describe("who the screen pays", () => {
     expect(w.flow.state.get().entry).toEqual(entry)
   })
 
-  it("finds nobody when the book can't be read, and logs the failure under its code", async () => {
+  it("leaves the person unavailable, not unfound, when the book can't be read", async () => {
+    const book = async (): Promise<readonly Contact[]> => {
+      throw new Error("closed")
+    }
+    const w = world({}, { book })
+    w.flow.start(w.shown.signal)
+    await vi.waitFor(() => expect(w.flow.state.get().lookupFailure).toBe("contact.unavailable"))
+    expect(w.flow.state.get().entry).toBeUndefined()
+  })
+
+  it("finds nobody for a request when the book can't be read, and logs the failure under its code", async () => {
     const closed = new Error("closed")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const book = async (): Promise<readonly Contact[]> => {
       throw closed
     }
-    const w = await opened(world({}, { book }))
+    const w = await opened(world({ request: REQUEST }, { book }))
     expect(w.flow.state.get().entry).toBeNull()
+    expect(w.flow.state.get().lookupFailure).toBeUndefined()
     expect(warn).toHaveBeenCalledWith("[contact.unavailable]", closed)
   })
 
@@ -180,6 +196,76 @@ describe("who the screen pays", () => {
     const full = { mode: "send" as const, idOrTag: "alice", ...route }
     expect(contactPaySavesPayee({ ...contactPayStart(full), entry }, full)).toBe(saves)
   })
+
+  const UPGRADED = new Map([["alice", true]])
+  it.each<{
+    name: string
+    route: Partial<ContactPayRoute>
+    state: Partial<ContactPayState>
+    notFound: boolean
+    checking: boolean
+    blocked: boolean
+  }>([
+    {
+      name: "the book can't be read",
+      route: {},
+      state: { lookupFailure: "contact.unavailable" },
+      notFound: false,
+      checking: false,
+      blocked: true,
+    },
+    {
+      name: "a request's payee isn't in the book",
+      route: { request: REQUEST },
+      state: { entry: null, upgrades: UPGRADED },
+      notFound: false,
+      checking: false,
+      blocked: false,
+    },
+    {
+      name: "nobody has the tag",
+      route: {},
+      state: { entry: null },
+      notFound: true,
+      checking: false,
+      blocked: true,
+    },
+    {
+      name: "the upgrade is still read",
+      route: {},
+      state: { entry: ALICE },
+      notFound: false,
+      checking: true,
+      blocked: true,
+    },
+    {
+      name: "the send was refused",
+      route: {},
+      state: { entry: ALICE, upgrades: UPGRADED, refused: true },
+      notFound: false,
+      checking: false,
+      blocked: true,
+    },
+    {
+      name: "an upgraded person is found",
+      route: {},
+      state: { entry: ALICE, upgrades: UPGRADED },
+      notFound: false,
+      checking: false,
+      blocked: false,
+    },
+  ])(
+    "reads the form when $name: blocked $blocked",
+    ({ route, state, notFound, checking, blocked }) => {
+      const full = { mode: "send" as const, idOrTag: "alice", ...route }
+      const s = { ...contactPayStart(full), ...state }
+      expect({
+        notFound: contactPayNotFound(s, full),
+        checking: contactPayChecking(s, full),
+        blocked: contactPayBlocked(s, full),
+      }).toEqual({ notFound, checking, blocked })
+    },
+  )
 })
 
 describe("a submit", () => {
@@ -212,6 +298,25 @@ describe("a submit", () => {
     expect(w.events.map((e) => e.name)).not.toContain("action_failed")
   })
 
+  it("stops a request whose client still builds when the screen goes: nothing goes and nothing is reported", async () => {
+    let asked: ContactPayArgs | undefined
+    const pay: ContactPayDeps["pay"] = (args) =>
+      new Promise((_, reject) => {
+        asked = args
+        if (args.mode === "request")
+          args.signal.addEventListener("abort", () => reject(new WalletError("aborted")))
+      })
+    const w = await opened(world({ mode: "request" }, { pay }))
+    void w.flow.submit()
+    await vi.waitFor(() => expect(asked).toBeDefined())
+
+    w.shown.abort()
+
+    await vi.waitFor(() => expect(w.ended).toEqual(["cancelled"]))
+    expect(w.reported).toEqual([])
+    expect(w.events.map((e) => e.name)).not.toContain("request_created")
+  })
+
   it("sends a request, holds its success beat, then finishes", async () => {
     const w = await opened(world({ mode: "request" }))
     const { done, paying } = await submitted(w)
@@ -219,11 +324,11 @@ describe("a submit", () => {
     paying.resolve({})
     await done
     expect(w.flow.state.get().phase).toBe("sent")
-    w.pass(1000)
+    await w.pass(1000)
     expect(w.went).toEqual([])
-    w.pass(1000)
+    await w.pass(1000)
     expect(w.went).toEqual([["/contacts/alice", { replace: true }]])
-    w.pass(1000)
+    await w.pass(1000)
     expect(w.went).toHaveLength(1)
   })
 
@@ -236,7 +341,7 @@ describe("a submit", () => {
       paying.resolve({})
       await done
       w.shown.abort()
-      w.pass(2000)
+      await w.pass(2000)
       expect(w.went).toEqual([])
     },
   )
@@ -289,6 +394,23 @@ describe("a submit", () => {
     expect(w.reported).toEqual([failure])
     void w.flow.submit()
     expect(w.events.map((e) => e.name)).toContain("retry_clicked")
+  })
+
+  it("reports contact.unsaved over a send that landed without saving its contact", async () => {
+    const w = await opened(world())
+    const { done, paying } = await submitted(w)
+    paying.resolve({ txHash: "0x1", contactUnsaved: true })
+    await done
+    expect(w.ended).toEqual(["finished"])
+    expect(w.reported).toEqual([expect.objectContaining({ code: "contact.unsaved" })])
+  })
+
+  it("reports nothing for a send that saved its contact", async () => {
+    const w = await opened(world())
+    const { done, paying } = await submitted(w)
+    paying.resolve({ txHash: "0x1" })
+    await done
+    expect(w.reported).toEqual([])
   })
 
   it("keeps a failure off the screen once the user has left it", async () => {

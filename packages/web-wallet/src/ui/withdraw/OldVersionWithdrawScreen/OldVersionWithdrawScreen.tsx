@@ -288,6 +288,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
                 pace,
+                clock: session.page,
               })
             : await injectedWalletChannel(config, {
                 wagmi: l1.wagmi,

@@ -11,6 +11,11 @@
   background: transparent;
   color: inherit;
 }
+/* Closing, it leaves the modal top layer for the popover one (MobileMenu.tsx) and stays painted
+   between the two, so its slide out goes on. */
+.dialog[data-closing][popover] {
+  display: block;
+}
 .dialog::backdrop {
   background: rgba(var(--canvas-rgb), 0.65);
   backdrop-filter: blur(24px);

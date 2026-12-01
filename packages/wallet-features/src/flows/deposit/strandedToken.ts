@@ -3,7 +3,15 @@
  * finds the address's record, seeding a registration's or a previous version's where none is kept,
  * and reads what the address still holds of the token.
  */
-import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
+import {
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  erc20Abi,
+  formatUnits,
+  type Address,
+  type BaseError,
+  type Hex,
+} from "viem"
 import {
   claimRefusalReason,
   healRegistrationDeposits,
@@ -120,8 +128,14 @@ export async function readStrandedToken(
   const erc20 = { address: token, abi: erc20Abi } as const
   const balance = await client
     .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
-    .catch(() => {
-      throw new WalletError("recovery.notErc20")
+    .catch((err: unknown) => {
+      const answered = !!(err as Partial<BaseError>).walk?.(
+        (e) =>
+          e instanceof ContractFunctionZeroDataError || e instanceof ContractFunctionRevertedError,
+      )
+      throw new WalletError(answered ? "recovery.notErc20" : "recovery.tokenUnread", undefined, {
+        cause: err,
+      })
     })
   if (balance === 0n) {
     const frozen = previousVersion
