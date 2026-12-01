@@ -28,6 +28,8 @@ import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdenti
 import type { LinkStatus } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { onReported } from "../../../support/errors"
+import type { ErrorModalPayload } from "../../../../src/errors/errorModal"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,
@@ -306,24 +308,45 @@ describe("Home's claim sheet", () => {
       "a funding refusal",
       new WalletError("registration.fundingUncovered"),
       "registration.fundingUncovered",
+      { error: { code: "registration.fundingUncovered" } },
+      true,
     ],
     [
       "a window that has not opened",
       new Error("execution reverted: window not open"),
       "paylink.windowNotOpen",
+      {
+        title: errorCatalog["paylink.windowNotOpen"].title,
+        message: errorCatalog["paylink.windowNotOpen"].words,
+      },
+      undefined,
     ],
-  ] as const)("keeps %s's code as the tapped link's reason", async (_, error, code) => {
-    const shown: unknown[] = []
-    const off = onReported((p) => void shown.push(p.error))
-    const h = await sheet()
-    await h.reads.answer(fresh())
-    h.flow.claim(false, Promise.resolve())
-    h.claim.end(error)
-    await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
-    expect(h.claims().reasons.get(PAYLINK_FRAGMENT)).toBe(code)
-    expect(shown).toHaveLength(1)
-    off()
-  })
+    [
+      "a window that has closed",
+      new Error("Invalid expiration timestamp"),
+      "paylink.windowClosed",
+      {
+        title: errorCatalog["paylink.windowClosed"].title,
+        message: errorCatalog["paylink.windowClosed"].words,
+      },
+      undefined,
+    ],
+  ] as const)(
+    "keeps %s's code as the tapped link's reason and shows that code's entry",
+    async (_, error, code, entry, showReport) => {
+      const shown: ErrorModalPayload[] = []
+      const off = onReported((p) => void shown.push(p))
+      const h = await sheet()
+      await h.reads.answer(fresh())
+      h.flow.claim(false, Promise.resolve())
+      h.claim.end(error)
+      await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
+      off()
+      expect(h.claims().reasons.get(PAYLINK_FRAGMENT)).toBe(code)
+      expect(shown).toMatchObject([{ context: "paylink:claim", ...entry }])
+      expect(shown[0]?.showReport).toBe(showReport)
+    },
+  )
 
   it("stops Home's own claim again when the user closes a tapped claim's prompt", async () => {
     const h = await sheet({ requested: true })
