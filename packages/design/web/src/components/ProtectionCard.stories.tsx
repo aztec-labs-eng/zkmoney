@@ -53,5 +53,15 @@ export const Excellent: Story = {
   },
 }
 
+/** `pill`: the level as a tinted pill, as on the passkey-ready card at sign-up. */
+export const PoorPill: Story = { args: { ...Poor.args, pill: true } }
+
+export const GoodPill: Story = { args: { ...Good.args, pill: true } }
+
+export const ExcellentPill: Story = { args: { ...Excellent.args, pill: true } }
+
+/** `flush`: a section of an enclosing card, with no border, padding or tint of its own. */
+export const Flush: Story = { args: { ...Poor.args, pill: true, flush: true } }
+
 /** Collapsed: the header row alone. */
 export const Collapsed: Story = { args: { ...Good.args, defaultOpen: false } }

@@ -1,7 +1,6 @@
 import {
   loadRecords,
   normalizeTag,
-  TagValidationError,
   WalletError,
   type Contact,
   type Contacts,
@@ -63,7 +62,7 @@ export async function lookUpUnsavedContact(
     const oldestFirst = rows.sort((a, b) => a.timestamp - b.timestamp)
     return unsavedContact(tag, pastAddressOf(tag, oldestFirst) ?? "")
   } catch (e) {
-    if (e instanceof TagValidationError) return null
+    if (e instanceof WalletError && e.code === "name.invalid") return null
     throw e
   }
 }

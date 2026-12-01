@@ -16,6 +16,14 @@ export interface PasskeyRegistration {
   attachment?: "platform" | "cross-platform"
 }
 
+/**
+ * The app's answer in place of a passkey's when it opened no passkey sheet: the phone has no screen
+ * lock, which iOS and Android need to create or use a passkey.
+ */
+export interface PasskeyRefused {
+  refused: "noScreenLock"
+}
+
 /** A creation recorded for a build that cannot ask iOS, as `createPasskey` would receive it. */
 export interface RecordedCreation {
   /** The handle the passkey was created with, in hex. It carries the passkey's name. */

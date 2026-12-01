@@ -1,11 +1,12 @@
 // zk.money's half of the rollup root: the name registry stack and the ETH/USD feed that the periphery reads, on top of
 // oxide's bridge root (`@oxide/end-to-end`).
-import type { EndToEndContext } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   RollupSetup as BridgeRollupSetup,
   type RollupSetupCreateOptions as BridgeRollupSetupCreateOptions,
+  type RollupRoot,
+  type RollupRootContext,
 } from '@oxide/end-to-end/dest/src/test_utils/rollup/rollup_setup.js';
 
 import { MockVerifierAbi, MockVerifierBytecode } from '@obsidion/l1-contracts/artifacts.js';
@@ -42,13 +43,22 @@ type NameRegistryStack = {
   readonly forwardingTable: EthAddress;
 };
 
-export type RollupSetup = BridgeRollupSetup &
-  NameRegistryStack & {
-    /** The deposit and the registration SIPA factories, as the deposit subsidies list them. */
-    readonly sipaFactories: { depositSIPAFactory: Address; registrationSIPAFactory: Address };
-    /** The chain's ETH/USD feed */
-    readonly priceFeed: EthAddress;
+/** The periphery that `deployRollupPeriphery` deploys: the name registry stack and the ETH/USD feed. */
+export type RollupPeriphery = NameRegistryStack & {
+  /** The deposit and the registration SIPA factories, as the deposit subsidies list them. */
+  readonly sipaFactories: { depositSIPAFactory: Address; registrationSIPAFactory: Address };
+  /** The chain's ETH/USD feed */
+  readonly priceFeed: EthAddress;
+};
+
+/** What the periphery fixtures read of a topology root: Oxide's bridge root, the periphery it deployed and its teardown. */
+export type AppRollupRoot = RollupRoot &
+  RollupPeriphery & {
+    teardown(): Promise<void>;
   };
+
+/** The root on upstream's e2e node and anvil. A root on the light node is `LightRollupSetup`. */
+export type RollupSetup = BridgeRollupSetup & AppRollupRoot;
 
 export const RollupSetup = {
   /**
@@ -59,20 +69,29 @@ export const RollupSetup = {
     const setup = await BridgeRollupSetup.create(
       proverId ? { ...opts, setupOptions: { ...opts.setupOptions, proverId } } : opts,
     );
-    const stack = await deployNameRegistryStackFor(setup.context);
-    const priceFeed = await installPriceFeedStub(setup.context.deployL1ContractsValues.l1Client, {
-      keepExisting: keepPriceFeed,
-    });
-    const sipaFactories = {
-      depositSIPAFactory: stack.depositSIPAFactory.toString() as Address,
-      registrationSIPAFactory: stack.registrationSIPAFactory.toString() as Address,
-    };
-    return Object.assign(setup, { ...stack, sipaFactories, priceFeed });
+    return Object.assign(setup, await deployRollupPeriphery(setup.context.deployL1ContractsValues, { keepPriceFeed }));
   },
 };
 
-async function deployNameRegistryStackFor(ctx: EndToEndContext): Promise<NameRegistryStack> {
-  const l1Client = ctx.deployL1ContractsValues.l1Client;
+/** The name registry stack and the ETH/USD feed stub that the periphery reads, on the L1 of the rollup that `l1` names. */
+export async function deployRollupPeriphery(
+  l1: RollupRootContext['deployL1ContractsValues'],
+  { keepPriceFeed }: { keepPriceFeed?: boolean } = {},
+): Promise<RollupPeriphery> {
+  const stack = await deployNameRegistryStackFor(l1);
+  const priceFeed = await installPriceFeedStub(l1.l1Client, { keepExisting: keepPriceFeed });
+  const sipaFactories = {
+    depositSIPAFactory: stack.depositSIPAFactory.toString() as Address,
+    registrationSIPAFactory: stack.registrationSIPAFactory.toString() as Address,
+  };
+  return { ...stack, sipaFactories, priceFeed };
+}
+
+async function deployNameRegistryStackFor({
+  l1Client,
+  l1ContractAddresses,
+  rollupVersion,
+}: RollupRootContext['deployL1ContractsValues']): Promise<NameRegistryStack> {
   const publicClient = createPublicClient({
     chain: l1Client.chain,
     transport: custom(l1Client.transport),
@@ -82,7 +101,7 @@ async function deployNameRegistryStackFor(ctx: EndToEndContext): Promise<NameReg
   // The factories pin the table, so it comes first. The deployer owns it and is its beneficiary.
   const forwardingTable = await deployForwardingTable(l1Client, publicClient, {
     owner: l1Client.account.address,
-    rollupVersion: BigInt(ctx.deployL1ContractsValues.rollupVersion),
+    rollupVersion: BigInt(rollupVersion),
     beneficiary: l1Client.account.address,
     rows: [],
   });
@@ -97,7 +116,7 @@ async function deployNameRegistryStackFor(ctx: EndToEndContext): Promise<NameReg
       domainOwner: l1Client.account.address,
       forwardingTable,
       accountFactory,
-      aztecRegistry: ctx.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
+      aztecRegistry: l1ContractAddresses.registryAddress.toString() as Address,
     },
   );
   return {

@@ -67,6 +67,7 @@ import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
+import type { AccountNotifications } from "./notifications"
 import { storeBridge, type Bridged } from "./storeBridge"
 
 /** A signed-in account, registered in the PXE. */
@@ -88,6 +89,7 @@ export interface OpenedAccount extends Payments {
    */
   refresh(): Promise<void>
   activity: AccountActivity
+  notifications: AccountNotifications
   contacts: AccountContacts
   deposits: AccountDeposits
   /** Reads a scanned or pasted text against the account and its contacts. */
@@ -196,7 +198,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 14
+const PROTOCOL: ProtocolVersion = 16
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -276,6 +278,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
+      failure.code === "passkey.noScreenLock" ||
       failure.code === "aborted" ||
       failure.refusal ||
       failure.unreachable ||
@@ -435,6 +438,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const handed = new AbortController()
       // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
       paying = true
+      deps.payment.sending.set(true)
       try {
         const made = held.bridged
           .prepare()
@@ -447,6 +451,8 @@ export function createEngine(deps: EngineDeps): Engine {
             ) || undefined,
           handed.signal,
         )
+        const sent = () => deps.payment.sending.set(false)
+        void hashed.then(sent, sent)
         await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
         return await made
       } catch (e) {
@@ -456,6 +462,7 @@ export function createEngine(deps: EngineDeps): Engine {
       } finally {
         handed.abort()
         paying = false
+        deps.payment.sending.set(false)
       }
     }
   const bridge = storeBridge(
@@ -467,6 +474,7 @@ export function createEngine(deps: EngineDeps): Engine {
             ...held.bridged.stores,
             paymentRun: deps.payment.run,
             activity: held.activity.list,
+            notifications: held.notifications.list,
             contacts: held.contacts.list,
             deposits: held.deposits.list,
           },
@@ -752,6 +760,7 @@ export function createEngine(deps: EngineDeps): Engine {
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    notificationsAction: async (params) => signedIn().notifications.action(params),
     async queueAction(params) {
       const { queued } = signedIn()
       if (params.action === "forget") {

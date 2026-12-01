@@ -123,7 +123,7 @@ class WalletEngineModule : Module() {
         // follows opens with it. A sign-up's account is the one the phone remembers.
         if (accepted(reply) && credential != null) {
           host.signer.credential = credential
-          if (signingUp) remember(reply, credential.base64url())
+          if (signingUp) remember(reply, credential.base64url(), signingUp = true)
         }
         reply
       }
@@ -134,17 +134,26 @@ class WalletEngineModule : Module() {
       PasskeyRequest.bundled(context)?.rpId
     }
 
-    /** The account the phone remembers, `{ tag, credentialId }` in JSON, or null. Read at once, so
-     * the app can greet it on its first frame. */
-    Function("rememberedAccount") {
-      RememberedAccount.read(context)?.json()
+    /** The accounts the phone remembers, `[{ tag, credentialId, registering? }]` in JSON, the last
+     * used first. Read at once, so the app can offer them on its first frame. */
+    Function("rememberedAccounts") {
+      RememberedAccount.json(RememberedAccount.read(context))
     }
 
-    /** Forgets the account the phone remembers, and the key it kept of it: the next launch asks for
-     * a passkey and greets no one. */
-    Function("forgetRememberedAccount") {
-      RememberedAccount.write(context, null)
-      runCatching { KeptAccount.shared(context).forget() }
+    /** Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
+     * account's, so it goes with that account. */
+    Function("forgetRememberedAccount") { credentialId: String ->
+      val remembered = RememberedAccount.read(context)
+      if (remembered.firstOrNull()?.credentialId == credentialId) {
+        runCatching { KeptAccount.shared(context).forget() }
+      }
+      RememberedAccount.write(context, RememberedAccount.removing(credentialId, remembered))
+    }
+
+    /** The account `tag` has registered its @tag, so the way in lists it with the others. */
+    Function("rememberRegistered") { tag: String ->
+      val remembered = RememberedAccount.read(context)
+      RememberedAccount.write(context, RememberedAccount.registered(tag, remembered))
     }
 
     /** Whether the phone keeps an account that opens with a fingerprint or face. Read at once, so the
@@ -168,7 +177,7 @@ class WalletEngineModule : Module() {
         val host = started()
         val window = activity() as? FragmentActivity ?: throw EngineException(
           "WalletEngineNoWindow", "The app has no window to show the fingerprint sheet in.")
-        val tag = RememberedAccount.read(context)?.tag
+        val tag = RememberedAccount.read(context).firstOrNull()?.tag
         val prompt = UnlockPrompt(window)
         // The Keystore may sit in StrongBox, whose calls are slow for the main thread; the sheet
         // needs it.
@@ -246,10 +255,11 @@ class WalletEngineModule : Module() {
     }
   }
 
-  /** Remembers the account a sign-in by `credential` opened, as its reply says. */
-  private fun remember(reply: String, credential: String) {
+  /** Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says. */
+  private fun remember(reply: String, credential: String, signingUp: Boolean = false) {
     val remembered = RememberedAccount.read(context)
-    RememberedAccount.write(context, RememberedAccount.after(reply, credential, remembered))
+    val next = RememberedAccount.after(reply, credential, remembered, signingUp)
+    RememberedAccount.write(context, next)
   }
 
   private fun makeHost(): EngineHost {

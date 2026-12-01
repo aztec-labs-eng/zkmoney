@@ -5,6 +5,7 @@ import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import type { Address, GetContractEventsReturnType, Hex, PublicClient } from "viem"
 import { readSkyFactoryPortals } from "../core/services/moves/skyFactoryPortals"
+import { WalletError } from "../engine/errors"
 import { deriveSkyEscrowSalts, type FieldLike } from "./oxideAccountKeys"
 import { logger } from "../utils/logger"
 
@@ -65,8 +66,10 @@ export async function refundableSavingsDeposits(o: {
         amount === undefined ||
         log.blockNumber === null
       )
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error("The Savings deposit has incomplete refund inputs")
+        throw new WalletError(
+          "refund.inputsIncomplete",
+          "The Savings deposit has incomplete refund inputs",
+        )
       descriptors.set(key, {
         messageKey: key,
         messageLeafIndex: index.toString(),

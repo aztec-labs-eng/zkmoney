@@ -1,5 +1,10 @@
 import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
-import { memoryStore, type PasskeyPolicy, type ReadonlyStore } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  type PasskeyPolicy,
+  type ReadonlyStore,
+  type RouteRefusal,
+} from "@obsidion/front-core/headless"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
@@ -333,3 +338,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(
     },
   }
 }
+
+/** A phone can take over a creation that this computer's route refused. */
+export const phoneInReach = (refusal: RouteRefusal): boolean =>
+  refusal.route === "this-device" && refusal.reach !== "no-hybrid"

@@ -1,7 +1,19 @@
-/** The contact search's Selectors: what the panel knows of a tag, and the failure the field shows. */
+/** The contacts Selectors: what the search panel knows of a tag, the failure its field shows, and whether a contact has upgraded. */
 import { describe, expect, it } from "vitest"
-import type { Lookup, NameProbe, RegistryTagResolution } from "@obsidion/front-core/headless"
-import { contactSaveError, inlineResolution, reservedAnswer } from "../../src/contacts/contactsView"
+import type {
+  Lookup,
+  NameProbe,
+  QueryState,
+  RegistryTagResolution,
+} from "@obsidion/front-core/headless"
+import {
+  contactSaveError,
+  inlinePanelState,
+  inlineResolution,
+  reservedAnswer,
+  selectRecipientUpgraded,
+} from "../../src/contacts/contactsView"
+import { errorCatalog } from "../../src/errorCatalog"
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
@@ -46,7 +58,7 @@ describe("inlineResolution", () => {
       "alice",
       { status: "failed", error: new Error("down") },
       undefined,
-      { tag: "alice", status: "not_found" },
+      { tag: "alice", status: "failed" },
     ],
     [
       "a read again",
@@ -76,15 +88,28 @@ describe("reservedAnswer", () => {
     [probe("reserved"), true],
     [probe("blocked-reserved"), true],
     [probe("available"), false],
-    [{ status: "failed", error: new Error("down") }, false],
+    [{ status: "failed", error: new Error("down") }, "failed"],
     [{ status: "waiting", late: false }, null],
   ] as const)("answers %j as %s", (read, expected) => {
     expect(reservedAnswer(read)).toBe(expected)
   })
 })
 
+describe("inlinePanelState", () => {
+  it.each([
+    ["the Registry's read", { tag: "alice", status: "failed" }, false],
+    ["the claim server's read", { tag: "alice", status: "not_found" }, "failed"],
+  ] as const)("shows a failed %s as unavailable, not as nobody", (_, resolved, held) => {
+    expect(inlinePanelState([], "alice", resolved, undefined, held)).toEqual({
+      kind: "failed",
+      tag: "alice",
+      code: "contact.unavailable",
+    })
+  })
+})
+
 describe("contactSaveError", () => {
-  const failed = { code: "changed", query: "alice", generation: 1 } as const
+  const failed = { code: "contact.changed", query: "alice", generation: 1 } as const
   it.each([
     ["no failure", { generation: 1, saving: false }, "alice", false],
     ["its own query", { generation: 1, saving: false, failure: failed }, "alice", true],
@@ -92,5 +117,36 @@ describe("contactSaveError", () => {
     ["a dismiss since", { generation: 2, saving: false, failure: failed }, "alice", false],
   ] as const)("shows a failure for %s: %s", (_, s, query, shown) => {
     expect(contactSaveError(s, query) !== "").toBe(shown)
+  })
+
+  it.each(["contact.changed", "contact.unverified", "contact.unsaved"] as const)(
+    "words a %s failure as its code's catalog entry",
+    (code) => {
+      const s = { generation: 1, saving: false, failure: { code, query: "alice", generation: 1 } }
+      expect(contactSaveError(s, "alice")).toBe(errorCatalog[code].words)
+    },
+  )
+})
+
+describe("selectRecipientUpgraded", () => {
+  const ready = (
+    value: RegistryTagResolution,
+    held: object = {},
+  ): QueryState<RegistryTagResolution> => ({
+    status: "ready",
+    refreshing: false,
+    value,
+    ...held,
+  })
+  it.each([
+    ["a read on its way", { status: "pending", refreshing: true }, undefined],
+    ["an answer read again", ready({ status: "staleRollup" }, { refreshing: true }), undefined],
+    ["a retired rollup", ready({ status: "staleRollup" }), false],
+    ["an upgraded tag", ready(resolved), true],
+    ["no one", ready({ status: "notFound" }), true],
+    ["a failed read", { status: "failed", refreshing: false, error: new Error("down") }, true],
+    ["a failed read again", ready({ status: "staleRollup" }, { error: new Error("down") }), true],
+  ] as const)("answers %s with %s", (_, read, expected) => {
+    expect(selectRecipientUpgraded(read as QueryState<RegistryTagResolution>)).toBe(expected)
   })
 })

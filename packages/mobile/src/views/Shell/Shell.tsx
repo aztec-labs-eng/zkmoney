@@ -1,4 +1,6 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import type { SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
@@ -35,15 +37,21 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { unreadCount } from "../../logic/notifications/notifications"
 import type { Reports } from "../../logic/report/report"
+import type { LogOutStops } from "../../logic/signOut/signOut"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
-/** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
+/**
+ * A page with its own head, as Receive, Send, Contacts, Settings and Notifications have, so the top
+ * bar and the tab bar step aside.
+ */
 const bare = (page: Page) =>
+  page === "notifications" ||
   page === "request" ||
   page === "deposit" ||
   page === "send" ||
@@ -82,6 +90,8 @@ interface Props {
   onAction(action: SearchAction): void
   /** Opens the scanner. */
   onScan(): void
+  /** Opens the bell's page. */
+  onNotifications(): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
@@ -90,9 +100,10 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
-  /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
+  /** The payment a log out would stop, which Log out names and waits for. */
+  logOutStops?: LogOutStops
+  /** The last @tag used on the phone, whose avatar the menu's button shows on the way in. */
   remembered?: string
-  onForget(): void
   /** Present for a guest, who has no account: the account button logs in. */
   onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
@@ -127,13 +138,14 @@ export function Shell({
   onDetail,
   onAction,
   onScan,
+  onNotifications,
   swipeBack,
   onSwipedBack,
   signingOut,
   signOutFailure,
   onSignOut,
+  logOutStops,
   remembered,
-  onForget,
   onLogIn,
   onLeaveDemo,
   menu,
@@ -159,6 +171,7 @@ export function Shell({
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const face = account ? account.tag : remembered
+  const unread = unreadCount(account?.notifications)
   const confirmSignOut = () => {
     if (asking.current) return
     asking.current = true
@@ -168,6 +181,12 @@ export function Shell({
     if (account?.registering) {
       Alert.alert(copy.logOutHeld.title, copy.logOutHeld.body(account.tag), [
         { text: copy.logOutHeld.ok, onPress: answered },
+      ])
+      return
+    }
+    if (logOutStops) {
+      Alert.alert(copy.logOutWait.title, copy.logOutWait.body(logOutStops), [
+        { text: copy.logOutWait.ok, onPress: answered },
       ])
       return
     }
@@ -250,6 +269,26 @@ export function Shell({
           }}
         />
       )}
+      {!searching && (
+        <RoundButton
+          big
+          icon="bell"
+          iconSize={size.menuIcon}
+          label={
+            unread > 0
+              ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
+                  count: unread,
+                })}`
+              : notificationsCopy.bell.label
+          }
+          disabled={!account}
+          dot={unread > 0}
+          onPress={() => {
+            Keyboard.dismiss()
+            onNotifications()
+          }}
+        />
+      )}
     </TopBar>
   )
   return (
@@ -289,8 +328,6 @@ export function Shell({
           failure={signOutFailure}
           reports={engine.reports}
           onSignOut={confirmSignOut}
-          remembered={remembered}
-          onForget={onForget}
           onLeaveDemo={onLeaveDemo}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
           onClose={() => !signingOut && onMenu(false)}
@@ -443,8 +480,8 @@ function useAndroidKeyboardOverlap() {
 }
 
 /**
- * The menu, dropped from its button: Settings, forget the remembered account, and log out. The demo
- * offers to leave it in place of both.
+ * The menu, dropped from its button: Settings and Log out. Log out keeps the account on the log-in
+ * sheet, which removes it. The demo offers to leave it in place of Log out.
  */
 function Menu({
   onSettings,
@@ -452,8 +489,6 @@ function Menu({
   failure,
   reports,
   onSignOut,
-  remembered,
-  onForget,
   onLeaveDemo,
   onClose,
 }: {
@@ -462,8 +497,6 @@ function Menu({
   failure?: EngineFailure
   reports: Reports
   onSignOut(): void
-  remembered?: string
-  onForget(): void
   onLeaveDemo?(): void
   onClose(): void
 }) {
@@ -494,14 +527,6 @@ function Menu({
           <MenuItem icon="logout" label={copy.leaveDemo} onPress={onLeaveDemo} />
         ) : (
           <>
-            {remembered && (
-              <MenuItem
-                icon="user-unfollow"
-                label={copy.forget(remembered)}
-                disabled={signingOut}
-                onPress={onForget}
-              />
-            )}
             <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
             {failure && (
               <FailureMessage failure={failure} reports={reports} style={styles.menuFailure} />

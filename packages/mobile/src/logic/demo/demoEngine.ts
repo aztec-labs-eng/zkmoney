@@ -12,6 +12,7 @@ import type {
 import type {
   EngineClient,
   EngineStore,
+  RememberedAccount,
   UnlockMethod,
   WalletAccount,
   WalletState,
@@ -46,6 +47,9 @@ export const STEPS: readonly (readonly [PaymentRunningStep, number])[] = [
 
 /** How long after the node would have a demo payment it lands in a block. */
 export const SETTLE_MS = 5_000
+
+/** The demo's phone remembers no account: the demo opens its own, and leaves none behind. */
+const NONE_REMEMBERED: readonly RememberedAccount[] = []
 
 /** How long a demo paylink can be claimed, were it real. */
 const CLAIMABLE_MS = 7 * 86_400_000
@@ -412,6 +416,8 @@ export function createDemoEngineClient(
       max: "$5,000",
       minutes: 7,
     }),
+    // The demo lists no notifications.
+    notificationsAction: async () => null,
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
     // The demo's failures are no faults to report: it sends nothing, and Report reads Sent, as the
@@ -437,8 +443,9 @@ export function createDemoEngineClient(
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    getRemembered: () => undefined,
+    getRemembered: () => NONE_REMEMBERED,
     forgetRemembered: () => undefined,
+    rememberRegistered: () => undefined,
     start: () => Promise.resolve(),
     request: answer,
     requestSigned: (method, params) => answer(method, params),

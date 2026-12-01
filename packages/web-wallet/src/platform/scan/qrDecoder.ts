@@ -1,4 +1,8 @@
 import { WalletError } from "@obsidion/core/errors"
+import { within } from "@obsidion/front-core"
+
+/** How long a frame's decode may take before the worker counts as hung and goes. */
+const DECODE_TIMEOUT_MS = 10_000
 
 export interface QrDecoder {
   decode(frame: ImageData): Promise<string | null>
@@ -11,18 +15,15 @@ export function createQrDecoder(): QrDecoder {
   let pending:
     | { resolve: (text: string | null) => void; reject: (error: Error) => void }
     | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
   let closed = false
 
   const destroy = () => {
     closed = true
-    clearTimeout(timer)
     worker.terminate()
     pending?.reject(new WalletError("aborted", "QR decoder stopped"))
     pending = undefined
   }
   worker.onmessage = (event: MessageEvent<{ text: string | null; error?: boolean }>) => {
-    clearTimeout(timer)
     const job = pending
     pending = undefined
     if (event.data.error) job?.reject(new WalletError("unknown", "Couldn't read the camera frame"))
@@ -34,22 +35,26 @@ export function createQrDecoder(): QrDecoder {
   }
 
   return {
-    decode(frame) {
-      if (closed) return Promise.reject(new WalletError("aborted", "QR decoder stopped"))
-      if (pending) return Promise.reject(new WalletError("invariant", "QR decoder is busy"))
-      return new Promise((resolve, reject) => {
+    async decode(frame) {
+      if (closed) throw new WalletError("aborted", "QR decoder stopped")
+      if (pending) throw new WalletError("invariant", "QR decoder is busy")
+      const answer = new Promise<string | null>((resolve, reject) => {
         pending = { resolve, reject }
-        timer = setTimeout(destroy, 10_000)
         try {
           worker.postMessage({ data: frame.data, width: frame.width, height: frame.height }, [
             frame.data.buffer,
           ])
         } catch (error) {
-          clearTimeout(timer)
           pending = undefined
           reject(error)
         }
       })
+      try {
+        return await within(answer, "QR decode", { ms: DECODE_TIMEOUT_MS })
+      } catch (error) {
+        if (error instanceof WalletError && error.code === "timeout") destroy()
+        throw error
+      }
     },
     destroy,
   }

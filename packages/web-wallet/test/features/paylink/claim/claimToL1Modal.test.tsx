@@ -28,7 +28,6 @@ const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unava
 const FEE_COPY = "The fee can't be read right now. Check your connection and try again."
 vi.mock("../../../../src/ui/withdraw/withdrawQuote", () => {
   return {
-    FEE_UNAVAILABLE_COPY: "The fee can't be read right now. Check your connection and try again.",
     SWAP_QUOTE_REFRESH_MS: 30_000,
     useSwapSimulation: ({ proverTip = 0n }: { proverTip?: bigint }) =>
       route.state === "ready"

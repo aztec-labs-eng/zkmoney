@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import { useContactDirectory } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import {
@@ -27,6 +28,9 @@ import {
 } from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
 import { useDomEffect } from "../parts/useDomEffect"
 import { useScreenFlow } from "../parts/useScreenFlow"
+import { fmt } from "../../lib/fmt"
+import { errorMessage } from "../../errors/catalog"
+import copy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
 
 /**
  * Top-bar @tag search: the Contacts search (local filter + inline registry resolution) in a pill
@@ -37,7 +41,7 @@ export function TagSearchBar({
   autoFocus = false,
   onDismiss,
   initialQuery = "",
-  placeholder = "Search @tag",
+  placeholder = copy.search,
 }: {
   autoFocus?: boolean
   onDismiss?: () => void
@@ -121,7 +125,7 @@ export function TagSearchBar({
       <input
         ref={input}
         type="search"
-        aria-label="Search @tag"
+        aria-label={copy.search}
         aria-controls={open ? resultId : undefined}
         autoFocus={autoFocus}
         placeholder={placeholder}
@@ -144,14 +148,9 @@ export function TagSearchBar({
           }
         }}
       />
-      <span className="ww-search__suffix">.zk.money</span>
+      <span className="ww-search__suffix">{copy.suffix}</span>
       {open && (
-        <div
-          className="ww-search__results"
-          id={resultId}
-          role="region"
-          aria-label="Contact search results"
-        >
+        <div className="ww-search__results" id={resultId} role="region" aria-label={copy.results}>
           {filtered.map((c) => (
             <ContactRow
               key={c.id}
@@ -171,23 +170,23 @@ export function TagSearchBar({
           {panel.kind === "looking-up" && (
             <div className="ww-search__row ww-search__row--static">
               <GradientSpinner size={48} />
-              <span className="ww-search__status">Looking up…</span>
+              <span className="ww-search__status">{copy.lookingUp}</span>
             </div>
           )}
           {panel.kind === "add-offer" && (
             <button
               type="button"
               className="zkm-btn-reset ww-search__row"
-              aria-label={`Open @${panel.tag}`}
+              aria-label={fmt(copy.open, { tag: panel.tag })}
               onClick={() => go(panel.tag)}
             >
               <ListRow
                 title={`@${panel.tag}`}
-                subtitle="zk.money"
+                subtitle={copy.zkMoney}
                 leading={<IconCircle name="user-follow" glyphSize={24} />}
                 trailing={
                   <span className="ww-search__trailing">
-                    Not a contact
+                    {copy.notContact}
                     {phone ? (
                       <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
                     ) : (
@@ -201,16 +200,22 @@ export function TagSearchBar({
           {panel.kind === "no-user-found" && (
             <ListRow
               className="ww-search__row ww-search__row--static"
-              title="User not found"
-              subtitle="To find a user type full @tag"
+              title={copy.notFound}
+              subtitle={copy.notFoundHint}
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
+          )}
+          {panel.kind === "failed" && (
+            <div className="ww-search__row ww-search__row--static">
+              <IconCircle name="user-unfollow" glyphSize={24} />
+              <span className="ww-search__status">{errorMessage(new WalletError(panel.code))}</span>
+            </div>
           )}
           {panel.kind === "reserved" && (
             <ListRow
               className="ww-search__row ww-search__row--static"
-              title={`@${panel.tag} is reserved`}
-              subtitle="Not active yet, so it can't receive payments"
+              title={fmt(copy.reserved, { tag: panel.tag })}
+              subtitle={copy.reservedHint}
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}
@@ -218,7 +223,7 @@ export function TagSearchBar({
             <button
               type="button"
               className="zkm-btn-reset ww-search__row"
-              aria-label={`Open @${panel.tag}`}
+              aria-label={fmt(copy.open, { tag: panel.tag })}
               onClick={() => go(panel.tag)}
             >
               <ListRow
@@ -246,8 +251,8 @@ export function TagSearchBar({
               }}
             >
               <ListRow
-                title="See all contacts"
-                subtitle="Your contacts list"
+                title={copy.seeAll}
+                subtitle={copy.seeAllHint}
                 leading={<IconCircle name="person" glyphSize={24} />}
                 trailing={
                   phone ? (

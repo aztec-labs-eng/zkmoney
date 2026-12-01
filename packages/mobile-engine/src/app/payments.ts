@@ -5,7 +5,6 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   normalizeTag,
   randomCodeRequestId,
-  RequestLinkMintError,
   type RegistryTagResolution,
   type Requests,
 } from "@obsidion/front-core/headless"
@@ -74,37 +73,31 @@ export function openPayments(deps: PaymentsDeps): Payments {
     async createRequestLink({ amount, note }) {
       const turn = ++asked
       const { address, decimals, symbol } = await deps.token.fetchTokenInformation()
-      try {
-        const { url, row } = await createAndStoreRequestLink(
-          {
-            requestId: randomCodeRequestId(),
-            compact: true,
-            requesterTag: deps.tag,
-            requesterAddress: deps.account.getAddress().toString(),
-            tokenAddress: address,
-            tokenDecimals: decimals,
-            tokenSymbol: symbol,
-            networkId: deps.networkId,
-            baseUrl: deps.linkOrigin,
-            amountInput: amount,
-            noteInput: note ?? "",
-            durationMs: REQUEST_LASTS_MS,
-            now: deps.now(),
-          },
-          deps.requests,
-          // The link carries no deposit address.
-          async () => undefined,
-        )
-        // As the web's Receive code: a replaced link leaves Activity. A paid one stays paid.
-        const replaced = turn === asked ? lastRequest : row.id
-        if (turn === asked) lastRequest = row.id
-        if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
-        return { url, id: row.id }
-      } catch (e) {
-        if (e instanceof RequestLinkMintError)
-          throw new WalletError("invariant", e.message, { cause: e })
-        throw e
-      }
+      const { url, row } = await createAndStoreRequestLink(
+        {
+          requestId: randomCodeRequestId(),
+          compact: true,
+          requesterTag: deps.tag,
+          requesterAddress: deps.account.getAddress().toString(),
+          tokenAddress: address,
+          tokenDecimals: decimals,
+          tokenSymbol: symbol,
+          networkId: deps.networkId,
+          baseUrl: deps.linkOrigin,
+          amountInput: amount,
+          noteInput: note ?? "",
+          durationMs: REQUEST_LASTS_MS,
+          now: deps.now(),
+        },
+        deps.requests,
+        // The link carries no deposit address.
+        async () => undefined,
+      )
+      // As the web's Receive code: a replaced link leaves Activity. A paid one stays paid.
+      const replaced = turn === asked ? lastRequest : row.id
+      if (turn === asked) lastRequest = row.id
+      if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
+      return { url, id: row.id }
     },
   }
 }

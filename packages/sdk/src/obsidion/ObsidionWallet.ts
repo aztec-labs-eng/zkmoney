@@ -89,7 +89,11 @@ import {
 } from "@aztec-labs/entrypoints/account"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { Hex } from "viem"
-import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
+import {
+  assertProvenGasWithinLimits,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
 import {
@@ -950,10 +954,17 @@ export class ObsidionWallet extends BaseWallet {
     opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
     return this.prover.turn(async (progress) => {
-      const minAnchorBlock = await this.lastSendIncluded(progress)
+      const minAnchorBlock = Math.max(await this.lastSendIncluded(progress), this.anchorFloor)
       return this.sendPinned(executionPayload, opts, progress, minAnchorBlock)
     })
   }
+
+  /**
+   * The oldest anchor a send may keep: the block that included this wallet's last send, whose
+   * spent notes read as unspent at any earlier anchor. Until a send of this wallet syncs, a send
+   * from before it opened may sit in any later block, so it starts at `Infinity`.
+   */
+  private anchorFloor = Infinity
 
   /** The tx the last send submitted and when it expires, until a block or the next send sees it. */
   private submitted: { txHash: TxHash; expiresAtMs: number } | undefined
@@ -1030,7 +1041,10 @@ export class ObsidionWallet extends BaseWallet {
         .getSyncedBlockHeader()
         .then((anchor) => anchorReusable(anchor, minAnchorBlock, Date.now()))
         .catch(() => false)
-      if (!reusedAnchor) await this.pxe.sync()
+      if (!reusedAnchor) {
+        await this.pxe.sync()
+        this.anchorFloor = 0
+      }
       entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
       this.log.info(`sendTx entry anchor: ${reusedAnchor ? "kept" : "synced"}`, { minAnchorBlock })
     } catch (err) {
@@ -1134,6 +1148,7 @@ export class ObsidionWallet extends BaseWallet {
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
       let finalizationRequests: Hex[] | undefined
+      let verifyProven: FinalizedPayload["verifyProven"]
       if (opts.finalize) {
         const finalized = await opts.finalize(simResult)
         // Fee options were derived from the simulated feePayer and are not recomputed.
@@ -1152,6 +1167,7 @@ export class ObsidionWallet extends BaseWallet {
         }
         effectivePayload = finalized.payload
         finalizationRequests = finalized.finalizationRequests
+        verifyProven = finalized.verifyProven
         if (finalized.gasDelta) {
           const { daGas, l2Gas } = finalized.gasDelta
           // Sanity only; the kernel tail and the pre-submit guard enforce correctness.
@@ -1263,6 +1279,7 @@ export class ObsidionWallet extends BaseWallet {
             }
           }
 
+          await verifyProven?.(provenTx)
           // The sequencer would reject an over-limit tx anyway; failing here is free and the
           // message says whether to suspect the finalizer or estimation drift.
           assertProvenGasWithinLimits(
@@ -1392,6 +1409,10 @@ export class ObsidionWallet extends BaseWallet {
         this.pace,
       )
       this.submitted = undefined
+      this.anchorFloor = Math.max(
+        this.anchorFloor,
+        receipt.blockNumber === undefined ? Infinity : Number(receipt.blockNumber),
+      )
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))

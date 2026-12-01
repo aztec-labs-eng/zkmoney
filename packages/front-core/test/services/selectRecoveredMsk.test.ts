@@ -94,7 +94,7 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
         result({ candidates: { first: mskFirst }, expectedAddress: undefined }),
         derive,
       ),
-    ).rejects.toThrow(/no stored account address/i)
+    ).rejects.toMatchObject({ code: "account.recoveryUnsynced" })
     expect(derive).not.toHaveBeenCalled()
   })
 
