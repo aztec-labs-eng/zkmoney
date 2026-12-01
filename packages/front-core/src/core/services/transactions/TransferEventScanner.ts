@@ -86,6 +86,9 @@ const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
 
+/** Blocks the chain runs ahead before `ObsidionWallet` moves the PXE's anchor; keep the two equal. */
+const ANCHOR_STEP_BLOCKS = 5
+
 /** A cursor's key: its prefix, then `<network>[/<endpoint scope>]/<account>`. */
 function cursorKey(ctx: TransferScanContext): string {
   const scope = ctx.endpointScope ? `/${ctx.endpointScope}` : ""
@@ -185,7 +188,7 @@ export class TransferEventScanner {
     }
     signal?.addEventListener("abort", release)
     try {
-      return await this.scan(ctx, signal, () => {
+      return await this.scan(ctx, signal, !!opts.full, () => {
         if (!signal?.aborted) endCatchUp ??= (this.opts.catchUp ?? syncCatchUp).begin()
       })
     } catch (err) {
@@ -205,6 +208,7 @@ export class TransferEventScanner {
   private async scan(
     ctx: TransferScanContext,
     signal: AbortSignal | undefined,
+    full: boolean,
     catchUp: () => void,
   ): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock", signal)
@@ -230,9 +234,14 @@ export class TransferEventScanner {
     let from = Math.max(1, Math.min(cursor ?? 1, head) - TRANSFER_SCAN_REORG_MARGIN)
     if (head < from) return true
 
-    // `headBlock` is a plain node read; `listIncoming` drags a full PXE sync behind it. While head
-    // is static there is nothing new to decrypt, so skip the sync and let the pass idle.
-    if (head === this.lastScannedHead && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
+    // `headBlock` is a plain node read; `listIncoming` drags a full PXE sync behind it. Until head is
+    // a wallet anchor step past the last scan, the wallet would read at the same anchor: idle.
+    const sinceScan = head - (this.lastScannedHead ?? -Infinity)
+    if (
+      sinceScan >= 0 &&
+      sinceScan < ANCHOR_STEP_BLOCKS &&
+      this.idleTicks < IDLE_TICKS_PER_FULL_PASS
+    ) {
       this.idleTicks++
       return true
     }
@@ -254,7 +263,8 @@ export class TransferEventScanner {
             this.opts.source.readSnapshot(
               from,
               chunkEnd + 1,
-              synced ? { assumeSynced: true } : undefined,
+              // A wake reads at the newest block; other passes let the wallet step its anchor.
+              synced ? { assumeSynced: true } : full ? { fresh: true } : undefined,
             ),
             "readSnapshot",
             signal,

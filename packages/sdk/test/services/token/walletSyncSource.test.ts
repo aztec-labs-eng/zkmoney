@@ -47,7 +47,7 @@ describe("createWalletSyncSource", () => {
     expect(wallet.getPrivateEventsSnapshot).not.toHaveBeenCalled()
   })
 
-  it("warms the payment's contracts after a synced read, and not after a read at its anchor", async () => {
+  it("warms the payment's contracts once per anchor a synced read lands on", async () => {
     const wallet = {
       getPrivateEventsSnapshot: vi.fn(async () => ({ events: [], projection: {}, anchorBlock: 7 })),
       warmContractSyncs: vi.fn(async () => {}),
@@ -63,6 +63,7 @@ describe("createWalletSyncSource", () => {
 
     await source.readSnapshot(1, 8, { assumeSynced: true })
     expect(wallet.warmContractSyncs).not.toHaveBeenCalled()
+    await source.readSnapshot(1, 8)
     await source.readSnapshot(1, 8)
     expect(wallet.warmContractSyncs).toHaveBeenCalledTimes(1)
   })

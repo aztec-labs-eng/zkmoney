@@ -488,12 +488,29 @@ describe("TransferEventScanner", () => {
     src.opts.source.readSnapshot = readSnapshot
     await h.pass()
     expect(readSnapshot.mock.calls).toEqual([
-      [1, 10_001, undefined],
+      [1, 10_001, { fresh: true }],
       [10_001, 20_001, { assumeSynced: true }],
       [20_001, 25_001, { assumeSynced: true }],
     ])
     await h.pass()
-    expect(readSnapshot.mock.calls[3][2]).toBeUndefined()
+    expect(readSnapshot.mock.calls[3][2]).toEqual({ fresh: true })
+  })
+
+  it("a routine pass reads only once head is a wallet anchor step past the last scan", async () => {
+    let head = 1_000
+    const h = harness({ head: () => head, events: [] })
+    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: head }))
+    const src = h.scanner as unknown as { opts: { source: Record<string, unknown> } }
+    src.opts.source.readSnapshot = readSnapshot
+    await h.pass()
+    head = 1_004
+    await h.pass({ full: false })
+    expect(readSnapshot).toHaveBeenCalledTimes(1)
+    head = 1_005
+    await h.pass({ full: false })
+    expect(readSnapshot.mock.calls.slice(1)).toEqual([
+      [1_000 - TRANSFER_SCAN_REORG_MARGIN, 1_006, undefined],
+    ])
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {
