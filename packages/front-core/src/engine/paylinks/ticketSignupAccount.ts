@@ -71,18 +71,14 @@ function parse(raw: string | undefined): TicketSignupAttempt | null {
       !/^0x[0-9a-fA-F]{64}$/.test(record.l2Address) ||
       (record.tag !== undefined && typeof record.tag !== "string")
     )
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("invalid account binding") // debt-check-ignore: moved verbatim; signup shows these words until its errors take codes
+      throw new WalletError("onboarding.signupUnreadable", "invalid account binding")
     return {
       credentialId: record.credentialId,
       l2Address: record.l2Address,
       ...(record.tag !== undefined ? { tag: record.tag } : {}),
     }
   } catch {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      "This payment already has a signup whose account could not be read. Sign in to that account to continue.", // debt-check-ignore: moved verbatim; signup shows these words until its errors take codes
-    )
+    throw new WalletError("onboarding.signupUnreadable")
   }
 }
 
@@ -101,11 +97,7 @@ export function loadTicketSignupAccount(
   paylinkId: string,
 ): TicketSignupAccount | null {
   const attempt = loadTicketSignupAttempt(own, rpId, paylinkId)
-  if (isTicketSignupCreating(attempt))
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      "The previous passkey attempt did not finish saving. Restart it explicitly to create another passkey.",
-    )
+  if (isTicketSignupCreating(attempt)) throw new WalletError("onboarding.passkeyUnfinished")
   return attempt
 }
 
@@ -118,9 +110,7 @@ export async function beginTicketSignupAccount(
 ): Promise<TicketSignupCreating> {
   const key = keyFor(rpId, paylinkId)
   return own.database.write(async (w) => {
-    if (parse(await w.get(key)))
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("This payment already has a signup. Continue that signup first.") // debt-check-ignore: moved verbatim; signup shows these words until its errors take codes
+    if (parse(await w.get(key))) throw new WalletError("onboarding.signupExists")
     const attempt: TicketSignupCreating = { phase: "creating", attemptId: crypto.randomUUID(), tag }
     w.put(key, JSON.stringify(attempt))
     return attempt
@@ -142,8 +132,7 @@ export async function completeTicketSignupAccount(
   await own.database.write(async (w) => {
     const attempt = parse(await w.get(key))
     if (!isTicketSignupCreating(attempt) || attempt.attemptId !== attemptId)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("This signup attempt is no longer active.") // debt-check-ignore: moved verbatim; signup shows these words until its errors take codes
+      throw new WalletError("onboarding.attemptInactive")
     w.put(key, JSON.stringify({ ...account, tag: attempt.tag }))
   })
 }
@@ -163,11 +152,9 @@ export async function restartTicketSignupAccount(
   await own.database.write(async (w) => {
     const attempt = parse(await w.get(key))
     if (attempt !== null && !isTicketSignupCreating(attempt))
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("This signup already has an account. Continue with its passkey.") // debt-check-ignore: moved verbatim; signup shows these words until its errors take codes
+      throw new WalletError("onboarding.signupHasAccount")
     if (attempt === null || attempt.attemptId !== attemptId)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("This signup attempt was restarted in another tab. Continue there.") // debt-check-ignore: moved verbatim; signup shows these words until its errors take codes
+      throw new WalletError("onboarding.attemptRestarted")
     w.remove(key)
   })
 }

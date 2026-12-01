@@ -12,6 +12,7 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { tokenDecimalsForNetwork } from "@obsidion/sdk"
+import { requestBroadcaster } from "./inbox"
 import { verifyTag } from "./registryResolution"
 import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
 
@@ -22,7 +23,10 @@ export async function resolveXmtpAddress(
   return (await verifyTag(session.page, tag))?.xmtpAddress ?? null
 }
 
-type RequestSession = Pick<Session, "wallet" | "network"> & { page: Page; requests: Requests }
+type RequestSession = Pick<Session, "wallet" | "network" | "xmtpClient"> & {
+  page: Page
+  requests: Requests
+}
 
 export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
   const { requests, wallet } = session
@@ -32,7 +36,7 @@ export async function declineRequestById(session: RequestSession, id: string): P
   const row = await requests.get(id)
   const declined = await declineIncomingRequest(id, {
     store: requests,
-    broadcaster: session.page.platform.messaging.broadcaster(),
+    broadcaster: requestBroadcaster(session),
     resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     networkId,
   })
@@ -62,7 +66,7 @@ export async function remindRequestById(
 ): Promise<boolean> {
   const store = session.requests
   const target = await store.get(id)
-  const broadcaster = session.page.platform.messaging.broadcaster()
+  const broadcaster = requestBroadcaster(session)
   const networkId = valueOf(session.wallet)?.networkId
   if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
   const delivered = await announceOutgoingRequest(target, {

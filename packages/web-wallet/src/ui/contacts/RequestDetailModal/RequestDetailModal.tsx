@@ -1,4 +1,5 @@
 import type { PaymentRequest } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
@@ -22,6 +23,7 @@ import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
+import { errorMessage } from "../../../errors/catalog"
 
 const STATUS_VIEW: Record<
   PaymentRequest["status"],
@@ -105,9 +107,21 @@ export function RequestDetailModal({
   const flow = useScreenFlow({ onClose }, (latest) =>
     openRequestDetailFlow(requestDetailFlowDeps(session, requestId, initialStep), latest),
   )
-  const { row, step, busy } = useStore(flow.state)
+  const { row, failure, step, busy } = useStore(flow.state)
 
-  if (!row) return null
+  if (!row) {
+    if (!failure) return null
+    return (
+      <Modal variant="create" label={copy.title} onClose={onClose}>
+        <div className="ww-create-modal__body">
+          <div className={styles.cancelConfirm}>
+            <span className={styles.cancelConfirmTitle}>{copy.title}</span>
+            <span>{errorMessage(new WalletError(failure))}</span>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
 
   if (step === "cancelled") return <RequestCancelledModal />
 

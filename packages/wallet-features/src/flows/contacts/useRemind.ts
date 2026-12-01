@@ -9,7 +9,10 @@ import { remindRequestById } from "./requestActions"
  * page mounts no XMTP.
  */
 export function useRemind(
-  session: Pick<ContactSession, "requests" | "page" | "identity" | "wallet" | "network">,
+  session: Pick<
+    ContactSession,
+    "requests" | "page" | "identity" | "wallet" | "network" | "xmtpClient"
+  >,
   tokenAddress?: string,
   demo = false,
 ) {

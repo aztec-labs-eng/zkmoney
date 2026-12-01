@@ -64,7 +64,7 @@ import {
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
-import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import type { WalletPromptToken } from "@obsidion/front-core"
 import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 /** Which exit the user is running. */
@@ -187,7 +187,7 @@ export function SwapExitModal({
 
   const submit = async (next: ExitAction) => {
     if (prompt.openElsewhere) {
-      setRefused(prompt.openElsewhere)
+      setRefused(promptCopy.walletPromptOpen)
       return
     }
     setAction(next)
@@ -226,7 +226,7 @@ export function SwapExitModal({
       )
     } catch (e) {
       setPhase("form")
-      if (e instanceof WalletPromptOpenError) {
+      if (e instanceof WalletError && e.code === "wallet.promptOpen") {
         setRefused(promptCopy.walletPromptOpen)
         return
       }
