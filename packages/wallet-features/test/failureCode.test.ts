@@ -6,7 +6,8 @@ describe("failureCode", () => {
   // The dangerous shapes: a tag may contain hyphens, and the verification errors carry a bare wire
   // name beside the account address with no @ anywhere. Both must reduce to a label.
   it("labels a hyphenated tag without echoing the tag", () => {
-    expect(failureCode(new Error("@alice-bob is already taken"))).toBe("tag_taken")
+    const taken = new WalletError("name.registered", undefined, { data: { handle: "alice-bob" } })
+    expect(failureCode(taken)).toBe("tag_taken")
   })
 
   it("degrades an unrecognised message to unknown rather than passing it through", () => {
@@ -14,7 +15,12 @@ describe("failureCode", () => {
   })
 
   it("accepts non-Error throws", () => {
-    expect(failureCode("@alice is already taken")).toBe("tag_taken")
+    expect(failureCode("wallet not ready")).toBe("wallet_not_ready")
+  })
+
+  it("names a tag the Resolver holds no wallet for by its code", () => {
+    const err = new WalletError("contact.unregistered", "@alice", { data: { tag: "alice" } })
+    expect(failureCode(err)).toBe("user_not_registered")
   })
 
   it("names a locked wallet by its code", () => {

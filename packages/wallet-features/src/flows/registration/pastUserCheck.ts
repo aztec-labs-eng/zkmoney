@@ -6,11 +6,10 @@ import {
   readStash,
   type KeyedSession,
   type PageIdentityConfig,
-  type PlatformErrors,
   type PlatformL1Wallet,
   type TabStash,
 } from "@obsidion/front-core/headless"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import {
   pastUserReducer,
@@ -21,7 +20,6 @@ import {
 } from "../../registration/pastUser"
 import {
   claimPastUser,
-  PastUserAlreadyUsedError,
   type PastUserClaimDeps,
   type PastUserListing,
   type PastUserProof,
@@ -49,7 +47,6 @@ export function createPastUser(
   prover: PastUserProver,
   auth: KeyedSession["auth"],
   config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
-  errors: Pick<PlatformErrors, "sessionChanged">,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
 ): PastUser {
   const state = memoryStore({
@@ -104,10 +101,7 @@ export function createPastUser(
         dispatch(owner, { type: "signed" })
         let listed: boolean
         if (obsidionAccount) {
-          const keys = await collectOnboardingKeys(
-            { auth, page: { platform: { errors } } },
-            obsidionAccount,
-          )
+          const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           listed = await claimPastUser(signature, {
             keys,
             accountService: accountServiceFor(config, keys),
@@ -121,7 +115,7 @@ export function createPastUser(
         }
         dispatch(owner, listed ? { type: "confirmed" } : { type: "ended", step: "not_found" })
       } catch (err) {
-        if (err instanceof PastUserAlreadyUsedError)
+        if (err instanceof WalletError && err.code === "pastUser.alreadyUsed")
           dispatch(owner, { type: "ended", step: "claimed" })
         else
           dispatch(owner, {

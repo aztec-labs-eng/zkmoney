@@ -77,7 +77,7 @@ import { Opened } from "./ui/parts/useScreenFlow"
 import { WagmiProvider } from "wagmi"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
-import { RainbowKitModalLayer } from "./ui/deposit/RainbowKitModalLayer"
+import { RainbowKitModalLayer } from "./ui/shell/RainbowKitModalLayer/RainbowKitModalLayer"
 import "@rainbow-me/rainbowkit/styles.css"
 import "./ui/deposit/rainbowkit.css"
 import { rainbowkitLightCss, rainbowkitTheme } from "./session/wagmi"
@@ -384,7 +384,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
       <QueryClientProvider client={page.queryClient}>
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <style>{rainbowkitLightCss}</style>
-          <RainbowKitModalLayer>
+          <RainbowKitModalLayer l1Wallet={page.l1Wallet}>
             <LeaveGuard tab={page.tabState} />
             <KeepOpenNotice />
             {ProfilePanel && (

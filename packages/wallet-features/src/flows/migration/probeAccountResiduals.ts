@@ -5,7 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -46,7 +46,6 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
 import { readSourceHistory } from "./sourceHistoryReplay"
 import { sourceSipaSources, type SipaDerivation } from "./sourceSipaSources"
-import { ManifestUnavailableError } from "./freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
 const REFUNDED_AFTER: After = {
@@ -212,12 +211,11 @@ export async function probeAccountResiduals(
   // sources would read as no history too. Only a reload reads its profile again.
   const unread = config.sourceRollupIssues ?? []
   if (unread.length)
-    throw new ManifestUnavailableError(
-      new Error(
-        `previous-generation profile unread: ${unread
-          .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
-          .join(", ")}`,
-      ),
+    throw new WalletError(
+      "config.unread",
+      `previous-generation profile unread: ${unread
+        .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
+        .join(", ")}`,
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = pageChain.l1MulticallClient()
@@ -228,7 +226,7 @@ export async function probeAccountResiduals(
     pageChain.otherManifestSources.read(),
     pageChain.holdings.read(),
   ]).catch((error: unknown) => {
-    throw new ManifestUnavailableError(error)
+    throw new WalletError("config.unread", "The oxide manifest could not be read", { cause: error })
   })
   const products = holdings.holdings
     .filter((h) => h.rail === "skyEscrow")
@@ -367,8 +365,8 @@ export async function probeAccountResiduals(
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
         // Another generation's deployment is read only once frozen, and a frozen scan skips this.
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        if (chain.kind !== "pxe") throw new Error("A live source of another generation is not read")
+        if (chain.kind !== "pxe")
+          throw new WalletError("invariant", "A live source of another generation is not read")
         return readSipaDepositsConsumed(
           chain.wallet.node as never,
           {
@@ -387,57 +385,63 @@ export async function probeAccountResiduals(
   const passes = new Map<string, Promise<boolean>>()
   for (const tuple of historic) {
     if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
-    const pass = chainFor(tuple)
-      .then(async (chain) => {
-        if (chain.kind !== "generation") return true
-        const { session: migration } = chain
-        // `/tags`: a source read before counterparty tags were checked is read once more for them.
-        const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
-          migration.rollupAddress
-        }/${tuple.l2Token.toLowerCase()}/tags`
-        const replay = importHistoricActivityOnce(session, storageId, {
-          key,
-          read: () =>
-            readSourceHistory({
-              page: session.page,
-              session: migration,
-              tuple,
-              publicClient,
-              masterSecret: msk,
-              scanHead,
-              handle,
-              derivation: steps.derivation,
-              // A settled source still names the portal of a Savings move made through it.
-              deployments: [...historic, ...settled].filter(
-                (t) => t.rollupVersion === tuple.rollupVersion,
-              ),
+    const pass = bestEffort(
+      "refund.unchecked",
+      chainFor(tuple)
+        .then(async (chain) => {
+          if (chain.kind !== "generation") return true
+          const { session: migration } = chain
+          // `/tags`: a source read before counterparty tags were checked is read once more for
+          // them.
+          const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
+            migration.rollupAddress
+          }/${tuple.l2Token.toLowerCase()}/tags`
+          const replay = bestEffort(
+            "scan.incomplete",
+            importHistoricActivityOnce(session, storageId, {
+              key,
+              read: () =>
+                readSourceHistory({
+                  page: session.page,
+                  session: migration,
+                  tuple,
+                  publicClient,
+                  masterSecret: msk,
+                  scanHead,
+                  handle,
+                  derivation: steps.derivation,
+                  // A settled source still names the portal of a Savings move made through it.
+                  deployments: [...historic, ...settled].filter(
+                    (t) => t.rollupVersion === tuple.rollupVersion,
+                  ),
+                }),
+            }).catch((error: unknown) => {
+              throw new WalletError("scan.incomplete", tuple.portal, { cause: error })
             }),
-        }).catch((error) =>
-          console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
-        )
-        if (!(await session.milestones.after(REFUNDED_AFTER))) return false
-        // Its boot stage reports a failed import of this browser's databases.
-        await Promise.allSettled([replay, importHistoricActivityOnce(session, storageId)])
-        await markRefundedSourceLinks({ session: migration, tuple, current, own: session })
-        if (!platform.session.stillCommitted(session)) return false
-        // A link row either import brings in later would miss its refund check.
-        const imported = await Promise.all(
-          [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => platform.storage.account.getItem(k)),
-        )
-        return imported.every((marker) => marker !== null)
-      })
-      .catch((error) => {
-        console.warn(`[migration] refunded link check failed for ${tuple.portal}:`, error)
-        return false
-      })
+          )
+          if (!(await session.milestones.after(REFUNDED_AFTER))) return false
+          // Its boot stage reports a failed import of this browser's databases.
+          await Promise.allSettled([replay, importHistoricActivityOnce(session, storageId)])
+          await markRefundedSourceLinks({ session: migration, tuple, current, own: session })
+          if (!platform.session.stillCommitted(session)) return false
+          // A link row either import brings in later would miss its refund check.
+          const imported = await Promise.all(
+            [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => platform.storage.account.getItem(k)),
+          )
+          return imported.every((marker) => marker !== null)
+        })
+        .catch((error: unknown) => {
+          throw new WalletError("refund.unchecked", tuple.portal, { cause: error })
+        }),
+    ).then((done) => done ?? false)
     passes.set(tuple.portal.toLowerCase(), pass)
   }
   const awaitingFreeze = await Promise.all(
     awaiting.map(async (tuple) => {
       try {
         const chain = await chainFor(tuple)
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        if (chain.kind !== "generation") throw new Error("A live source of this generation is read")
+        if (chain.kind !== "generation")
+          throw new WalletError("invariant", "A live source of this generation is read")
         return awaitingFreezeResidual(tuple, BigInt(await chain.session.balance({ tuple })), false)
       } catch (error) {
         console.warn(`[migration] balance probe failed for live portal ${tuple.portal}:`, error)
@@ -454,7 +458,9 @@ export async function probeAccountResiduals(
       .then(() => pageChain.oxideDeployment.read())
       .then(({ deployment }) => deployment)
       .catch((error) => {
-        throw new ManifestUnavailableError(error)
+        throw new WalletError("config.unread", "The oxide manifest could not be read", {
+          cause: error,
+        })
       }))
   const withFeatures = await Promise.all(
     found.map(async (r) => {
@@ -496,20 +502,25 @@ export async function probeAccountResiduals(
       recordRetiredSourceRead(session, accountId, r.tuple.portal, { empty: false })
       continue
     }
-    void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
-      .then(async (done) => {
-        if (!done || !platform.session.stillCommitted(session)) return
-        // Read once the source's reads are done, so it is past every refund they saw.
-        const tip = await publicClient.getBlock({ blockTag: "latest" })
-        recordRetiredSourceRead(session, accountId, r.tuple.portal, {
-          empty: true,
-          tip: { number: tip.number, hash: tip.hash },
-          priorFinal: await onFinalChain(
-            retiredSourceCandidate(session.page, accountId, r.tuple.portal),
-          ),
+    void bestEffort(
+      "migration.settledUnsaved",
+      (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
+        .then(async (done) => {
+          if (!done || !platform.session.stillCommitted(session)) return
+          // Read once the source's reads are done, so it is past every refund they saw.
+          const tip = await publicClient.getBlock({ blockTag: "latest" })
+          recordRetiredSourceRead(session, accountId, r.tuple.portal, {
+            empty: true,
+            tip: { number: tip.number, hash: tip.hash },
+            priorFinal: await onFinalChain(
+              retiredSourceCandidate(session.page, accountId, r.tuple.portal),
+            ),
+          })
         })
-      })
-      .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))
+        .catch((error: unknown) => {
+          throw new WalletError("migration.settledUnsaved", r.tuple.portal, { cause: error })
+        }),
+    )
   }
   return {
     current,

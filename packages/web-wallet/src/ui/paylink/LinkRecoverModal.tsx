@@ -1,3 +1,4 @@
+import { errorMessage } from "../../errors/catalog"
 import { Modal } from "../parts/Modal"
 /**
  * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
@@ -106,7 +107,7 @@ export function LinkRecoverModal({
       } else if (isPaylinkWindowRevert(e)) {
         showErrorModal({
           title: claimWindowCopy.windowClosedTitle,
-          message: claimWindowCopy.windowClosed,
+          message: errorMessage(new WalletError("paylink.windowClosed")),
           context: ACTION_TAG[action],
         })
       } else {

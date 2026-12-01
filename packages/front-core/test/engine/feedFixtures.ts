@@ -111,6 +111,7 @@ export function feedOf(
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
+    oldVersionWithdrawalsUnread: boolean
     rotations: BackupRotationRecord[] | "unread"
     catchingUp: boolean
     moves: MoveRecord[]
@@ -134,6 +135,7 @@ export function feedOf(
     moves: { records: over.moves ?? [], loaded: true, failed: false },
     movesReplayed: over.movesReplayed ?? true,
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
+    oldVersionWithdrawalsUnread: over.oldVersionWithdrawalsUnread,
     processing: new Map(),
     rotations: over.rotations ?? [],
     catchingUp: over.catchingUp ?? false,

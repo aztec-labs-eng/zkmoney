@@ -24,8 +24,7 @@ import {
 import { MAX_RPC_CHECKPOINTS_DATA_LEN } from "@aztec-labs/stdlib/interfaces/api-limit"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Address, PublicClient } from "viem"
-
-import { logger } from "../../../utils/logger"
+import { bestEffort } from "@obsidion/core/errors"
 
 export type SpeedupRollupConstants = Pick<
   L1RollupConstants,
@@ -260,20 +259,12 @@ export class WithdrawalSpeedupEstimator {
   calibrate(): Promise<ProofCalibration> {
     if (this.cached && this.now() - this.cached.at < this.cacheTtlSeconds)
       return Promise.resolve(this.cached.value)
-    this.inflight ??= this.measure()
-      .then(
-        (value) => {
-          this.cached = { at: this.now(), value }
-          return value
-        },
-        (err) => {
-          logger.warn(
-            "[WithdrawalSpeedupEstimator] calibration failed, using fallback latencies",
-            err,
-          )
-          return { ...this.fallback, confidence: "fallback" as const }
-        },
-      )
+    this.inflight ??= bestEffort("withdraw.calibrationUnread", this.measure())
+      .then((value) => {
+        if (!value) return { ...this.fallback, confidence: "fallback" as const }
+        this.cached = { at: this.now(), value }
+        return value
+      })
       .finally(() => {
         this.inflight = undefined
       })

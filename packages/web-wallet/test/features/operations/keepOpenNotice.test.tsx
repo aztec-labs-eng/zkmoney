@@ -214,7 +214,9 @@ describe("KeepOpenNotice", () => {
 
   it("leaves a flow the user cancelled before anything was sent", async () => {
     await start("op-cancel")
-    await fail(new Error("Cancelled"))
+    await apply({ type: "proving", at: Date.now() })
+    await fail(new WalletError("aborted", "Cancelled"))
     expect(line()).toBeNull()
+    expect(await testSession().operations.get("op-cancel")).toBeUndefined()
   })
 })

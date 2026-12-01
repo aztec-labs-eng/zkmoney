@@ -187,10 +187,11 @@ export class XmtpInboxReceiverDriver {
    * Start the polling loop. Idempotent — calling on an already-started
    * driver is a no-op. Fires `pollOnce()` immediately so foreground
    * transitions feel responsive, then re-runs every `pollIntervalMs`.
+   * Answers false, and starts nothing, once the saved cursors fail to load.
    */
-  async start(): Promise<void> {
-    if (this.intervalHandle || this.sweepIntervalHandle) return
-    await this.loadIfNeeded()
+  async start(): Promise<boolean> {
+    if (this.intervalHandle || this.sweepIntervalHandle) return true
+    if (!(await this.loadIfNeeded())) return false
     // Initial full sweep on (re)start — cold start / foreground resume.
     void this.pollOnce()
     // ~5s tick: the cheap probe (syncAllConversations + a local-read sweep).
@@ -201,6 +202,7 @@ export class XmtpInboxReceiverDriver {
     this.sweepIntervalHandle = setInterval(() => {
       void this.pollOnce()
     }, this.fullSweepIntervalMs)
+    return true
   }
 
   /**
@@ -886,19 +888,16 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
-   * False once the saved cursors fail to load. The store never retries its load, so every later
-   * cycle stops here too and the driver receives nothing in this session.
+   * False once the saved cursors fail to load. The store never retries its load, so the driver
+   * keeps that answer: it warns once, and every later cycle stops here and receives nothing in this
+   * session.
    */
   private loadIfNeeded(): Promise<boolean> {
-    return (this.loading ??= this.opts.cursors.load().then(
+    return (this.loading ??= bestEffort("storage.unavailable", this.opts.cursors.load()).then(
       (state) => {
+        if (!state) return false
         this.state = state
         return true
-      },
-      (err: unknown) => {
-        this.warn("loading cursor map failed", err)
-        this.loading = null
-        return false
       },
     ))
   }

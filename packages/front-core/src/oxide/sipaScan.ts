@@ -382,10 +382,12 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   let historyFailed = false
   let startRead: Promise<bigint | undefined> | undefined
   const historyStart = () =>
-    (startRead ??= (deps.historyStartBlock?.(head) ?? Promise.resolve(undefined)).catch((err) => {
-      historyFailed = true
-      logger.warn("[sipaScan] history start read failed, using the default look-back:", err)
-      return undefined
+    (startRead ??= bestEffort(
+      "scan.incomplete",
+      (deps.historyStartBlock?.(head) ?? Promise.resolve(undefined)).then((block) => ({ block })),
+    ).then((read) => {
+      if (!read) historyFailed = true
+      return read?.block
     }))
   // Cleared by any step that leaves work to a later pass.
   let complete = true
@@ -1314,13 +1316,12 @@ async function planEvent(
   // held back by a read it does not need.
   let candidatesKnown = true
   if (resolving) {
-    const blessed = await run.addPasskeyImplementations().catch((err: unknown) => {
+    const blessed = await bestEffort("scan.incomplete", run.addPasskeyImplementations())
+    if (!blessed) {
       candidatesKnown = false
       run.incomplete()
-      logger.warn("[sipaScan] blessed add-passkey implementations unread this pass:", err)
-      return [] as EthAddress[]
-    })
-    for (const impl of blessed) {
+    }
+    for (const impl of blessed ?? []) {
       const found = candidate(impl)
       if (!found || taken.has(found.address.toLowerCase())) continue
       taken.add(found.address.toLowerCase())

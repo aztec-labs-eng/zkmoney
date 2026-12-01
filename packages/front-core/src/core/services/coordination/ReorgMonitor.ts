@@ -125,11 +125,7 @@ export class ReorgMonitor {
 
     const jobs: Promise<void>[] = []
     const push = (fn: () => Promise<void>) => {
-      jobs.push(
-        limit(fn).catch((err) => {
-          console.warn("[ReorgMonitor] record reconcile failed:", err)
-        }),
-      )
+      jobs.push(bestEffort("storage.unavailable", limit(fn)))
     }
 
     // --- Activity rows: every txHash-bearing row across all kinds, including

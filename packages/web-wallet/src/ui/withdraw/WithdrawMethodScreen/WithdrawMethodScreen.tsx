@@ -198,7 +198,7 @@ export function WithdrawMethodScreen({
       ? withdrawChains.find((c) => c.chainId === l1.chainId)?.chainId
       : undefined
   const landing = useScreenFlow(
-    { requested, location, navigate, l1, saved, withdrawChains, entry },
+    { requested, location, navigate, saved, withdrawChains, entry },
     (live) => {
       let dropped = false
       let shown: AbortSignal | undefined
@@ -215,8 +215,7 @@ export function WithdrawMethodScreen({
         async connectThenPick() {
           // The desktop launcher has no wallet extension to connect: the address step takes one.
           if (isDesktopL1SubmitActive()) return setFlow({})
-          const { openPicker, pickerShown } = live().l1
-          const wallet = await page.l1Wallet.connectAnother(openPicker, pickerShown, shown)
+          const wallet = await page.l1Wallet.connectAnother(shown)
           const { saved, withdrawChains, entry: open } = live()
           // A wallet connected from an open flow is that flow's.
           if (!wallet || open) return

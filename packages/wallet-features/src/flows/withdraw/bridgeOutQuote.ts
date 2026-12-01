@@ -194,7 +194,6 @@ export async function quoteBridgeOut(
       acrossBridgeEscrowFactory: await requireAcrossEscrowFactory(chain, tuple),
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       dai: requireTupleField(tuple, "token") as Address,
-      withdrawalSubsidy: requireTupleField(tuple, "withdrawalSubsidy") as Address,
     },
     {
       route,
