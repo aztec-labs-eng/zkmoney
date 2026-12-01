@@ -609,12 +609,14 @@ export function MigrationDetectionMount({
             promptless
               ? {
                   signal: observing.signal,
+                  page: session.page,
                   promptless: true,
                   exclusive: backgroundSend(session),
                 }
               : // A re-send of a late batch waits its turn on the prover too.
                 {
                   signal: observing.signal,
+                  page: session.page,
                   observeOnly: true,
                   exclusive: backgroundSend(session),
                 },
@@ -1714,6 +1716,7 @@ export function MigrationDetectionMount({
             {
               signal: run.signal,
               runMetadata: runMetadataMigration,
+              page: session.page,
               onPrepared: () => {
                 approved = true
                 setPrepared(true)
@@ -1791,6 +1794,7 @@ export function MigrationDetectionMount({
         setResumeSource(source)
         const progress = {
           signal: run.signal,
+          page: session.page,
           summary: quotedSummary,
           beforeApproval: (approved: number, total: number) =>
             beforeApproval(approved, total, run.signal),
@@ -1844,6 +1848,7 @@ export function MigrationDetectionMount({
           sent?.phase === "arriving"
             ? await runMetadataMigration(migration.controller, {
                 signal: run.signal,
+                page: session.page,
                 observeOnly: true,
                 exclusive: backgroundSend(session),
               })

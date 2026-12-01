@@ -41,7 +41,7 @@ export interface SipaProcessingObserverOptions {
   terms: (route: SipaRecordRoute, token: string | undefined) => QueryEntry<SipaPortalTerms>
   /** The configured L1 chain. A deposit recorded on another chain has no portal here. */
   l1ChainId: number
-  now?: () => number
+  now: () => number
 }
 
 /** What a capacity read of one deposit needs from its record. */
@@ -162,7 +162,7 @@ type Portal =
 export function createSipaProcessingObserver(
   options: SipaProcessingObserverOptions,
 ): SipaProcessingObserver {
-  const now = options.now ?? Date.now
+  const now = options.now
   const blockers = new Map<string, SipaSweepBlocker>()
   /** The largest funding a manual sweep read, per deposit, kept in memory while it can be newer than the store. */
   const liveFunding = new Map<string, LiveFunding>()
@@ -239,7 +239,7 @@ export function createSipaProcessingObserver(
       const at = now()
       reason = sipaProcessingReason(
         evaluateCapacityEligibility({
-          state: store.getState(),
+          state: store.state(at),
           required: sipaRequiredCredit(record, portal.terms),
           txAmountCap: portal.terms.txAmountCap,
           now: at,
@@ -288,7 +288,8 @@ export function createSipaProcessingObserver(
       stop()
       buckets.delete(id)
     }
-    for (const [id, key] of keys) follow(buckets, id, () => options.capacity(key).subscribe(update))
+    for (const [id, key] of keys)
+      follow(buckets, id, () => options.capacity(key).reads.subscribe(update))
     const serialized = JSON.stringify([lookups, states], (_, value) =>
       typeof value === "bigint" ? value.toString() : value,
     )

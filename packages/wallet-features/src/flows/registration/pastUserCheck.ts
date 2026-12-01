@@ -49,6 +49,7 @@ export function createPastUser(
   prover: PastUserProver,
   auth: KeyedSession["auth"],
   config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
+  now: () => number,
   errors: Pick<PlatformErrors, "sessionChanged">,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
 ): PastUser {
@@ -110,7 +111,7 @@ export function createPastUser(
           )
           listed = await claimPastUser(signature, {
             keys,
-            accountService: accountServiceFor(config, keys),
+            accountService: accountServiceFor(config, keys, now),
             prove: prover.prove,
           })
         } else {

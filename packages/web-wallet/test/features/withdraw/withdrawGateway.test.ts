@@ -156,6 +156,7 @@ const deps = () => {
 }
 
 const rescanDeps = () => ({
+  now: Date.now,
   store: withdrawals(),
   deployment: async () => WIRED_TUPLE as never,
   l1Symbol,

@@ -24,6 +24,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 const page = {
   now: () => Date.now(),
+  seconds: { get: () => 0, subscribe: () => () => {} },
   chain: { l1Client: () => ({ getBlockNumber: async () => 100n } as never) },
   platform: { storage: { account: {} as never } },
 }

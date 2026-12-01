@@ -107,6 +107,7 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
   const registry = createPortalCapacityRegistry({
     read,
     query,
+    now: () => Date.now(),
     policy: { maxHeadAgeMs: Infinity },
   })
   const termsFailures = new Set<string>()
@@ -120,6 +121,7 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
     ...termsSpec,
   })
   const observer = createSipaProcessingObserver({
+    now: () => Date.now(),
     deposits: deposits.readonly,
     capacity: (key) => registry.store(key),
     terms,

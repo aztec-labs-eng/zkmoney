@@ -64,7 +64,7 @@ async function freshEligibility(
   policy: UnknownCapacityPolicy,
   now: () => number,
 ): Promise<CapacityEligibility> {
-  const state = policy === "proceed" ? await readWithin(store) : await store.refreshForSubmit()
+  const state = policy === "proceed" ? await readWithin(store, now) : await store.refreshForSubmit()
   return fundingEligibility({
     state,
     required,
@@ -75,14 +75,17 @@ async function freshEligibility(
 }
 
 /**
- * A new read, or the store's state once `PROCEED_READ_WAIT_MS` passes first. Another read may have published a
- * current shortfall or mismatch in the meantime, and that still holds the deposit.
+ * A new read, or the store's state once `PROCEED_READ_WAIT_MS` passes first. That state still shows a current
+ * shortfall or mismatch an earlier read found, and that still holds the deposit.
  */
-async function readWithin(store: PortalCapacityStore): Promise<PortalCapacityState> {
+async function readWithin(
+  store: PortalCapacityStore,
+  now: () => number,
+): Promise<PortalCapacityState> {
   try {
     return await within(store.refreshForSubmit(), "capacity read", { ms: PROCEED_READ_WAIT_MS })
   } catch (e) {
-    if (e instanceof WalletError && e.code === "timeout") return store.getState()
+    if (e instanceof WalletError && e.code === "timeout") return store.state(now())
     throw e
   }
 }

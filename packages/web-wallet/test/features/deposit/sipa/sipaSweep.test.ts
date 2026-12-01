@@ -415,6 +415,7 @@ describe("selfSweepDeposit", () => {
       }))
       const registry = createPortalCapacityRegistry({
         read,
+        now: () => Date.now(),
         query: testQuery(),
         policy: { maxHeadAgeMs: Infinity },
       })
@@ -427,6 +428,7 @@ describe("selfSweepDeposit", () => {
       const observer = createSipaProcessingObserver({
         deposits: memoryStore({ records: [stored], loaded: true, failed: false }).readonly,
         capacity: (key) => registry.store(key),
+        now: Date.now,
         terms: testQuery()("terms", { load: (route) => readTerms(route) }),
         l1ChainId: 11155111,
       })

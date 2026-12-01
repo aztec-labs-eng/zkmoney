@@ -206,12 +206,14 @@ function portalWithRoom(availableAtomic: bigint) {
       availableAtomic,
       txAmountCapAtomic: 10_000n * DAI,
     }),
+    now: () => Date.now(),
     query: testQuery(),
     policy: { maxHeadAgeMs: Infinity },
   })
   const observer = createSipaProcessingObserver({
     deposits: session.sipaDeposits.view,
     capacity: (key) => registry.store(key),
+    now: Date.now,
     terms: testQuery()("terms", {
       load: async () => ({
         portal: PORTAL,

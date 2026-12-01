@@ -93,6 +93,7 @@ describe("a pending deposit's reason on a cold page", () => {
     // Capacity reads are the same before and after, so they read no L1 here.
     const registry = createPortalCapacityRegistry({
       read: async () => new Promise(() => {}),
+      now: () => Date.now(),
       query,
       policy: { maxHeadAgeMs: Infinity },
     })
@@ -103,6 +104,7 @@ describe("a pending deposit's reason on a cold page", () => {
         failed: false,
       }).readonly,
       capacity: (key) => registry.store(key),
+      now: Date.now,
       terms: (route, token) => chain.sipaPortalTerms(route, token),
       l1ChainId: defaultConfig.l1ChainId,
     })

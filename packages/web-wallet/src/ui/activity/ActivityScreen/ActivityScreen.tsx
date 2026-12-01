@@ -174,7 +174,10 @@ function Activity({ pages }: { pages: TransferPages }) {
             type="button"
             className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
             onClick={() => {
-              const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
+              const name = activityCsvFileName(
+                new Date(sessionPage.now()),
+                savings ? "savings" : "main",
+              )
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
               // Every row, read once for the file, and every transfer this device made.
               const csv = transfers.all().then((rows) =>
