@@ -257,17 +257,6 @@ export const linkAnnounceEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** The most logs noticeboard.post emits in one call (its `MAX_POSTS`). */
-export const MAX_NOTICEBOARD_POSTS = 4
-
-/** noticeboard.post: one log per post, each the tag plus a full ciphertext. */
-export const noticeboardPostEffects = (posts: number): SideEffects => ({
-  nullifiers: 0,
-  noteHashes: 0,
-  privateLogEmittedLengths: Array.from({ length: posts }, () => 1 + PRIVATE_LOG_CIPHERTEXT_LEN),
-  l2ToL1Msgs: 0,
-})
-
 /** The token's `Transfer` event, delivered to both parties. */
 const transferEventEffects = () => eventEffects(2)
 
