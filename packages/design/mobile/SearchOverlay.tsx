@@ -140,7 +140,11 @@ export function SearchOverlay({
       onDismiss={onClosed}
       onRequestClose={close.onPress}
     >
-      <View style={styles.layer} onAccessibilityEscape={close.onPress}>
+      <View
+        style={styles.layer}
+        pointerEvents={open ? "auto" : "none"}
+        onAccessibilityEscape={close.onPress}
+      >
         <Animated.View style={[StyleSheet.absoluteFill, { opacity: shown }]}>
           {android ? (
             <View style={[StyleSheet.absoluteFill, styles.surface]}>

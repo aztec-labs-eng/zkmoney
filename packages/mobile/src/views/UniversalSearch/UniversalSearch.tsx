@@ -159,9 +159,10 @@ export function UniversalSearch({
   })
 
   // What a result opens waits for the search to leave the screen: iOS would take a sheet presented
-  // over it down with it.
+  // over it down with it. Once the search is closing, the first choice stands.
   const then = useRef<() => void>(undefined)
   const leave = (next?: () => void) => {
+    if (!open) return
     then.current = next
     setOpen(false)
     Keyboard.dismiss()
