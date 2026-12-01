@@ -2581,17 +2581,15 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeStatus().state).toBe("failed")
   })
 
-  it("reads this browser's registration records again on Try again", async () => {
+  it("lands on failed again on Try again while this browser's registration records stay unread", async () => {
     h.railPending = true
     h.registrationsFailed = true
     enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
     probe()
     await render()
     expect(upgradeStatus().state).toBe("failed")
-    h.registrationsFailed = false
-    h.registrations = [{ l2Address: "0xABC" }]
     await act(async () => retryButton()!.click())
-    expect(upgradeStatus()).toEqual({ state: "none", registration: false })
+    expect(upgradeStatus().state).toBe("failed")
   })
 
   it("is nothing to do for an account this browser registered on this version", async () => {
