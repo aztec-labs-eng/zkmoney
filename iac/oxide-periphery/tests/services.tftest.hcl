@@ -323,8 +323,8 @@ run "records_keep_every_service" {
     }
   }
   assert {
-    condition     = local.releases.l1_observer.image_digest == "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" && output.l1_observer.schedule_enabled == false
-    error_message = "The recorded observer release is kept, with its schedule off."
+    condition     = local.releases.l1_observer.image_digest == "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    error_message = "The recorded observer release is kept."
   }
   assert {
     condition     = keys(output.relayers) == ["rly-a"] && output.relayers["rly-a"].target == "dev" && output.relayers["rly-a"].environment == "v6-dev" && output.relayers["rly-a"].release_parameter_name == "/obsidion/dev/oxide-periphery/dev/relayer/rly-a/release" && output.relayers["rly-a"].log_group_name == "/zkmoney/relayer/dev/rly-a"

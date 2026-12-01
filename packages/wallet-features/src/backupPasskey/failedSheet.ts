@@ -1,4 +1,5 @@
-import type { AuthErrors, PasskeyPolicy } from "@obsidion/front-core/headless"
+import { WalletError } from "@obsidion/core/errors"
+import type { PasskeyPolicy } from "@obsidion/front-core/headless"
 import type { BackupStep } from "../flows/backupPasskey/backupFailure"
 import type { BackupScreen } from "../flows/backupPasskey/backupScreen"
 
@@ -36,10 +37,9 @@ interface FailedSheet {
   secondary?: SheetMove
 }
 
-/** How the front reads the two failures a sheet answers its own way. */
+/** How the front reads the passkey refusals a sheet answers its own way. */
 export interface SheetErrors {
   passkey: Pick<PasskeyPolicy, "securityKeyWithoutPrf" | "sameManagerRefused">
-  authErrors: Pick<AuthErrors, "isSignerKeyMismatch">
 }
 
 const RETRIED: ReadonlySet<BackupStep> = new Set(["add", "approve", "fund"])
@@ -51,7 +51,7 @@ export const placeUnder = (under?: BackupScreen) =>
 /** The sheet a failure gets, and what its buttons do. */
 export function failedSheet(
   { failure, under, canCancel }: Extract<BackupScreen, { id: "failed" }>,
-  { passkey, authErrors }: SheetErrors,
+  { passkey }: SheetErrors,
 ): FailedSheet {
   const { kind, step, error } = failure
   const retry = step && RETRIED.has(step) ? "retry" : undefined
@@ -85,7 +85,8 @@ export function failedSheet(
     case "corrupt":
       return { kind: "damaged", primary: back }
     default:
-      return authErrors.isSignerKeyMismatch(error)
+      // The session key this device recorded is not the one its passkey signs with: no retry signs.
+      return error instanceof WalletError && error.code === "passkey.signerKeyMismatch"
         ? { kind: "mismatch", primary: back, secondary: "report" }
         : { kind: "failed", primary: retry, secondary: "report" }
   }

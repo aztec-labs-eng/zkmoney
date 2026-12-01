@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   isUnfundedSipaDeposit,
   loadRecords,
@@ -94,8 +95,7 @@ export function watchRequestPayment(
       reading = false
     }
   }
-  const onChange = () =>
-    void check().catch((err) => console.warn("[receive] payment read failed:", err))
+  const onChange = () => void bestEffort("storage.unavailable", check())
   onChange()
   const unsubscribe = requests.view.subscribe(onChange)
   return () => {

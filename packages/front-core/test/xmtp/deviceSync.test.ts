@@ -55,20 +55,25 @@ describe("publishArchive", () => {
   it("pushes one archive, pinned with the time it was published", async () => {
     const pins: string[] = []
     const { port } = fakePort({ sendSyncArchive: async (pin) => void pins.push(pin) })
-    await publishArchive(port, log, () => 1_700_000_000_000)
+    await publishArchive(port, () => 1_700_000_000_000)
     expect(pins).toHaveLength(1)
     expect(pins[0]!.endsWith("1700000000000")).toBe(true)
   })
 
-  it("logs a failing push and never throws", async () => {
-    const warn = vi.fn()
-    const { port } = fakePort({
-      sendSyncArchive: async () => {
-        throw new Error("server down")
-      },
-    })
-    await expect(publishArchive(port, { warn }, () => 0)).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledTimes(1)
+  it("logs a failing push under its code and never throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    try {
+      const down = new Error("server down")
+      const { port } = fakePort({
+        sendSyncArchive: async () => {
+          throw down
+        },
+      })
+      await expect(publishArchive(port, () => 0)).resolves.toBeUndefined()
+      expect(warn.mock.calls).toEqual([["[messaging.failed]", down]])
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

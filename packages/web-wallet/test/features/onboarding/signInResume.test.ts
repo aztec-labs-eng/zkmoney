@@ -1,9 +1,9 @@
 // The sign-in's ways on past a result: reservations, bound grants, the confirm step and the cards.
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import { PasskeyEnvelopeError } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
@@ -337,7 +337,7 @@ describe("the cards' ways on", () => {
 
   it("a passkey set the sign-in could not read sends the user to the tag field", async () => {
     const { flow, io } = await open()
-    io.enterWithPasskey.mockRejectedValueOnce(new PasskeySetUnreadError())
+    io.enterWithPasskey.mockRejectedValueOnce(new WalletError("passkey.setUnread"))
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()

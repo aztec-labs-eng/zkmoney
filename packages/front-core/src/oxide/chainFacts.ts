@@ -143,20 +143,16 @@ export function createChainFacts(
   const partial = new WeakSet<OxideEnvTuple[]>()
   const bridges = query<[], OxideEnvTuple[]>("manifestBridges", {
     load: async (signal) => {
-      let listedAll = true
-      const [listed, others] = await within(
+      const [listed, [others]] = await within(
         Promise.all([
           loadManifestBridges(config.oxideProfile.manifestUrl),
-          otherManifestSources.read(signal).catch(() => {
-            listedAll = false
-            return []
-          }),
+          Promise.allSettled([otherManifestSources.read(signal)]),
         ]),
         "manifestBridges",
         { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
       )
-      const list = [...listed, ...others]
-      if (!listedAll) partial.add(list)
+      const list = [...listed, ...(others.status === "fulfilled" ? others.value : [])]
+      if (others.status === "rejected") partial.add(list)
       return list
     },
     stale: 0,

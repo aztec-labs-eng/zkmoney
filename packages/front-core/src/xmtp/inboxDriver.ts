@@ -328,7 +328,7 @@ export class XmtpInboxReceiverDriver {
   // ── Internal ──────────────────────────────────────────────────────────
 
   private async runCycle(local = false): Promise<void> {
-    if (!(await this.loadIfNeeded())) return
+    if (!(await this.loadCursors())) return
 
     const currentAccount = await this.opts.currentAccount()
     if (!currentAccount) {
@@ -449,7 +449,7 @@ export class XmtpInboxReceiverDriver {
    * picked up by the trailing-edge re-run.
    */
   private async runDirtyCycle(): Promise<void> {
-    if (!(await this.loadIfNeeded())) return
+    if (!(await this.loadCursors())) return
     const currentAccount = await this.opts.currentAccount()
     if (!currentAccount) return
     if (!this.opts.xmtp.isReady()) return
@@ -710,19 +710,16 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
-   * False once the saved cursors fail to load. The store never retries its load, so every later
-   * cycle stops here too and the driver receives nothing in this session.
+   * False once the saved cursors fail to load. The store never retries its load, so the driver
+   * keeps that answer: it warns once, and every later cycle stops here and receives nothing in this
+   * session. The inbox reads it before it starts its Tasks.
    */
-  private loadIfNeeded(): Promise<boolean> {
-    return (this.loading ??= this.opts.cursors.load().then(
+  loadCursors(): Promise<boolean> {
+    return (this.loading ??= bestEffort("storage.unavailable", this.opts.cursors.load()).then(
       (state) => {
+        if (!state) return false
         this.state = state
         return true
-      },
-      (err: unknown) => {
-        this.warn("loading cursor map failed", err)
-        this.loading = null
-        return false
       },
     ))
   }

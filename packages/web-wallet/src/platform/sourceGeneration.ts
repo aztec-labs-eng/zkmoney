@@ -5,12 +5,12 @@ import {
   type SourceGenerationSession,
 } from "@obsidion/core/types"
 import { aztecMajorOf, type NodeGenerations } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./barretenberg"
 import type { SourceChainKeys } from "@obsidion/front-core"
 import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
-import { SESSION_ERRORS } from "./auth/sessionErrors"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */
 const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.js" }
@@ -31,8 +31,12 @@ export function loadSourceGeneration(major: string): Promise<SourceGenerationMod
 
 async function importBundle(major: string): Promise<SourceGenerationModule> {
   const path = BUNDLES[major]
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!path) throw new Error(`This build cannot read an Aztec ${major} network`)
+  if (!path) {
+    throw new WalletError(
+      "migration.generationUnsupported",
+      `This build cannot read an Aztec ${major} network`,
+    )
+  }
   // From the app's root, not the current route's.
   const root = new URL(import.meta.env.BASE_URL, window.location.origin)
   const module = (await import(
@@ -43,15 +47,19 @@ async function importBundle(major: string): Promise<SourceGenerationModule> {
 
 /** `module`, if it serves this build's protocol for Aztec `major`. */
 export function checkedModule(major: string, module: SourceGenerationModule) {
-  if (module.protocol !== SOURCE_GENERATION_PROTOCOL)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+  if (module.protocol !== SOURCE_GENERATION_PROTOCOL) {
+    throw new WalletError(
+      "migration.generationUnsupported",
       `The Aztec ${major} bundle speaks protocol ${module.protocol}, ` +
         `not ${SOURCE_GENERATION_PROTOCOL}`,
     )
-  if (aztecMajorOf(module.aztecVersion) !== major)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`The Aztec ${major} bundle is built for Aztec ${module.aztecVersion}`)
+  }
+  if (aztecMajorOf(module.aztecVersion) !== major) {
+    throw new WalletError(
+      "migration.generationUnsupported",
+      `The Aztec ${major} bundle is built for Aztec ${module.aztecVersion}`,
+    )
+  }
   return module
 }
 
@@ -87,10 +95,10 @@ export async function sourceAccountKeys(
   account: ObsidionAccount,
   auth: SourceChainKeys,
 ): Promise<SourceAccountKeys> {
-  const { secretKey, root, provider } = await rootSigner(account, auth, SESSION_ERRORS)
-  if (!(provider instanceof WebAuthnAlphaAuthProvider))
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("The old network is read with the account's passkey")
+  const { secretKey, root, provider } = await rootSigner(account, auth)
+  if (!(provider instanceof WebAuthnAlphaAuthProvider)) {
+    throw new WalletError("invariant", "The old network is read with the account's passkey")
+  }
   const sign: SourceSign = (challenge) => provider.signChallenge(Buffer.from(challenge))
   return {
     secretKey: secretKey.toString(),
@@ -141,8 +149,8 @@ async function open(
   load: typeof loadSourceGeneration,
 ) {
   const rollup = config.sourceRollups?.find((r) => r.nodeUrl === nodeUrl)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!rollup) throw new Error(`No profile version names the node ${nodeUrl}`)
+  if (!rollup)
+    throw new WalletError("config.invalid", `No profile version names the node ${nodeUrl}`)
   const module = await load(await chain.nodeGenerations.major(nodeUrl))
   return module.open({
     account,

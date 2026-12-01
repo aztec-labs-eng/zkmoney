@@ -122,9 +122,6 @@ export interface WithdrawInputs {
   saved: readonly SavedL1Wallet[]
   outcome: ProvingOutcome
   handOff: { current: SendHandOff | null }
-  /** The connect picker's opener, and whether it is up. */
-  openPicker: () => void | Promise<void>
-  pickerShown: () => boolean
   onClose: () => void
 }
 
@@ -562,8 +559,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
 
     /** Connects a wallet from the address step; resolves with it, or undefined. */
     connectWallet() {
-      const { openPicker, pickerShown } = latest()
-      return deps.l1Wallet.connectAnother(openPicker, pickerShown, shown)
+      return deps.l1Wallet.connectAnother(shown)
     },
     /**
      * The wallet picker closed on a change: a switched account becomes the recipient at once,
@@ -573,11 +569,11 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       following?.()
       const from = s().chosen?.recipient
       const fresh = () => {
-        const { account, walletName, connecting, reopening } = deps.l1Wallet.view.get()
+        const { account, walletName, connecting, pickerOpen } = deps.l1Wallet.view.get()
         if (account && !same(account, from)) {
           stop()
           land(account, walletName)
-        } else if (!connecting && !reopening && !latest().pickerShown()) stop()
+        } else if (!connecting && !pickerOpen) stop()
       }
       const off = deps.l1Wallet.view.subscribe(fresh)
       const stop = () => {

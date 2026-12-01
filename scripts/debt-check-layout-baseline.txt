@@ -99,7 +99,6 @@ folder ui/deposit/FundingCapacityPanel.tsx no-css  # ZKM-1668
 folder ui/deposit/FundingCapacityPanel.tsx no-folder  # ZKM-1668
 folder ui/deposit/OneTimeAddressWarning.tsx no-css  # ZKM-1668
 folder ui/deposit/OneTimeAddressWarning.tsx no-folder  # ZKM-1668
-folder ui/deposit/RainbowKitModalLayer.tsx no-folder  # ZKM-1668
 folder ui/deposit/WaitingBlock/WaitingBlock.tsx no-css  # ZKM-1668
 folder ui/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
 folder ui/identity/InAppBrowserNotice.tsx no-folder  # ZKM-1668
@@ -325,7 +324,6 @@ rank ui/contacts/ContactsScreen/ContactsScreen.tsx -> packages/wallet-features/s
 rank ui/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> ui/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
 rank ui/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/flows/migration/useMigrationDialog.ts  # ZKM-1881
 rank ui/deposit/recovery/FrozenDepositRefundModal.tsx -> ui/withdraw/ManualExitSheet.tsx  # ZKM-1881
-rank ui/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/migration/createWebMetadataMigration.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank packages/wallet-features/src/flows/deposit/frozenDepositRefund.ts -> packages/wallet-features/src/flows/migration/sourceSipaSources.ts  # ZKM-1881

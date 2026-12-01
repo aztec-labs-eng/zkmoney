@@ -227,7 +227,7 @@ export function ticketClaim(
           if (reason === undefined) claims.decline(fragment)
           else claims.failed(fragment, reason)
           claims.request(fragment)
-          if (reason !== undefined) io.showFailure(e, reason, own.page.platform)
+          if (reason !== undefined) io.showFailure(e, own.page.platform)
           throw e
         })
         .finally(() => claims.end(fragment))

@@ -230,27 +230,36 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
         now: session.now,
       }),
   )
-  // KTD-10 catch-up: the inbox reads "ready" once one full drain completes, or after
-  // XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't pin "catching-up"
-  // forever (the drain keeps running in the background; local content shows meanwhile). It reads
-  // "idle" again once the driver goes.
+  // The saved cursors load first. Once that load fails, the inbox reads "stopped" and none of its
+  // reading Tasks starts. Otherwise, KTD-10 catch-up: the inbox reads "ready" once one full drain
+  // completes, or after XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't pin
+  // "catching-up" forever (the drain keeps running in the background; local content shows
+  // meanwhile). It reads "idle" again once the driver goes.
   const catchUp = task("xmtpCatchUp", {
     needs: { driver },
     every: "once",
     run: async ({ driver, signal }) => {
-      session.xmtpCatchUp.set("catching-up")
-      const drain = bestEffort("unknown", driver.pollNow())
-      await bestEffort(
-        "timeout",
-        within(drain, "xmtp catch-up drain", { ms: XMTP_CATCH_UP_TIMEOUT_MS, signal }),
-      )
+      const loaded = await driver.loadCursors()
+      if (signal.aborted) return
+      if (loaded) {
+        session.xmtpCatchUp.set("catching-up")
+        const drain = bestEffort("unknown", driver.pollNow())
+        await bestEffort(
+          "timeout",
+          within(drain, "xmtp catch-up drain", { ms: XMTP_CATCH_UP_TIMEOUT_MS, signal }),
+        )
+      }
       if (!signal.aborted) {
-        session.xmtpCatchUp.set("ready")
+        session.xmtpCatchUp.set(loaded ? "ready" : "stopped")
         await untilAborted(signal)
       }
       session.xmtpCatchUp.set("idle")
     },
   })
+  const reading = derived(
+    [session.xmtpCatchUp],
+    (state) => state === "catching-up" || state === "ready",
+  )
   // Device sync: the history server's replies to this installation's sync request, read once the
   // driver is built (after a fresh installation's import), and its own history published for the
   // others once the inbox has caught up.
@@ -258,6 +267,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
     ? [
         task("xmtpHistoryRefresh", {
           needs: { client, driver },
+          when: reading,
           every: HISTORY_REFRESH_MS,
           run: ({ client }) => refreshHistory(client, console),
         }),
@@ -265,11 +275,11 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
           needs: { client },
           when: derived([session.xmtpCatchUp], (state) => state === "ready"),
           every: ARCHIVE_PUBLISH_INTERVAL_MS,
-          run: ({ client }) => publishArchive(client, console, session.now),
+          run: ({ client }) => publishArchive(client, session.now),
         }),
       ]
     : []
-  return { client, tasks: [...inboxTasks(driver), catchUp, ...deviceSync] }
+  return { client, tasks: [...inboxTasks(driver, reading), catchUp, ...deviceSync] }
 }
 
 /**

@@ -7,6 +7,7 @@
  */
 import { createContext, useContext, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { Link, useLinkClickHandler, useParams } from "react-router-dom"
 import { useDemoMode } from "../dev/demoFlag"
@@ -305,7 +306,9 @@ export function DevMock({
   const { name } = useParams()
   const { page } = useSession()
   const error = name ? LISTS[area][name]?.error : undefined
-  useOpened(() => error && showReportableError(new Error(error.text), error.context))
+  useOpened(
+    () => error && showReportableError(new WalletError("tx.failed", error.text), error.context),
+  )
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>

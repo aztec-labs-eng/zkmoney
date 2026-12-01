@@ -191,7 +191,6 @@ export function skyEscrowRoutes(
         skyEscrowFactory: route.factory,
         operationExecutor: route.operationExecutor,
         dai: route.base.token,
-        withdrawalSubsidy: executor.subsidy,
       },
       { route: skyRoute(direction), escrowFunding, sender: route.factory },
     ).then(

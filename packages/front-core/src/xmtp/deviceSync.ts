@@ -16,6 +16,8 @@
  * These are best-effort and never throw. The `local` env has no history server.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
+
 export interface DeviceSyncPort {
   readonly installationId?: string | null
   sendSyncRequest(): Promise<void>
@@ -54,16 +56,10 @@ export async function importHistory(port: DeviceSyncPort, log: DeviceSyncLogger)
 }
 
 /** Push an archive, pinned with the installation and `now()`, the wall time in ms epoch. */
-export function publishArchive(
-  port: DeviceSyncPort,
-  log: DeviceSyncLogger,
-  now: () => number,
-): Promise<void> {
+export async function publishArchive(port: DeviceSyncPort, now: () => number): Promise<void> {
   // ponytail: full-history archive each time; add a time window if it grows past what the
   // history server tolerates (browser-sdk takes no startNs/endNs yet).
-  return port
-    .sendSyncArchive(`${archivePinPrefix(port)}${now()}`)
-    .catch((err) => log.warn("[xmtp deviceSync] archive push failed", err))
+  await bestEffort("messaging.failed", port.sendSyncArchive(`${archivePinPrefix(port)}${now()}`))
 }
 
 // Each publication's pin names the installation that sent it.

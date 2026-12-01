@@ -378,6 +378,29 @@ describe("openMessaging", () => {
     expect(from.filter((sentNs) => sentNs === 0n)).toHaveLength(1)
   })
 
+  it("reads stopped, and starts none of its Tasks, when the saved cursors don't load", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ messages: [aliceRequest] })
+    const { states } = messagingFor(
+      [async () => client],
+      { deviceSync: true },
+      {
+        xmtpCursors: {
+          load: () => Promise.reject(new Error("cursors unreadable")),
+          save: async () => {},
+        },
+      },
+      client.timeline,
+    )
+
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+
+    expect(states()).toEqual(["state:stopped"])
+    expect(client.timeline.filter((entry) => !entry.startsWith("state:"))).toEqual([])
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
   it("a wedged catch-up drain still reads ready after two minutes", async () => {
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})
