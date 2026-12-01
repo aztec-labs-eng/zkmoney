@@ -1,10 +1,12 @@
-import type { ReactNode } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { useContext, useMemo, type ReactNode } from "react"
+import { Animated, Pressable, StyleSheet, View } from "react-native"
 import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
+import { SheetScroll } from "./sheetScroll"
 import { Text } from "./Text"
-import { size, space } from "./tokens"
+import { usePalette } from "./theme"
+import { layer, size, space } from "./tokens"
 
 export interface SheetHeadProps {
   title: string
@@ -17,12 +19,38 @@ export interface SheetHeadProps {
   onClose?(): void
 }
 
-/** A sheet's head: back and close on a row of their own, then a mark, the title and the line under it. */
+/**
+ * A sheet's head: back and close on a row of their own, then a mark, the title and the line under it.
+ * In a `Sheet`, the row follows the sheet's scroll on a strip of the sheet's color that reaches up to
+ * its top, so back and close stay there while the rest scrolls under them out of sight, as when the
+ * keyboard scrolls the sheet to its end.
+ */
 export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
+  const { color } = usePalette()
+  const scrolled = useContext(SheetScroll)
+  const pinned = useMemo(
+    () =>
+      scrolled && [
+        styles.pinned,
+        {
+          backgroundColor: color.sheet,
+          transform: [
+            {
+              translateY: scrolled.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, 1],
+                extrapolateLeft: "clamp",
+              }),
+            },
+          ],
+        },
+      ],
+    [scrolled, color.sheet],
+  )
   return (
     <View style={styles.head}>
       {(onBack || onClose) && (
-        <View style={styles.corners}>
+        <Animated.View style={[styles.corners, pinned]}>
           {onBack ? (
             <RoundButton
               icon="chevron-left"
@@ -43,7 +71,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
               onPress={onClose}
             />
           )}
-        </View>
+        </Animated.View>
       )}
       <View style={styles.words}>
         {markAction ? (
@@ -72,8 +100,9 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
 }
 
 const styles = StyleSheet.create({
-  head: { gap: space[24] },
-  corners: { flexDirection: "row", justifyContent: "space-between" },
+  head: { gap: space[24], zIndex: layer.raised },
+  corners: { flexDirection: "row", justifyContent: "space-between", zIndex: layer.raised },
+  pinned: { marginTop: -space[24], paddingTop: space[24] },
   words: { alignItems: "center", gap: space[4] },
   mark: { marginBottom: space[12] },
 })

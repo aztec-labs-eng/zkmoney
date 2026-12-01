@@ -1,19 +1,22 @@
 import { Host, ModalBottomSheet, RNHostView } from "@expo/ui/jetpack-compose"
-import type { ReactNode } from "react"
-import { ScrollView, StyleSheet } from "react-native"
+import { useRef, type ReactNode } from "react"
+import { Animated, StyleSheet } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { useSheetContentHeight } from "./sheetHeight"
+import { SheetScroll } from "./sheetScroll"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
 /**
  * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A sheet
- * without `onClose` takes no swipe, back press or tap outside.
+ * without `onClose` takes no swipe, back press or tap outside. Its head's back and close stay at its
+ * top while the rest scrolls.
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const closable = !!onClose
   const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
+  const scrolled = useRef(new Animated.Value(0)).current
   return (
     <Host style={StyleSheet.absoluteFill} pointerEvents="none">
       <ModalBottomSheet
@@ -26,13 +29,17 @@ export function Sheet({ children, onClose }: SheetProps) {
         scrimColor={color.overlay}
       >
         <RNHostView matchContents={{ vertical: true }}>
-          <ScrollView
+          <Animated.ScrollView
             style={{ maxHeight }}
             keyboardShouldPersistTaps="handled"
+            onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+              useNativeDriver: true,
+            })}
+            scrollEventThrottle={16}
             contentContainerStyle={[styles.body, closable && styles.underHandle]}
           >
-            {children}
-          </ScrollView>
+            <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
+          </Animated.ScrollView>
         </RNHostView>
       </ModalBottomSheet>
     </Host>
