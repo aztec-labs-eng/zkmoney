@@ -294,10 +294,7 @@ describe("WebXmtpClient installation cap preflight", () => {
     const client = await createWith(storage)
 
     expect(reservedBeforeRevoke).toBe(true)
-    expect(console.warn).not.toHaveBeenCalledWith(
-      "[xmtp] installation cap check failed",
-      expect.anything(),
-    )
+    expect(console.warn).not.toHaveBeenCalledWith("[messaging.failed]", expect.anything())
     expect(createBackend).toHaveBeenCalledWith({ env: "local" })
     expect(getInboxIdForIdentifier).toHaveBeenCalledWith(
       BACKEND,
@@ -427,11 +424,8 @@ describe("WebXmtpClient installation cap preflight", () => {
     expect(createBackend).toHaveBeenCalledTimes(3)
     expect(create).toHaveBeenCalledTimes(1)
     expect(revokeInstallations).not.toHaveBeenCalled()
-    expect(console.warn).toHaveBeenCalledTimes(1)
-    expect(console.warn).toHaveBeenCalledWith(
-      "[xmtp] installation cap check failed",
-      expect.any(Error),
-    )
+    expect(console.warn).toHaveBeenCalledTimes(3)
+    expect(console.warn).toHaveBeenCalledWith("[messaging.failed]", expect.any(Error))
   })
 
   it("builds the client anyway when the revoke keeps failing, releasing the cooldown", async () => {

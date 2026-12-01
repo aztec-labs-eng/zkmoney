@@ -85,9 +85,7 @@ export function watchForFeature(
     if (reading) return
     reading = true
     try {
-      if ((await routed()) && !stopped) onRoute()
-    } catch (error) {
-      console.warn("[migration] the migration feature check failed:", error)
+      if ((await bestEffort("config.unread", routed())) && !stopped) onRoute()
     } finally {
       reading = false
     }

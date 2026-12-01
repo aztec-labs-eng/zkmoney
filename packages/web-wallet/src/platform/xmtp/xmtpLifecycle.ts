@@ -259,11 +259,7 @@ export class XmtpLifecycle {
     const client = this.client
     this.client = null
     if (!client) return
-    try {
-      await client.close()
-    } catch (err) {
-      this.deps.log?.("[XmtpLifecycle] client close failed", err)
-    }
+    await bestEffort("messaging.failed", (async () => client.close())())
   }
 
   private setState(state: XmtpUiState): void {

@@ -461,13 +461,14 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       !recordSeen({ ...r, messageSecret: r.messageSecret }, new Set(eventPins.keys())),
   )
   const attempt = async <T>(label: string, step: () => Promise<T>): Promise<T | undefined> => {
-    try {
-      return await step()
-    } catch (err) {
-      result.failed += 1
-      logger.warn(`[sipaScan] ${label} failed (will retry next pass):`, err)
-      return undefined
-    }
+    const done = await bestEffort(
+      "scan.incomplete",
+      (async () => ({ value: await step() }))().catch((error: unknown) => {
+        throw new WalletError("scan.incomplete", label, { cause: error })
+      }),
+    )
+    if (!done) result.failed += 1
+    return done?.value
   }
 
   {
@@ -625,13 +626,17 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     await prefetchSweepReads(deps, due)
     for (const scan of due) {
       live()
-      try {
-        await scanOne(scan)
-      } catch (err) {
-        result.failed += 1
-        run.record(markForRescan(deps, scan.sipaAddress, scan.fromBlock))
-        logger.warn(`[sipaScan] ${scan.sipaAddress} failed (will retry next pass):`, err)
-      }
+      const scanned = await bestEffort(
+        "scan.incomplete",
+        scanOne(scan)
+          .then(() => true)
+          .catch((error: unknown) => {
+            throw new WalletError("scan.incomplete", scan.sipaAddress, { cause: error })
+          }),
+      )
+      if (scanned) continue
+      result.failed += 1
+      run.record(markForRescan(deps, scan.sipaAddress, scan.fromBlock))
     }
     await markSpent(deps, run.pending)
     live()
@@ -639,21 +644,25 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     // Every SIPA read this pass is covered through `head`, or holds its own place to re-read from:
     // the cursor commits with the records that say so.
     const advanced = portals.filter((_, i) => cursors[i] !== undefined || !historyFailed)
-    try {
-      await deps.db.write(async (w) => {
-        await deps.saved.applyAll(deps.store.events, w)
-        live()
-        for (const portal of advanced) w.put(sipaCursorKey(portal, recipient), head.toString())
-        if (newSets && !historyFailed) w.put(sipaSetsKey(recipient), sets)
-      })
+    const saved = await bestEffort(
+      "storage.unavailable",
+      deps.db
+        .write(async (w) => {
+          await deps.saved.applyAll(deps.store.events, w)
+          live()
+          for (const portal of advanced) w.put(sipaCursorKey(portal, recipient), head.toString())
+          if (newSets && !historyFailed) w.put(sipaSetsKey(recipient), sets)
+        })
+        .then(() => true),
+    )
+    if (saved) {
       result.found = foundCount(startRecords, deps.store.list())
       result.republished = deps.store.events.filter(
         ([, e]) => e.type === "broadcastRepublish",
       ).length
-    } catch (err) {
+    } else {
       live()
       result.failed += 1
-      logger.warn("[sipaScan] the pass did not save (reconciled next pass):", err)
     }
   }
 
@@ -840,50 +849,56 @@ async function adoptStrays(
     strays.map(async (deposit) => {
       const plan = byCommitment.get(deposit.recipientCommitment.toLowerCase())
       if (!plan) return
-      try {
-        // Any contract can emit the log: the clone is the first emitter the factory vouches for.
-        for (const sipa of await readSweepEmitters(
-          deps.publicClient,
-          deposit.txHash,
-          deposit.index,
-        )) {
-          if (await recordAnywhere(deps, sipa)) return
-          const vouched = await run.vouchedClone(sipa)
-          if (!vouched) continue
-          const { intent } = vouched
-          const origin = (await cloneOrigin(deps, plan, sipa, vouched)) ?? plan.originOf(sipa)
-          logger.info(
-            `[sipaScan] tracking ${sipa}: it swept deposit ${deposit.index} to this wallet`,
-          )
-          deps.store.apply(sipa, {
-            type: "discovered",
-            fields: {
-              sipaAddress: sipa,
-              phase: "broadcast",
-              replayed: true,
-              recipientL2Address: deps.recipient.toString(),
-              messageSecret: plan.sharedSecretSalt.toString(),
-              recipientHash: deposit.recipientCommitment,
-              recoveryAddress: plan.accountProtocol ? "" : plan.recoveryAddress.toString(),
-              l1ChainId: deps.l1ChainId,
-              networkId: deps.networkId,
-              amount: "0",
-              tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
-              startTime: Date.now(),
-              tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
-              ...(origin ? { origin } : {}),
-              ...(intent ? { intent } : {}),
-            },
-          })
-          run.incomplete()
-          return
-        }
-      } catch (err) {
-        // The commitment's SIPA re-reads from the deposit, so a later pass meets the stray again.
-        run.incomplete()
-        rereadFrom(run, plan.addresses[0]!, deposit.blockNumber)
-        logger.warn(`[sipaScan] could not track the SIPA behind deposit ${deposit.index}:`, err)
-      }
+      const tracked = await bestEffort(
+        "scan.incomplete",
+        (async () => {
+          // Any contract can emit the log: the clone is the first emitter the factory vouches for.
+          for (const sipa of await readSweepEmitters(
+            deps.publicClient,
+            deposit.txHash,
+            deposit.index,
+          )) {
+            if (await recordAnywhere(deps, sipa)) return
+            const vouched = await run.vouchedClone(sipa)
+            if (!vouched) continue
+            const { intent } = vouched
+            const origin = (await cloneOrigin(deps, plan, sipa, vouched)) ?? plan.originOf(sipa)
+            logger.info(
+              `[sipaScan] tracking ${sipa}: it swept deposit ${deposit.index} to this wallet`,
+            )
+            deps.store.apply(sipa, {
+              type: "discovered",
+              fields: {
+                sipaAddress: sipa,
+                phase: "broadcast",
+                replayed: true,
+                recipientL2Address: deps.recipient.toString(),
+                messageSecret: plan.sharedSecretSalt.toString(),
+                recipientHash: deposit.recipientCommitment,
+                recoveryAddress: plan.accountProtocol ? "" : plan.recoveryAddress.toString(),
+                l1ChainId: deps.l1ChainId,
+                networkId: deps.networkId,
+                amount: "0",
+                tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
+                startTime: Date.now(),
+                tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
+                ...(origin ? { origin } : {}),
+                ...(intent ? { intent } : {}),
+              },
+            })
+            run.incomplete()
+            return
+          }
+        })()
+          .then(() => true)
+          .catch((error: unknown) => {
+            throw new WalletError("scan.incomplete", `deposit ${deposit.index}`, { cause: error })
+          }),
+      )
+      if (tracked) return
+      // The commitment's SIPA re-reads from the deposit, so a later pass meets the stray again.
+      run.incomplete()
+      rereadFrom(run, plan.addresses[0]!, deposit.blockNumber)
     }),
   )
 }
@@ -1939,17 +1954,17 @@ async function markSpent(
       ))
   await Promise.all(
     [...byToken].map(async ([l2Token, sweeps]) => {
-      try {
-        const found = await readConsumed(
-          AztecAddress.fromStringUnsafe(l2Token),
-          sweeps.map((sweep) => sweep.messageKey),
-        )
-        found.forEach((spent, i) => {
-          if (spent) sweeps[i]!.spent = true
-        })
-      } catch (err) {
-        logger.warn("[sipaScan] spent-deposit lookup failed; the claim run claims each:", err)
-      }
+      const found = await bestEffort(
+        "scan.incomplete",
+        (async () =>
+          readConsumed(
+            AztecAddress.fromStringUnsafe(l2Token),
+            sweeps.map((sweep) => sweep.messageKey),
+          ))(),
+      )
+      found?.forEach((spent, i) => {
+        if (spent) sweeps[i]!.spent = true
+      })
     }),
   )
 }

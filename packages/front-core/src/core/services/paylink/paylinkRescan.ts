@@ -35,7 +35,7 @@ import {
   payoutRow,
   TRANSFER_SCAN_REORG_MARGIN,
 } from "../transactions/TransferEventScanner"
-import { logger } from "../../../utils/logger"
+import { bestEffort, WalletError } from "../../../engine/errors"
 
 const CURSOR_PREFIX = "acct/paylinkRescanCursor/"
 
@@ -127,10 +127,13 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
     // A spent note is nullified: its windows no longer matter and can no longer be read.
     let note
     if (!spent) {
-      try {
-        note = await deps.paylinkService.sync_note(params)
-      } catch (err) {
-        logger.warn(`[paylinkRescan] note read deferred for ${event.txHash}:`, err)
+      note = await bestEffort(
+        "paylink.noteUnread",
+        deps.paylinkService.sync_note(params).catch((error: unknown) => {
+          throw new WalletError("paylink.noteUnread", event.txHash, { cause: error })
+        }),
+      )
+      if (!note) {
         heldAt ??= event.blockNumber
         continue
       }

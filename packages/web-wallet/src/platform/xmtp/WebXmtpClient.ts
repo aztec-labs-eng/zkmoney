@@ -234,18 +234,13 @@ async function coldStart(
   for (let attempt = 1; ; attempt++) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (signal?.aborted) throw new Error(XMTP_ABANDONED)
-    try {
-      await freeInstallationSlot(signer, identifier, env, inbox, signal)
-      break
-    } catch (err) {
-      if (signal?.aborted) throw err
-      if (attempt === XMTP_CAP_CHECK_ATTEMPTS) {
-        // A failed check does not block construction.
-        console.warn("[xmtp] installation cap check failed", err)
-        break
-      }
-      await sleep(XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
-    }
+    const checked = await bestEffort(
+      "messaging.failed",
+      freeInstallationSlot(signer, identifier, env, inbox, signal).then(() => true),
+    )
+    // A failed check does not block construction.
+    if (checked || signal?.aborted || attempt === XMTP_CAP_CHECK_ATTEMPTS) break
+    await sleep(XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
   }
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (signal?.aborted) throw new Error(XMTP_ABANDONED)

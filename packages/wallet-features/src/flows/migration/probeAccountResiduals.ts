@@ -5,7 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -129,17 +129,22 @@ function hasMigrationRoute(
   destination: OxideEnvTuple,
 ): boolean {
   if (!deployment) return false
-  try {
-    return !!migrationRouteFor(
-      deployment,
-      source.portal as Address,
-      destination.portal as Address,
-      destination.operationExecutor as Address,
-    )
-  } catch (error) {
-    console.warn(`[migration] the migration feature for ${source.portal} is unusable:`, error)
-    return false
-  }
+  return bestEffortSync(
+    "migration.routeUnusable",
+    () => {
+      try {
+        return !!migrationRouteFor(
+          deployment,
+          source.portal as Address,
+          destination.portal as Address,
+          destination.operationExecutor as Address,
+        )
+      } catch (error) {
+        throw new WalletError("migration.routeUnusable", source.portal, { cause: error })
+      }
+    },
+    false,
+  )
 }
 
 /** A frozen source that waits for its destination's migration feature, and that destination. */
@@ -439,17 +444,25 @@ export async function probeAccountResiduals(
     passes.set(tuple.portal.toLowerCase(), pass)
   }
   const awaitingFreeze = await Promise.all(
-    awaiting.map(async (tuple) => {
-      try {
-        const chain = await chainFor(tuple)
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        if (chain.kind !== "generation") throw new Error("A live source of this generation is read")
-        return awaitingFreezeResidual(tuple, BigInt(await chain.session.balance({ tuple })), false)
-      } catch (error) {
-        console.warn(`[migration] balance probe failed for live portal ${tuple.portal}:`, error)
-        return awaitingFreezeResidual(tuple, 0n, true)
-      }
-    }),
+    awaiting.map(
+      async (tuple) =>
+        (await bestEffort(
+          "balance.unread",
+          chainFor(tuple)
+            .then(async (chain) => {
+              if (chain.kind !== "generation")
+                throw new WalletError("invariant", "a live source of this generation is read")
+              return awaitingFreezeResidual(
+                tuple,
+                BigInt(await chain.session.balance({ tuple })),
+                false,
+              )
+            })
+            .catch((error: unknown) => {
+              throw new WalletError("balance.unread", tuple.portal, { cause: error })
+            }),
+        )) ?? awaitingFreezeResidual(tuple, 0n, true),
+    ),
   )
   // A frozen source moves only through its destination's migration feature. Until the manifest
   // lists a usable one, the upgrade waits for it. Read only when a frozen source is found, so no

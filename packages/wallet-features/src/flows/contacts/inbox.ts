@@ -72,7 +72,7 @@ export async function startInbox(
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero.
   if (deviceSync && client.isFirstInstallation) {
-    await importHistory(client, console)
+    await importHistory(client)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (signal.aborted) throw new Error("xmtp client construction abandoned")
   }
@@ -121,7 +121,7 @@ export async function startInbox(
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("xmtp client construction abandoned")
   }
-  const stopImporter = deviceSync ? startHistoryImporter(client, console) : null
+  const stopImporter = deviceSync ? startHistoryImporter(client) : null
   void driver.startStream()
   const drain = bestEffort("messaging.failed", driver.pollNow())
   // eslint-disable-next-line local/timer-in-view -- ZKM-2312

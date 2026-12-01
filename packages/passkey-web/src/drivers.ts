@@ -639,34 +639,31 @@ function forgetCredential(rpId: string, credentialId: string): void {
  * without the call keep the old label.
  */
 export function renamePasskey(rpId: string, userHandle: Uint8Array, name: string): void {
-  try {
-    const api = (
-      globalThis as {
-        PublicKeyCredential?: {
-          signalCurrentUserDetails?: (o: {
-            rpId: string
-            userId: string
-            name: string
-            displayName: string
-          }) => Promise<void>
+  // The label is cosmetic; nothing here may fail the caller.
+  void bestEffort(
+    "passkey.renameRefused",
+    (async () => {
+      const api = (
+        globalThis as {
+          PublicKeyCredential?: {
+            signalCurrentUserDetails?: (o: {
+              rpId: string
+              userId: string
+              name: string
+              displayName: string
+            }) => Promise<void>
+          }
         }
+      ).PublicKeyCredential
+      if (typeof api?.signalCurrentUserDetails !== "function") {
+        console.warn("[passkey] rename skipped: this browser has no signalCurrentUserDetails")
+        return
       }
-    ).PublicKeyCredential
-    if (typeof api?.signalCurrentUserDetails !== "function") {
-      console.warn("[passkey] rename skipped: this browser has no signalCurrentUserDetails")
-      return
-    }
-    const userId = bytesToBase64Url(userHandle)
-    void bestEffort(
-      "passkey.renameRefused",
-      Promise.resolve(api.signalCurrentUserDetails({ rpId, userId, name, displayName: name })).then(
-        () => console.info("[passkey] rename signalled", { rpId, name }),
-      ),
-    )
-  } catch (err) {
-    // The label is cosmetic; nothing here may fail the caller.
-    console.warn("[passkey] rename failed", err)
-  }
+      const userId = bytesToBase64Url(userHandle)
+      await api.signalCurrentUserDetails({ rpId, userId, name, displayName: name })
+      console.info("[passkey] rename signalled", { rpId, name })
+    })(),
+  )
 }
 
 export type PasskeyAssertionOptions = {

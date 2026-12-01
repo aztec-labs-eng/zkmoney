@@ -1418,30 +1418,31 @@ async function seedRegistrationBurn(
     async mined(txHash: string): Promise<void> {
       const durationMs = deps.session.page.now() - startTime
       submission.stop()
-      try {
-        const receipt = await bestEffort(
-          "unknown",
-          deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)),
-        )
-        if (receipt?.blockNumber !== undefined) {
-          await store.apply(localId, {
-            type: "mined",
-            l2TxHash: txHash,
-            blockNumber: receipt.blockNumber,
-            rawAmount: slice.amount.toString(),
-            relayerTip: slice.relayerTip.toString(),
-          })
-          void recordBurnDuration(deps.session.burnDurations, durationMs)
-        } else {
-          await store.apply(localId, {
-            type: "patch",
-            fields: { phase: "submitting", l2TxHash: txHash as Hex },
-          })
-        }
-        void deps.session.wake(deps.session.withdrawalTracker)
-      } catch (e) {
-        console.warn("registration burn mined; its record could not be updated, resumes on boot", e)
-      }
+      await bestEffort(
+        "storage.unavailable",
+        (async () => {
+          const receipt = await bestEffort(
+            "unknown",
+            deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)),
+          )
+          if (receipt?.blockNumber !== undefined) {
+            await store.apply(localId, {
+              type: "mined",
+              l2TxHash: txHash,
+              blockNumber: receipt.blockNumber,
+              rawAmount: slice.amount.toString(),
+              relayerTip: slice.relayerTip.toString(),
+            })
+            void recordBurnDuration(deps.session.burnDurations, durationMs)
+          } else {
+            await store.apply(localId, {
+              type: "patch",
+              fields: { phase: "submitting", l2TxHash: txHash as Hex },
+            })
+          }
+          void deps.session.wake(deps.session.withdrawalTracker)
+        })(),
+      )
     },
   }
 }
@@ -1657,25 +1658,26 @@ async function claimLinkToL1Flow(
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
   let mined = record
-  try {
-    // The burn spent what the note held, which the seeded net may not match.
-    if (mined.rawAmount !== amount.toString()) {
-      const net = { phase: mined.phase, amount: withdrawalAmounts(mined).netDisplay }
-      mined =
-        (await deps.session.withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
-        mined
-    }
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-    await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
-    if (deps.session.contacts)
-      void upsertSavedL1WalletContact(deps.session.contacts, {
-        address: recipient,
-        name: recipientAlias,
-      })
-  } catch (e) {
-    console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
-  }
+  await bestEffort(
+    "storage.unavailable",
+    (async () => {
+      // The burn spent what the note held, which the seeded net may not match.
+      if (mined.rawAmount !== amount.toString()) {
+        const net = { phase: mined.phase, amount: withdrawalAmounts(mined).netDisplay }
+        mined =
+          (await deps.session.withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
+          mined
+      }
+      if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+      deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+      await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
+      if (deps.session.contacts)
+        void upsertSavedL1WalletContact(deps.session.contacts, {
+          address: recipient,
+          name: recipientAlias,
+        })
+    })(),
+  )
   return mined
 }
 

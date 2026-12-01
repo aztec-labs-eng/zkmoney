@@ -115,10 +115,14 @@ export type ErrorCode =
   | "migration.recordUnread"
   /** A retired version read as empty was not recorded as settled; `detail` is its portal. */
   | "migration.settledUnsaved"
+  /** A historic source's migration feature is unusable, so the source has no route; `detail` is its portal. */
+  | "migration.routeUnusable"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
   | "deposit.broadcastFailed"
+  /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
+  | "deposit.claimUnfinished"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
@@ -212,6 +216,8 @@ export type ErrorCode =
   | "registration.capUnread"
   /** The registration fee schedule or sweep fee could not be read, so it stays unknown. */
   | "registration.feeUnread"
+  /** A registration's deposit record could not be rebuilt, and the next heal tries again. */
+  | "registration.depositUnseeded"
   /** A confirmed NameClaim was not cached, so a later subscribe scans the logs for it. */
   | "registration.nameClaimUncached"
   | "registration.depositShort"
@@ -258,6 +264,8 @@ export type ErrorCode =
   | "paylink.windowClosed"
   /** A link's status could not be read from the chain. */
   | "paylink.statusUnread"
+  /** A link's escrow note could not be read, so its amount stays unknown; `detail` names the link. */
+  | "paylink.noteUnread"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
