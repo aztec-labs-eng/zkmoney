@@ -106,16 +106,20 @@ export async function handler(event: Event) {
     },
   }
 
+  let operation = "validate_event"
   const dispatch = async () => {
     if (event.version !== "2.0") throw new Error("Unsupported event")
+    operation = "load_secrets"
     process.env.OBSIDION_SECRETS_SOURCE = "aws"
     ready ??= loadSecretsIntoEnv({ environment: "prod", service: "web-faucet" })
     await ready
     process.env.FAUCET_RUNTIME = "aws"
     process.env.FAUCET_DEBUG = "0"
+    operation = "validate_origin"
     if (process.env.PUBLIC_BASE_URL?.replace(/\/+$/, "") !== `https://${domainName}`) {
       throw new Error("Invalid origin")
     }
+    operation = "handle_request"
     const headers: VercelRequest["headers"] = {
       "authorization": event.headers.authorization,
       "content-type": event.headers["content-type"],
@@ -146,6 +150,7 @@ export async function handler(event: Event) {
     }
     if (rawPath.startsWith("/api/")) return res.status(404, "Not found")
     if (method !== "GET" && method !== "HEAD") return res.status(405)
+    operation = "serve_asset"
     const path = join(publicRoot, rawPath === "/" ? "index.html" : rawPath)
     if (!path.startsWith(publicRoot) || !statSync(path, { throwIfNoEntry: false })?.isFile()) {
       return res.status(404, "Not found")
@@ -160,6 +165,7 @@ export async function handler(event: Event) {
   try {
     await dispatch()
   } catch {
+    console.error("[faucet:aws] request failed", { requestId, operation })
     ready = undefined
     res.status(500).json({ error: "Internal error" })
   }
