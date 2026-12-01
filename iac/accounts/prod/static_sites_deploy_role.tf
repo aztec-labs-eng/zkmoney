@@ -1,3 +1,7 @@
+locals {
+  faucet_function_arn = "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:obsidion-prod-web-faucet"
+}
+
 module "static_sites" {
   source = "../../modules/lib/github-oidc-role"
 
@@ -44,6 +48,21 @@ module "static_sites" {
           "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/prod/facts/static-sites/*",
           "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/prod/facts/apex/*",
         ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["lambda:UpdateFunctionCode", "lambda:PublishVersion"]
+        Resource = [local.faucet_function_arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["lambda:GetFunctionConfiguration"]
+        Resource = ["${local.faucet_function_arn}:*"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["lambda:GetAlias", "lambda:UpdateAlias"]
+        Resource = [local.faucet_function_arn, "${local.faucet_function_arn}:live"]
       },
       {
         Effect   = "Allow"

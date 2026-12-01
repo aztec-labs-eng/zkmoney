@@ -1,0 +1,80 @@
+name: Deploy Faucet
+run-name: Deploy faucet @ ${{ github.sha }}
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/web-faucet/**"
+      - "packages/service-runtime/**"
+      - "packages/lint-config/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".nvmrc"
+      - ".github/actions/setup-pnpm/**"
+      - ".github/scripts/setup-pnpm.sh"
+      - ".github/workflows/deploy-faucet.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-faucet-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: sites-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter "@obsidion/web-faucet..."
+
+      - name: Check and package
+        run: |
+          pnpm --filter @obsidion/web-faucet typecheck
+          pnpm --filter @obsidion/web-faucet test
+          pnpm --filter '@obsidion/web-faucet...' -r run build
+          pnpm --filter @obsidion/web-faucet zip
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - name: Publish Lambda version
+        shell: bash
+        run: |
+          facts=/obsidion/prod/facts/static-sites/web-faucet
+          function_name=$(aws ssm get-parameter --name "$facts/function-name" --query Parameter.Value --output text)
+          alias_name=$(aws ssm get-parameter --name "$facts/alias-name" --query Parameter.Value --output text)
+          alias_state=$(aws lambda get-alias --function-name "$function_name" --name "$alias_name" --query '[FunctionVersion,RevisionId]' --output text)
+          read -r previous_version alias_revision <<< "$alias_state"
+          printf 'Previous live version: %s\n' "$previous_version" >> "$GITHUB_STEP_SUMMARY"
+
+          version=$(aws lambda update-function-code --function-name "$function_name" \
+            --zip-file fileb://packages/web-faucet/faucet.zip --publish --query Version --output text)
+          if [[ ! "$version" =~ ^[0-9]+$ ]]; then
+            echo "::error::Lambda did not return a published version"
+            exit 1
+          fi
+          aws lambda wait published-version-active --function-name "$function_name" --qualifier "$version"
+          aws lambda update-alias --function-name "$function_name" --name "$alias_name" \
+            --function-version "$version" --revision-id "$alias_revision" >/dev/null
+          printf 'Published live version: %s\n' "$version" >> "$GITHUB_STEP_SUMMARY"
