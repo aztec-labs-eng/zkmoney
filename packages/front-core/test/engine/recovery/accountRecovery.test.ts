@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 import {
   assembleAccountRecords,
+  openAccountRecord,
   backupKeyEntry,
   backupPointerEntry,
   decodeBackupPointer,
@@ -17,6 +18,7 @@ import { getAddress, hexToBytes, type Hex } from "viem"
 import { composeWireNameHash } from "../../../src/core/services/wireDomain"
 import {
   recoverySecret,
+  registrationRecoveryEntries,
   rotationRecoveryEntries,
 } from "../../../src/engine/recovery/accountRecovery"
 import { BACKUP, ENV, MSK, OWNER, R1KEY } from "../../oxide/oxideRegistrationFakes"
@@ -24,8 +26,16 @@ import { BACKUP, ENV, MSK, OWNER, R1KEY } from "../../oxide/oxideRegistrationFak
 const PRF = new Uint8Array(32).fill(7)
 const ROOT = { key: R1KEY, metadata: "0x0134" as Hex }
 const CREATED_AT = 1_764_590_000_000
+/** The account nonce the rotation was signed at: it moves the account to the next one. */
+const NONCE = 2n
 
-async function rotation(over: { nonDiscoverable?: true; pointer?: boolean; tag?: string }) {
+async function rotation(over: {
+  nonDiscoverable?: true
+  pointer?: boolean
+  tag?: string
+  nonce?: bigint
+  createdAt?: number
+}) {
   const pointer = over.pointer
     ? recoveryEntryToHex(
         await backupPointerEntry(PRF, {
@@ -38,7 +48,7 @@ async function rotation(over: { nonDiscoverable?: true; pointer?: boolean; tag?:
   return rotationRecoveryEntries({
     masterSecret: MSK,
     record: {
-      createdAt: CREATED_AT,
+      createdAt: over.createdAt ?? CREATED_AT,
       backup: {
         credentialId: "backup",
         pubkeyHex: "00",
@@ -51,6 +61,7 @@ async function rotation(over: { nonDiscoverable?: true; pointer?: boolean; tag?:
     },
     rotation: {
       intent: { rollupVersion: ENV.rollupVersion } as never,
+      nonce: over.nonce ?? NONCE,
       expectedKeys: [ROOT],
       add: BACKUP,
     },
@@ -72,7 +83,7 @@ describe("rotationRecoveryEntries", () => {
     const chunks = await opened(entries, RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
     expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))).toEqual([
       {
-        sequence: BigInt(CREATED_AT),
+        sequence: ((NONCE + 1n) << 64n) | BigInt(CREATED_AT),
         rollupVersion: ENV.rollupVersion,
         factory: getAddress(ENV.factory),
         tag: "alice",
@@ -105,5 +116,39 @@ describe("rotationRecoveryEntries", () => {
     expect(entries).toHaveLength(1)
     expect(await opened(entries, RecoveryEntryKind.BackupPointer, PRF)).toHaveLength(1)
     expect(await rotation({})).toEqual([])
+  })
+})
+
+describe("the account record's order", () => {
+  const newest = async (entries: RecoveryEntry[]) => {
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const payloads = entries.filter((e) => e.tag.equals(key.tag)).map((e) => e.payload)
+    return openAccountRecord(key, payloads)
+  }
+
+  it("a rotation outranks the registration even when its device's clock runs behind", async () => {
+    const registered = await registrationRecoveryEntries({
+      masterSecret: MSK,
+      record: {
+        tag: "alice",
+        nameHash: composeWireNameHash("alice", ENV.ensDomain),
+        fee: "0",
+        startTime: CREATED_AT + 3_600_000,
+      },
+      env: ENV,
+      keys: [ROOT],
+      salt: `0x${"11".repeat(32)}`,
+    })
+    const rotated = await rotation({ tag: "alice", nonce: 0n })
+    expect((await newest([...registered, ...rotated]))?.keys).toEqual([
+      ROOT,
+      backupKeyEntry(BACKUP),
+    ])
+  })
+
+  it("a later rotation outranks an earlier one built on a clock that ran ahead", async () => {
+    const earlier = await rotation({ tag: "alice", nonce: 1n, createdAt: CREATED_AT + 60_000 })
+    const later = await rotation({ tag: "alice", nonce: 2n })
+    expect((await newest([...later, ...earlier]))?.sequence).toBe((3n << 64n) | BigInt(CREATED_AT))
   })
 })

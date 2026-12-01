@@ -25,6 +25,15 @@ export const recoverySecret = (masterSecret: FieldLike): Uint8Array =>
   hexToBytes(pad(masterSecret.toString() as Hex, { size: 32 }))
 
 /**
+ * A snapshot's sequence: the account nonce its key set takes effect at, then the time it was built.
+ * A registration installs its keys before the account's first operation, at nonce 0. A rotation runs
+ * only on a registered account, so its set outranks every registration snapshot even when its
+ * device's clock runs behind, and two rotations order by the nonces the chain gave them.
+ */
+const snapshotSequence = (nonce: bigint, builtAt: number): bigint =>
+  (nonce << 64n) | BigInt(builtAt)
+
+/**
  * The account record as a snapshot, then the backup's stored `pointer`, then the credential list
  * for `nameHash` when `listed` names a raw credential id.
  */
@@ -62,7 +71,7 @@ export function registrationRecoveryEntries(input: {
   return accountRecoveryEntries({
     masterSecret: input.masterSecret,
     record: {
-      sequence: BigInt(record.startTime),
+      sequence: snapshotSequence(0n, record.startTime),
       rollupVersion: env.rollupVersion,
       factory: env.factory,
       tag: record.tag,
@@ -84,13 +93,13 @@ export function registrationRecoveryEntries(input: {
 /**
  * The entries a backup rotation's broadcast writes: the account record with the two-key set and no
  * pending registration, the backup's pointer, and the tag's credential list when the backup's
- * authenticator stores nothing. Without a `tag` only the pointer is written. The rotation's start
- * orders its snapshot after the registration's.
+ * authenticator stores nothing. Without a `tag` only the pointer is written. The nonce the rotation
+ * moves the account to orders its snapshot after the registration's and every earlier rotation's.
  */
 export async function rotationRecoveryEntries(input: {
   masterSecret: FieldLike
   record: Pick<BackupRotationRecord, "createdAt" | "backup">
-  rotation: Pick<PersistedRotation, "intent" | "expectedKeys" | "add">
+  rotation: Pick<PersistedRotation, "intent" | "nonce" | "expectedKeys" | "add">
   env: { factory: Address; ensDomain: string }
   tag?: string
 }): Promise<RecoveryEntry[]> {
@@ -100,7 +109,7 @@ export async function rotationRecoveryEntries(input: {
   return accountRecoveryEntries({
     masterSecret: input.masterSecret,
     record: {
-      sequence: BigInt(record.createdAt),
+      sequence: snapshotSequence(rotation.nonce + 1n, record.createdAt),
       rollupVersion: rotation.intent.rollupVersion,
       factory: env.factory,
       tag,
