@@ -89,9 +89,8 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
 
 /** What a stopped send says, in the sheet's words. */
 function noteText(note: FundNote, network: string): string {
-  if ("code" in note) return errorMessage(new WalletError(note.code))
   if ("switchFailed" in note) return fmt(copy.progress.switchFailed, { network })
-  return note.error.message
+  return errorMessage(new WalletError(note.code))
 }
 
 /**

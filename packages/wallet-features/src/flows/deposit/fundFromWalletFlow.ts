@@ -1,7 +1,6 @@
 /** The send-from-wallet sheet's flow: Send switches the wallet's chain when it must, then transfers. */
 import type { Address, Hex } from "viem"
 import type { Pace } from "@obsidion/core/cadence"
-import { WalletError } from "@obsidion/core/errors"
 import {
   isHoldRefusal,
   memoryStore,
@@ -11,16 +10,16 @@ import {
   type DepositTokenOption,
   saveSendingWallet,
   type SavedWallets,
-  InsufficientL1BalanceError,
   type L1TokenBalance,
-  WalletPromptOpenError,
   type L1Wallet,
   type PlatformErrors,
   type WalletPlatform,
   type WalletPrompt,
   type WalletPromptToken,
   amountBucket,
+  l1TokenBalance,
   lapTimer,
+  WalletError,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
 import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
@@ -141,7 +140,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     const { canSubmit, transfer, deposit, token, payee, capacity } = inputs
     if (!canSubmit || !transfer || transfer.admission.problem) return
     if (prompt.openElsewhere()) {
-      return dispatch({ type: "failed", at: "ready", note: { error: new WalletPromptOpenError() } })
+      return dispatch({ type: "failed", at: "ready", note: { code: "wallet.promptOpen" } })
     }
     dispatch({ type: "depositing", from: inputs.account })
     const elapsed = lapTimer(now)
@@ -209,8 +208,8 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         ...(inputs.target === "registration" && { registration: true }),
       })
     } catch (e) {
-      if (e instanceof WalletPromptOpenError)
-        return dispatch({ type: "failed", at: "ready", note: { error: e } })
+      if (e instanceof WalletError && e.code === "wallet.promptOpen")
+        return dispatch({ type: "failed", at: "ready", note: { code: e.code } })
       if (approving && !submitted && holdEnds(approving, e, platform))
         latest().onNotApproved(approving)
       if (!submitted && (prompt.cancelled(request) || platform.l1Wallet.isRejection(e)))
@@ -220,9 +219,14 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         latest().onSendFailed()
         return report(e, "deposit:confirm")
       }
-      if (e instanceof InsufficientL1BalanceError) {
-        const shortfall = { balance: e.balance, over: inputs.balance }
-        return dispatch({ type: "failed", at: "form", shortfall })
+      if (e instanceof WalletError && e.code === "deposit.insufficientBalance") {
+        const { raw, symbol, decimals } = e.data!
+        const balance = l1TokenBalance(BigInt(raw), Number(decimals), symbol)
+        return dispatch({
+          type: "failed",
+          at: "form",
+          shortfall: { balance, over: inputs.balance },
+        })
       }
       // Stopped before any transfer: the form shows why.
       if (isHoldRefusal(e)) return dispatch({ type: "failed", at: "form", note: { code: e.code } })

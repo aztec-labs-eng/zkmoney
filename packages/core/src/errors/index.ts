@@ -58,10 +58,29 @@ export type ErrorCode =
   | "identity.unverified"
   | "wallet.notReady"
   | "wallet.missing"
+  /** The connected L1 wallet still holds an earlier request, so a new one is refused. */
+  | "wallet.promptOpen"
   | "onboarding.signupUnsaved"
   | "onboarding.linkMissing"
+  /** A payment link's saved signup does not parse, so its account cannot be read. */
+  | "onboarding.signupUnreadable"
+  /** A payment link's passkey creation began and never saved its account. */
+  | "onboarding.passkeyUnfinished"
+  /** A payment link already has a signup, so a second one cannot begin. */
+  | "onboarding.signupExists"
+  /** A signup attempt finished after it was restarted or replaced. */
+  | "onboarding.attemptInactive"
+  /** A signup restart found the attempt already bound to an account. */
+  | "onboarding.signupHasAccount"
+  /** A signup restart found another attempt, begun in another tab. */
+  | "onboarding.attemptRestarted"
   | "registration.ticketRefused"
   | "registration.replaceWaiting"
+  /**
+   * No rail can bill the account yet: `data.pending` is `message`, `import` or `read-error`,
+   * and an `import` carries the hex `data.messageHash` to wait on.
+   */
+  | "registration.pending"
   | "contact.unavailable"
   | "contact.unregistered"
   | "contact.requestMismatch"
@@ -82,23 +101,36 @@ export type ErrorCode =
   | "request.undelivered"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
+  /** A request link or code that is malformed, tampered, or of an unknown format. */
+  | "request.linkInvalid"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
   /** The printed card did not draw to an image; `detail` says which step. */
   | "receive.cardUnrendered"
-  | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
-  | "messaging.starting"
   | "passkey.unasked"
-  /** A passkey's answer lacks a field the account's verifier needs, or has the wrong size. */
+  /**
+   * A passkey's answer does not parse, lacks a field the account's verifier needs, or has the wrong
+   * size.
+   */
   | "passkey.responseMalformed"
-  /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
+  /**
+   * The browser has no `crypto.subtle`, which the PRF salt and a backup passkey's envelope need.
+   */
   | "passkey.cryptoUnavailable"
   /** A recovery's hinted key is not one its signature recovers to, or not this browser's record's. */
   | "passkey.hintedKeyMismatch"
   /** The passkey signed, but not with the key this browser recorded for it. */
   | "passkey.signerKeyMismatch"
+  /** The browser holds an earlier passkey request through every retry; a reload clears it. */
+  | "passkey.tabWedged"
+  /** The browser resolved a passkey request with no credential; `detail` names the request. */
+  | "passkey.noCredential"
+  /** A new passkey's key is not P-256; `detail` names the algorithm reported and the provider. */
+  | "passkey.unsupportedAlgorithm"
+  /** Two assertions do not recover one shared public key; `detail` counts the shared candidates. */
+  | "passkey.keyUnrecovered"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"
@@ -115,11 +147,18 @@ export type ErrorCode =
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
   | "deposit.broadcastFailed"
+  /** A broadcast cannot run yet; `data.until` is when to retry (ms) and `data.wait` what for. */
+  | "broadcast.deferred"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
   | "deposit.addressesPublishing"
   | "deposit.belowFee"
+  /**
+   * The L1 wallet holds less than the deposit. `data` holds the balance's `raw` units, `display`,
+   * `symbol` and `decimals`.
+   */
+  | "deposit.insufficientBalance"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
@@ -295,6 +334,8 @@ export type ErrorCode =
    * `data.pinned` name them.
    */
   | "config.rollupSkew"
+  /** The node returned no L2 block, so chain time cannot be read. */
+  | "node.blockUnread"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"
   /** A holding feature binds a bridge its deployment does not list. */

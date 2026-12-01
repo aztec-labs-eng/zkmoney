@@ -13,8 +13,6 @@ export type FundNote =
   | { code: ErrorCode }
   /** The wallet never reported the chain it was asked to switch to. */
   | { switchFailed: true }
-  /** A refusal its own error words: the wallet prompt. */
-  | { error: Error }
 
 export interface FundState {
   phase: FundPhase

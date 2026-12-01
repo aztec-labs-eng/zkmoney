@@ -15,7 +15,6 @@ import {
   NOMINAL_USD_VALUATION,
   openDatabase,
   type DepositTokenOption,
-  InsufficientL1BalanceError,
 } from "@obsidion/front-core"
 import {
   SWITCH_WAIT_MS,
@@ -188,13 +187,15 @@ describe("a send that stops before any transfer", () => {
   })
 
   it("keeps the wallet's reported balance on the form until a later read", async () => {
-    const short = { ...balance, raw: 10n ** 17n }
+    const short = { raw: 10n ** 17n, value: 0.1, decimals: 18, symbol: "DAI", display: "0.1 DAI" }
     const { flow } = world(async () => {
-      throw new InsufficientL1BalanceError(short)
+      throw new WalletError("deposit.insufficientBalance", undefined, {
+        data: { raw: String(short.raw), display: short.display, symbol: "DAI", decimals: "18" },
+      })
     })
     await flow.send()
     expect(flow.state.get().phase).toBe("form")
-    expect(selectShortfall(flow.state.get(), balance)).toBe(short)
+    expect(selectShortfall(flow.state.get(), balance)).toEqual(short)
     expect(selectShortfall(flow.state.get(), { ...balance })).toBeUndefined()
   })
 

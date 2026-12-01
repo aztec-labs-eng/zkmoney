@@ -212,6 +212,25 @@ describe("a submit", () => {
     expect(w.events.map((e) => e.name)).not.toContain("action_failed")
   })
 
+  it("stops a request whose client still builds when the screen goes: nothing goes and nothing is reported", async () => {
+    let asked: ContactPayArgs | undefined
+    const pay: ContactPayDeps["pay"] = (args) =>
+      new Promise((_, reject) => {
+        asked = args
+        if (args.mode === "request")
+          args.signal.addEventListener("abort", () => reject(new WalletError("aborted")))
+      })
+    const w = await opened(world({ mode: "request" }, { pay }))
+    void w.flow.submit()
+    await vi.waitFor(() => expect(asked).toBeDefined())
+
+    w.shown.abort()
+
+    await vi.waitFor(() => expect(w.ended).toEqual(["cancelled"]))
+    expect(w.reported).toEqual([])
+    expect(w.events.map((e) => e.name)).not.toContain("request_created")
+  })
+
   it("sends a request, holds its success beat, then finishes", async () => {
     const w = await opened(world({ mode: "request" }))
     const { done, paying } = await submitted(w)
