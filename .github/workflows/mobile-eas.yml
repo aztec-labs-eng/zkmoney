@@ -5,6 +5,7 @@
 # hashes in the run's summary (docs/mobile/README.md#releasing-the-app). Each prover job caches its
 # build under a key made from the prover's pin, scripts and sources, so a later run with the same
 # inputs takes it instead of compiling, and the summary names the run that compiled each prover.
+# Before EAS starts, the page job checks that each endpoint the page calls answers the app's origins.
 #
 # Start it from the Actions tab or with `gh workflow run mobile-eas.yml --ref <branch>`. GitHub
 # offers a workflow_dispatch workflow only from the default branch, so until this file is on main a
@@ -163,6 +164,14 @@ jobs:
           path: packages/mobile-engine/dist
           if-no-files-found: error
           retention-days: 30
+
+      # The page calls its L1 RPC, node, profile, manifest, account service and usage proxy from the
+      # app's own origins, which a key that allows only the web wallet's refuses. The eas job waits
+      # for this job, so a page that can't reach the network never reaches EAS. The check reads the
+      # values the page baked in and masks its keys
+      # (packages/mobile/README.md#check-a-page-before-a-release).
+      - name: Check that the page's endpoints answer the app
+        run: node packages/mobile/scripts/check-endpoints.mts --page packages/mobile-engine/dist
 
   # The cache key holds the inputs the repository fixes: the pin, the prover's scripts and sources,
   # and the selected Xcode. A miss compiles from an empty build cache.
