@@ -72,6 +72,8 @@ export default {
   "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
   "messaging.starting": "Messaging is still starting up — try again in a moment",
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
+  "passkey.tabWedged":
+    "Your browser is still holding an earlier passkey request. Close any open passkey dialog, reload this page, and try again.",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
