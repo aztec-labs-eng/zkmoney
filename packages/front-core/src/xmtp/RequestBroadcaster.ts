@@ -1,9 +1,10 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal a decline back to the requester. (Fulfillment rides the
- * on-chain `Transfer.meta`, not XMTP.)
+ * to a contact, and signal back to the requester a decline, or a split share's payer's other way
+ * to pay. (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
  *
- * Two entry points — `announce`, `signalDeclined`. Each
+ * Four entry points — `announce`, `signalDeclined`, `signalPaidAnotherWay`,
+ * `signalDepositAddress`. Each
  * follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
@@ -14,7 +15,12 @@
  * adapter; tests use a hand-rolled fake.
  */
 
-import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
+import {
+  buildPaymentRequest,
+  buildPaymentRequestDeclined,
+  buildPaymentRequestDepositAddress,
+  buildPaymentRequestPaidAnotherWay,
+} from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
@@ -49,6 +55,16 @@ export interface SignalDeclinedInput {
   networkId: string
 }
 
+/** A split share's payer, back to the requester: the pay method they say they used. */
+export interface SignalPaidAnotherWayInput extends SignalDeclinedInput {
+  method: number
+}
+
+/** A split share's payer, back to the requester: the deposit address they were shown. */
+export interface SignalDepositAddressInput extends SignalDeclinedInput {
+  sipaAddress: string
+}
+
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
@@ -71,6 +87,26 @@ export class RequestBroadcaster {
       buildPaymentRequestDeclined({
         requestId: input.requestId,
         networkId: input.networkId,
+      }),
+    )
+  }
+
+  async signalPaidAnotherWay(input: SignalPaidAnotherWayInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestPaidAnotherWay({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        method: input.method,
+      }),
+    )
+  }
+
+  async signalDepositAddress(input: SignalDepositAddressInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestDepositAddress({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        sipaAddress: input.sipaAddress,
       }),
     )
   }

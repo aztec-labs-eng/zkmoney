@@ -10,6 +10,17 @@ export interface RequestStoreWrites {
   addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }>
   /** The payer turned the request down; `applied: false` = missing row or not pending. */
   decline(requestId: string): Promise<{ applied: boolean }>
+  /**
+   * A split share's payer said they paid with pay method `method`; `applied: false` = missing
+   * row, not a pending split share, or already claimed. `sentAt` dates the claim.
+   */
+  claimPaidAnotherWay(
+    requestId: string,
+    method: number,
+    sentAt: number | undefined,
+  ): Promise<{ applied: boolean }>
+  /** A split share's payer was shown `sipaAddress`; `applied: false` = nothing changed. */
+  setDepositAddress(requestId: string, sipaAddress: string): Promise<{ applied: boolean }>
   /** Row lookup for the binding gate. Required when a binding resolver is wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
 }

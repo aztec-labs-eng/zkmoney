@@ -208,6 +208,37 @@ describe("requestTransition", () => {
       if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
   })
+
+  it("changes only a pending outgoing split share for a payment made another way", () => {
+    const share = request({ split: { index: 0, share: 1 }, kind: "link", contactTag: "" })
+    const events: RequestEvent[] = [
+      { type: "paidOutside" },
+      { type: "claimPaid", method: 2, at: 9 },
+      { type: "depositAddress", sipaAddress: SIPA },
+    ]
+    for (const event of events) {
+      expect(requestTransition(share, event, "pending"), event.type).toBeDefined()
+      expect(requestTransition(share, event, "fulfilled"), event.type).toBeUndefined()
+      expect(requestTransition({ ...share, split: undefined }, event, "pending")).toBeUndefined()
+      expect(
+        requestTransition({ ...share, direction: "incoming" }, event, "pending"),
+      ).toBeUndefined()
+    }
+    const claimed = requestTransition(share, events[1]!, "pending")!
+    expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
+    expect(requestTransition(claimed, { type: "claimPaid", method: 3, at: 10 }, "pending")).toBe(
+      undefined,
+    )
+    const shown = requestTransition(share, events[2]!, "pending")!
+    expect(shown.sipaAddress).toBe(SIPA)
+    expect(
+      requestTransition(
+        shown,
+        { type: "depositAddress", sipaAddress: SIPA.toUpperCase() },
+        "pending",
+      ),
+    ).toBeUndefined()
+  })
 })
 
 describe("a payment racing a cancel", () => {
@@ -342,6 +373,26 @@ describe("resolveRequests", () => {
     expect(live.live.fulfillmentTxHash).toBe("0xclaim")
     const none = resolve([link("a", "cancelled", 0), link("b", "cancelled", 1)], [], [deposit()])
     expect([none.a.status, none.b.status]).toEqual(["cancelled", "fulfilled"])
+  })
+
+  it("reads a split share paid another way paid, and leaves its address's deposit to the next share", () => {
+    const share = (id: string, over: Partial<StoredRequest> = {}) =>
+      request({
+        id,
+        kind: "link",
+        contactTag: "",
+        sipaAddress: SIPA,
+        split: { index: 0, share: 0 },
+        ...over,
+      })
+    const read = resolve(
+      [share("confirmed", { paidOutside: true }), share("open")],
+      [],
+      [deposit()],
+    )
+    expect(read.confirmed).toMatchObject({ status: "fulfilled", fulfillmentTxHash: undefined })
+    expect(read.confirmed.paidByDeposit).toBeUndefined()
+    expect(read.open).toMatchObject({ status: "fulfilled", fulfillmentTxHash: "0xclaim" })
   })
 
   describe("a code edited at its address", () => {

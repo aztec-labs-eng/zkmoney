@@ -1,6 +1,6 @@
 /**
  * Custom XMTP content type carrying the payment-request lifecycle — a request
- * announcement and its fulfilled / declined signals.
+ * announcement and its declined / paid-another-way / deposit-address signals.
  *
  * A payment request is the inverse of a paylink (a pull, not a push): the
  * requester asks to be paid and the payer fulfills with an ordinary L2 send.
@@ -92,6 +92,8 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
     switch (content.kind) {
       case "request-declined":
         return "Request declined"
+      case "request-paid-another-way":
+        return "Paid another way"
       default:
         return "Payment request"
     }

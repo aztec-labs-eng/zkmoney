@@ -74,6 +74,42 @@ export function buildPaymentRequestDeclined(
   })
 }
 
+export interface BuildPaymentRequestPaidAnotherWayArgs {
+  requestId: string
+  networkId: string
+  method: number
+}
+
+/** Build the `request-paid-another-way` signal payload. */
+export function buildPaymentRequestPaidAnotherWay(
+  args: BuildPaymentRequestPaidAnotherWayArgs,
+): AztecPaymentRequestContent {
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "request-paid-another-way",
+    requestId: args.requestId,
+    networkId: args.networkId,
+    method: args.method,
+  })
+}
+
+export interface BuildPaymentRequestDepositAddressArgs {
+  requestId: string
+  networkId: string
+  sipaAddress: string
+}
+
+/** Build the `request-deposit-address` signal payload. */
+export function buildPaymentRequestDepositAddress(
+  args: BuildPaymentRequestDepositAddressArgs,
+): AztecPaymentRequestContent {
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "request-deposit-address",
+    requestId: args.requestId,
+    networkId: args.networkId,
+    sipaAddress: args.sipaAddress,
+  })
+}
+
 function normalizeHex(input: string): string {
   const lower = input.toLowerCase()
   return lower.startsWith("0x") ? lower : `0x${lower}`

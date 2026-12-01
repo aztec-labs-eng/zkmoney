@@ -223,6 +223,10 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       return result
     },
     decline: (requestId) => requests.decline(requestId),
+    claimPaidAnotherWay: (requestId, method, sentAt) =>
+      requests.claimPaidAnotherWay(requestId, method, Math.min(sentAt ?? Date.now(), Date.now())),
+    setDepositAddress: (requestId, sipaAddress) =>
+      requests.setDepositAddress(requestId, sipaAddress),
   }
 
   const driver = new XmtpInboxReceiverDriver({

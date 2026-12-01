@@ -14,6 +14,8 @@ import type {
 class FakeStore implements RequestStoreWrites {
   added: IncomingRequestInput[] = []
   declined: string[] = []
+  claimed: string[] = []
+  shown: string[] = []
   insertResult = true
   applyResult = true
   throwOnAdd = false
@@ -31,6 +33,16 @@ class FakeStore implements RequestStoreWrites {
 
   async decline(requestId: string): Promise<{ applied: boolean }> {
     this.declined.push(requestId)
+    return { applied: this.applyResult }
+  }
+
+  async claimPaidAnotherWay(requestId: string): Promise<{ applied: boolean }> {
+    this.claimed.push(requestId)
+    return { applied: this.applyResult }
+  }
+
+  async setDepositAddress(requestId: string): Promise<{ applied: boolean }> {
+    this.shown.push(requestId)
     return { applied: this.applyResult }
   }
 }
@@ -174,6 +186,30 @@ describe("RequestReceiver", () => {
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.declined).toHaveLength(0)
+    })
+
+    it("takes a split payer's claim and shown address from any sender: no tag binds them", async () => {
+      const store = new FakeStore()
+      const receiver = new RequestReceiver(store, noopLogger, bindingOf({}))
+      const common = { requestId: "req-1", networkId: "aztec-sandbox" }
+      const claim = await receiver.process({
+        content: { kind: "request-paid-another-way", ...common, method: 2 },
+        senderXmtpAddresses: ["0xthrowaway"],
+      })
+      const shown = await receiver.process({
+        content: {
+          kind: "request-deposit-address",
+          ...common,
+          sipaAddress: "0x" + "ab".repeat(20),
+        },
+        senderXmtpAddresses: ["0xthrowaway"],
+      })
+      expect([claim.status, shown.status]).toEqual(["accepted", "accepted"])
+      store.applyResult = false
+      const again = await receiver.process({
+        content: { kind: "request-paid-another-way", ...common, method: 2 },
+      })
+      expect(again).toEqual({ status: "ignored", reason: "no-matching-request" })
     })
 
     it("ignores a flip with no matching row without resolving the binding", async () => {

@@ -62,6 +62,12 @@ export interface StoredRequest {
   payerApproved?: boolean
   /** The request's short link, once its publish landed; shared in place of the full link. */
   shortLink?: string
+  /** A share of one of the account's split bills: the split's index, and the share's place in it. */
+  split?: { index: number; share: number }
+  /** The requester confirmed it was paid another way: it reads paid, with no payment to show. */
+  paidOutside?: boolean
+  /** Its payer said they paid with the requester's pay method `method`, at `at`. */
+  claimedPaid?: { method: number; at: number }
 }
 
 /** A request as screens read it: its status with the payment folded in. */
@@ -94,6 +100,12 @@ export interface Requests {
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** The requester confirmed a split share was paid another way. */
+  markPaidOutside(id: string): Promise<{ applied: boolean }>
+  /** A split share's payer said they paid with pay method `method`: recorded once. */
+  claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
+  /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
+  setDepositAddress(id: string, sipaAddress: string): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
 }
 
@@ -158,12 +170,16 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "paidOutside" }
+  | { type: "claimPaid"; method: number; at: number }
+  | { type: "depositAddress"; sipaAddress: string }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded.
+ * is reminded. Only an outgoing split share is marked paid another way, claimed so once, or given the
+ * deposit address its payer was shown.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -184,6 +200,19 @@ export function requestTransition(
       return { ...row, status: "cancelled" }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+  }
+  if (row.direction !== "outgoing" || !row.split) return undefined
+  switch (event.type) {
+    case "paidOutside":
+      return { ...row, paidOutside: true }
+    case "claimPaid":
+      return row.claimedPaid
+        ? undefined
+        : { ...row, claimedPaid: { method: event.method, at: event.at } }
+    case "depositAddress":
+      return lower(row.sipaAddress) === lower(event.sipaAddress)
+        ? undefined
+        : { ...row, sipaAddress: event.sipaAddress }
   }
 }
 
@@ -247,6 +276,9 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    markPaidOutside: (id) => apply(id, { type: "paidOutside" }),
+    claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
+    setDepositAddress: (id, sipaAddress) => apply(id, { type: "depositAddress", sipaAddress }),
     remove: store.remove,
   }
 }
@@ -284,6 +316,10 @@ export function resolveRequests(
   for (const request of stored) {
     if (request.status === "paid") {
       paid.set(request.id, request.fulfillmentTxHash)
+      continue
+    }
+    if (request.paidOutside) {
+      paid.set(request.id, undefined)
       continue
     }
     const txs = byRequest.get(request.id.toLowerCase()) ?? []

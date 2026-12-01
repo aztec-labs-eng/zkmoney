@@ -233,6 +233,35 @@ describe("createRequestStoreWrites", () => {
     const [row] = requests.view.get()
     expect(row.status).toBe("declined")
   })
+
+  it("records a split payer's claim, dated no later than now, and the address they were shown", async () => {
+    const now = 1_000_000
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
+    const requestId = `0x${"0c".repeat(32)}`
+    await requests.add({
+      id: requestId,
+      contactTag: "",
+      amount: 1,
+      asset: "DAI",
+      direction: "outgoing",
+      status: "pending",
+      createdAt: 0,
+      kind: "link",
+      split: { index: 0, share: 2 },
+    })
+    const common = { requestId, networkId: "aztec-dev" }
+    const sipaAddress = `0x${"ab".repeat(20)}`
+    await receiver.process({
+      content: { kind: "request-paid-another-way", ...common, method: 4 },
+      sentAt: now + 60_000,
+    })
+    await receiver.process({ content: { kind: "request-deposit-address", ...common, sipaAddress } })
+    expect(await requests.get(requestId)).toMatchObject({
+      claimedPaid: { method: 4, at: now },
+      sipaAddress,
+    })
+  })
 })
 
 describe("createRequestSenderPolicy", () => {

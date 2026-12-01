@@ -1,6 +1,6 @@
 /**
- * Routes one decoded payment-request message (`request` / `request-declined`) into
- * `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
+ * Routes one decoded payment-request message (`request` / `request-declined` /
+ * `request-paid-another-way` / `request-deposit-address`) into `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
  * tag-binding gate skips peer mismatches and defers transport failures. Fulfillment never arrives
  * here — `resolveRequests` reads it from the on-chain `Transfer.meta`. `process` never
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
@@ -106,6 +106,27 @@ export class RequestReceiver {
         const { applied } = await this.store.decline(content.requestId)
         return applied
           ? { status: "accepted", kind: "request-declined" }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      // A split's payer with no account sends these from a throwaway identity, so no tag binds the
+      // sender: only the link's holders know a share's request id, and the requester confirms.
+      case "request-paid-another-way": {
+        const { applied } = await this.store.claimPaidAnotherWay(
+          content.requestId,
+          content.method,
+          sentAt,
+        )
+        return applied
+          ? { status: "accepted", kind: content.kind }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      case "request-deposit-address": {
+        const { applied } = await this.store.setDepositAddress(
+          content.requestId,
+          content.sipaAddress,
+        )
+        return applied
+          ? { status: "accepted", kind: content.kind }
           : { status: "ignored", reason: "no-matching-request" }
       }
     }
