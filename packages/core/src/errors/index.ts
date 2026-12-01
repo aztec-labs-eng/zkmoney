@@ -58,6 +58,8 @@ export type ErrorCode =
   | "wallet.missing"
   | "onboarding.signupUnsaved"
   | "onboarding.linkMissing"
+  /** The invite link's code was not credited to its inviter, and it stays for the next claim. */
+  | "invite.unattributed"
   | "registration.ticketRefused"
   | "registration.replaceWaiting"
   | "contact.unavailable"
@@ -266,6 +268,8 @@ export type ErrorCode =
   | "paylink.statusUnread"
   /** A link's escrow note could not be read, so its amount stays unknown; `detail` names the link. */
   | "paylink.noteUnread"
+  /** A funding deposit parked for a link did not redeem, so it stays parked for the next create. */
+  | "paylink.depositUnredeemed"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"

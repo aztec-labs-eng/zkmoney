@@ -272,7 +272,7 @@ export function hasPendingDeposits(device: PendingDepositsDevice): boolean {
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
-async function redeemPendingDeposits(
+export async function redeemPendingDeposits(
   session: Pick<PaylinkSession, "database" | "device">,
   deps: ReadyPaylinkDeps,
 ): Promise<void> {
@@ -282,17 +282,24 @@ async function redeemPendingDeposits(
   const user = deps.account.getAddress()
   const remaining: PendingDeposit[] = []
   for (const dep of pending) {
-    try {
-      await token.methods.store_deposit!(
-        new Fr(BigInt(dep.leafIndex)),
-        BigInt(dep.amount),
-        AztecAddress.fromStringUnsafe(dep.recipient),
-        Fr.fromHexString(dep.messageSecret),
-      ).simulate({ from: user })
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      if (!/already|dedup/i.test(msg)) remaining.push(dep)
-    }
+    const redeemed = await bestEffort(
+      "paylink.depositUnredeemed",
+      (async () =>
+        token.methods.store_deposit!(
+          new Fr(BigInt(dep.leafIndex)),
+          BigInt(dep.amount),
+          AztecAddress.fromStringUnsafe(dep.recipient),
+          Fr.fromHexString(dep.messageSecret),
+        ).simulate({ from: user }))().then(
+        () => true,
+        (e: unknown) => {
+          // A deposit an earlier create already redeemed is done with.
+          if (/already|dedup/i.test(e instanceof Error ? e.message : String(e))) return true
+          throw e
+        },
+      ),
+    )
+    if (!redeemed) remaining.push(dep)
   }
   await session.database.write(async (w) => w.put(PENDING_DEPOSITS_KEY, JSON.stringify(remaining)))
 }
@@ -2005,34 +2012,41 @@ export async function viewLink(
   const svc = statusService(deps)
   const claimed = await svc.isPaylinkClaimed(params)
   if (claimed) return { ...link, status: "claimed" }
-  try {
-    // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
-    // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
-    // read cannot pin the screen's status check; without it the link shows as claimable now and
-    // the contract still gates the claim.
-    const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
-      ms: NOTE_READ_TIMEOUT_MS,
-      signal,
-    })
-    const { page } = deps.session
-    const decimals = tokenDecimalsForNetwork(page.config.network)
-    const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
-    return {
-      ...link,
-      status: "unclaimed",
-      amount: formatUnits(resolved.note.amount, decimals),
-      tokenAddress: resolved.note.tokenAddress.toString(),
-      claimableFrom: resolved.note.claimableFrom,
-      claimableUntil: resolved.note.claimableUntil,
-      memo: resolved.memo,
-      senderTag,
-      txHash: resolved.txHash,
-    }
-  } catch (e) {
-    // A note other than the one the link was made for is refused outright.
-    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)
-      throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: e })
-    // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
-  }
-  return { ...link, status: "unclaimed" }
+  const read = await bestEffort(
+    "paylink.statusUnread",
+    (async (): Promise<{ link: PaymentLink }> => {
+      // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
+      // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
+      // read cannot pin the screen's status check; without it the link shows as claimable now and
+      // the contract still gates the claim.
+      const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
+        ms: NOTE_READ_TIMEOUT_MS,
+        signal,
+      })
+      const { page } = deps.session
+      const decimals = tokenDecimalsForNetwork(page.config.network)
+      const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
+      return {
+        link: {
+          ...link,
+          status: "unclaimed",
+          amount: formatUnits(resolved.note.amount, decimals),
+          tokenAddress: resolved.note.tokenAddress.toString(),
+          claimableFrom: resolved.note.claimableFrom,
+          claimableUntil: resolved.note.claimableUntil,
+          memo: resolved.memo,
+          senderTag,
+          txHash: resolved.txHash,
+        },
+      }
+    })().catch((e: unknown) => {
+      // A note other than the one the link was made for is refused outright.
+      if (!(e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)) throw e
+      return { refused: e }
+    }),
+  )
+  if (read && "refused" in read)
+    throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: read.refused })
+  // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
+  return read?.link ?? { ...link, status: "unclaimed" }
 }
