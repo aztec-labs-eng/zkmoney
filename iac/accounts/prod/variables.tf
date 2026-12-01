@@ -23,6 +23,17 @@ variable "github_sub_claim_prefix" {
   nullable    = false
 }
 
+variable "account_service_domain_owner_key_arn" {
+  description = "Key ARN of prod account-service's domainOwner key (the prod app root's domain_owner_key_arn output). The periphery boundary denies signing with and administering it. Supply it on every plan/apply."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^arn:aws:kms:eu-west-2:[0-9]{12}:key/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.account_service_domain_owner_key_arn))
+    error_message = "account_service_domain_owner_key_arn must be a key ARN in eu-west-2, not an alias, which the periphery role could repoint."
+  }
+}
+
 variable "oidc_provider_arn" {
   description = "Optional ARN override for the GitHub OIDC provider. Default (null) looks it up via data source — it already exists in this account (envs/prod's admin role uses the same one)."
   type        = string

@@ -39,11 +39,11 @@ This boundary intentionally leaves broad control over app hosting and other depl
 
 The Oxide periphery role has its own boundary, in oxide_periphery_deploy_boundary.tf, because its pipeline creates what the app boundary forbids: IAM roles, KMS keys and grants, Secrets Manager secrets it reads back, and an SSM command on the resolver's bootstrap host. The boundary stays at the service level. Only three services are scoped:
 
-- IAM writes, PassRole included, cover the roles, instance profiles and policies named `zkmoney-*` and the OTel collector's `oxide-otel-collector-*` roles, plus service-linked roles.
-- Secrets Manager covers secrets named `zkmoney*`. Of the RDS-managed `rds!*` secrets it can only create, tag and describe, so it can't read the app database's master password.
+- IAM writes, PassRole included, cover the roles, instance profiles and policies named `zkmoney-*` and the OTel collector's `oxide-otel-collector-*` roles, plus service-linked roles. Every role it creates, adds permissions to or changes the trust policy of must carry this same boundary, and it can't remove one, so a role it makes or takes over can do no more than it can.
+- Secrets Manager covers secrets named `zkmoney*`. Of the RDS-managed `rds!*` secrets it can create, tag and describe any, but read only those of its own `zkmoney-*` databases, so it can't read the app database's master password.
 - Route 53 changes stay in the `zk.money` zone and to A, AAAA and CNAME records, so delegations, DNSSEC and mail records are out of reach.
 
-Account, organization, Identity Center and registrar administration are excluded, as in the app boundary. Everything else, S3, SSM and KMS included, is open at the service level.
+Account, organization, Identity Center and registrar administration are excluded, as in the app boundary. Everything else, S3, SSM and KMS included, is open at the service level, with one exception: on the account-service domainOwner key and the DNSSEC KSK key, the role can't sign, disable the key, schedule its deletion, change its key policy or create grants. The boundary names both keys by key ARN, not by alias, because the role could repoint an alias. Its own keys, such as Etherplan's, stay open.
 
 The production account-service domainOwner key has a separate key-policy deny for this deploy role and its mutable `zkmoney-*` and `oxide-otel-collector-*` role namespaces. Those principals cannot sign with that key, change its policy, or create grants on it. The existing account-service task and operator permissions remain unchanged, as do permissions on Oxide's own keys. The restriction is applied in place through the production app root, which owns the key policy; no key or alias is replaced. It governs KMS calls by these principals, not code executing as the account-service task.
 
@@ -66,7 +66,7 @@ Follow the [maintenance role cutover](../../docs/operations.md#maintenance-role-
 
 Before applying the feature-config publisher role, restrict the `cdn-production` GitHub environment to `main` and require reviewers.
 
-The Slack identifiers and the OnCall URL are required so an apply can never silently remove an alert destination. The Slack values are ids, not secrets. The OnCall URL is a secret: read it from the prompt, not the command line.
+The Slack identifiers and the OnCall URL are required so an apply can never silently remove an alert destination. The Slack values are ids, not secrets. The OnCall URL is a secret: read it from the prompt, not the command line. The account-service domainOwner key ARN is required for the same reason, so an apply can never silently drop that key's protection; read it from the prod app root, which owns the key.
 
 ```sh
 terraform -chdir=iac/accounts/prod init -lockfile=readonly
@@ -74,12 +74,13 @@ read -rs 'TF_VAR_oncall_sns_endpoint?OnCall SNS URL: ' && export TF_VAR_oncall_s
 terraform -chdir=iac/accounts/prod plan -input=false \
   -var 'slack_alerts_workspace_id=<T...>' \
   -var 'slack_alerts_channel_id=<C... or G...>' \
+  -var "account_service_domain_owner_key_arn=$(iac/scripts/tf.sh prod zkmoney-app output -raw domain_owner_key_arn)" \
   -out=/tmp/prod-account.tfplan
 terraform -chdir=iac/accounts/prod show /tmp/prod-account.tfplan     # read it; watch zone and DNSSEC changes
 terraform -chdir=iac/accounts/prod apply /tmp/prod-account.tfplan
 ```
 
-Apply this root before either prod app root: their alarms publish to the topics it creates.
+Apply this root before either prod app root: their alarms publish to the topics it creates. Then, before the next prod Oxide periphery deploy, [apply `iac/oxide-periphery`](../../oxide-periphery/README.md#apply) for prod from a workstation. That apply puts the periphery boundary on the roles the root already has, which the boundary needs before the deploy role can change them. A deploy can't do it, because each of its stages refuses a plan that changes anything outside its own release.
 
 ## After apply
 

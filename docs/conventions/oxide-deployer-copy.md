@@ -23,13 +23,14 @@ The rule asks for a test that fails when the copy and upstream drift apart. That
 
 | Oxide path at c6806ecc | Wallet path under `iac/modules/oxide-periphery/` | |
 | --- | --- | --- |
-| `infra/modules/otel-collector/*` | `otel-collector/` | byte for byte |
+| `infra/modules/otel-collector/{config.yaml.tftpl,outputs.tf}` | `otel-collector/` | byte for byte |
+| `infra/modules/otel-collector/{main,variables}.tf`, `README.md` | `otel-collector/` | wiring changed |
 | `infra/modules/secure-bucket/*` | `secure-bucket/` | byte for byte |
 | `infra/modules/l1-observer/outputs.tf` | `l1-observer/outputs.tf` | byte for byte |
 | `infra/modules/l1-observer/{main,alarms,dashboard,variables}.tf` | `l1-observer/` | wiring changed |
 | `infra/root/l1_observer.tf` | `l1-observer.tf` | wiring changed |
 
-The wiring changes are the `zkmoney-` prefix and the wallet target in AWS names, and the inputs that Oxide's root used to pass. Metric namespaces and names, dimensions, `service.name`, alarm metric filters and the collector's config stay as Oxide has them, so metric names and alarms carry over.
+The wiring changes are the `zkmoney-` prefix and the wallet target in AWS names, and the inputs that Oxide's root used to pass. The collector has since gained the global metrics forwarding, and every IAM role here takes an optional permissions boundary, which prod sets because its deploy role can only create roles that carry one (ZKM-2325). Metric namespaces and names, dimensions, `service.name`, alarm metric filters and the collector's config stay as Oxide has them, so metric names and alarms carry over.
 
 - **Rationale:** zk.money's staging and prod accounts can't reach Oxide's collector, and the config is specific to the services that move.
 - **Upstream issue:** none needed. The duplication is temporary.
