@@ -27,11 +27,14 @@ describe("recoveryState", () => {
     expect(recoveryState(funded, NONE)).toBe("held")
     const signed = signedRecord("attention", { attention: "corrupt", suspended: "signed" })
     expect(recoveryState(signed, NONE)).toBeUndefined()
-    // A funding whose Operation the network dropped can no longer land: the attempt can be cancelled.
+    // A funding whose Operation the network dropped may still land until the chain passes its
+    // expiry; after that the attempt can be cancelled.
     const published = { ...funded, suspended: "published" as const }
     expect(recoveryState(published, NONE)).toBe("held")
     const dropped = operationIndex([fundingOp(funding(), "failed", { cause: "dropped" })])
-    expect(recoveryState(published, dropped)).toBeUndefined()
+    expect(recoveryState(published, dropped)).toBe("held")
+    const dead = { ...published, fundings: [funding({ outcome: "dead" })] }
+    expect(recoveryState(dead, dropped)).toBeUndefined()
   })
 
   it("reads recovered once the attempt ended there, and nothing for any other attempt", () => {

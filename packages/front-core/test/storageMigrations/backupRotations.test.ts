@@ -158,8 +158,8 @@ describe("the backup rotations' version 1", () => {
         operationId: "legacy-attempt-3",
       },
       carried(4, { operationId: `legacy-${word(0x64)}` }),
-      carried(5, { operationId: `legacy-${word(0x65)}` }),
-      carried(6, { operationId: `legacy-${word(0x66)}` }),
+      carried(5, { operationId: `legacy-${word(0x65)}`, outcome: "reverted" }),
+      carried(6, { operationId: `legacy-${word(0x66)}`, outcome: "dead" }),
       carried(7, { operationId: "withdraw-7" }),
       carried(8, { operationId: "legacy-attempt-8" }),
     ])

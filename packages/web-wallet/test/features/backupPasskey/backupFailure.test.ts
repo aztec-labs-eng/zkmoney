@@ -4,6 +4,7 @@ import {
   operationIndex,
   RotationFlowError,
   WalletError,
+  type BackupFundingOutcome,
   type OperationRecord,
 } from "@obsidion/front-core"
 import {
@@ -41,7 +42,7 @@ const IPHONE = parseUserAgent({
     "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
 })
 /** A record whose funding went out: still landing unless a chain fact holds it. */
-const paid = (outcome?: "mined" | "swept") =>
+const paid = (outcome?: BackupFundingOutcome) =>
   signedRecord({ phase: "published", ...sent(outcome ? { outcome } : {}) })
 const NONE = operationIndex([])
 /** The Operations holding `paid`'s withdraw, `state` with its hash. */
@@ -104,11 +105,14 @@ describe("charged", () => {
     expect(charged(paid(), NONE)).toBe("funding")
     for (const outcome of ["mined", "swept"] as const)
       expect(charged(paid(outcome), NONE)).toBe("funding")
+    // Its Operation failed with the hash, before the chain's word is saved: it may still land.
+    expect(charged(paid(), withdrawn("failed"))).toBe("funding")
+    expect(charged(paid(), withdrawn("failed", { cause: "dropped" }))).toBe("funding")
     // Never sent, reverted and dead.
     const unsent = paid().fundings.map(({ expiresAtMs: _, session: __, ...f }) => f)
     expect(charged(signedRecord({ phase: "published", fundings: unsent }), NONE)).toBe("nothing")
-    expect(charged(paid(), withdrawn("failed"))).toBe("nothing")
-    expect(charged(paid(), withdrawn("failed", { cause: "dropped" }))).toBe("nothing")
+    expect(charged(paid("reverted"), withdrawn("failed"))).toBe("nothing")
+    expect(charged(paid("dead"), withdrawn("failed", { cause: "dropped" }))).toBe("nothing")
   })
 })
 

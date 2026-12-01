@@ -7,6 +7,7 @@ import {
 import { cancellable, fundingInFlight } from "../../../src/engine/backup/rotationTransition"
 import {
   fundingLocalId,
+  type BackupFundingOutcome,
   type BackupRotationRecord,
 } from "../../../src/engine/backup/backupRotations"
 import { operationIndex } from "../../../src/engine/operations/operations"
@@ -36,11 +37,12 @@ import {
 describe("cancelling", () => {
   it("drops created, signed, a published attempt with no funding that can land, a conflict and a parked route", async () => {
     const { deps, store, landing, payOp } = harness()
-    const attempt = (n: number) =>
+    const attempt = (n: number, outcome?: BackupFundingOutcome) =>
       unsentFunding({
         attemptId: `attempt-${n}`,
         localId: fundingLocalId(`attempt-${n}`),
         operationId: `withdraw-attempt-${n}`,
+        ...(outcome && { outcome }),
       })
     await payOp(attempt(1), word(30), { type: "failed", at: 6, cause: "dropped" })
     await payOp(attempt(2), word(31), { type: "failed", at: 6 })
@@ -48,7 +50,7 @@ describe("cancelling", () => {
       rotationRecord(),
       signedRecord("signed"),
       signedRecord("published", { fundings: [attempt(3)] }),
-      signedRecord("published", { fundings: [attempt(1), attempt(2)] }),
+      signedRecord("published", { fundings: [attempt(1, "dead"), attempt(2, "reverted")] }),
       signedRecord("conflict"),
       signedRecord("attention", { attention: "route", suspended: "signed" }),
     ]) {
@@ -242,6 +244,7 @@ describe("cancelling", () => {
       attemptId: "attempt-0",
       localId: fundingLocalId("attempt-0"),
       operationId: "withdraw-attempt-0",
+      outcome: "dead",
     })
     const traces: (() => Promise<Partial<ReturnType<typeof signedRecord>>>)[] = [
       async () => {

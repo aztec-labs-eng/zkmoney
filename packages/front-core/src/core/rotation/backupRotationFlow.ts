@@ -1374,7 +1374,9 @@ async function depositSeen(
 
 /**
  * The fundings as the tracker, the node and `ops` show them now. Only a chain fact is kept: a
- * finalized funding is `mined`, and its Operation holds any failure. A funding on L2 is swept once
+ * funding finalized on L2 is `mined`, one finalized reverted is `reverted`, and one the node still
+ * misses once the chain passed its expiry is `dead`. A failed Operation ends nothing: the settle
+ * Task fails it on one dropped receipt, and the send can still land. A funding on L2 is swept once
  * the portal shows its withdrawal spent at the settled block (its money reached the deposit
  * address) and nothing is held there at that same block; before that the sweep may have taken
  * someone else's money and left this one to land later. A funding on L2 whose row is misfiled is
@@ -1434,10 +1436,14 @@ async function reconcileFundings(
       if (txHash) {
         hashed.add(funding.attemptId)
         const outcome = await txOutcome(deps.node, txHash, funding.expiresAtMs, deps.now())
-        const mined = outcome.kind === "mined"
+        const final =
+          outcome.kind === "mined" || outcome.kind === "reverted" || outcome.kind === "dead"
+            ? outcome.kind
+            : undefined
         // An included funding is still pending, but its withdrawal can already be released.
-        const onL2 = mined || (outcome.kind === "included" && outcome.effect === "success")
-        return judge(mined ? { ...funding, outcome: "mined" } : funding, onL2)
+        const onL2 =
+          final === "mined" || (outcome.kind === "included" && outcome.effect === "success")
+        return judge(final ? { ...funding, outcome: final } : funding, onL2)
       }
       // A send this life of the wallet started may still be between its entry and its row.
       const seededHere = funding.session === deps.session

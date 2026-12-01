@@ -31,8 +31,12 @@ const NONE = operationIndex([])
 /** Funding `n` of an attempt, `over` its fields. */
 const nth = (n: number, over: Partial<BackupFunding> = {}) =>
   funding({ attemptId: `attempt-${n}`, operationId: `withdraw-${n}`, ...over })
-/** Three fundings the network dropped, never sent, and its flow failed with the hash. */
-const LOST = [nth(1), unsentFunding({ attemptId: "attempt-2", operationId: "withdraw-2" }), nth(3)]
+/** Three fundings: one the chain passed the expiry of, one never sent, and one finalized reverted. */
+const LOST = [
+  nth(1, { outcome: "dead" }),
+  unsentFunding({ attemptId: "attempt-2", operationId: "withdraw-2" }),
+  nth(3, { outcome: "reverted" }),
+]
 const LOST_OPS = operationIndex([
   fundingOp(LOST[0]!, "failed", { cause: "dropped" }),
   fundingOp(LOST[1]!, "failed", { txHash: undefined, cause: "interrupted" }),

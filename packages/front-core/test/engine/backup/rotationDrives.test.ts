@@ -133,14 +133,17 @@ describe("resumeKey", () => {
       resumeKey(signedRecord("funded", { fundings }), ops)
     const keys = [
       at([f], operationIndex([fundingOp(f, "sent")])),
-      at([f], operationIndex([fundingOp(f, "failed", { cause: "dropped" })])),
-      at([f], operationIndex([fundingOp(f, "failed")])),
       at([unsentFunding()]),
       at([{ ...f, outcome: "mined" }]),
       at([{ ...f, outcome: "swept" }]),
+      at([{ ...f, outcome: "reverted" }]),
+      at([{ ...f, outcome: "dead" }]),
     ]
     expect(new Set(keys).size).toBe(keys.length)
     expect(at([f], operationIndex([fundingOp(f, "local")]))).toBe(keys[0])
+    // A failed Operation that holds the hash ends nothing until the flow saves the chain's word.
+    expect(at([f], operationIndex([fundingOp(f, "failed", { cause: "dropped" })]))).toBe(keys[0])
+    expect(at([f], operationIndex([fundingOp(f, "failed")]))).toBe(keys[0])
   })
 })
 
@@ -192,13 +195,11 @@ describe("rotationDrives", () => {
     expect(drive()).not.toHaveProperty("resume")
     expect(drive()?.checkedAt).toBe(100)
     // The funding's Operation moving it to another state is a change to the record as it stands.
-    const funded = signedRecord("published", { fundings: [funding()] })
+    const funded = signedRecord("published", { fundings: [unsentFunding()] })
     await rotations.put(funded)
-    const sent = operationIndex([fundingOp(funding(), "sent")])
-    ops.set(sent)
-    runs.apply(OWNER, answered({ key: resumeKey(funded, sent) }))
+    runs.apply(OWNER, answered({ key: resumeKey(funded, NONE) }))
     expect(drive()).toHaveProperty("resume")
-    ops.set(operationIndex([fundingOp(funding(), "failed", { cause: "dropped" })]))
+    ops.set(operationIndex([fundingOp(unsentFunding(), "sent")]))
     expect(drive()).not.toHaveProperty("resume")
     await rotations.put(signedRecord("published", { attemptId: "attempt-2" }))
     expect(drive()).not.toHaveProperty("checkedAt")

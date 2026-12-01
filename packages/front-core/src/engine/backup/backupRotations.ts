@@ -302,10 +302,11 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
 }
 
 /**
- * A chain fact of one funding send: its transaction finalized on L2 (`mined`), or its withdrawal
- * swept from the deposit address (`swept`). Everything else is its Operation's.
+ * A chain fact of one funding send: its transaction finalized on L2 (`mined`), finalized reverted
+ * (`reverted`), or missing once the chain passed its expiry (`dead`); or its withdrawal swept from
+ * the deposit address (`swept`). Everything else is its Operation's.
  */
-export type BackupFundingOutcome = "mined" | "swept"
+export type BackupFundingOutcome = "mined" | "swept" | "reverted" | "dead"
 
 /** One funding send, appended before it goes out and never rewritten by a later one. */
 export interface BackupFunding {
@@ -507,7 +508,12 @@ const APPROVED: readonly BackupRotationPhase[] = [
 const PLANNED: readonly BackupRotationPhase[] = [...APPROVED, "done"]
 /** Phases where the envelope may already have left the record. */
 const STRIPPED: readonly BackupRotationPhase[] = ["done", "recovered", "attention"]
-export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = ["mined", "swept"]
+export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
+  "mined",
+  "swept",
+  "reverted",
+  "dead",
+]
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v)

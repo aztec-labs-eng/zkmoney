@@ -17,17 +17,19 @@ import { moveSendTransition, type MoveSendEvent } from "./moveSends"
 /**
  * What became of one funding send. `pending` until its transaction is finalized on L2 or fails;
  * `never-sent` when the send stopped before the node took it; `swept` once its withdrawal reached the
- * deposit address and a sweep took the money; `reverted` or `dead` once its Operation failed with its hash.
+ * deposit address and a sweep took the money; `reverted` once a finalized block holds it reverted, and
+ * `dead` once the chain passed its expiry without it.
  */
 export type FundingState = "pending" | "never-sent" | "mined" | "swept" | "reverted" | "dead"
 
 /**
- * A funding's state: its chain fact first, then its withdraw Operation joined from `ops`. A failure
- * with the hash is `dead` when the settle Task dropped it and `reverted` when its flow failed it. A
- * funding is `never-sent` only with no Operation running or holding a hash, no expiry saved on the
- * entry, and no life of the wallet left behind it: its `session` and expiry go once a send this life
- * started stopped before its hash, or once a resume found no hash on its Operation or its withdrawal
- * row. Anything else may still land.
+ * A funding's state: its saved outcome first, then its withdraw Operation joined from `ops`. An
+ * Operation that holds the hash keeps the funding `pending` even once it failed: the settle Task fails
+ * it on one dropped receipt, and the transaction can still land until its expiry, so only the flow's
+ * read of the chain saves it `reverted` or `dead`. A funding is `never-sent` only with no Operation
+ * running or holding a hash, no expiry saved on the entry, and no life of the wallet left behind it:
+ * its `session` and expiry go once a send this life started stopped before its hash, or once a
+ * resume found no hash on its Operation or its withdrawal row. Anything else may still land.
  */
 export function fundingState(
   funding: Pick<BackupFunding, "operationId" | "session" | "expiresAtMs" | "outcome">,
@@ -35,8 +37,7 @@ export function fundingState(
 ): FundingState {
   if (funding.outcome) return funding.outcome
   const { op } = withOperation(funding, ops)
-  if (op?.state === "failed" && op.txHash) return op.cause === "dropped" ? "dead" : "reverted"
-  if (op && op.state !== "failed") return "pending"
+  if (op && (op.state !== "failed" || op.txHash)) return "pending"
   if (funding.expiresAtMs !== undefined || funding.session !== undefined) return "pending"
   return "never-sent"
 }

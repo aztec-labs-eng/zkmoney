@@ -246,8 +246,10 @@ describe("the watch", () => {
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done", unswept: true })
-    // The settle Task takes the network's word that the send is gone.
+    // The settle Task fails the send, and the chain passes its expiry without it.
     await operations.resolveSent(deps.node)
+    world.clock.t = 5001
+    world.finalizedAt = 5001
     const dead = (await resumeRotation(deps, parked)).record
     expect(dead.phase).toBe("attention")
     expect((await fundingsNow(dead.fundings))[0]?.state).toBe("dead")
@@ -323,8 +325,9 @@ describe("the watch", () => {
       expiresAtMs: 100,
     })
     await payOp(late, word(31))
-    // The settle Task takes the network's word that the send is gone.
+    // The settle Task fails the send, and the chain passes its expiry without it.
     await operations.resolveSent(deps.node)
+    world.finalizedAt = 101
     await store.put(
       signedRecord("attention", { attention: "route", suspended: "funded", fundings: [late] }),
     )

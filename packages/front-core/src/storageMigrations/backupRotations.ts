@@ -124,9 +124,9 @@ function sendOf(send: unknown, ops: OperationRecord[]): unknown {
 /**
  * A funding by its saved outcome, naming the withdraw Operation its withdrawal row names, else one
  * after its hash. A `pending`, `reverted` or `dead` send with a hash and no such Operation takes
- * one: `sent`, or `failed` with the hash, `dropped` for a dead one. A `mined` or `swept` one
- * keeps its chain fact, and a `never-sent` one loses the life and the expiry that would read it
- * pending.
+ * one: `sent`, or `failed` with the hash, `dropped` for a dead one. A `mined`, `swept`,
+ * `reverted` or `dead` one keeps its outcome, which only a final read of the chain saved, and a
+ * `never-sent` one loses the life and the expiry that would read it pending.
  */
 async function fundingOf(w: Write, funding: unknown, ops: OperationRecord[]): Promise<unknown> {
   if (!isObj(funding) || typeof funding.localId !== "string") return funding
@@ -161,7 +161,7 @@ async function fundingOf(w: Write, funding: unknown, ops: OperationRecord[]): Pr
             ...(outcome === "dead" && { cause: "dropped" }),
           })
       }
-      return { ...kept, operationId }
+      return { ...kept, operationId, ...(outcome !== "pending" && { outcome }) }
     }
     default:
       return funding
