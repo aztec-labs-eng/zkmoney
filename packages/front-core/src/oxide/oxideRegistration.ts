@@ -447,6 +447,8 @@ export interface OxideSignDeps {
 }
 
 export interface OxideRegistrationDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   /** Bare tag ("alice"); the wire nameHash is composed from it + `env.ensDomain`. */
   tag: string
   env: OxideRegistrationEnv
@@ -493,6 +495,8 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
 }
 
 export interface OxideResumeDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   /** The one turn every registration session and tick shares: two ticks would double-broadcast,
    *  and a session racing a tick would double-claim. */
   turn: Turn
@@ -605,7 +609,7 @@ export function startOxideRegistrationSession(
 async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSessionResult> {
   const { env, l1, accountService, registrations } = deps
   const name = `${deps.tag}.${env.ensDomain}`
-  const t0 = Date.now()
+  const t0 = deps.now()
 
   const bootstrap = deriveBootstrapKey(deps.masterSecret)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
@@ -664,7 +668,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // re-requestable and persists nowhere, so nothing is lost if the session dies before the record
   // is written.
   deps.onStage?.("claim")
-  const tClaim = Date.now()
+  const tClaim = deps.now()
   let claim: NameClaimResponse
   try {
     claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
@@ -676,7 +680,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     }
     throw err
   }
-  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
+  logger.info("[oxideRegistration] NameClaim signed", `${deps.now() - tClaim}ms`)
   const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
 
   deps.onStage?.("derive")
@@ -763,7 +767,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   logger.info(
     "[oxideRegistration] awaiting deposit at",
     derivation.sipaAddress,
-    `(session ${Date.now() - t0}ms)`,
+    `(session ${deps.now() - t0}ms)`,
   )
   return {
     status: "awaiting_deposit",
@@ -808,14 +812,14 @@ async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<O
     : currentRegistration(records)
   if (!record) return settled(opts.expectedRecord ? "pending" : "idle")
   if (isTerminalRegistrationPhase(record.phase)) return settled("idle")
-  const t0 = Date.now()
+  const t0 = deps.now()
   const resume = await resumeTickBody(deps, opts, record)
   logger.info(
     "[oxideRegistration] resume tick:",
     resume.outcome,
     "for",
     record.account,
-    `phase=${record.phase} ${Date.now() - t0}ms`,
+    `phase=${record.phase} ${deps.now() - t0}ms`,
   )
   return resume
 }
@@ -905,7 +909,7 @@ async function resumeTickBody(
   }
   // The quote ran out with nothing at the address: the funnel hears it once.
   const deadline = record.terms?.deadline ?? 0
-  if (funded === false && !swept && deadline > 0 && Date.now() > deadline * 1000)
+  if (funded === false && !swept && deadline > 0 && deps.now() > deadline * 1000)
     await registrations.apply(sipa, { type: "lapsed" })
 
   // ── The broadcast is the ledger's, owed by the surface that shows the address; a tick only reads.

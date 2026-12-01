@@ -56,7 +56,7 @@ describe("startArchivePublisher", () => {
     vi.useFakeTimers()
     try {
       const { port, calls } = fakePort()
-      const stop = startArchivePublisher(port, log, 1_000)
+      const stop = startArchivePublisher(port, 1_000)
       await vi.advanceTimersByTimeAsync(0)
       expect(calls).toEqual(["archive"])
       await vi.advanceTimersByTimeAsync(2_000)
@@ -71,18 +71,23 @@ describe("startArchivePublisher", () => {
 
   it("survives a failing push", async () => {
     vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     try {
-      const warn = vi.fn()
+      const down = new Error("server down")
       const { port } = fakePort({
         sendSyncArchive: async () => {
-          throw new Error("server down")
+          throw down
         },
       })
-      const stop = startArchivePublisher(port, { warn }, 1_000)
+      const stop = startArchivePublisher(port, 1_000)
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(warn).toHaveBeenCalledTimes(2)
+      expect(warn.mock.calls).toEqual([
+        ["[messaging.failed]", down],
+        ["[messaging.failed]", down],
+      ])
       stop()
     } finally {
+      warn.mockRestore()
       vi.useRealTimers()
     }
   })

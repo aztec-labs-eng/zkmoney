@@ -1,22 +1,9 @@
 import { describe, expect, it } from "vitest"
-import type { AcrossBridge } from "@obsidion/config-client"
-import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core"
-import { notificationText } from "../../src/ui/shell/notificationText"
+import { tokenFigure } from "../../src/format"
+import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core/headless"
+import { notificationText, type BridgeChains } from "../../src/flows/notifications/notificationText"
 
-const bridge: AcrossBridge = {
-  apiUrl: "https://across.example",
-  oxide: {},
-  chains: [
-    {
-      chainId: 8453,
-      name: "Base",
-      etaMinutes: 7,
-      rpcUrl: "https://base.example",
-      in: [],
-      out: [],
-    },
-  ],
-}
+const bridge: BridgeChains = { chains: [{ chainId: 8453, name: "Base" }] }
 
 const record = (phase: WithdrawalRecord["phase"], filledAmount?: string) =>
   ({
@@ -108,8 +95,8 @@ describe("bridge-in notifications", () => {
         endTime: 1,
       },
     })
-    expect(failed.description).toContain("20.50 USDC") // debt-check-ignore: a figure, not copy
-    expect(failed.description).toContain("Base")
+    expect(failed.description).toContain(tokenFigure("20.5", "USDC"))
+    expect(failed.description).toContain(bridge.chains[0]!.name)
   })
 
   it("names the token the bridge carried when the refund is not the coin sent", () => {

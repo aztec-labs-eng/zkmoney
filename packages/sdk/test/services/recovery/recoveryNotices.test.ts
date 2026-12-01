@@ -11,7 +11,7 @@ import {
   type RecoveryEntry,
 } from "../../../src/services/recovery/recoveryEntries.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
-import { classOnlyAddresses } from "../../../src/services/noticeboard/classSiloedTags.js"
+import { classOnlyAddresses } from "../../../src/services/helpers/contractClasses.js"
 import { bundledNoticeboard } from "../../../src/services/noticeboard/noticeboard.js"
 import {
   MAX_LISTED_CREDENTIAL_IDS,

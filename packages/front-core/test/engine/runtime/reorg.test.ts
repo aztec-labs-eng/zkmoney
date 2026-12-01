@@ -63,6 +63,7 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
       },
       tracker,
       onOutcome: () => {},
+      now: () => Date.now(),
     }),
   )
   const count = (what: string) => order.filter((o) => o === what).length

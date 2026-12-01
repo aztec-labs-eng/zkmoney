@@ -274,6 +274,7 @@ describe("the transfer scan: a hash an operation holds", () => {
     )
     await operations.apply("c", { type: "sent", txHash: HASH })
     const scanner = new TransferEventScanner({
+      now: () => Date.now(),
       source: {
         headBlock: async () => 20,
         listIncoming: async () => [{ ...event, memo }],
@@ -332,7 +333,7 @@ describe("the reorg monitor: operations", () => {
     await settle("revived", "0x2", true)
     await settle("final", "0x3")
     await settle("kept", "0x4")
-    const monitor = new ReorgMonitor({ operationStorage: operations })
+    const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
     const node = receipts({
       "0x1": { status: TxStatus.PENDING },
       "0x2": { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS },

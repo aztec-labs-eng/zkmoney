@@ -15,7 +15,7 @@ import {
 } from './test_utils/l1/relayer_transaction.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 import {
   type WithdrawalRelayer,
   depositToAlice,
@@ -43,7 +43,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 /** One L1 condition the relayer quotes a withdrawal under, and what it does. */
 interface Scenario {
   name: string;
-  /** The base fee of the block the relayer quotes from. Each later block below its gas target lowers it. */
+  /** The base fee that the row sets before the withdrawal. Each later block below its gas target lowers it. */
   baseFeeGwei: bigint;
   /** The ETH/USD answer of the feed, in whole dollars. */
   ethUsd: bigint;
@@ -89,11 +89,11 @@ const SCENARIOS: Scenario[] = [
  * it executes the operation once the base fee or the ETH price comes back down. The rows run on withdrawals from a
  * portal with no subsidy, so the processor tip is the whole payout.
  *
- * Each row sets its condition while the withdrawal is still unproven: the relayer cannot quote it before the proof,
- * so the first quote sees the row's condition.
+ * The light node proves the withdrawal when it seals it, so the relayer quotes it at once. Each row sets its condition
+ * before the withdrawal, so the first quote sees the row's condition.
  */
 describe('e2e_relayer_floor', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let portal: Portal;
   let broadcaster: BroadcasterContract;
   let relayer: WithdrawalRelayer;
@@ -102,7 +102,7 @@ describe('e2e_relayer_floor', () => {
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await LightRollupSetup.start();
     const { accounts, wallet } = rollupSetup.context;
     portal = await new PortalFactory(rollupSetup).deployPortal({
       mintAmount: BigInt(SCENARIOS.length) * DEPOSIT_AMOUNT,
@@ -146,20 +146,16 @@ describe('e2e_relayer_floor', () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
 
       await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
-      const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
+      const before = await balances();
+      const rowStartBlock = await l1Client.getBlockNumber();
+
+      await applyCondition(scenario);
+      const { operationId } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,
         processorTip: scenario.processorTip,
         proverTip: PROVER_TIP,
       });
-      // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the
-      // withdrawal message.
-      await relayer.waitForOperation(operationId, row => row.status === 'waiting');
-      const before = await balances();
-      const rowStartBlock = await l1Client.getBlockNumber();
-
-      await applyCondition(scenario);
-      await rollupSetup.waitForReceiptProven(receipt);
 
       // The base fee after the relayer deferred. No block of this suite fills its gas target, so the base fee only falls,
       // and this one is at most the base fee that the relayer quoted at.

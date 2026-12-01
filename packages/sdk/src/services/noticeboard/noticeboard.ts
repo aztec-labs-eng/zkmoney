@@ -13,7 +13,7 @@ import {
   registerContractInPXE,
 } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { classOnlyInstance, type ContractClasses } from "./classSiloedTags.js"
+import { classOnlyInstance, type ContractClasses } from "../helpers/contractClasses.js"
 
 /** `post` takes this many payloads at most (the contract's `MAX_POSTS`). */
 export const NOTICEBOARD_POSTS_PER_CALL = 4

@@ -468,19 +468,29 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       el.style.transition = HEIGHT_TRANSITION
       el.style.height = `${next}px`
       let cancelEnd = () => {}
+      // Content replaced mid-ease turns the card to its new height from where it is. Landing on
+      // the old height first would clip the new content, then move it under a press.
+      const turn = new MutationObserver(() => {
+        const at = layoutSize(el)
+        clear()
+        size.current = at.h ? at : null
+        animate(el)
+      })
       const clear = () => {
         cancelEnd()
+        turn.disconnect()
         el.style.transition = ""
         el.style.height = ""
         el.style.overflow = ""
         stop.current = null
       }
-      // Content that changed mid-transition is caught up from where the card landed.
+      // A change the observer does not see is caught up from where the card landed.
       const done = () => {
         clear()
         if (el === card.current) animate(el)
       }
       cancelEnd = afterAnimations(el, own(el), done)
+      turn.observe(el, { childList: true, subtree: true, characterData: true })
       stop.current = clear
     }
     /**

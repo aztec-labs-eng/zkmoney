@@ -137,7 +137,10 @@ async function testPage(now?: () => number) {
     nodeEndpointDigest: h.nodeDigest,
     profileRollupVersion: h.profileRollup,
   }
-  const page = (await import("../support/session")).sessionPage(undefined, { config, ...(now && { now }) })
+  const page = (await import("../support/session")).sessionPage(undefined, {
+    config,
+    ...(now && { now }),
+  })
   ;(await import("../../src/ActiveTabGate/ActiveTabGate")).claimActiveTab(page)
   return page
 }

@@ -58,6 +58,8 @@ export interface RotationDriveSource {
   pollMs?: number
   /** The page's: a resume poll waits on it. */
   pace: Pick<Pace, "after">
+  /** The page's wall time, ms epoch: when a run last read the chain. */
+  now: () => number
 }
 
 interface Lane {
@@ -299,12 +301,14 @@ export class RotationDriver {
 
   /** Shows a run's answer unless a newer run is queued, and polls again when the wait is the chain's. */
   private answer(lane: Lane, generation: number, resume: ResumeAnswer | undefined): void {
-    if (generation !== this.generation || lane.queued || !lane.active) return
+    const { source } = this
+    if (generation !== this.generation || !source || lane.queued || !lane.active) return
     // `unverifiable` answers when the chain could not be read.
     const read = resume?.error === undefined && resume?.wait !== "unverifiable"
     // The user's recheck ends with its run, whatever it answered.
     if (lane.drive.rechecking) this.update(lane, generation, { rechecking: undefined })
-    if (resume) this.update(lane, generation, read ? { resume, checkedAt: Date.now() } : { resume })
+    if (resume)
+      this.update(lane, generation, read ? { resume, checkedAt: source.now() } : { resume })
     // A session on the wrong passkey fails the same way on every poll; signing in with the first
     // passkey starts the driver again.
     const due =
@@ -317,8 +321,7 @@ export class RotationDriver {
       resume.watch ||
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)
-    const source = this.source
-    if (!due || !source) return
+    if (!due) return
     lane.timer?.()
     const pollMs = source.pollMs ?? (resume?.soon ? RESUME_POLL_SOON_MS : RESUME_POLL_MS)
     lane.timer = source.pace.after(pollMs, () => this.kick(lane))
