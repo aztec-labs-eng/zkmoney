@@ -39,7 +39,8 @@ export interface BackupAddDeps {
   store: BackupRotations
   /** An upgrade run has yet to finish: the add would move the account out from under it. */
   upgradeUnfinished(): boolean
-  seal?: typeof sealMasterKey
+  /** Seals the master key to the backup's PRF output: its envelope. */
+  seal: typeof sealMasterKey
   /** Seals the backup's recovery pointer to its envelope. */
   sealPointer: typeof backupPointerEntry
   /** Wall time, ms epoch. */
@@ -106,7 +107,7 @@ export async function sealBackup(
   let pointer: RecoveryEntry
   try {
     masterKey = deps.masterKey()
-    envelope = await (deps.seal ?? sealMasterKey)({
+    envelope = await deps.seal({
       masterKey,
       prfOutput: creation.prfOutput,
       slot: creation.slot,
