@@ -5,6 +5,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { ActiveTabGate } from "./ActiveTabGate/ActiveTabGate"
 import type { PageBoot } from "./app/sessionDeps"
 import { errorMessage } from "./errors/catalog"
+import { fmtNodes } from "./lib/fmt"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { BOOT_ERROR_LAYOUT } from "./ui/shell/BootErrorScreen"
 import { PreBootLayer } from "./ui/shell/PreBootLayer"
@@ -32,8 +33,9 @@ export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
         </span>
         {settingsPath && (
           <span className="zkm-type-body" style={{ color: "var(--text-secondary)" }}>
-            If zk.money's services are down, <a href={settingsPath}>Endpoint Settings</a> can point
-            the wallet at other services or start it from the configuration it shipped with.
+            {fmtNodes(copy.servicesDown, {
+              settings: <a href={settingsPath}>{copy.endpointSettings}</a>,
+            })}
           </span>
         )}
         <PrimaryGradientButton title={copy.retry} onClick={retry} />
