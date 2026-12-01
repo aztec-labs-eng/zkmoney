@@ -91,19 +91,26 @@ function SwipeToDismiss({ label, action, children }: Dismiss & { children: React
   const x = useRef(new Animated.Value(0)).current
   const width = useRef(0)
   const latest = useRef(action)
+  const back = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => {
     latest.current = action
   })
+  useEffect(() => () => clearTimeout(back.current), [])
   const pan = useMemo(() => {
+    const slide = (toValue: number) =>
+      Animated.timing(x, { toValue, duration: 180, useNativeDriver: true })
     const settle = (dx: number, vx: number) => {
       const leaves = swipeDismisses(dx, vx, width.current)
-      Animated.timing(x, {
-        toValue: leaves ? -width.current : 0,
-        duration: 180,
-        useNativeDriver: true,
-      }).start(({ finished }) => finished && leaves && latest.current())
+      slide(leaves ? -width.current : 0).start(({ finished }) => {
+        if (!finished || !leaves) return
+        latest.current()
+        // ponytail: clearing reports no failure, so a row the list still holds comes back.
+        // A list slower than this shows the row again before it goes.
+        back.current = setTimeout(() => slide(0).start(), 2000)
+      })
     }
     return PanResponder.create({
+      onPanResponderGrant: () => clearTimeout(back.current),
       onMoveShouldSetPanResponder: (_, g) => g.dx < -8 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
       onPanResponderMove: (_, g) => x.setValue(Math.min(0, g.dx)),
       onPanResponderRelease: (_, g) => settle(g.dx, g.vx),
