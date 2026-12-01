@@ -10,7 +10,7 @@ export const DISCONNECTED: L1WalletView = {
   chainId: null,
   walletName: null,
   connecting: false,
-  reopening: false,
+  pickerOpen: false,
 }
 
 /** A wallet whose view the test sets; its commands change the view as the wallet would. */
@@ -20,9 +20,10 @@ export function fakeL1Wallet(init: Partial<L1WalletView> = {}) {
   const wallet: L1Wallet = {
     view: view.readonly,
     async connectAnother() {
-      view.set({ ...DISCONNECTED, reopening: true })
+      view.set({ ...DISCONNECTED, pickerOpen: true })
       return undefined
     },
+    pickerSeen: (open) => set({ pickerOpen: open }),
     disconnect: () => view.set(DISCONNECTED),
     async switchNetwork(chainId) {
       set({ chainId })
@@ -38,9 +39,19 @@ export function fakeL1Wallet(init: Partial<L1WalletView> = {}) {
     wallet,
     view,
     set,
-    /** `account` connects on `chainId`, the only account the wallet permits. */
+    /**
+     * `account` connects on `chainId`, the only account the wallet permits. wagmi stores a
+     * connection before the picker closes, so the picker stays as it was.
+     */
     connect: (account: Hex, chainId = 1) =>
-      view.set({ ...DISCONNECTED, account, accounts: [account], chainId, walletName: "Rabby" }),
+      view.update((s) => ({
+        ...DISCONNECTED,
+        pickerOpen: s.pickerOpen,
+        account,
+        accounts: [account],
+        chainId,
+        walletName: "Rabby",
+      })),
     disconnect: () => view.set(DISCONNECTED),
   }
 }

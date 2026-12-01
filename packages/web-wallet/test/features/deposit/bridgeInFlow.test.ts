@@ -105,7 +105,7 @@ function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
     chainId: 8453,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const quote = testQuery()<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
     load: (r) => provider(r),

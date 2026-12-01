@@ -3,7 +3,6 @@ import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
 import { useStore } from "@obsidion/front-core/react"
-import { useScreenFlow } from "../ui/parts/useScreenFlow"
 import { useSession } from "./session"
 import { wrongChain } from "./l1Wallet"
 import type { ConnectedWallet } from "@obsidion/front-core"
@@ -23,7 +22,7 @@ interface L1WalletState {
   connect: () => Promise<void>
   /**
    * True while a connect is out: RainbowKit's wallet picker is up, the WalletConnect sheet it opens
-   * included, or `connectAnother` is opening it.
+   * included, or `connectAnother` asked for it.
    */
   pickerOpen: boolean
   /**
@@ -32,10 +31,6 @@ interface L1WalletState {
    * replaced it.
    */
   connectAnother: (then?: (wallet: ConnectedWallet) => void) => void
-  /** Opens the connect modal once a render offers it: the `open` that `connectAnother` takes. */
-  openPicker: () => Promise<void>
-  /** The latest render's picker, or the connect it started: the `pickerOpen` it takes. */
-  pickerShown: () => boolean
   /** Drop the wagmi session. The wallet itself stays permitted until the user revokes it. */
   disconnect: () => void
   /** Switch to the expected chain; true once switched. */
@@ -51,34 +46,20 @@ interface L1WalletState {
   wagmi: Config
 }
 
-/**
- * The page's L1 wallet for a view, with RainbowKit's modals. RainbowKit keeps its modal state in
- * React and offers its connect modal only once a render has seen the wallet disconnected.
- */
+/** The page's L1 wallet for a view, with RainbowKit's modals. */
 export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }): L1WalletState {
   const { page } = useSession()
   const l1 = page.l1Wallet
   const view = useStore(l1.view)
   const { openConnectModal, connectModalOpen } = useConnectModal()
   const { openAccountModal } = useAccountModal()
-  const pickerOpen = connectModalOpen || view.reopening
-  const picker = useScreenFlow(
-    { openConnectModal, pickerOpen, connecting: view.connecting },
-    (latest) => ({
-      start() {},
-      // React renders a store change in a microtask: past it, the latest render saw the disconnect.
-      async open() {
-        await Promise.resolve()
-        latest().openConnectModal?.()
-      },
-      isOpen: () => latest().pickerOpen || latest().connecting,
-    }),
-  )
+  // A render may see RainbowKit's picker before the L1 wallet does.
+  const pickerOpen = connectModalOpen || view.pickerOpen
 
   const connectAnother = useCallback(
     (then?: (wallet: ConnectedWallet) => void) =>
-      void l1.connectAnother(picker.open, picker.isOpen).then((wallet) => wallet && then?.(wallet)),
-    [l1, picker],
+      void l1.connectAnother().then((wallet) => wallet && then?.(wallet)),
+    [l1],
   )
   const connect = useCallback(async () => {
     ;(openAccountModal ?? openConnectModal)?.()
@@ -99,8 +80,6 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     connect,
     pickerOpen,
     connectAnother,
-    openPicker: picker.open,
-    pickerShown: picker.isOpen,
     disconnect: l1.disconnect,
     switchNetwork,
     selectAccount: l1.selectAccount,

@@ -67,7 +67,7 @@ function world(
     chainId,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const pace = createPace({ signalled: true })
   const switchNetwork = vi.fn(async () => true)

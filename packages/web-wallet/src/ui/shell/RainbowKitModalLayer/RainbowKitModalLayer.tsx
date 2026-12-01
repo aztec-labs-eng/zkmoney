@@ -1,13 +1,28 @@
 import type { ReactNode } from "react"
 import { useAccountModal, useChainModal, useConnectModal } from "@rainbow-me/rainbowkit"
-import { ModalSuspension } from "../parts/Modal"
-import { useDomEffect } from "../parts/useDomEffect"
+import { useStore } from "@obsidion/front-core/react"
+import { ModalSuspension } from "../../parts/Modal"
+import { useDomEffect } from "../../parts/useDomEffect"
+import { Opened } from "../../parts/useScreenFlow"
+import type { L1Wallet } from "@obsidion/front-core"
 
-/** RainbowKit portals to body, outside the native dialog top layer used by our sheets. */
-export function RainbowKitModalLayer({ children }: { children: ReactNode }) {
-  const { connectModalOpen } = useConnectModal()
+/**
+ * RainbowKit's modals over the page's sheets. RainbowKit portals to body, outside the native dialog
+ * top layer used by our sheets. It keeps its connect picker in React and offers to open it only
+ * once a render has seen the wallet disconnected, so the picker a `connectAnother` asks for opens
+ * here, and every change of the picker reaches the L1 wallet.
+ */
+export function RainbowKitModalLayer({
+  l1Wallet,
+  children,
+}: {
+  l1Wallet: L1Wallet
+  children: ReactNode
+}) {
+  const { connectModalOpen, openConnectModal } = useConnectModal()
   const { accountModalOpen } = useAccountModal()
   const { chainModalOpen } = useChainModal()
+  const { reopen } = useStore(l1Wallet.view)
   const open = connectModalOpen || accountModalOpen || chainModalOpen
   useDomEffect(() => {
     if (!open) return
@@ -19,5 +34,13 @@ export function RainbowKitModalLayer({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", onKeyDown, true)
     return () => document.removeEventListener("keydown", onKeyDown, true)
   }, [open])
-  return <ModalSuspension suspended={open}>{children}</ModalSuspension>
+  return (
+    <>
+      <Opened key={`seen-${connectModalOpen}`} fire={() => l1Wallet.pickerSeen(connectModalOpen)} />
+      {reopen !== undefined && openConnectModal && !connectModalOpen && (
+        <Opened key={`reopen-${reopen}`} fire={openConnectModal} />
+      )}
+      <ModalSuspension suspended={open}>{children}</ModalSuspension>
+    </>
+  )
 }

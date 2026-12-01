@@ -616,12 +616,12 @@ function DepositScreenBody({
 
   // `l1.connect` only opens the wallet picker; the account lands later, so the click that asked to
   // fund would otherwise stop at "Wallet connected" and need a second one. A successful pick cannot
-  // close the picker ahead of its account: wagmi stores the connection before RainbowKit reacts.
+  // close the picker ahead of its account: wagmi stores the connection before RainbowKit closes it,
+  // and the L1 wallet hears of the close after RainbowKit's render.
   const latestScreen: DepositScreenInputs = {
     startKey,
     clearStart: () => navigate(".", { replace: true, state: null }),
     bridgeMode,
-    pickerShown: l1.pickerShown,
     resume: (kind, saved) =>
       kind === "pick" ? steps.entry({ intent: "wallet" }) : beginWallet(kind, saved),
     watching: !!qrToken && !(import.meta.env.DEV && demoMode.active()),
