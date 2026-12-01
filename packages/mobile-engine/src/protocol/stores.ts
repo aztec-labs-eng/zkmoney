@@ -3,6 +3,7 @@ import type { EngineActivity } from "./activity"
 import type { EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
 import type { LinkClaim } from "./links"
+import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 import type { WithdrawTo } from "./withdraw"
 
@@ -34,6 +35,11 @@ export interface BridgedStores {
   /** The payment the page runs, or ran last. Undefined before the first. */
   paymentRun: PaymentRun | undefined
   activity: EngineActivity
+  /**
+   * The bell's list. The page stamps its entries and records its facts whether or not the app
+   * reads it.
+   */
+  notifications: EngineNotifications
   contacts: EngineContacts
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>

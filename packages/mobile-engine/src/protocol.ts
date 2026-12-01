@@ -15,6 +15,7 @@ import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { LinkRequests } from "./protocol/links"
+import type { NotificationRequests } from "./protocol/notifications"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
@@ -31,6 +32,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/links"
+export type * from "./protocol/notifications"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
@@ -56,9 +58,10 @@ export type * from "./protocol/withdraw"
  * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
  * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
  * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
- * app asks as its sign-up sheet opens.
+ * app asks as its sign-up sheet opens. Version 14 adds the bell: the `notifications` Store and
+ * `notificationsAction`.
  */
-export type ProtocolVersion = 13
+export type ProtocolVersion = 14
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -143,6 +146,7 @@ export interface EngineRequests
     ContactRequests,
     DepositRequests,
     LinkRequests,
+    NotificationRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,

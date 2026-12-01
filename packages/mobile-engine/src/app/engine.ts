@@ -65,6 +65,7 @@ import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
+import type { AccountNotifications } from "./notifications"
 import { storeBridge, type Bridged } from "./storeBridge"
 
 /** A signed-in account, registered in the PXE. */
@@ -86,6 +87,7 @@ export interface OpenedAccount extends Payments {
    */
   refresh(): Promise<void>
   activity: AccountActivity
+  notifications: AccountNotifications
   contacts: AccountContacts
   deposits: AccountDeposits
   /** Reads a scanned or pasted text against the account and its contacts. */
@@ -194,7 +196,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 13
+const PROTOCOL: ProtocolVersion = 14
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -459,6 +461,7 @@ export function createEngine(deps: EngineDeps): Engine {
             ...held.bridged.stores,
             paymentRun: deps.payment.run,
             activity: held.activity.list,
+            notifications: held.notifications.list,
             contacts: held.contacts.list,
             deposits: held.deposits.list,
           },
@@ -743,6 +746,7 @@ export function createEngine(deps: EngineDeps): Engine {
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    notificationsAction: async (params) => signedIn().notifications.action(params),
     async queueAction(params) {
       const { queued } = signedIn()
       if (params.action === "forget") {

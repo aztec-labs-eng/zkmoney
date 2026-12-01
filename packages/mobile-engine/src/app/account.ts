@@ -35,6 +35,7 @@ import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
+import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
@@ -241,10 +242,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
+    const notifications = openNotifications(session, ctx.page)
     return {
       ...payments,
       running: session.operations.running,
       activity,
+      notifications,
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
@@ -320,7 +323,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         const owed = currentRegistration(loadedRegistrations(session.registrations))
         if (owed) await session.confirmTag(owed)
       },
-      close: session.close,
+      close() {
+        notifications.close()
+        session.close()
+      },
     }
   }
 

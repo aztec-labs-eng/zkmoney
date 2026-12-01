@@ -18,8 +18,8 @@ import {
   useRouteOpener,
   type EntryOpener,
 } from "../NotificationsPanel/NotificationsPanel"
-import copy from "../notifications.copy"
-import { notificationText } from "../notificationText"
+import copy from "@obsidion/wallet-features/notifications/notifications.copy"
+import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { useSession, useOpenSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../../parts/PhoneIcon"

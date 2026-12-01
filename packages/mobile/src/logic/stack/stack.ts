@@ -8,6 +8,7 @@ export type Tab =
   | "withdraw"
   | "contacts"
   | "settings"
+  | "notifications"
 
 /** The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. */
 export type BarTab = "wallet" | "activity"
