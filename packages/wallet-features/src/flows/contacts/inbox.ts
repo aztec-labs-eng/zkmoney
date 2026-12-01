@@ -1,8 +1,9 @@
 /**
  * The account's XMTP inbox over its client: payment requests arrive through the driver, gated on
  * the sender and its Registry binding. A fresh installation first imports the history of the
- * account's other installations, and once one catch-up drain completes, or after a bounded wait
- * (KTD-10), the inbox reads "ready" and publishes its own history for them. It runs as a Task while
+ * account's other installations, for a bounded wait; an import that lands later has the inbox read
+ * everything again. Once one catch-up drain completes, or after a bounded wait (KTD-10), the inbox
+ * reads "ready" and publishes its own history for them. It runs as a Task while
  * the client service is built. Transfer receive is chain-native (the `transferScan` task) and
  * independent of XMTP.
  */
@@ -16,7 +17,6 @@ import {
   startArchivePublisher,
   startHistoryImporter,
   task,
-  valueOf,
   within,
   XMTP_CREATE_CLIENT_TIMEOUT_MS,
   type Contacts,
@@ -43,7 +43,7 @@ import {
 /** Bound on the KTD-10 catch-up gate: after this the inbox reads "ready" with local content. */
 const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
-/** Bound on a fresh installation's history import: main's bound on building the client and starting its inbox. */
+/** How long a fresh installation's inbox waits for its history import before it starts without it: main's bound on building the client and starting its inbox. */
 const XMTP_HISTORY_IMPORT_TIMEOUT_MS = XMTP_CREATE_CLIENT_TIMEOUT_MS
 
 /** A failed inbox start runs again after this, doubling, as the client's build does. */
@@ -68,7 +68,7 @@ export interface InboxInput {
   xmtpCursors: XmtpCursors
   /** Whether the network has XMTP's history server: `local` has none. */
   deviceSync: boolean
-  /** The client's history import: a start that runs again joins the one still in flight. */
+  /** The client's history import, which never rejects: a start that runs again joins the one still in flight. */
   historyImport(): Promise<void>
   /** A tag's Registry binding over a fresh manifest. */
   verifyTag(tag: string): Promise<{ xmtpAddress?: string } | null>
@@ -81,7 +81,8 @@ export interface InboxInput {
 
 /**
  * The inbox over a built client; closing the handle stops the inbox and leaves the client open. A
- * fresh installation's history import is bounded, and the start stops waiting for it on abort.
+ * fresh installation's history import is bounded: past the bound the inbox starts without it and
+ * reads everything again once it lands. The start stops waiting for it on abort.
  */
 export async function startInbox(
   client: InboxClient,
@@ -100,14 +101,21 @@ export async function startInbox(
     now,
   }: InboxInput,
 ): Promise<{ close(): void }> {
-  // KTD-10: a fresh installation pulls history from the account's other installations. Must
-  // finish before the driver starts so its cursors still sit at zero.
+  // KTD-10: a fresh installation pulls history from the account's other installations before the
+  // driver starts, so its cursors still sit at zero. An import that runs past the bound lands below
+  // cursors the driver has moved, so the driver reads everything again once it does.
+  let late: Promise<void> | undefined
   if (deviceSync && client.isFirstInstallation) {
-    await within(historyImport(), "xmtp history import", {
-      ms: XMTP_HISTORY_IMPORT_TIMEOUT_MS,
-      signal,
-    })
+    const imported = historyImport()
+    const inTime = await bestEffort(
+      "messaging.failed",
+      within(imported, "xmtp history import", {
+        ms: XMTP_HISTORY_IMPORT_TIMEOUT_MS,
+        signal,
+      }).then(() => true),
+    )
     if (signal.aborted) throw new WalletError("aborted", "xmtp inbox start abandoned")
+    if (!inTime) late = imported
   }
 
   const receiverLogger = {
@@ -151,6 +159,9 @@ export async function startInbox(
     driver.stop()
     throw new WalletError("aborted", "xmtp inbox start abandoned")
   }
+  void late?.then(() => {
+    if (!disposed) driver.requestHistoryReplay()
+  })
   const stopImporter = deviceSync ? startHistoryImporter(client, console) : null
   void driver.startStream()
   const drain = bestEffort("unknown", driver.pollNow())
@@ -245,13 +256,6 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
     imports.set(built, started)
     return started
   }
-  /** A client that leaves ready was disposed: its import is never joined again. */
-  let ready: MessagingClient | undefined
-  client.subscribe(() => {
-    const now = valueOf(client)
-    if (ready && ready !== now) imports.delete(ready)
-    ready = now
-  })
   const inbox = task("xmtpInbox", {
     needs: { client, wallet: session.wallet },
     every: "once",

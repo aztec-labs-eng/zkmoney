@@ -45,23 +45,27 @@ const stops: (() => void)[] = []
 afterEach(() => {
   for (const stop of stops.splice(0)) stop()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
-/** A request from alice, sent a minute after the device's clock reads. */
-const aliceRequest: InboxMessage = {
-  id: "msg-1",
-  sentNs: BigInt(NOW + 60_000) * 1_000_000n,
+/** A request from alice, sent at `sentMs` on the device's clock. */
+const request = (requestId: string, sentMs: number): InboxMessage => ({
+  id: `msg-${requestId}`,
+  sentNs: BigInt(sentMs) * 1_000_000n,
   contentTypeId: "obsidion.xyz/payment-request:1.0",
   content: () => ({
     kind: "request",
-    requestId: "req-1",
+    requestId,
     requesterTag: "alice",
     amountAtomic: "1000000",
     token: `0x${"33".repeat(32)}`,
     decimals: 6,
     networkId: "aztec-dev",
   }),
-}
+})
+
+/** A request from alice, sent a minute after the device's clock reads. */
+const aliceRequest = request("req-1", NOW + 60_000)
 
 /**
  * The account's client with one DM from alice. Every network call it receives, and every state the
@@ -228,6 +232,59 @@ describe("startInbox", () => {
       createdAt: NOW,
       networkId: "aztec-dev",
     })
+  })
+
+  it("a history import that lands after the inbox started reads every conversation again, so an older request in it shows up", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const messages = [aliceRequest]
+    const client = fakeClient({ isFirstInstallation: true, messages })
+    let land!: () => void
+    client.processSyncArchive = () =>
+      new Promise<void>((resolve) => {
+        land = () => {
+          messages.push(request("req-0", NOW - 60_000))
+          resolve()
+        }
+      })
+    const { input } = inputFor(client)
+
+    const started = start(client, input)
+    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
+    await started
+    expect(await input.requests.get("req-1")).toBeDefined()
+    expect(await input.requests.get("req-0")).toBeUndefined()
+
+    land()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(await input.requests.get("req-0")).toMatchObject({
+      contactTag: "alice",
+      status: "pending",
+    })
+  })
+
+  it("a history import that lands inside its bound has the inbox read each conversation from its start once", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient({ isFirstInstallation: true, messages: [aliceRequest] })
+    const from: bigint[] = []
+    const { messagesAfter, messagesAfterLocal } = client
+    client.messagesAfter = (conversation, sentNs) => {
+      from.push(BigInt(sentNs))
+      return messagesAfter(conversation, sentNs)
+    }
+    client.messagesAfterLocal = (conversation, sentNs) => {
+      from.push(BigInt(sentNs))
+      return messagesAfterLocal(conversation, sentNs)
+    }
+    const { input } = inputFor(client)
+
+    await start(client, input)
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+
+    expect(client.timeline).toContain("processSyncArchive")
+    expect(from.length).toBeGreaterThan(2)
+    expect(from.filter((sentNs) => sentNs === 0n)).toHaveLength(1)
   })
 
   it("an abort during the history import throws before the driver reads", async () => {
@@ -491,28 +548,23 @@ describe("openMessaging", () => {
     expect(second.timeline).toContain("listConversations")
   })
 
-  it("a history import that stalls past its bound fails the start, and the retry on the backoff joins it", async () => {
+  it("a history import that stalls past its bound is logged, and the inbox starts without it", async () => {
     vi.useFakeTimers()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    const client = fakeClient()
-    let starts = 0
-    Object.defineProperty(client, "isFirstInstallation", { get: () => ++starts > 0 })
-    let imports = 0
-    client.processSyncArchive = () => {
-      imports++
-      return new Promise<void>(() => {})
-    }
-    messagingFor([async () => client], { deviceSync: true })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ isFirstInstallation: true, messages: [aliceRequest] })
+    client.processSyncArchive = () => new Promise<void>(() => {})
+    const { catchUp, requests } = messagingFor([async () => client], { deviceSync: true })
 
-    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
-    expect(starts).toBe(1)
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS - 1)
+    expect(client.timeline).not.toContain("listConversations")
 
-    expect(starts).toBe(2)
-    expect(imports).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(catchUp.get()).toBe("ready")
+    expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
+    expect(warn.mock.calls.some(([tag]) => tag === "[messaging.failed]")).toBe(true)
   })
 
-  it("a history import that finishes after its start failed lets the retry go on without importing again, and is dropped once it settles", async () => {
+  it("a restart joins the history import still in flight, and one that has settled is dropped", async () => {
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const client = fakeClient({ isFirstInstallation: true })
@@ -527,40 +579,24 @@ describe("openMessaging", () => {
       async () => ({ networkId: "aztec-dev" }),
     )
     const { catchUp } = messagingFor([async () => client], { deviceSync: true }, { wallet })
-    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS + 5_000)
+    const restart = async () => {
+      walletUp.set(false)
+      await vi.advanceTimersByTimeAsync(0)
+      walletUp.set(true)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
+    expect(catchUp.get()).toBe("ready")
+
+    await restart()
     expect(imports).toBe(1)
 
     finish()
     await vi.advanceTimersByTimeAsync(0)
     expect(catchUp.get()).toBe("ready")
-    expect(imports).toBe(1)
 
-    walletUp.set(false)
-    await vi.advanceTimersByTimeAsync(0)
-    walletUp.set(true)
-    await vi.advanceTimersByTimeAsync(0)
+    await restart()
     expect(imports).toBe(2)
-  })
-
-  it("a client that leaves ready drops its import, so a start on it never joins a stalled one", async () => {
-    vi.useFakeTimers()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    const client = fakeClient({ isFirstInstallation: true })
-    let imports = 0
-    client.processSyncArchive = () =>
-      ++imports === 1 ? new Promise<void>(() => {}) : Promise.resolve()
-    const { catchUp, shown } = messagingFor([async () => client, async () => client], {
-      deviceSync: true,
-    })
-    await vi.advanceTimersByTimeAsync(0)
-
-    shown.set(false)
-    await vi.advanceTimersByTimeAsync(0)
-    shown.set(true)
-    await vi.advanceTimersByTimeAsync(1_000)
-
-    expect(imports).toBe(2)
-    expect(catchUp.get()).toBe("ready")
   })
 
   it("a request sent while the client builds goes once it is built", async () => {
