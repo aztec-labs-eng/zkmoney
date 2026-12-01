@@ -9,7 +9,7 @@ export interface DepositAddress {
    * Settles once the address's broadcast, owed when it was handed out, landed. Absent when the
    * address is known published. Funds sent before it settles are not lost — they sit at the
    * counterfactual address until the relayer is told about it — but they are not swept either.
-   * Throws `RegistrationPendingError` while no rail can pay for the broadcast, and the attempt's
+   * Throws `registration.pending` while no rail can pay for the broadcast, and the attempt's
    * error once one fails; the broadcast stays owed either way.
    */
   publish?: () => Promise<void>

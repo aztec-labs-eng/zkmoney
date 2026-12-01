@@ -38,9 +38,22 @@ export default {
     "in a moment.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
   "wallet.missing": "wallet not found",
+  "wallet.promptOpen":
+    "Your wallet still has the previous request open. Approve or reject it there first.",
   "onboarding.signupUnsaved":
     "This signup's account was not saved. Reopen the payment link to continue.",
   "onboarding.linkMissing": "Open your payment link again to continue signup.",
+  "onboarding.signupUnreadable":
+    "This payment already has a signup whose account could not be read. " +
+    "Sign in to that account to continue.",
+  "onboarding.passkeyUnfinished":
+    "The previous passkey attempt did not finish saving. " +
+    "Restart it explicitly to create another passkey.",
+  "onboarding.signupExists": "This payment already has a signup. Continue that signup first.",
+  "onboarding.attemptInactive": "This signup attempt is no longer active.",
+  "onboarding.signupHasAccount": "This signup already has an account. Continue with its passkey.",
+  "onboarding.attemptRestarted":
+    "This signup attempt was restarted in another tab. Continue there.",
   "registration.ticketRefused":
     "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
   // Proposed copy, pending review.

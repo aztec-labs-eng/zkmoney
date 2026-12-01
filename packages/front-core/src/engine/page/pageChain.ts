@@ -34,6 +34,7 @@ import {
 import { resolveTagViaRegistry } from "../../oxide/registryTagResolution"
 import { deploymentScans } from "../../oxide/resolverOperatorRecords"
 import type { RegistryTagResolution } from "../../core/services/RegistryTagResolver"
+import { WalletError } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import type { Database } from "../store/database"
 import {
@@ -114,8 +115,8 @@ export function l1MulticallClient(
  */
 function namePortalRecipient(config: Pick<PageChainConfig, "claimFpcAddress">): Hex {
   if (!config.claimFpcAddress) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "the config profile carries no claimFpc address — a registration would name no recipient " +
         "for the name message, and the sponsored rail would never admit this account",
     )

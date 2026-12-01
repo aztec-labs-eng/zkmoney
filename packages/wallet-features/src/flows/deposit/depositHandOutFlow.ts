@@ -6,7 +6,6 @@ import {
   SELF_SLOTS,
   type ReadonlyStore,
   type SipaDeposit,
-  RegistrationPendingError,
   WalletError,
   type WalletPlatform,
   lapTimer,
@@ -94,8 +93,8 @@ export function openDepositHandOutFlow(
           if (held?.address === address) set({ address: { ...held, publishing: false } })
         },
         (e) =>
-          e instanceof RegistrationPendingError
-            ? telemetry.event("address_publish_deferred", { reason: e.state.pending })
+          e instanceof WalletError && e.code === "registration.pending"
+            ? telemetry.event("address_publish_deferred", { reason: e.data!.pending })
             : telemetry.event("address_publish_failed", {
                 duration_ms: publishLap(),
                 code: failureCode(e),

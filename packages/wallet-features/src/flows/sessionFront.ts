@@ -6,7 +6,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  BroadcastDeferred,
+  broadcastDeferredError,
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
@@ -312,7 +312,7 @@ const broadcastGate = (
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) throw new BroadcastDeferred(now())
+    if (provingBusy(proving.state.get())) throw broadcastDeferredError(now())
     let result!: Awaited<ReturnType<typeof attempt>>
     await proving.runBackground(async () => {
       result = await attempt()
