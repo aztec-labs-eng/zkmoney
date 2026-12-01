@@ -1,8 +1,8 @@
 # Publishes which wallet bug reports are fixed. Each ZKM issue completed in the last three days adds
 # the bug report ids it carries to their network's file on zkmoney-public's fixed-bug-reports
 # branch (.github/scripts/publish-fixed-bug-reports.mjs), which the wallet reads. The branch stays
-# apart from main, which the public wallet export replaces. ZKMONEY_PUBLIC_DEPLOY_KEY is the private
-# half of a deploy key with write access on zkmoney-public, and on nothing else.
+# apart from zkmoney-public's main. ZKMONEY_PUBLIC_DEPLOY_KEY is the private half of a deploy key
+# with write access on zkmoney-public, and on nothing else.
 name: Publish fixed bug reports
 
 on:
@@ -18,6 +18,8 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # A dispatch from another branch would publish fixes from unmerged code, and a fix never unpublishes.
+    if: github.ref == 'refs/heads/main'
     timeout-minutes: 5
     permissions:
       contents: read
