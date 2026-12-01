@@ -26,7 +26,9 @@ describe("contextualize", () => {
 
   it("rejects with a clear error where WebCrypto is missing", async () => {
     vi.stubGlobal("crypto", {})
-    await expect(contextualize(MSK_PRF_SALT)).rejects.toThrow(/crypto\.subtle/)
-    await expect(prfSalts()).rejects.toThrow(/crypto\.subtle/)
+    await expect(contextualize(MSK_PRF_SALT)).rejects.toMatchObject({
+      code: "passkey.cryptoUnavailable",
+    })
+    await expect(prfSalts()).rejects.toMatchObject({ code: "passkey.cryptoUnavailable" })
   })
 })

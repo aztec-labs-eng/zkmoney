@@ -91,7 +91,6 @@ export type BrowserHost = Pick<
   | "storage"
   | "errors"
   | "telemetry"
-  | "messaging"
   | "provers"
   | "links"
   | "l1Wallet"

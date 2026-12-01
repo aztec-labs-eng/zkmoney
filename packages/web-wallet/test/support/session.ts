@@ -63,6 +63,8 @@ export interface SessionValues {
   operations?: unknown
   vaultSwapTargets?: unknown
   vaultSwapQuote?: unknown
+  /** The account's XMTP client, built from the start. */
+  xmtpClient?: unknown
   /** The page's capacity stores and active key; the network's otherwise. */
   capacity?: CapacityFake
 }

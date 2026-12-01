@@ -6,7 +6,6 @@ import {
   serviceStatus,
   sipaSweepAllowed,
   WalletError,
-  WalletPromptOpenError,
   type L1ExitStage,
   type PasskeyAttempt,
   type PlatformErrors,
@@ -16,7 +15,7 @@ import {
   type SipaFundingToken,
   type WalletPrompt,
   type WalletPromptToken,
-  SweepRefusedError,
+  isSweepRefusal,
   registrationRecordForSipa,
   lapTimer,
 } from "@obsidion/front-core/headless"
@@ -118,7 +117,9 @@ export const depositExits = {
 
 /** What the sheet says beside the action when an exit was refused. */
 export const refusedNote = (refused: Error, errors: Pick<PlatformErrors, "message">) =>
-  refused instanceof WalletPromptOpenError ? copy.walletPromptOpen : errors.message(refused)
+  refused instanceof WalletError && refused.code === "wallet.promptOpen"
+    ? copy.walletPromptOpen
+    : errors.message(refused)
 
 /** The session the exits run in: what each exit reads of it and of its page, and the page's wallet prompt. */
 export type ExitSession = Session &
@@ -191,7 +192,7 @@ export function openDepositExitFlow(
     const inputs = latest()
     if (!inputs.ready) return
     if (prompt.openElsewhere())
-      return dispatch({ type: "stopped", refused: new WalletPromptOpenError() })
+      return dispatch({ type: "stopped", refused: new WalletError("wallet.promptOpen") })
     dispatch({ type: "run", action: next })
     const elapsed = lapTimer(session.page.now)
     let request: WalletPromptToken | undefined
@@ -229,7 +230,8 @@ export function openDepositExitFlow(
         platform.telemetry.event("deposit_self_swept", { duration_ms: elapsed(), reason })
       }
     } catch (e) {
-      if (e instanceof WalletPromptOpenError) return dispatch({ type: "stopped", refused: e })
+      if (e instanceof WalletError && e.code === "wallet.promptOpen")
+        return dispatch({ type: "stopped", refused: e })
       dispatch({ type: "stopped" })
       if (prompt.cancelled(request)) return
       if (isGateCancelled(e) || platform.passkey.isCancelled(e) || platform.l1Wallet.isRejection(e))
@@ -240,7 +242,7 @@ export function openDepositExitFlow(
         code: failureCode(e),
       })
       if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
-      if (e instanceof SweepRefusedError) return dispatch({ type: "stopped", refused: e })
+      if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
       if (e instanceof WalletError && e.code === "deposit.alreadySwept") {
         latest().onClose()
         return platform.errors.notice({

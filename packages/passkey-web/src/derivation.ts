@@ -1,4 +1,5 @@
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 
 /**
  * WebAuthn PRF contextualization `K(x) = SHA-256("WebAuthn PRF" ‖ 0x00 ‖ x)`: the transform a
@@ -7,8 +8,10 @@ import { MSK_PRF_SALT } from "@obsidion/core/constants"
  */
 export async function contextualize(canonical: Uint8Array): Promise<Uint8Array> {
   if (typeof crypto === "undefined" || !crypto.subtle) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("WebCrypto (crypto.subtle) is required to contextualize the PRF salt")
+    throw new WalletError(
+      "passkey.cryptoUnavailable",
+      "WebCrypto (crypto.subtle) is required to contextualize the PRF salt",
+    )
   }
   const prefix = new TextEncoder().encode("WebAuthn PRF")
   const buf = new Uint8Array(prefix.length + 1 + canonical.length)
