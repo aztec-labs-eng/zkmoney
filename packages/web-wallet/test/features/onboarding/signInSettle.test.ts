@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The sign-in's pure readings: the card and code each failure and each pinned miss gets.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import { PasskeyEnvelopeError, StoredAddressMismatchError, WalletError } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
@@ -18,7 +19,7 @@ import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { testAnalytics } from "../../support/analytics"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   authErrors: browserAuthErrors,
 }
 

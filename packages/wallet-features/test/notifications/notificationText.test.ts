@@ -2,7 +2,6 @@
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import {
   INTERRUPTED_ERRORS,
-  paylinkWindowRevert,
   type NotificationEntry,
   type OperationRecord,
   type TokenTransaction,
@@ -10,9 +9,8 @@ import {
 } from "@obsidion/front-core/headless"
 import { truncateMiddle } from "../../src/truncateMiddle"
 import { describe, expect, it } from "vitest"
-import { sponsorshipErrorCopy } from "../../src/allowance/sponsorshipError"
 import { operationText } from "../../src/operations/operationEntries"
-import { claimWindowRevertCopy } from "../../src/paylink/claimWindowRevert"
+import { errorCatalog } from "../../src/errorCatalog"
 import { fmt } from "../../src/fmt"
 import copy from "../../src/notifications/notifications.copy"
 import { notificationText } from "../../src/flows/notifications/notificationText"
@@ -80,29 +78,26 @@ describe("an operation's entry", () => {
       state: "settled",
       summary: "$3",
     } as OperationRecord
-    const none = { interrupted: () => undefined, named: () => undefined, refused: () => undefined }
+    const none = { interrupted: () => undefined }
     expect(notificationText({ about: { kind: "operation", record } })).toEqual(
       operationText(record, none),
     )
   })
 
-  it.each([
-    ["Assertion failed: Gas settings exceed whitelist max_fee", /network fees are too high/],
-    ["Assertion failed: allowance exhausted", /no sponsored transactions left/],
-  ])("words a send the sponsorship refused after its screen handed off: %s", (refusal, words) => {
-    const record = {
-      operationId: "op-h",
-      flow: "send",
-      state: "failed",
-      summary: "$1",
-      error: refusal,
-    } as OperationRecord
-    const { description } = notificationText({ about: { kind: "operation", record } })
-    expect(description).toBe(
-      ["$1", sponsorshipErrorCopy(refusal, "contact:send")!.message].join(". "),
-    )
-    expect(description).toMatch(words)
-  })
+  it.each(["sponsorship.feesTooHigh", "sponsorship.allowanceExhausted"] as const)(
+    "words a send the sponsorship refused after its screen handed off: %s",
+    (code) => {
+      const record = {
+        operationId: "op-h",
+        flow: "send",
+        state: "failed",
+        summary: "$1",
+        failure: { code },
+      } as OperationRecord
+      const { description } = notificationText({ about: { kind: "operation", record } })
+      expect(description).toBe(["$1", errorCatalog[code].words].join(". "))
+    },
+  )
 
   it.each([
     ["send", INTERRUPTED_ERRORS.send],
@@ -113,9 +108,9 @@ describe("an operation's entry", () => {
   })
 
   it("words a claim outside its window as the claim screen does, without its summary", () => {
-    const error = "Assertion failed: window not open"
-    expect(ended({ flow: "paylink-claim", error }).description).toBe(
-      claimWindowRevertCopy(paylinkWindowRevert(error))!.message,
+    const failure = { code: "paylink.windowNotOpen" } as const
+    expect(ended({ flow: "paylink-claim", failure }).description).toBe(
+      errorCatalog["paylink.windowNotOpen"].words,
     )
   })
 })

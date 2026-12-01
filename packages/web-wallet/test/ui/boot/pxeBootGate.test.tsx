@@ -20,7 +20,7 @@ vi.setConfig({ testTimeout: 30_000 })
 const h = vi.hoisted(() => ({
   readPortal: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   getNodeInfo: vi.fn<() => Promise<unknown>>(),
-  showReportableError: vi.fn(),
+  report: vi.fn(),
   config: {} as Record<string, unknown>,
 }))
 
@@ -124,7 +124,7 @@ beforeEach(() => {
   h.readPortal.mockReset().mockResolvedValue(L1)
   h.getNodeInfo.mockReset().mockResolvedValue(nodeAnswer())
   fireEvent.mockClear()
-  h.showReportableError.mockClear()
+  h.report.mockClear()
   h.config = baseConfig()
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
 })
@@ -339,14 +339,7 @@ describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
     const { reportBootFailure } = await import("../../../src/app/pxeBoot")
     const target = { bootStartedAt: undefined, attempts: 0 }
-    reportBootFailure(
-      analytics,
-      e,
-      h.config as never,
-      target,
-      () => Date.now(),
-      h.showReportableError,
-    )
+    reportBootFailure(analytics, e, h.config as never, target, () => Date.now(), h.report)
   }
   const bootFailedCode = () =>
     fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code
@@ -355,7 +348,7 @@ describe("reportBootFailure", () => {
     h.getNodeInfo.mockResolvedValue(nodeAnswer({ l1ChainId: 1 }))
     await report((await check()).thrown)
     expect(bootFailedCode()).toBe("mismatch")
-    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
   })
 
   it("an unreachable node's transport error reaches the console", async () => {
@@ -370,7 +363,7 @@ describe("reportBootFailure", () => {
     const boom = new Error("boom")
     await report(boom)
     expect(bootFailedCode()).toBe("other")
-    expect(h.showReportableError).toHaveBeenCalledWith(boom, "pxe:boot", {
+    expect(h.report).toHaveBeenCalledWith(boom, "pxe:boot", {
       title: "zk.money failed to start",
       retry: { label: "Reload page", run: expect.any(Function) },
     })

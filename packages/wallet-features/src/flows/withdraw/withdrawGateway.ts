@@ -11,13 +11,14 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure } from "@obsidion/core/errors"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  RAIL_REGISTERED,
   createWithdrawEventSource,
   nextOperationId,
   planSwapOnWithdraw,
@@ -53,7 +54,6 @@ import {
   task,
   within,
   WalletError,
-  withdrawalFailure,
   accountKitOf,
   type AccountKit,
   type ExecutorReads,
@@ -62,7 +62,6 @@ import {
   type SponsorParts,
   requireTupleField,
   tokenMetadata,
-  RAIL_REGISTERED,
   noteSubscribed,
   withdrawalExecutorFee,
   type WithdrawalPayout,
@@ -83,7 +82,6 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
-import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -370,8 +368,6 @@ export interface BurnInput<R extends BurnResult> {
   ) => Promise<R>
   /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
   minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
-  /** The context the failure copy is worded for; "withdraw:submit" when absent. */
-  reportContext?: string
 }
 
 /**
@@ -434,10 +430,7 @@ export async function runBurn<R extends BurnResult>(
     if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
-      const message =
-        sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
-        (err instanceof Error ? err.message : "Withdrawal failed")
-      const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+      const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
       await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
     }
     throw err
