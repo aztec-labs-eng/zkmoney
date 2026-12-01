@@ -163,10 +163,11 @@ describe("a sheet opened from the menu", () => {
       await act(async () => shell.render(<Shell />))
       for (const destination of ["Log out", "Theme"]) {
         await press("Open menu")
+        expect(document.querySelector("#wallet-menu")).not.toBeNull()
         expect(document.activeElement).toBe(button("Close menu"))
         await press(destination)
         await settle()
-        expect(menu()).toBeNull()
+        expect(document.querySelector("#wallet-menu")).toBeNull()
         const sheet = document.querySelector(`dialog[aria-label="${destination}"]`)!
         expect(sheet.contains(document.activeElement)).toBe(true)
         await press("Close")
