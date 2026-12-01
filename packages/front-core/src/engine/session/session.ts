@@ -289,7 +289,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
-    savedPreviousAccount: createSavedPreviousAccount(db),
+    savedPreviousAccount: createSavedPreviousAccount({ db, operations }),
     rotationMarks: createRotationMarks({ db }),
     accountRecord,
     contacts,

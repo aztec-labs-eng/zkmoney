@@ -14,10 +14,10 @@ import {
 } from "../../operations/operations"
 
 /**
- * Runs one try of a backup add's move send as its Operation: the user's when the try may prompt,
- * else on the background reservation, so a covered send the Task resumes waits for the user's.
- * The try claims its send once the Operation began, so a second try finds it taken and its
- * Operation goes unsent. The hash is on the Operation before the move's record saves the try's
+ * Runs one try of a backup add's move send, or of a chunk from the previous account, as its
+ * Operation: the user's when the try may prompt, else on the background reservation, so a covered
+ * send the Task resumes waits for the user's. A try with a send to claim claims it once the
+ * Operation began, so a second try finds it taken and its Operation goes unsent. The hash is on the Operation before the move's record saves the try's
  * expiry, and the Operation stays `sent` for the chain, which settles or fails it. Past the submit
  * boundary a failure is the chain's to judge too, unless a receipt says the send failed.
  */
@@ -25,13 +25,14 @@ export function runMoveSend(
   session: RunSession,
   cancelled: FlowCancelled,
   node: Parameters<SubmissionTracker["survived"]>[0],
-  attempt: Pick<MoveAttempt, "operationId" | "prompt" | "claim" | "onTxHash">,
+  attempt: Pick<MoveAttempt, "operationId" | "prompt" | "onTxHash"> &
+    Partial<Pick<MoveAttempt, "claim">>,
   summary: string,
   send: (onTxHash: TxHashCallback) => Promise<unknown>,
 ): Promise<void> {
   const input = { operationId: attempt.operationId, flow: "backup-move", summary } as const
   const run = async (op: OperationHandle) => {
-    await attempt.claim()
+    await attempt.claim?.()
     let sent: string | undefined
     const submission = trackSubmission(session.page.prover.progress, attempt.operationId)
     try {

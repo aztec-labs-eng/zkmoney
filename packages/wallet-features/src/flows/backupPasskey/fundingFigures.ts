@@ -11,6 +11,9 @@ export const formatDai = (atomic: bigint) =>
 export const fundingSummary = (atomic: bigint) =>
   `${usdBalance(formatUnits(atomic, DEFAULT_DECIMALS))} to your backup passkey`
 
-/** A move send as an operation's one line, after its verb ("Moving"). */
-export const moveSummary = (atomic: bigint) =>
-  fmt(copy.moves.toNewAccount, { amount: usdBalance(formatUnits(atomic, DEFAULT_DECIMALS)) })
+/**
+ * A move send as an operation's one line, after its verb ("Moving"): a backup add's to the new
+ * account, or a chunk from the previous one.
+ */
+export const moveSummary = (atomic: bigint, line: keyof typeof copy.moves = "toNewAccount") =>
+  fmt(copy.moves[line], { amount: usdBalance(formatUnits(atomic, DEFAULT_DECIMALS)) })

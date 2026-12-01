@@ -94,5 +94,7 @@ export default {
   moves: {
     // Proposed: a chunk the move sends to the two-key account.
     toNewAccount: "{amount} to your new account",
+    // Proposed: a chunk Settings → Account history moves from the previous account.
+    fromPreviousAccount: "{amount} from your previous account",
   },
 } as const
