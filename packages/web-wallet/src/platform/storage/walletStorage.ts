@@ -353,8 +353,9 @@ export const walletStorage = {
    * queued before it, to the persistent stores' keys too, is removed with the rest.
    */
   commitRemoveUnder(prefix: string): Promise<void> {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (store.batch) throw new Error("walletStorage.commitRemoveUnder runs outside a batch")
+    if (store.batch) {
+      throw new WalletError("invariant", "walletStorage.commitRemoveUnder runs outside a batch")
+    }
     const shown: WalletOp[] = this.keys()
       .filter((key) => key.startsWith(prefix))
       .map((key) => [key, null])
@@ -392,10 +393,9 @@ export const walletStorage = {
     try {
       const result = write() as unknown
       if (result instanceof Promise) {
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        result.catch(() => {})
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(
+        void bestEffort("storage.unavailable", result)
+        throw new WalletError(
+          "invariant",
           "walletStorage.batch takes a synchronous write: writes after an await would fall outside it",
         )
       }

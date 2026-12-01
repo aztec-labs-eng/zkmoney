@@ -473,7 +473,6 @@ export class PreviousAccountWatcher {
         wallet: previous.wallet,
         session: auth,
         registering: page.sponsors.registering,
-        errors: page.platform.errors,
       },
       previous.record,
       previous.root,

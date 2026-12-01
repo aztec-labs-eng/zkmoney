@@ -95,7 +95,6 @@ export async function checkRelayerInputs(args: string[]): Promise<void> {
   const tokens = config.policy.payoutTokens ?? selected.map(entry => entry.token);
   for (const token of new Set(tokens)) {
     code(token);
-    requireValue(Number(cast(['call', token, 'decimals()(uint8)'])) === 18, `payout token ${token} must have 18 decimals`);
   }
   state(ctx, 'check');
   save(path.join(out, 'relayer-preflight.json'), {

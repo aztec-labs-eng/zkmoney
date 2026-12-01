@@ -47,6 +47,14 @@ export type ErrorCode =
   | "account.assertionUnverified"
   /** Only the account's first passkey signs this change, and the session's is another. */
   | "account.firstPasskeyRequired"
+  /** This device has no passkey session to unlock or sign with; the screen re-enters through `/enter`. */
+  | "account.noPasskeySession"
+  /**
+   * The session changed while a passkey prompt was open or a flow ran on it (a commit or sign-out
+   * here, a logout or account switch in another tab): the result is dropped, and whoever changed
+   * it owns the tab.
+   */
+  | "account.sessionChanged"
   /** account-service refused a request: `data` has `status`, `error`, `reason`, `retryAfterSec`. */
   | "accountService.refused"
   /** account-service answered with a body the wallet cannot read; `detail` names the route. */
@@ -123,6 +131,8 @@ export type ErrorCode =
   | "share.linkUncopied"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
+  /** The printed card did not draw to an image; `detail` says which step. */
+  | "receive.cardUnrendered"
   | "messaging.unsupported"
   | "messaging.failed"
   | "passkey.unasked"
@@ -135,6 +145,10 @@ export type ErrorCode =
    * The browser has no `crypto.subtle`, which the PRF salt and a backup passkey's envelope need.
    */
   | "passkey.cryptoUnavailable"
+  /** A recovery's hinted key is not one its signature recovers to, or not this browser's record's. */
+  | "passkey.hintedKeyMismatch"
+  /** The passkey signed, but not with the key this browser recorded for it. */
+  | "passkey.signerKeyMismatch"
   /** The in-app gate before a passkey prompt was cancelled, so no prompt opened. */
   | "passkey.gateCancelled"
   /** The passkey's account holds more keys than the sign-in could read; the tag-first sign-in reads them all. */
@@ -172,6 +186,10 @@ export type ErrorCode =
   | "migration.settledUnsaved"
   /** A historic source's migration feature is unusable, so the source has no route; `detail` is its portal. */
   | "migration.routeUnusable"
+  /** An upgrade run stopped for the user; its dialog and the bell say why. `detail` is the run's error. */
+  | "migration.stopped"
+  /** This build has no source generation bundle that reads the node's Aztec version; `detail` says why. */
+  | "migration.generationUnsupported"
   /** The destination lists no migration route for the source's portal yet; `detail` names it. */
   | "migration.noRoute"
   /** A run this account saved on this deployment is unfinished, so the upgrade lock stays. */
@@ -302,6 +320,28 @@ export type ErrorCode =
   | "deposit.capacityChanged"
   /** No reference L1 time bounds a capacity read; `data.reason` says why. */
   | "deposit.capacityUnbounded"
+  /** zk.money Desktop's launcher predates the send check this transfer needs. */
+  | "desktop.updateRequired"
+  /** zk.money Desktop holds an earlier send whose wallet prompt may still send. */
+  | "desktop.sendOpen"
+  /** The launcher refused the transaction; `detail` holds its answer. */
+  | "desktop.bridgeRefused"
+  /** The launcher no longer knows the transaction request. */
+  | "desktop.requestExpired"
+  /** The helper page stopped the request without saying why. */
+  | "desktop.requestStopped"
+  /** The helper page ended the request and said why; `data.reason` is its own text. */
+  | "desktop.helperStopped"
+  /** A newer transaction request replaced this one. */
+  | "desktop.requestReplaced"
+  /** The helper page failed without saying why. */
+  | "desktop.helperFailed"
+  /** No transaction hash came from the helper page before the deadline. */
+  | "desktop.requestTimedOut"
+  /** The send check did not settle within its budget, so the send was refused. */
+  | "desktop.recheckTimeout"
+  /** An approved send reported no hash: its wallet prompt may still send. `cause` ended the wait. */
+  | "desktop.sendUnresolved"
   | "account.unlockWithPasskey"
   | "recovery.detailsPending"
   | "recovery.detailsPendingRetry"
@@ -399,6 +439,8 @@ export type ErrorCode =
   | "name.blocked"
   | "pastUser.unsigned"
   | "pastUser.unchecked"
+  /** The wallet that signed is not on the past-user list. */
+  | "pastUser.notListed"
   /** The past user's address already spent its proof. */
   | "pastUser.alreadyUsed"
   /** Another account took the tag a past user's grant asked for. */
@@ -473,6 +515,11 @@ export type ErrorCode =
   | "config.invalid"
   /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
   | "config.unread"
+  /**
+   * The config profile's rollup version is not the one the wallet is pinned to; `data.profile` and
+   * `data.pinned` name them.
+   */
+  | "config.rollupSkew"
   /** The node returned no L2 block, so chain time cannot be read. */
   | "node.blockUnread"
   /** The browser's lock query failed, so the boot takes it that no other tab runs the wallet. */
@@ -530,8 +577,12 @@ export type ErrorCode =
   | "prover.unwarmed"
   /** A circuit's assertion failed; `detail` holds the assertion it decoded. */
   | "prover.assertionFailed"
+  /** The node did not answer a request; the transport error rides as `cause`. */
+  | "node.unreachable"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
+  /** The browser has no Web Locks, which the active-tab lock needs. */
+  | "tab.locksUnavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

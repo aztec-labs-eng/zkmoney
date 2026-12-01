@@ -2,6 +2,7 @@
  * Opening a retired deployment's chain: its rollup through the node the profile names for it, or
  * another generation's session when that node runs another Aztec generation.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { OpenSourceChain, SourceChain } from "@obsidion/front-core"
 import type { SourceChainKeys } from "@obsidion/front-core"
@@ -19,9 +20,12 @@ export async function sourceChain(
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
   const { config } = page
   const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())
-  if (!nodeUrl)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`No node is configured for the network of portal ${historic.portal}`)
+  if (!nodeUrl) {
+    throw new WalletError(
+      "config.invalid",
+      `No node is configured for the network of portal ${historic.portal}`,
+    )
+  }
   if (await page.chain.nodeGenerations.isOther(nodeUrl))
     return {
       kind: "generation",

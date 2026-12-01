@@ -22,7 +22,7 @@ const tip = (relayerTip: bigint): RelayerTipEstimate => ({
   minPayout: relayerTip,
   gasUsed: 1n,
   maxFeePerGas: 1n,
-  usdPerEth: 1n,
+  tokenWeiPerEth: 1n,
   baseFee: 1n,
   priorityFee: 0n,
 })
