@@ -16,7 +16,6 @@ import {
   type WithdrawalPhase,
   bridgeInReturned,
   INTERRUPTED_ERRORS,
-  paylinkWindowRevert,
   shownSipaPhase,
 } from "@obsidion/front-core/headless"
 import { savingsMoveLabel } from "../../savings/savingsMoveLabel"
@@ -27,9 +26,7 @@ import { truncateMiddle } from "../../truncateMiddle"
 import { shortenAddressSm } from "../../shortenAddr"
 import { itemNote } from "../migration/residualNotes"
 import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/trackerSteps"
-import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 import { operationText, type FailureWords } from "../../operations/operationEntries"
-import { claimWindowRevertCopy } from "../../paylink/claimWindowRevert"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { fmt } from "../../fmt"
 import { tokenFigure, usdAtomicFloor } from "../../format"
@@ -72,11 +69,6 @@ const ROW_INTERRUPTED: Partial<Record<string, string>> = {
 /** What an ended operation's failure repeats of other domains' words. */
 const FAILURE_WORDS: FailureWords = {
   interrupted: (flow) => ROW_INTERRUPTED[flow],
-  named: (flow, error) =>
-    flow === "paylink-claim"
-      ? claimWindowRevertCopy(paylinkWindowRevert(error))?.message
-      : undefined,
-  refused: (error, context) => sponsorshipErrorCopy(error, context)?.message,
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/

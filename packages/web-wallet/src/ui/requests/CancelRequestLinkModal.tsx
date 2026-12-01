@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { Modal } from "../parts/Modal"
@@ -39,7 +38,7 @@ export function CancelRequestLinkModal({
         action: "request-link:remove",
         code: failureCode(cause),
       })
-      showReportableError(cause, "request-link:remove")
+      session.page.platform.errors.report(cause, "request-link:remove")
     } finally {
       setBusy(false)
     }

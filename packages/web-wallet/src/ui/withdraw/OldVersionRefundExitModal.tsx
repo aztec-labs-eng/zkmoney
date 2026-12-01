@@ -2,7 +2,6 @@
 import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { ManualExitSheet } from "./ManualExitSheet"
@@ -52,7 +51,9 @@ export function OldVersionRefundExitModal({
           action: "withdraw:old-version-self-refund",
           code: failureCode(e),
         })
-        showReportableError(e, "withdraw:old-version-self-refund", { title: copy.failed })
+        session.page.platform.errors.report(e, "withdraw:old-version-self-refund", {
+          title: copy.failed,
+        })
       }}
       done={fmt(recovery.released, { amount, recipient })}
       onClose={onClose}
