@@ -233,6 +233,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const backupRotations = signIn
     ? createBackupRotations({
         db,
+        after: Promise.all([withdrawals.ready, operations.ready]),
         ...(report && {
           // The row's latest funding is joined to its Operation once the Operations load.
           onUnreadable: (read) =>

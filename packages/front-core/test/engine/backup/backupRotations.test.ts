@@ -534,8 +534,16 @@ describe("the backup rotation storage migration", () => {
   })
 
   it("carries a finished record without its envelope, signature and salt", async () => {
-    const finished = strip(record({ phase: "done", fundings: [funding({ outcome: "swept" })] }))
-    const { store } = rotationsOver(new Map([[LEGACY, blob(OWNER.toLowerCase(), finished)]]))
+    const finished = strip(
+      record({
+        phase: "done",
+        fundings: [funding({ operationId: `legacy-${word(30)}`, outcome: "swept" })],
+      }),
+    )
+    // The blob holds version 1's funding, with the hash and start its Operation now holds.
+    const { operationId: _operationId, ...saved } = finished.fundings[0]!
+    const v1 = { ...finished, fundings: [{ ...saved, txHash: word(30), sentAt: 5 }] }
+    const { store } = rotationsOver(new Map([[LEGACY, blob(OWNER.toLowerCase(), v1)]]))
     expect(await store.get(OWNER)).toEqual(finished)
   })
 
@@ -552,7 +560,13 @@ describe("the backup rotation storage migration", () => {
 
   it("fails the open, writing nothing, over one record that does not read", async () => {
     const key = OWNER.toLowerCase()
-    for (const value of [...damaged(), record({ owner: addr(0x99) })]) {
+    // Version 1 saved a funding in flight as `pending`, so the blob carries that one.
+    const savedByVersion1 = (value: unknown) =>
+      (value as BackupRotationRecord | null)?.fundings?.some(
+        (f) => (f.outcome as string) === "pending",
+      ) === true
+    const values = damaged().filter((value) => !savedByVersion1(value))
+    for (const value of [...values, record({ owner: addr(0x99) })]) {
       const text = JSON.stringify({ [addr(0x22)]: record({ owner: addr(0x22) }), [key]: value })
       const { entries, store } = rotationsOver(new Map([[LEGACY, text]]))
       await expect(store.ready).rejects.toBeDefined()

@@ -1071,9 +1071,15 @@ export function rotationRecordOf(value: unknown, key: string): BackupRotationRec
 
 export function createBackupRotations({
   db,
+  after,
   onUnreadable,
 }: {
   db: Database
+  /**
+   * The opens of the withdrawals and the Operations: the version step reads each funding's
+   * withdrawal row and writes an Operation for each send still in flight.
+   */
+  after?: Promise<unknown>
   /** Hears a saved row that fails its check, before the read fails. */
   onUnreadable?(row: UnreadableRotationRead): void
 }): BackupRotations {
@@ -1085,10 +1091,13 @@ export function createBackupRotations({
   }
   const records = strictRecords(db, {
     prefix: "acct/backupRotations",
+    version: 2,
+    after,
     field: "owner",
     check: rotationRecordOf,
     checkSaved: saved,
-    migrate: (from, w, store) => migrateBackupRotations(from, w, store, saved),
+    migrate: (from, w, store) =>
+      migrateBackupRotations(from, w, store, { db, toRecord: saved, reads: isRecord }),
   })
   return {
     ready: records.ready,
