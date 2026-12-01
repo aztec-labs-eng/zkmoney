@@ -2,12 +2,11 @@ import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   requestAmountBucket,
-  NO_SERVICE,
   parseRequestAmount,
-  serviceStatus,
   type ReceiveCodes,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -22,10 +21,7 @@ import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import {
-  RecipientNotUpgradedError,
-  requestFromContact,
-} from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
@@ -143,46 +139,19 @@ export function ReceiveScreen() {
   const amountProblem = amountError(form.amount.trim())
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
-  const tokenBuilt = useStore(session.token ?? NO_SERVICE, serviceStatus) === "ready"
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
-  const [sending, setSending] = useState<string>()
-  const [sendError, setSendError] = useState("")
-  const [sendHint, setSendHint] = useState("")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
+  const { requestFailure, notUpgraded } = form
 
-  const requestContact = async (contact: string) => {
-    const requesterTag = session.identity.get().value?.handle
+  const requestContact = (contact: string) => {
     if (!amount) {
       setShake(true)
       amountInput.current?.focus()
       return
     }
-    if (!tokenBuilt || !walletBuilt || !requesterTag) return
-    setSending(contact)
-    setSendError("")
-    setSendHint("")
-    try {
-      await flow.requestContact({
-        tag: contact,
-        requesterTag,
-        amountDisplay: String(amount),
-        note: form.note.trim() || undefined,
-      })
-      analytics.fireEvent("request_created", {
-        source: "contact",
-        amount_bucket: requestAmountBucket(amount),
-      })
-    } catch (e) {
-      if (e instanceof RecipientNotUpgradedError) {
-        setSendHint(recipientNotUpgradedCopy.requestHint(contact))
-      } else {
-        setSendError(errorCopy(e) ?? copy.sendFailed)
-      }
-      setSending(undefined)
-    }
+    void flow.requestContact(contact)
   }
 
   const tab = (value: typeof who, label: string, icon: string) => (
@@ -308,12 +277,24 @@ export function ReceiveScreen() {
       ) : (
         <div role="tabpanel">
           <RequestContactPicker
-            sending={sending}
+            sending={form.sending}
             dimmed={!amount}
-            onRequest={(tag) => void requestContact(tag)}
+            onRequest={requestContact}
           />
-          {sendError && <span className="ww-receive__error">{sendError}</span>}
-          {sendHint && <span className="ww-receive__hint">{sendHint}</span>}
+          {requestFailure && (
+            <span className="ww-receive__error">
+              {(requestFailure.code &&
+                errorCopy(
+                  new WalletError(requestFailure.code, undefined, { data: requestFailure.data }),
+                )) ??
+                copy.sendFailed}
+            </span>
+          )}
+          {notUpgraded && (
+            <span className="ww-receive__hint">
+              {recipientNotUpgradedCopy.requestHint(notUpgraded)}
+            </span>
+          )}
         </div>
       )}
       {who === "anyone" && (
