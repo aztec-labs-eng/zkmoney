@@ -55,7 +55,8 @@ export default {
   "request.undelivered": "Request delivery failed: {reason}",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
-  "messaging.failed": "We couldn't start messaging. We'll try again shortly.",
+  "messaging.failed":
+    "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
