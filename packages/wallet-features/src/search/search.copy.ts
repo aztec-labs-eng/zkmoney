@@ -31,6 +31,8 @@ export default {
   yesterday: "yesterday",
   thisWeek: "this week",
   lastWeek: "last week",
+  /** What may follow a day of the month: "25th". */
+  ordinals: ["st", "nd", "rd", "th"],
   months: [
     "january",
     "february",

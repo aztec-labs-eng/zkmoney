@@ -36,6 +36,16 @@ export const SecurityKey: Story = {
   args: { name: "Backup security key", detail: "Saved just now", icon: "security-key" },
 }
 
+/** A slot still to fill, with its own way to fill it, as the passkey-ready list's backup. */
+export const EmptyWithAdd: Story = {
+  args: {
+    name: "Backup passkey",
+    detail: "Free now during setup.\nAdding it later has a fee.",
+    status: "empty",
+    action: { label: "Add", onClick: () => {} },
+  },
+}
+
 /** A key with nothing on record beyond its role. */
 export const NoDetail: Story = {
   args: { name: "Backup passkey", status: "added" },

@@ -8,7 +8,7 @@ import { prepareRoot, prepareRootBindings, publishRootL2 } from './deployment/pr
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { runLocalRoot } from './deployment/run_local_root.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
-import { root, subprocesses } from './lib/commands.js';
+import { root } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
@@ -120,15 +120,11 @@ if (command === 'help' && args.length === 0) {
   if (result.error) console.error(`${command}: ${result.error.message}`);
   process.exitCode = result.status ?? 1;
 } else {
-  const started = Date.now();
   rememberPointers();
   try {
     await commands[command]!(args);
   } catch (error) {
     console.error(`${command}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
-  } finally {
-    // Where the time of the command went. It goes to stderr, because callers read stdout as data.
-    console.error(`timing ${JSON.stringify({ command, ms: Date.now() - started, subprocesses })}`);
   }
 }

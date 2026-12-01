@@ -19,7 +19,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 9
+export const PROTOCOL: ProtocolVersion = 15
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -173,6 +173,8 @@ export interface EngineClient {
 const SIGN_IN_FAILURES: Record<string, string> = {
   // Android had no passkey of the domain to offer. iOS offers another device's, so it never says.
   WalletEngineNoPasskey: "passkey.none",
+  // The phone has no screen lock, so no passkey sheet came up. The page fails a sign-up the same way.
+  WalletEngineNoScreenLock: "passkey.noScreenLock",
   // The passkey answered, and the page did not load in time to take the answer.
   WalletEnginePageNotLoaded: "wallet.notReady",
 }

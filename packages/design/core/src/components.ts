@@ -74,6 +74,7 @@ export const components = {
   HoldingSelect: { web: "HoldingSelect" },
   HomeQuickActionsRow: { web: "HomeQuickActionsRow" },
   Icon: { web: "Icon", native: "Icon" },
+  IconTile: { native: "IconTile" },
   IdentityChip: { native: "IdentityChip" },
   InfoBox: { web: "InfoBox" },
   KeyStatusRow: { web: "KeyStatusRow" },

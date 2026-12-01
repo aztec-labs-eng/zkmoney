@@ -16,6 +16,7 @@ import {
   isLogoutBlockedByRegistration,
   loadedRegistrations,
   registrationUiState,
+  sponsoredRailPending,
   within,
   type ReadonlyStore,
   type Usage,
@@ -46,6 +47,7 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
+import { quoteWithdrawal } from "./withdraw"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -198,9 +200,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       signerOver,
     })
     const { teeSigner } = session
-    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
+    // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
+    // first payment does not wait for it between its confirm and its passkey.
+    session.assetsWanted.set(true)
+    // The web's route gate asks this before a payment too. The answer for an account already
+    // subscribed stays known for the session, and the sponsor's contract stays registered.
+    void sponsoredRailPending({ session, wallet, account, contractService: contracts })
     const connected = async () => {
-      session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
@@ -227,6 +233,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       network,
       nodeUrl: ctx.nodeUrl,
       contacts: book,
+      chainClock: ctx.page.chainClock,
     })
     const contacts = openContacts({
       book,
@@ -243,9 +250,17 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
         prepare: connected,
+        feesTooHigh: ctx.page.highFees.aboveCap,
         tag,
         networkId: wallet.networkId,
+        screener: ctx.page.screener,
+        decimals,
+        book,
+        madeLink: activity.madeLink,
       }),
+      feesTooHigh: ctx.page.highFees.aboveCap,
+      quoteWithdrawal: (to) =>
+        quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),
       address: recipient.toString(),
       tag,
       kept: {
@@ -279,7 +294,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       refresh: session.accountSync.refresh,
       claim,
       queued: await openQueued(session.db),
-      async claimTag(grantToken) {
+      async claimTag(grantToken, onStage) {
         session.signup.stashDrawnGrant(tag, grantToken)
         const keys = {
           account,
@@ -295,7 +310,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           keys,
           ctx.page.config,
           wallet,
-          undefined,
+          onStage,
           true,
           undefined,
           undefined,

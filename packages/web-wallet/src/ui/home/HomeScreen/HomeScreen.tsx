@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useState, useRef } from "react"
 import {
   Icon,
   LiquidGlassPill,
@@ -8,7 +8,6 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import {
-  earnedInputsNote,
   moveInLine,
   peekClaimStash,
   type SavingsAccount,
@@ -34,7 +33,10 @@ import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { RegisterNameCard } from "../../onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -116,7 +118,14 @@ const QUICK_SLIDES = [
 function QuickActions() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable(session) === true
   const savings = useSavings(session)
@@ -274,9 +283,13 @@ function Home() {
   const { code: inviteCode } = useInvite(useSession())
   const inviteText = inviteCode && inviteLink(inviteCode, location.hostname)
   const inviteUrl = inviteText && `https://${inviteText}`
-  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  const { copied: inviteCopied, copy: copyInvite } = useCopy(useSession().page)
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
-  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, copy.invite.title)
+  const { copied: inviteShared, share: shareInvite } = useLinkSharing(
+    useSession().page,
+    inviteUrl,
+    copy.invite.title,
+  )
 
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
@@ -305,7 +318,14 @@ function Home() {
     | "calculator"
     | null
   >(null)
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
@@ -358,15 +378,6 @@ function Home() {
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
     estimate.value !== undefined && earned === undefined && selectEarnedPending(savings)
-  // Nothing in the slot: the console says why, with every input, once per change.
-  const hidden =
-    onSavings && !hideBal && earned === undefined && !calculating
-      ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
-      : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
-  }, [hidden])
   const totalText = hideBal
     ? HIDDEN_BALANCE
     : totalValue === undefined

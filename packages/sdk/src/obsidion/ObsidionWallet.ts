@@ -88,7 +88,11 @@ import {
 } from "@aztec-labs/entrypoints/account"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { Hex } from "viem"
-import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
+import {
+  assertProvenGasWithinLimits,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
 import {
@@ -153,7 +157,7 @@ export interface ObsidionWalletOptions {
    */
   chainInfo?: WalletChainInfo
   /** The page's: every receipt wait reads on it. Plain timers when absent. */
-  pace?: Pick<Pace, "wait">
+  pace?: Pick<Pace, "wait" | "mark">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
   /** The page's prover: every send waits its turn on it. Turns in call order when absent. */
@@ -279,7 +283,7 @@ export class ObsidionWallet extends BaseWallet {
   private builtContractService: ContractService | undefined
 
   /** What every receipt wait reads on. */
-  public readonly pace: Pick<Pace, "wait">
+  public readonly pace: Pick<Pace, "wait" | "mark">
   /** Grants the anchor pin to one send at a time. */
   private readonly prover: SendTurns
   /** Where token calls read a token's name, symbol, decimals and the immutables the PXE stores. */
@@ -1028,6 +1032,7 @@ export class ObsidionWallet extends BaseWallet {
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
       let finalizationRequests: Hex[] | undefined
+      let verifyProven: FinalizedPayload["verifyProven"]
       if (opts.finalize) {
         const finalized = await opts.finalize(simResult)
         // Fee options were derived from the simulated feePayer and are not recomputed.
@@ -1046,6 +1051,7 @@ export class ObsidionWallet extends BaseWallet {
         }
         effectivePayload = finalized.payload
         finalizationRequests = finalized.finalizationRequests
+        verifyProven = finalized.verifyProven
         if (finalized.gasDelta) {
           const { daGas, l2Gas } = finalized.gasDelta
           // Sanity only; the kernel tail and the pre-submit guard enforce correctness.
@@ -1157,6 +1163,7 @@ export class ObsidionWallet extends BaseWallet {
             }
           }
 
+          await verifyProven?.(provenTx)
           // The sequencer would reject an over-limit tx anyway; failing here is free and the
           // message says whether to suspect the finalizer or estimation drift.
           assertProvenGasWithinLimits(

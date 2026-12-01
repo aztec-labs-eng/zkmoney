@@ -22,6 +22,7 @@ import type { ReportRequests } from "./protocol/reports"
 import type { ScanRequests } from "./protocol/scan"
 import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
+import type { WithdrawRequests } from "./protocol/withdraw"
 import type { BridgedActions, StoreRequests } from "./protocol/stores"
 
 export type * from "./protocol/account"
@@ -37,6 +38,7 @@ export type * from "./protocol/reports"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
+export type * from "./protocol/withdraw"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -50,9 +52,16 @@ export type * from "./protocol/stores"
  * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
  * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
  * Version 9 adds the sign-up, which an app built before it never asks for, and the account's
- * `registering` and `unregistered`.
+ * `registering` and `unregistered`. Version 10's `linkClaim` offers a claim only once the page read
+ * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
+ * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
+ * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
+ * app asks as its sign-up sheet opens. Version 14 adds a made paylink's cancel: the activity item's
+ * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
+ * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
+ * and the page fails it as `passkey.noScreenLock`.
  */
-export type ProtocolVersion = 9
+export type ProtocolVersion = 15
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -65,8 +74,15 @@ export interface EngineFailure {
   /** A request to the network got no answer: the phone is offline, or the network too slow. */
   unreachable?: true
   /**
+   * A paylink's cancel that moved nothing, and is no fault to report: `spent` when someone claimed
+   * the link or it was cancelled already, `windowClosed` when the chain's time left its cancel
+   * window first.
+   */
+  linkCancel?: "spent" | "windowClosed"
+  /**
    * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
-   * failure that is no fault to report: a closed sheet, a refusal, or a network out of reach.
+   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, or a
+   * network out of reach.
    */
   report?: string
 }
@@ -76,6 +92,11 @@ export interface EngineAccount extends SignedInAccount {
   openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
+  /**
+   * Network fees are above what the ClaimFPC pays, so the node would refuse a payment, and the page
+   * refuses one before its passkey. Absent while they are not, and until the page has read them.
+   */
+  feesTooHigh?: true
   /**
    * The account's @tag is still registering, which its first deposit does. Until it registers, the
    * passkey can't log back in to the account on a phone without its data. Absent once it has.
@@ -138,6 +159,7 @@ export interface EngineRequests
     ScanRequests,
     SignUpRequests,
     StoreRequests,
+    WithdrawRequests,
     BridgedActions {}
 
 export type EngineMethod = keyof EngineRequests

@@ -27,7 +27,7 @@ module "feature_config_publish" {
   env              = "staging"
   role_name        = "github-actions-feature-config-staging"
   repo             = var.github_repo
-  sub_claim_prefix = "repo:${var.github_repo}"
+  sub_claim_prefix = var.github_sub_claim_prefix
   allowed_refs     = ["environment:cdn-staging"]
 
   create_oidc_provider       = false

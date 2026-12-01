@@ -136,26 +136,24 @@ export function deriveId(domain: string, base: string): string {
  * page's lifetime. The memory cache is what keeps the degraded id STABLE: a fresh id per call would
  * make every event look like a new device, silently inflating funnel and retention counts, worse
  * than dropping the events. And an id lookup must never break the wallet action that fired the
- * event, hence the swallowed catch.
+ * event, so a refused stash is logged and the memory id answers.
  */
 export function deviceBaseId(
   stash: Pick<DeviceStash, "get" | "set">,
   minted: () => void = () => {},
 ): () => string {
   const memory: { id?: string } = {}
-  return () => {
-    try {
-      let id = stash.get(BASE_ID_KEY)
-      if (!id) {
-        id = memory.id ?? crypto.randomUUID()
-        stash.set(BASE_ID_KEY, id)
-        minted()
-      }
-      return (memory.id = id)
-    } catch {
-      return (memory.id ??= crypto.randomUUID())
+  const stored = () => {
+    let id = stash.get(BASE_ID_KEY)
+    if (!id) {
+      id = memory.id ?? crypto.randomUUID()
+      stash.set(BASE_ID_KEY, id)
+      minted()
     }
+    return (memory.id = id)
   }
+  return () =>
+    bestEffortSync("storage.unavailable", stored, undefined) ?? (memory.id ??= crypto.randomUUID())
 }
 
 /** A `WalletError`'s code and scrubbed detail, else the error's scrubbed message or name. */
@@ -194,33 +192,45 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
     reportId: () => deriveId(RID_DOMAIN, baseId()),
     // Optional analytics must never break the wallet action that fired it.
     event(event, props) {
-      bestEffortSync(() => {
-        if (!enabled()) return
-        post("/events", {
-          event,
-          session_id: sessionId(),
-          platform,
-          app_version: appVersion,
-          props,
-        })
-      }, undefined)
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!enabled()) return
+          post("/events", {
+            event,
+            session_id: sessionId(),
+            platform,
+            app_version: appVersion,
+            props,
+          })
+        },
+        undefined,
+      )
     },
     signupEvent(event, props) {
-      bestEffortSync(() => {
-        if (!url || !live()) return
-        // The cookie stays off: a ping that must carry nothing identifying.
-        post(
-          "/events",
-          { event, platform: signupPlatform, app_version: appVersion, props },
-          { credentials: "omit" },
-        )
-      }, undefined)
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!url || !live()) return
+          // The cookie stays off: a ping that must carry nothing identifying.
+          post(
+            "/events",
+            { event, platform: signupPlatform, app_version: appVersion, props },
+            { credentials: "omit" },
+          )
+        },
+        undefined,
+      )
     },
     paylinkEvent(event) {
-      bestEffortSync(() => {
-        if (!enabled()) return
-        post("/paylink-events", { ...event, app_version: appVersion })
-      }, undefined)
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!enabled()) return
+          post("/paylink-events", { ...event, app_version: appVersion })
+        },
+        undefined,
+      )
     },
     async report({ title, message, error, context, env, origin }) {
       if (!live()) return true

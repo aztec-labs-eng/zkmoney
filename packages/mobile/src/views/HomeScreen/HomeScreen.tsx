@@ -16,7 +16,6 @@ import {
 } from "@obsidion/mobile-ds"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
-import { unfunded } from "../../logic/receive/receive"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
@@ -27,7 +26,7 @@ interface Props {
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** What the way in or a payment says, under Receive and Send. */
+  /** What the way in, a payment or the account's setup says, under Receive and Send. */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
@@ -46,7 +45,8 @@ interface Props {
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
  * until the account opens and reads them, and each skeleton cross-fades into what it stood for. A
- * guest's $0, and an account's until its first money, carry a line on how to start.
+ * guest's $0 carries a line on how to start; an account's, until its first money, the setup card in
+ * `notice`.
  * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
  * wallet's does, hidden or not.
  */
@@ -121,7 +121,7 @@ export function HomeScreen({
             </CrossFade>
           )}
         </View>
-        {(guest || unfunded(account)) && (
+        {guest && (
           <Text variant="caption" tone="secondary" align="center">
             {copy.start}
           </Text>

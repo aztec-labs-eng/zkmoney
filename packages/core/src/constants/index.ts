@@ -199,7 +199,34 @@ export const YUBICO_AAGUIDS: readonly string[] = [
   "58276709-bb4b-4bb3-baf1-60eea99282a7", // YubiKey Bio Series - Multi-protocol Edition 1VDJSN
 ]
 
-/** The security keys the wallet accepts: the Yubico family (FIDO MDS). */
+/**
+ * Ledger's devices running its Security Key app, one id per model as FIDO MDS lists them. Chromium
+ * zeros a roaming key's id, so only a browser that keeps it reports one: Firefox 153 or later does.
+ */
+export const LEDGER_NANO_X_AAGUID = "fcb1bcb4-f370-078c-6993-bc24d0ae3fbe"
+export const LEDGER_NANO_S_AAGUID = "341e4da9-3c2e-8103-5a9f-aad887135200"
+export const LEDGER_NANO_S_PLUS_AAGUID = "58b44d0b-0a7c-f33a-fd48-f7153c871352"
+export const LEDGER_FLEX_AAGUID = "1d8cac46-47a1-3386-af50-e88ae46fe802"
+export const LEDGER_STAX_AAGUID = "6e24d385-004a-16a0-7bfe-efd963845b34"
+export const LEDGER_NANO_GEN5_AAGUID = "b3315166-f36c-b05f-fea8-66a3dfdad171"
+
+export const LEDGER_AAGUIDS: readonly string[] = [
+  LEDGER_NANO_X_AAGUID,
+  LEDGER_NANO_S_AAGUID,
+  LEDGER_NANO_S_PLUS_AAGUID,
+  LEDGER_FLEX_AAGUID,
+  LEDGER_STAX_AAGUID,
+  LEDGER_NANO_GEN5_AAGUID,
+]
+
+/**
+ * The one id every FIDO2 Trezor reports (Model T, Safe 3, Safe 5, Safe 7): trezor-firmware hard-codes
+ * it as `_AAGUID` in `core/src/apps/webauthn/fido2.py`, the first 16 bytes of SHA-256("TREZOR 2").
+ * Chromium zeros it; Firefox 153 or later reports it.
+ */
+export const TREZOR_AAGUID = "d6d0bdc3-62ee-c4db-de8d-7a656e4a4487"
+
+/** The security keys the wallet accepts by id: the Yubico family, Trezor and Ledger's devices. */
 export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_SERIES_NFC_AAGUID,
   YUBIKEY_5_USB_A_AAGUID,
@@ -207,6 +234,8 @@ export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_NFC_AAGUID,
   YUBIKEY_5_SERIES_AAGUID,
   ...YUBICO_AAGUIDS,
+  ...LEDGER_AAGUIDS,
+  TREZOR_AAGUID,
 ])
 
 // ── Field moduli ─────────────────────────────────────────────────────
@@ -497,14 +526,6 @@ export * from "./registration.js"
 
 // The protocol constants that only zk.money's code reads, mirrored in Solidity and Noir.
 export * from "./zkMoneyConstants.js"
-
-/**
- * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
- * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the
- * first real funder the operator adds via `addBeneficiary`. Committed into the SIPA address and the
- * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
- */
-export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 
 /** The L1 assets a swap-on-withdraw can deliver in place of DAI. */
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const

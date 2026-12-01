@@ -61,6 +61,8 @@ function palette(theme: Theme, background: Background) {
       tile,
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
+      /** A danger button's fill: the bad tone, faint. */
+      danger: design["surface-pink"],
       /** A focused field's rim. */
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
@@ -225,6 +227,10 @@ export const size = {
   balanceEye: 16,
   /** The disc on the card of the person Send found. */
   foundAvatar: 48,
+  /** An icon tile's disc, its icon, and the width its label may take under it. */
+  iconTileDisc: 56,
+  iconTileIcon: 24,
+  iconTile: 72,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */

@@ -238,9 +238,10 @@ locals {
 module "plan" {
   source = "../../modules/lib/github-oidc-role"
 
-  env       = local.env
-  role_name = "github-actions-plan-staging"
-  repo      = var.github_repo
+  env              = local.env
+  role_name        = "github-actions-plan-staging"
+  repo             = var.github_repo
+  sub_claim_prefix = var.github_sub_claim_prefix
 
   # Plain "pull_request" is safe as the only subject — forking is off repo- and org-wide. An
   # `environment:` would replace this subject and break the assume, so the plan job carries none.

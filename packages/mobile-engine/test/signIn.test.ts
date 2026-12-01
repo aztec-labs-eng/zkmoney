@@ -75,7 +75,7 @@ describe("signIn", () => {
         })
         return { key, chain: { ...full, identity: { ...full.identity, reader: moving } } }
       },
-      refusal: { name: "UnverifiedOxideIdentityError" },
+      refusal: { code: "identity.unverified" },
     },
     {
       name: "another passkey than the account's",

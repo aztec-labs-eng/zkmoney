@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -7,13 +7,12 @@ import {
   holdingUsd,
   savingsVaultSwapGain,
   UNREAD,
-  type MoveQuote,
   type SavingsDirection,
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
-import { useStore } from "@obsidion/front-core/react"
+import { useLookup, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -51,8 +50,9 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
-import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
+import { ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { mainTransferAsset } from "../../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { LimitNotice } from "../../limits/publicLimit"
 import {
@@ -63,6 +63,8 @@ import {
 } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "@obsidion/wallet-features/flows/savings/movesSession"
+import type { MovePriceRequest } from "@obsidion/wallet-features/flows/savings/movePrice"
+import { refusedMoveFee } from "@obsidion/wallet-features/savings/moveFee"
 import {
   holdingRow,
   type HoldingRowView,
@@ -94,43 +96,6 @@ function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): str
   return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
 }
 
-/** A move's quote as the sheet shows it, in DAI: what leaves the source, what lands, the fee. */
-interface SheetQuote {
-  /** What the source burns: DAI moving in, shares moving out. */
-  amount: bigint
-  value: bigint
-  net: bigint
-  fee: bigint
-  quote: MoveQuote
-}
-
-/** `assetDecimals`: the vault's asset's, which the quote's vault side is in. */
-export function sheetQuote(
-  direction: SavingsDirection,
-  amount: bigint,
-  quote: MoveQuote,
-  assetDecimals: number,
-): SheetQuote {
-  const usd = (assets: bigint) => assetUsd(assets, { assetDecimals })
-  const value = direction === "in" ? amount : usd(quote.expectedOut)
-  const net = direction === "in" ? usd(quote.conversionOut) : quote.conversionOut
-  return { amount, value, net, fee: value - net, quote }
-}
-
-/**
- * A swap's quote as the sheet shows it: `value`, the shares' worth, leaves; what the destination
- * takes in, in its asset of `assetDecimals`, lands.
- */
-export function vaultSwapSheetQuote(
-  amount: bigint,
-  value: bigint,
-  quote: MoveQuote,
-  assetDecimals: number,
-): SheetQuote {
-  const net = assetUsd(quote.conversionOut, { assetDecimals })
-  return { amount, value, net, fee: value - net, quote }
-}
-
 const NO_TARGETS: readonly string[] = []
 
 /** The "Move to" picker's id for Main Account; a holding id never takes it. */
@@ -141,11 +106,18 @@ const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
   vault?.words?.rateName ??
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
-/** The tips a quote refused for exceeding the burn, in the burn's units. */
-const tipsOf = (err: unknown): bigint | undefined =>
-  err instanceof WalletError && err.code === "move.tipsExceedAmount" && err.data?.tips
-    ? BigInt(err.data.tips)
-    : undefined
+/** Why a move has no price: the fee its tips would take, in dollars, or that the fee is unavailable. */
+function priceProblem(
+  err: unknown,
+  direction: SavingsDirection,
+  position: Pick<SavingsPosition, "shares"> | null,
+  worth: bigint | undefined,
+): string {
+  const fee = refusedMoveFee(err, direction, position, worth)
+  return fee === undefined
+    ? quoteCopy.feeUnavailable
+    : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
+}
 
 /** The shares worth `value` dollars, at the position's dollar value; every share for all of it. */
 export function sharesFor(
@@ -220,12 +192,8 @@ export function MoveFundsSheet({
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   /** Which asset chip's choices are open. The From and To labels stay labels. */
   const [menu, setMenu] = useState<"from" | "to">()
-  const [priced, setPriced] = useState<{
-    key: string
-    quote?: SheetQuote
-    error?: string
-  } | null>(null)
-  const [quoting, setQuoting] = useState(false)
+  /** The move the rail refused at a changed quote, and its burn to price again as it stands. */
+  const [requote, setRequote] = useState<{ request: MovePriceRequest; again: MovePriceRequest }>()
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
   // Funds going into a vault need its terms accepted here, each time; a move out is the user's own
@@ -296,105 +264,51 @@ export function MoveFundsSheet({
       : direction === "in"
       ? withdrawalLimitProblem(burnAtomic, txAmountCap)
       : sharesBurnLimitProblem(burnAtomic, savingsCap)
-  // The lines are in the key: a quote of one route never prices another.
-  const key =
-    burnAtomic === undefined
-      ? ""
-      : `${line?.id}:${intoFigures?.line.id ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    if (
-      !key ||
+  // The lines are in the request: a quote of one route never prices another.
+  const lineId = line?.id
+  const intoId = intoFigures?.line.id
+  const swapValue =
+    intoId !== undefined && picked?.price && burnAtomic !== undefined
+      ? holdingUsd(burnAtomic, picked.price)
+      : undefined
+  const request = useMemo<MovePriceRequest | undefined>(
+    () =>
+      lineId === undefined ||
       burnAtomic === undefined ||
       burnAtomic <= 0n ||
       overspent ||
       unworded ||
       assetDecimals === undefined
-    ) {
-      setPriced(null)
-      setQuoting(false)
-      return
-    }
-    const stale = new AbortController()
-    setQuoting(true)
-    const quoteOf = async (amount: bigint) => {
-      if (!line || !session.moveQuote) throw new WalletError("invariant", "a move without Savings")
-      if (intoFigures) {
-        if (!session.vaultSwapQuote || !picked?.price)
-          throw new WalletError("invariant", "a swap without its quote or its source's price")
-        const quote = await session
-          .vaultSwapQuote(line.id, intoFigures.line.id, amount)
-          .read(stale.signal)
-        return vaultSwapSheetQuote(amount, holdingUsd(amount, picked.price), quote, assetDecimals)
-      }
-      const quote = await session.moveQuote(line.id, direction, amount).read(stale.signal)
-      return sheetQuote(direction, amount, quote, assetDecimals)
-    }
-    const priceMove = async () => {
-      if (!feeOnTop) return quoteOf(burnAtomic)
-      // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
-      let gross = burnAtomic
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          const result = await quoteOf(gross)
-          if (result.net >= burnAtomic) return result
-          gross += burnAtomic - result.net
-        } catch (err) {
-          const tips = tipsOf(err)
-          if (tips === undefined) throw err
-          gross = burnAtomic + tips
-        }
-      }
-      throw new WalletError("savings.feeUnsettled")
-    }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    const timer = setTimeout(() => {
-      priceMove()
-        .then(
-          (result) => {
-            if (!stale.signal.aborted) setPriced({ key, quote: result })
+        ? undefined
+        : {
+            line: lineId,
+            direction,
+            burn: burnAtomic,
+            feeOnTop,
+            assetDecimals,
+            ...(intoId === undefined ? {} : { into: { line: intoId, value: swapValue } }),
           },
-          (err: unknown) =>
-            !stale.signal.aborted &&
-            setPriced({
-              key,
-              error: (() => {
-                const tips = tipsOf(err)
-                const fee =
-                  tips === undefined || direction === "in" || !position || worth === undefined
-                    ? tips
-                    : (tips * worth) / (position.shares || 1n)
-                return fee === undefined
-                  ? FEE_UNAVAILABLE_COPY
-                  : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
-              })(),
-            }),
-        )
-        .finally(() => !stale.signal.aborted && setQuoting(false))
-    }, QUOTE_DEBOUNCE_MS)
-    return () => {
-      stale.abort()
-      clearTimeout(timer)
-    }
-  }, [
-    key,
-    direction,
-    burnAtomic,
-    overspent,
-    unworded,
-    feeOnTop,
-    session,
-    line,
-    picked,
-    intoFigures,
-    position,
-    worth,
-    assetDecimals,
-  ])
-
-  const current = priced?.key === key ? priced : null
-  const quoted = current?.quote
+    [
+      lineId,
+      intoId,
+      swapValue,
+      direction,
+      burnAtomic,
+      feeOnTop,
+      assetDecimals,
+      overspent,
+      unworded,
+    ],
+  )
+  const price = useLookup(
+    requote && requote.request === request ? requote.again : request,
+    session.movePrice,
+    { delayMs: QUOTE_DEBOUNCE_MS },
+  )
+  const quoting = price.status === "waiting"
+  const quoted = price.status === "answered" ? price.value : undefined
+  const priceError =
+    price.status === "failed" ? priceProblem(price.error, direction, position, worth) : undefined
   // Once priced, what Main burns is the quote's amount: the typed figure plus the fee on a move in.
   const feeOverspent =
     feeOnTop && availableKnown && quoted !== undefined && quoted.amount > available
@@ -411,7 +325,7 @@ export function MoveFundsSheet({
     ? fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })
     : limitNotice
     ? undefined
-    : amountError(amount) || current?.error
+    : amountError(amount) || priceError
   const problem: { text: string; testId?: string } | undefined = unworded
     ? { text: copy.noTerms, testId: "move-no-terms" }
     : overspent && heldElsewhere
@@ -530,13 +444,13 @@ export function MoveFundsSheet({
           ? session.vaultSwapQuote?.(line.id, intoFigures.line.id, quoted.amount)
           : session.moveQuote?.(line.id, direction, quoted.amount)
         entry?.refresh()
-        const now = entry && (await bestEffort("unknown", entry.read()))
-        if (now && assetDecimals !== undefined) {
-          const next = intoFigures
-            ? vaultSwapSheetQuote(quoted.amount, quoted.value, now, assetDecimals)
-            : sheetQuote(direction, quoted.amount, now, assetDecimals)
-          setPriced({ key, quote: next })
-          setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
+        if (request) {
+          const again = { ...request, requote: quoted.amount }
+          const next = await bestEffort("unknown", session.movePrice(again).read())
+          if (next) {
+            setRequote({ request, again })
+            setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
+          }
         }
         setPhase("confirm")
         return
@@ -651,7 +565,7 @@ export function MoveFundsSheet({
             approx: true,
             value: quoted ? floorToCents(quoted.net, DEFAULT_DECIMALS) : "",
             fee:
-              burnAtomic === undefined || current?.error !== undefined
+              burnAtomic === undefined || priceError !== undefined
                 ? "none"
                 : quoted
                 ? { figure: usdAtomic(quoted.fee) }
@@ -802,7 +716,7 @@ export function MoveFundsSheet({
               </DepositFact>
             </div>
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
-            {current?.error && <span className="ww-pay__error">{current.error}</span>}
+            {priceError && <span className="ww-pay__error">{priceError}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
             {intoRow && <p className="ww-sheet__note">{copy.earnedRestarts}</p>}

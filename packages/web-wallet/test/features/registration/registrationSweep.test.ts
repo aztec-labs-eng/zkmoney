@@ -10,7 +10,7 @@ import {
   type SipaFundingToken,
   UNKNOWN_HASH_MS,
   type Session,
-  SweepRefusedError,
+  isSweepRefusal,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -163,6 +163,7 @@ const deps = (): RegistrationSweepDeps => ({
       verification: 50_000n,
       callBase: 85_000n,
       callPerWord: 30_000n,
+      batchCall: 20_000n,
     }),
     // The account has no code yet, so consent signs with the bootstrap key.
     getCode: async () => undefined,
@@ -255,15 +256,26 @@ describe("runRegistrationSweep", () => {
     expect(viewedSipaDeposit(SIPA)).toMatchObject({ sweepTxHash: TX })
   })
 
-  it("stops before signing when the claim derives another address, and sweeps from the seeded salt", async () => {
+  it("retires the address before signing when the claim derives another, and sweeps once the seeded salt lands it", async () => {
     // The wallet's key now derives another address; only the seeded salt lands on this one.
     derive.mockImplementation(async ({ sharedSecretSalt }: { sharedSecretSalt?: Hex }) =>
       sharedSecretSalt === SALT ? DERIVATION : { ...DERIVATION, sipaAddress: OWNER },
     )
-    await expect(sweep()).rejects.toMatchObject({ code: "registration.sweepAddressMismatch" })
+    await expect(sweep()).rejects.toMatchObject({ code: "registration.addressRetired" })
     signedNothing()
+    expect((await storedRegistration(SIPA))?.retiredAt).toBeDefined()
     await seedRail({ phase: "resolved", amount: "5", messageSecret: SALT })
     await expect(sweep()).resolves.toBe(TX)
+    expect((await storedRegistration(SIPA))?.retiredAt).toBeUndefined()
+  })
+
+  it("signs nothing for a record from before #1643, which pins no passkey", async () => {
+    await seedRail({ phase: "resolved", amount: "5" })
+    const legacy = { ...record, r1Key: undefined, credentialId: undefined }
+    await expect(runRegistrationSweep(deps(), legacy, { keys })).rejects.toMatchObject({
+      code: "invariant",
+    })
+    signedNothing()
   })
 
   it("refuses an address that holds nothing", async () => {
@@ -310,7 +322,7 @@ describe("runRegistrationSweep", () => {
 
 describe("the capacity gate", () => {
   const refusedBeforeSigning = async () => {
-    await expect(sweep()).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(sweep()).rejects.toSatisfy(isSweepRefusal)
     signedNothing()
   }
 
@@ -346,7 +358,7 @@ describe("the capacity gate", () => {
         cause: { data: toFunctionSelector("Caps__GlobalLimitSurpassed()") },
       }),
     )
-    await expect(sweep()).rejects.toBeInstanceOf(SweepRefusedError)
+    await expect(sweep()).rejects.toSatisfy(isSweepRefusal)
     expect((await storedRegistration(SIPA))?.sweepTxHash).toBeUndefined()
   })
 
@@ -357,7 +369,7 @@ describe("the capacity gate", () => {
       code: "registration.sweepReverted",
       data: { hash: TX },
     })
-    await expect(sweeping).rejects.not.toBeInstanceOf(SweepRefusedError)
+    await expect(sweeping).rejects.not.toSatisfy(isSweepRefusal)
     const stored = await storedRegistration(SIPA)
     expect(stored?.sweepTxHash).toBeUndefined()
     expect(stored?.submittedSweep).toBeUndefined()

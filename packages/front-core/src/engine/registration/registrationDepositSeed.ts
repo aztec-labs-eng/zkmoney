@@ -125,7 +125,6 @@ export async function healRegistrationDeposits(
         nameHash: record.nameHash,
         l2Address: record.l2Address,
         fee: BigInt(record.fee),
-        beneficiary: record.beneficiary as Address,
         masterSecret: secret,
       })
       if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) continue

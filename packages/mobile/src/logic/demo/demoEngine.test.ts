@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { paymentNotice, paymentRow } from "../payment/payment.ts"
+import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { createDemoEngineClient, REFUSED, STEPS, type DemoClock } from "./demoEngine.ts"
 import { ACCOUNT, FAILING_TAG, figureOf, PEOPLE, titleOf } from "./demoState.ts"
@@ -204,6 +205,24 @@ test("a paylink answers with a demo link, and Activity lists it unclaimed once i
   assert.equal(client.payment.get(), undefined)
 })
 
+test("a demo paylink's cancel answers once it lands, with its money back and the link Cancelled", async () => {
+  const { client, tick, account, steps } = demo()
+  const before = balanceOf(client.getState())
+  const link = account().activity!.items.find((i) => i.kind === "paylink" && i.cancellable)!
+  const reply = client.requestSigned("cancelPaylink", { id: link.id })
+  await tick(STEPS.length)
+  assert.equal(client.payment.get()?.step, "sent")
+  await tick()
+  assert.ok((await reply).ok)
+  assert.deepEqual(steps, [...STEPS.map(([step]) => step), "sent", "settled"])
+  assert.equal(balanceOf(client.getState()), before + 20_000_000_000_000_000_000n)
+  const cancelled = account().activity!.items.find((i) => i.id === link.id)
+  assert.ok(cancelled?.kind === "paylink" && cancelled.label === "Cancelled")
+  assert.ok(!cancelled.cancellable && !cancelled.url)
+  const again = await client.requestSigned("cancelPaylink", { id: link.id })
+  assert.equal(!again.ok && again.failure.code, "invariant")
+})
+
 test("a request link is a fresh demo link each time, for an amount or for any", async () => {
   const { client } = demo()
   const urls = await Promise.all(
@@ -282,6 +301,29 @@ test("the contact book adds, renames and removes in memory, and transfers stay",
   assert.equal(bo(), undefined)
   assert.ok(!account().contacts!.recent.includes("bo-marsh"))
   assert.equal(account().activity!.items, items)
+})
+
+test("a withdrawal lists under its wallet's saved name, and renaming the wallet renames its rows", async () => {
+  const { client, tick, account } = demo()
+  const address = "0x7a3F9c21e84B0d5f6A12c3E9b74D08fA6e21C000"
+  const withdraw = async () => {
+    const reply = client.requestSigned("withdraw", { amount: "5", address })
+    await tick(STEPS.length)
+    assert.ok((await reply).ok)
+    await tick()
+  }
+  const titles = () =>
+    account()
+      .activity!.items.filter((item) => item.kind === "withdrawal")
+      .map((item) => item.title)
+  await withdraw()
+  assert.deepEqual(titles(), [shortAddress(address)])
+  await client.request("renameL1Wallet", { address: address.toLowerCase(), name: " Ledger " })
+  assert.deepEqual(titles(), ["Ledger"])
+  await withdraw()
+  assert.deepEqual(titles(), ["Ledger", "Ledger"])
+  await client.request("renameL1Wallet", { address, name: " " })
+  assert.deepEqual(titles(), [shortAddress(address), shortAddress(address)])
 })
 
 test("adding a contact the wallet filed saves them", async () => {

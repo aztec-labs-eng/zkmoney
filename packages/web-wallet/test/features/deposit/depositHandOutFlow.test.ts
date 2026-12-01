@@ -18,7 +18,6 @@ import {
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
-import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
@@ -43,7 +42,7 @@ function fakeSource() {
   const pending: { resolve(a: DepositAddress): void; reject(e: unknown): void }[] = []
   const source: Source = {
     async depositAddress(_tag, opts) {
-      if (opts?.publishingLimit === 0) throw new AddressesPublishingError()
+      if (opts?.publishingLimit === 0) throw new WalletError("deposit.addressesPublishing")
       return new Promise((resolve, reject) => {
         pending.push({ resolve, reject })
         opts?.signal?.addEventListener("abort", () => reject(new WalletError("aborted")))
@@ -72,8 +71,13 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
 
 function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
   const records = memoryStore({ records: held })
-  const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
-  const flow = openDepositHandOutFlow(live, records.readonly, String, testPlatform())
+  const flow = openDepositHandOutFlow(
+    () => ({ sheetOpen }),
+    () => ({ handle: "alice", account: ACCOUNT, addresses: source }),
+    records.readonly,
+    String,
+    testPlatform(),
+  )
   const screen = new AbortController()
   flow.start(screen.signal)
   return { flow, screen, records }
@@ -119,7 +123,7 @@ describe("depositHandOutFlow", () => {
     let refuse = true
     const source: Source = {
       depositAddress: async () => {
-        if (refuse) throw new AddressesPublishingError()
+        if (refuse) throw new WalletError("deposit.addressesPublishing")
         return { address: ADDRESS, name: "alice", source: "derived" }
       },
     }
@@ -142,7 +146,7 @@ describe("depositHandOutFlow", () => {
     let refuse = true
     const source: Source = {
       depositAddress: async () => {
-        if (refuse) throw new AddressesPublishingError()
+        if (refuse) throw new WalletError("deposit.addressesPublishing")
         return { address: ADDRESS, name: "alice", source: "derived" }
       },
     }
@@ -170,7 +174,7 @@ describe("depositHandOutFlow", () => {
       depositAddress: async () => {
         if (!refuse) return { address: ADDRESS, name: "alice", source: "derived" }
         refuse = false
-        throw new AddressesPublishingError()
+        throw new WalletError("deposit.addressesPublishing")
       },
     }
     const { flow } = open(source, [], true)
@@ -248,9 +252,9 @@ describe("the fake address source", () => {
   ] as const) {
     it(`${name}: refuses a pool read on an empty pool`, async () => {
       const source = await make()
-      await expect(source.depositAddress("alice", { publishingLimit: 0 })).rejects.toBeInstanceOf(
-        AddressesPublishingError,
-      )
+      await expect(source.depositAddress("alice", { publishingLimit: 0 })).rejects.toMatchObject({
+        code: "deposit.addressesPublishing",
+      })
     })
 
     it(`${name}: a derivation waiting for the keys ends with its signal`, async () => {

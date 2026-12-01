@@ -10,8 +10,6 @@ const ENTRY = {
   accountMetadataRegistry: addr(10),
   accountFactory: addr(3),
   paymaster: addr(4),
-  sipaFactory: addr(5),
-  sipaResolver: addr(11),
   resolverProofVerifier: addr(7),
   nitroValidator: addr(8),
   zkTranscriptLib: addr(9),
@@ -23,8 +21,6 @@ const ADOPTED = {
   accountMetadataRegistry: addr(10),
   accountFactory: addr(3),
   paymaster: addr(4),
-  sipaFactory: addr(5),
-  sipaResolver: addr(11),
   resolverProofVerifier: addr(7),
   nitroValidator: addr(8),
   zkTranscriptLib: addr(9),
@@ -77,9 +73,9 @@ describe("extractSharedAddresses", () => {
   })
 
   it("rejects a malformed address in the source manifest", () => {
-    expect(() => extractSharedAddresses(manifest({ ...ENTRY, sipaFactory: "0xnothex" }))).toThrow(
-      /sipaFactory/,
-    )
+    expect(() =>
+      extractSharedAddresses(manifest({ ...ENTRY, accountFactory: "0xnothex" })),
+    ).toThrow(/accountFactory/)
   })
 
   it("fails when there is no deployment to adopt from", () => {

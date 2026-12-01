@@ -11,6 +11,7 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
@@ -42,7 +43,6 @@ import {
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
-  PendingTxConflictError,
   rebuildWithdrawals,
   resolveWithdrawalWiring,
   revivePendingWithdrawal,
@@ -418,13 +418,10 @@ export async function runBurn<R extends BurnResult>(
       await bestEffort("unknown", store.remove(localId))
       const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
       if (earlier) void session.wake(session.withdrawalTracker)
-      throw new PendingTxConflictError(
-        conflict,
-        earlier
-          ? "An earlier withdrawal of these funds is still pending. It is back in your activity."
-          : "These funds are held by a transaction that is still pending. Try again once it finishes.",
-        err,
-      )
+      throw new WalletError(earlier ? "withdraw.earlierPending" : "withdraw.notesHeld", undefined, {
+        cause: err,
+        data: { txHash: conflict },
+      })
     }
     const pending = await submission.recover(wallet.node)
     if (pending) {
@@ -446,23 +443,23 @@ export async function runBurn<R extends BurnResult>(
   } finally {
     submission.stop()
   }
-  // eslint-disable-next-line local/no-swallow -- ZKM-1671
-  const figures = await input.minedFigures?.(result).catch(() => undefined)
-  let mined: WithdrawalRecord
-  try {
-    const marked = await store.apply(localId, {
-      type: "mined",
-      l2TxHash: result.txHash,
-      blockNumber: result.blockNumber,
-      rawAmount: figures?.amount ?? record.rawAmount ?? "0",
-      relayerTip: figures?.relayerTip ?? record.relayerTip,
-    })
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!marked) throw new Error(`no withdrawal record ${localId}`)
-    mined = marked
-  } catch (err) {
+  const figures = input.minedFigures && (await bestEffort("unknown", input.minedFigures(result)))
+  const mined = await bestEffort(
+    "storage.unavailable",
+    (async () => {
+      const marked = await store.apply(localId, {
+        type: "mined",
+        l2TxHash: result.txHash,
+        blockNumber: result.blockNumber,
+        rawAmount: figures?.amount ?? record.rawAmount ?? "0",
+        relayerTip: figures?.relayerTip ?? record.relayerTip,
+      })
+      if (!marked) throw new WalletError("withdraw.recordMissing", localId)
+      return marked
+    })(),
+  )
+  if (!mined) {
     // Mined but not recorded as such: the tracker picks it up from the stamped hash.
-    console.warn("[withdrawGateway] burn mined; its record could not be updated:", err)
     op.leaveToChain(result.txHash)
     return { record: (await store.get(localId)) ?? record }
   }
@@ -508,8 +505,7 @@ export async function planSwapLeg(
   proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", receiveAsset)
   const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
@@ -727,8 +723,10 @@ export async function burnContext(deps: WithdrawKit, recipient: Address, chainId
   // swap-output recipient is the only meaningful one.
   const verdict = await deps.screener.screen(recipient, chainId)
   if (!verdict.compliant) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+    const reason = verdict.reason?.message
+    throw reason
+      ? new WalletError("withdraw.addressRefused", reason, { data: { reason } })
+      : new WalletError("withdraw.addressBlocked")
   }
 
   const token = await deps.tokenService.fetchTokenInformation()
@@ -832,7 +830,7 @@ export async function runSponsoredBurn(
   })
   if (!result) return { record, mined: false }
   onStage("submitting")
-  noteSponsoredMine(deps, sponsor, "withdrawal")
+  noteSponsoredMine(deps, sponsor)
   return { record, mined: true }
 }
 
@@ -843,14 +841,15 @@ export function noteSponsoredMine(
       session: Pick<WithdrawSession, "oweFpcRefuel">
     },
   sponsor: ClaimSponsorContext,
-  what: string,
 ): void {
-  try {
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-  } catch (err) {
-    console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)
-  }
+  bestEffortSync(
+    "sponsorship.unnoted",
+    () => {
+      if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+      deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+    },
+    undefined,
+  )
 }
 
 /** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
@@ -863,8 +862,7 @@ export async function sessionSwapRecoverer(
   secret?: Fr,
 ): Promise<SwapRecoverer> {
   const msk = secret ?? (await session.auth.getSecretKey())
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  if (!msk) throw new WalletError("account.unlockWithPasskey")
   const account = await predictAccountAddress(
     session.page.chain.l1Client(),
     requireTupleField(tuple, "accountFactory") as Address,

@@ -1,19 +1,45 @@
-import type { EngineDeposit } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineDeposit } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 
+/** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
+const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
+
+/** A request link no one has paid, which brings no money. */
+const unpaid = (item: ActivityItem) => item.kind === "request" && !item.paid
+
 /**
- * The account has had no money yet: a $0 balance and no activity, both read in full. A new account's
- * @tag registers with its first deposit, so until then Receive is Add money, and Wallet says to start
- * there.
+ * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
+ * but deposits still on their way and requests no one has paid. A new account's @tag registers with
+ * its first deposit, so until that deposit lands Receive waits for it, and Wallet follows it. With
+ * no deposit listed, the $0 must be read in full too; a deposit on its way keeps the balance's read
+ * open until it lands.
  */
 export function unfunded(account: WalletAccount | undefined) {
   const { balance, activity } = account ?? {}
+  if (!balance || BigInt(balance.atomic) !== 0n || !activity?.complete) return false
+  const items = activity.items.filter((item) => !unpaid(item))
+  return items.length ? items.every(onTheWay) : balance.complete
+}
+
+/**
+ * The account has money, or has moved some: a balance above $0, or anything in its activity but a
+ * deposit still on its way or a request no one has paid.
+ */
+export function funded(account: WalletAccount | undefined) {
+  const { balance, activity } = account ?? {}
   return (
-    !!balance?.complete &&
-    BigInt(balance.atomic) === 0n &&
-    !!activity?.complete &&
-    activity.items.length === 0
+    (!!balance && BigInt(balance.atomic) > 0n) ||
+    !!activity?.items.some((item) => !onTheWay(item) && !unpaid(item))
   )
+}
+
+/**
+ * Where the account's deposit on its way stands, if one is: still moving, or added and not yet in
+ * the balance. Before the first money, Wallet follows it.
+ */
+export function onItsWay(deposits: readonly EngineDeposit[] | undefined) {
+  const moving = deposits?.find(({ stage }) => stage === "arriving" || stage === "added")
+  return moving?.stage as "arriving" | "added" | undefined
 }
 
 /**
@@ -61,4 +87,21 @@ export function searchTokens<T extends { symbol: string; name: string }>(
 export function addressParts(address: string) {
   if (address.length <= 12) return { head: address, middle: "", tail: "" }
   return { head: address.slice(0, 7), middle: address.slice(7, -5), tail: address.slice(-5) }
+}
+
+/**
+ * The Activity item that says the request link `id` was paid: the paying transfer once it
+ * succeeded, else the paid link.
+ */
+export function paidRequest(
+  items: readonly ActivityItem[] | undefined,
+  id: string | undefined,
+): ActivityItem | undefined {
+  if (id === undefined) return undefined
+  return items?.find(
+    (item) =>
+      item.id === id &&
+      ((item.kind === "transfer" && item.state === "success") ||
+        (item.kind === "request" && item.paid)),
+  )
 }

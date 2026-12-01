@@ -4,8 +4,8 @@ import type { SpendShape, TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { txOutcome, type TxOutcome } from "../../../src/core/rotation/backupRotationFlow"
 import {
+  chunkSettled,
   movePreviousBalance,
-  PREVIOUS_MOVE_POLL_MS,
   type PreviousMoveDeps,
 } from "../../../src/core/rotation/movePreviousBalance"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -57,7 +57,7 @@ interface World {
   clock: { t: number }
   shape: SpendShape
   outcomes: Map<string, TxOutcome>
-  /** One runs on each wait, in order; with none left the run is cancelled. */
+  /** One runs between two reads of a chunk, in order; with none left the run is cancelled. */
   waits: Array<() => void | Promise<void>>
   log: string[]
   hashes: number
@@ -85,6 +85,10 @@ function harness(over: Partial<World> = {}, backend = memoryBackend()) {
   }
   const controller = new AbortController()
   const saved = createSavedPreviousAccount(openDatabase(backend))
+  const read = vi.fn(
+    async (txHash: string, _expiresAtMs: number): Promise<TxOutcome> =>
+      world.outcomes.get(txHash) ?? PENDING,
+  )
   const deps: PreviousMoveDeps = {
     saved,
     address: ONE_KEY,
@@ -104,17 +108,20 @@ function harness(over: Partial<World> = {}, backend = memoryBackend()) {
       world.log.push(`sent ${dai(amount)}`)
       if (world.afterHash) throw world.afterHash
     }),
-    outcome: vi.fn(async (txHash: string) => world.outcomes.get(txHash) ?? PENDING),
-    destinationOk: vi.fn(async () => world.destinationOk),
-    sleep: vi.fn(async (ms: number) => {
-      world.clock.t += ms
-      const next = world.waits.shift()
-      if (next) await next()
-      else controller.abort()
+    settled: vi.fn(async (txHash: string, expiresAtMs: number, signal: AbortSignal) => {
+      for (;;) {
+        const outcome = await read(txHash, expiresAtMs)
+        if (chunkSettled(outcome)) return outcome
+        if (signal.aborted) return undefined
+        const next = world.waits.shift()
+        if (!next) return void controller.abort()
+        await next()
+      }
     }),
+    destinationOk: vi.fn(async () => world.destinationOk),
     now: () => world.clock.t,
   }
-  return { deps, world, controller, saved, backend }
+  return { deps, world, controller, saved, backend, read }
 }
 
 type Run = ReturnType<typeof harness>
@@ -151,7 +158,6 @@ describe("movePreviousBalance", () => {
       "final",
     ])
     expect(deps.destinationOk).toHaveBeenCalledTimes(2)
-    expect(deps.sleep).toHaveBeenCalledWith(PREVIOUS_MOVE_POLL_MS)
   })
 
   it("checks the destination again before each chunk", async () => {
@@ -232,8 +238,8 @@ describe("movePreviousBalance", () => {
       },
     ]
     expect(await movePreviousBalance(deps, controller.signal)).toEqual(DONE)
-    expect(deps.outcome).toHaveBeenNthCalledWith(1, hash(9), START + 60_000)
-    expect(vi.mocked(deps.outcome).mock.invocationCallOrder[0]).toBeLessThan(
+    expect(deps.settled).toHaveBeenNthCalledWith(1, hash(9), START + 60_000, controller.signal)
+    expect(vi.mocked(deps.settled).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(deps.shape).mock.invocationCallOrder[0]!,
     )
     expect(deps.send).toHaveBeenCalledTimes(1)
@@ -248,7 +254,7 @@ describe("movePreviousBalance", () => {
       reason: "destination",
       amount: DAI,
     })
-    expect(run.deps.outcome).toHaveBeenCalledTimes(2)
+    expect(run.deps.settled).toHaveBeenCalledTimes(1)
     expect(run.deps.send).not.toHaveBeenCalled()
     expect(run.deps.shape).not.toHaveBeenCalled()
     expect(await stored(run)).toBeUndefined()
@@ -277,7 +283,7 @@ describe("movePreviousBalance", () => {
     run.controller.abort()
     await seed(run)
     expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(STOPPED)
-    expect(run.deps.outcome).toHaveBeenCalledTimes(1)
+    expect(run.deps.settled).toHaveBeenCalledTimes(1)
     expect(await stored(run)).toEqual(chunk(hash(9)))
     await run.saved.clearMove(ONE_KEY, hash(9))
     expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(STOPPED)
@@ -289,7 +295,9 @@ describe("movePreviousBalance", () => {
     const run = harness({ shape: notes(1n * DAI) })
     await stored(run)
     run.backend.failing.commits = true
-    await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toBeInstanceOf(WalletError)
+    await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toBeInstanceOf(
+      WalletError,
+    )
     expect(run.world.log).toEqual(["sign 1"])
     run.backend.failing.commits = false
     run.world.waits = [
@@ -384,19 +392,19 @@ describe("the chunk's expiry", () => {
       getTxReceipt: vi.fn(async () => ({ status: TxStatus.DROPPED })),
       finalizedTimestampMs: vi.fn(async () => finalizedAt),
     }
-    const outcomeAt = (run: Run) =>
-      vi.fn((txHash: string, expiresAtMs: number) =>
+    const readAt = (run: Run) =>
+      run.read.mockImplementation((txHash, expiresAtMs) =>
         txOutcome(node, txHash, expiresAtMs, run.world.clock.t),
       )
     const run = harness({ shape: notes(1n * DAI), expiresAtMs: 10 ** 15 })
-    run.deps.outcome = outcomeAt(run)
+    readAt(run)
     run.world.waits = [() => undefined]
     expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(STOPPED)
     const capped = START + MAX_TX_LIFETIME_MS
     expect((await stored(run))?.expiresAtMs).toBe(capped)
 
     const reloaded = harness({ shape: notes() }, run.backend)
-    reloaded.deps.outcome = outcomeAt(reloaded)
+    readAt(reloaded)
     reloaded.world.clock.t = capped + 1
     finalizedAt = capped + 1
     expect(await movePreviousBalance(reloaded.deps, reloaded.controller.signal)).toEqual(DONE)

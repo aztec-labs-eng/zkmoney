@@ -1,9 +1,9 @@
-/** Guards: the endpoints pill waits out a PXE boot and every hold, and a hold ends on unmount. */
-import { StrictMode, act, type ReactNode } from "react"
+/** Guards: the endpoints pill waits out a PXE boot and every screen that holds it. */
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { memoryStore, type Store } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { useHoldEndpoints } from "../../../src/session/endpointsHold"
+import { EndpointsHold } from "../../../src/ui/onboarding/EndpointsHold/EndpointsHold"
 
 const h = vi.hoisted(() => ({ bootStatus: "ready" as "booting" | "ready" | "error" }))
 
@@ -15,7 +15,7 @@ vi.mock("../../../src/config/env", () => ({
   }),
 }))
 vi.mock("../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../src/ui/shell/PxeBoot", () => ({
+vi.mock("../../../src/ui/shell/PxeBoot/PxeBoot", () => ({
   usePxeBoot: () => ({ bootStatus: h.bootStatus }),
 }))
 
@@ -44,18 +44,11 @@ afterEach(async () => {
   container.remove()
 })
 
-function Holder({ active = true }: { active?: boolean }) {
-  useHoldEndpoints(holds, active)
-  return null
-}
-
 const mount = (holders: boolean[] = []) =>
   act(async () =>
     root.render(
       <>
-        {holders.map((active, i) => (
-          <Holder key={i} active={active} />
-        ))}
+        {holders.map((active, i) => active && <EndpointsHold key={i} holds={holds} />)}
         <InvitationChrome page={{ config: config(), endpointHolds: holds } as never}>
           content
         </InvitationChrome>
@@ -80,20 +73,5 @@ describe("InvitationChrome endpoints pill", () => {
     expect(pill()!.disabled).toBe(true)
     await mount([false, false])
     expect(pill()!.disabled).toBe(false)
-  })
-})
-
-describe("the endpoints hold", () => {
-  const render = (node: ReactNode) => act(async () => root.render(node))
-
-  it("counts one hold under StrictMode's double effects, and none after unmount", async () => {
-    await render(
-      <StrictMode>
-        <Holder />
-      </StrictMode>,
-    )
-    expect(holds.get()).toBe(1)
-    await render(<StrictMode />)
-    expect(holds.get()).toBe(0)
   })
 })

@@ -8,8 +8,11 @@ import { themedStyles, usePalette } from "./theme"
 
 export interface ButtonProps {
   title: string
-  /** `gradient` is the action capsule, for a surface's one main action. */
-  buttonStyle?: "gradient" | "secondary"
+  /**
+   * `gradient` is the action capsule, for a surface's one main action. `danger` is for an action
+   * that takes something back or ends it, such as Cancel link.
+   */
+  buttonStyle?: "gradient" | "secondary" | "danger"
   icon?: IconName
   isDisabled?: boolean
   /** Its action runs: a spinner takes the icon's place, and the button takes no press. */
@@ -17,7 +20,10 @@ export interface ButtonProps {
   onPress(): void
 }
 
-/** The redesign's capsule button: the main action on the gradient, and its quieter secondary. */
+/**
+ * The redesign's capsule button: the main action on the gradient, its quieter secondary, and the
+ * danger capsule for an action that ends something.
+ */
 export function Button({
   title,
   buttonStyle = "gradient",
@@ -28,7 +34,12 @@ export function Button({
 }: ButtonProps) {
   const styles = useStyles()
   const { color } = usePalette()
-  const ink = buttonStyle === "gradient" ? color.white : color.textPrimary
+  const ink =
+    buttonStyle === "gradient"
+      ? color.white
+      : buttonStyle === "danger"
+      ? color.bad
+      : color.textPrimary
   return (
     <Pressable
       accessibilityRole="button"
@@ -67,6 +78,7 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   },
   gradient: { backgroundColor: color.action, backgroundImage: gradient.brand },
   secondary: { backgroundColor: color.control },
+  danger: { backgroundColor: color.danger },
   off: { opacity: opacity.off },
   body: { flexDirection: "row", alignItems: "center", gap: space[8] },
 }))

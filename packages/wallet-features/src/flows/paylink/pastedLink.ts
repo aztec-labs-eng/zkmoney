@@ -16,10 +16,14 @@ export function pastedLinkRoute(text: string): string | null {
   const short = decodeLinkFragment(fragment)
   if (short) return short.kind === LinkKind.Paylink ? `/link#${fragment}` : `/request#${fragment}`
   // A paste that is not a paylink may be a request.
-  const paylink = bestEffortSync(() => {
-    decodePaylinkInline(fragment)
-    return true
-  }, false)
+  const paylink = bestEffortSync(
+    "unknown",
+    () => {
+      decodePaylinkInline(fragment)
+      return true
+    },
+    false,
+  )
   if (paylink) return `/link#${fragment}`
   try {
     decodeRequestInline(fragment)

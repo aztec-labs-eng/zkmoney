@@ -1,7 +1,6 @@
 import { memoryStore } from "@obsidion/front-core"
 import { describe, expect, it, vi } from "vitest"
 import {
-  InactiveTabError,
   activateTab,
   isActiveTab,
   revokeTab,
@@ -29,7 +28,10 @@ describe("active tab", () => {
     const node = sendOnlyWhileActive({ sendTx, getBlockNumber: async () => 7 }, tab)
     await node.sendTx()
     revokeTab(tab)
-    await expect(node.sendTx()).rejects.toThrow(InactiveTabError)
+    await expect(node.sendTx()).rejects.toMatchObject({
+      code: "withdrawal.inactiveTab",
+      data: { state: "revoked" },
+    })
     expect(sendTx).toHaveBeenCalledTimes(1)
     expect(await node.getBlockNumber()).toBe(7)
   })

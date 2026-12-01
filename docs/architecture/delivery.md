@@ -24,6 +24,7 @@ flowchart LR
   merge --> rel["Release Prod<br/>dispatch on main"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
+  prodapp -->|"success; desktop enabled; non-bootstrap"| desktop["Release Web Wallet Desktop"]
 ```
 
 ## Pull request checks
@@ -127,6 +128,7 @@ sequenceDiagram
 1. Dispatch **Release Prod** (`release-prod.yml`) from `main` with a `version` (and optionally a `commit` on `main`). Select `bootstrap` for the first deploy of a profile generation.
 2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, or `v<version>-bootstrap` when `bootstrap` is selected. No branch moves.
 3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
+4. After `Deploy zkMoney` succeeds, a regular tag calls **Release Web Wallet Desktop** (`release-web-wallet-desktop.yml`) with `target: prod` when the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. Its `needs: zkmoney` dependency keeps it in the same workflow run and waits for profile promotion before the desktop build reads production configuration. Bootstrap tags skip desktop. Installers use the same tagged commit and the version after `v`, and are attached to a draft GitHub release for that tag; publishing the draft remains manual.
 
 Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
 

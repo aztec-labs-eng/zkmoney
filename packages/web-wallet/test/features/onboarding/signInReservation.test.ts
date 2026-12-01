@@ -2,7 +2,7 @@
 // A nameless account account-service holds a claim for: its signup continues as the claim's tag.
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import { AccountServiceTimeoutError } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
 import { confirmResult, flush, L2, nameless } from "../../support/signIn"
@@ -149,9 +149,7 @@ describe("the retry", () => {
   it("a lookup that fails after the commit is the committed card; retry asks again, not the passkey", async () => {
     const { flow, io, session, navigate, failures } = await open("choose=1")
     io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
-    io.reservedNameHashes.mockRejectedValueOnce(
-      new AccountServiceTimeoutError("/domain/reservation", 15_000),
-    )
+    io.reservedNameHashes.mockRejectedValueOnce(new WalletError("timeout", "/domain/reservation"))
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()

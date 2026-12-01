@@ -7,7 +7,7 @@
  * page load reports its true duration and the page loads it took.
  */
 import { useEffect } from "react"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   type MetadataMigrationPhase,
   type MetadataMigrationRecord,
@@ -134,31 +134,33 @@ export function __newPageLoadForTests(): void {
 }
 
 function load(platform: FunnelPlatform, account: string): Funnel {
+  const raw = bestEffortSync(
+    "storage.unavailable",
+    () => platform.storage.wallet.getItem(key(account)),
+    null,
+  )
   try {
-    return (JSON.parse(platform.storage.wallet.getItem(key(account)) ?? "{}") as Funnel) ?? {}
+    return (JSON.parse(raw ?? "{}") as Funnel) ?? {}
   } catch {
     return {}
   }
 }
 
+/** A failed write leaves the next step to report without the times. */
 function save(platform: FunnelPlatform, account: string, funnel: Funnel | undefined): void {
-  try {
-    if (funnel) platform.storage.wallet.setItem(key(account), JSON.stringify(funnel))
-    else platform.storage.wallet.removeItem(key(account))
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // The next step then reports without the times.
-  }
+  bestEffortSync(
+    "storage.unavailable",
+    () => {
+      if (funnel) platform.storage.wallet.setItem(key(account), JSON.stringify(funnel))
+      else platform.storage.wallet.removeItem(key(account))
+    },
+    undefined,
+  )
 }
 
 /** Analytics must never break the upgrade. */
 function safely(report: () => void): void {
-  try {
-    report()
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Dropped.
-  }
+  bestEffortSync("unknown", report, undefined)
 }
 
 /** The offer and each answer to it; `shown` once per tab. */

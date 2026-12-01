@@ -13,17 +13,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import {
-  SipaIntent,
-  predictSIPA,
-  type SipaDeployArgs,
-} from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { predictSIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   type RegistrationIntent,
 } from "@obsidion/l1-contracts/intent.js"
 import { extractL1Operations } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import { keccak256, toBytes, toHex, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {
@@ -60,6 +58,7 @@ import {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
 } from "../../src/services/paylink/claim/paylinkVoucher.js"
+import { backupKeyEntry } from "../../src/services/passkeyRotation.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import {
   TIMEOUT,
@@ -105,6 +104,9 @@ const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222
 const PAYLINK_AMOUNT = 10n ** 18n
 const BOOTSTRAP_PK = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("voucher")))
+// The creator's open-rail uses: a vouchered create spends two, the create and the use it gifts.
+const VOUCHERED_CREATES = 7
+const CREATOR_RAIL_USES = 1 + 2 * VOUCHERED_CREATES + 1 + 1 // + subscribe, plain create, exit
 
 describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2e)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
@@ -140,12 +142,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     const accountWitness = await classWitnessFor(await user.getContractInstance())
 
     // Both rails use the shipped BY_ANY policy, which includes gift_voucher.
-    // Allowance covers the direct and email creation/claim cases below.
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 }), voucherRailSpec()]),
+      await makeTestClaimFpcConfig([openRailSpec({ maxTx: CREATOR_RAIL_USES }), voucherRailSpec()]),
     )
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
@@ -526,7 +527,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
             resolverOperator: l1Account(),
           },
           fee: 5n * 10n ** 17n,
-          beneficiary: l1Account(),
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           namePortalRecipient: toHex(fpc.fpcAddress.toBuffer(), { size: 32 }),
         }
@@ -535,24 +535,17 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           implementation: l1Deployment.registrationSIPAImplementation,
           intentHash: keccak256(intentData),
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
-          rollupVersion: sandbox.rollupVersion,
           resweepable: false,
-          forwardingTable: l1Deployment.forwardingTable,
         }
         const sipaAddress = await predictSIPA(
           publicClient,
-          l1Deployment.sipaFactory,
-          sipaArgs.implementation,
-          sipaArgs.intentHash,
-          sipaArgs.recoveryCommitment,
-          sipaArgs.rollupVersion,
-          sipaArgs.resweepable,
-          sipaArgs.forwardingTable,
+          l1Deployment.registrationSIPAFactory,
+          sipaArgs,
         )
         return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
       }
       type RegistrationSipa = Awaited<ReturnType<typeof registrationSipa>>
-      const publish = async (sipa: RegistrationSipa) =>
+      const publish = async (sipa: RegistrationSipa, backup?: AuthKeyEntry) =>
         buildSipaSweepBroadcasts(sandbox.tokenContract, broadcaster, {
           recipient: fresh.getAddress(),
           sharedSecretSalt: sipa.messageSecret,
@@ -560,7 +553,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           intentHash: sipa.sipaArgs.intentHash,
           sipa: sipa.sipaAddress,
           deployed: false,
-          sipaFactory: l1Deployment.sipaFactory,
+          sipaFactory: l1Deployment.registrationSIPAFactory,
           intent: SipaIntent.Registration,
           deployArgs: sipa.sipaArgs,
           intentData: sipa.intentData,
@@ -576,9 +569,13 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
               signature: await sign("terms"),
             },
             r1Install: {
-              qx: keccak256(toBytes("qx")),
-              qy: keccak256(toBytes("qy")),
-              metadata: toHex("voucher-batch-credential"),
+              keys: [
+                {
+                  key: { qx: keccak256(toBytes("qx")), qy: keccak256(toBytes("qy")) },
+                  metadata: toHex("voucher-batch-credential"),
+                },
+                ...(backup ? [backup] : []),
+              ],
               signature: await sign("install"),
             },
           }),
@@ -645,7 +642,32 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           }),
       )
 
-      expect(await freshTokens.getBalance()).toBe(2n * (PAYLINK_AMOUNT - SLICE))
+      // With a backup passkey the registration's operation outgrows 2k: the merged claim carries the
+      // sweep in the 4k tier, still 5 calls. A 32-byte credential id, as most passkeys have.
+      const backup = backupKeyEntry({
+        pubkey: { qx: keccak256(toBytes("backup-qx")), qy: keccak256(toBytes("backup-qy")) },
+        credentialId: toHex(new Uint8Array(32).fill(7)),
+        envelope: toHex(new Uint8Array(62).fill(9)),
+      })
+      const withBackup = await registrationSipa(4244)
+      const backupCalls = await publish(withBackup, backup)
+      const broadcastNames = await Promise.all(
+        backupCalls.map(async (call) => (await call.request()).calls[0]!.name),
+      )
+      expect(broadcastNames).toContain("broadcast_l1_operation_4k")
+      await withRecordedSends(
+        holder,
+        `sponsor[paylink_direct.claim_with_withdrawal,${broadcastNames
+          .map((n) => (n.startsWith("broadcast") ? `broadcaster.${n}` : `oxide_token.${n}`))
+          .join(",")},oxide_token.publish_da]`,
+        async () =>
+          svc.claimSponsoredPaylink(await createLink(true), sponsorOn(voucherRail), {
+            voucher: { railId: voucherRail.railId, withdraw: burnTo(withBackup) },
+            broadcasts: backupCalls,
+          }),
+      )
+
+      expect(await freshTokens.getBalance()).toBe(3n * (PAYLINK_AMOUNT - SLICE))
       const [burn] = await readEscrowL1Claim(sandbox, TxHash.fromString(merged), params, holder)
       expect(burn!.amount).toBe(SLICE)
       expect(burn!.recipient.toString().toLowerCase()).toBe(batched.sipaAddress.toLowerCase())

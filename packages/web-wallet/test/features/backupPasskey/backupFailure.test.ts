@@ -1,10 +1,6 @@
 // @vitest-environment node
 /** The error table: each failure's kind, where it shows, and what it had charged. */
-import {
-  RootPasskeyRequiredError,
-  RotationFlowError,
-  type BackupFundingOutcome,
-} from "@obsidion/front-core"
+import { RotationFlowError, type BackupFundingOutcome, WalletError } from "@obsidion/front-core"
 import {
   BACKUP_REFUSAL_KINDS,
   BackupPasskeyRefusedError,
@@ -55,7 +51,7 @@ describe("backupFailure", () => {
         "changed",
       ],
       [new BackupSetConflictError("nonce", [], []), "changed"],
-      [new RootPasskeyRequiredError(), "first-passkey"],
+      [new WalletError("account.firstPasskeyRequired"), "first-passkey"],
       [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
       [new RotationFlowError("funding-open", "open"), "funding-open"],
       [new RotationFlowError("not-cancellable", "landed"), "not-cancellable"],
@@ -108,8 +104,9 @@ describe("failureScreen", () => {
   it("sends a missing route to the network's sheet and a backup session to the first passkey's", () => {
     expect(screen(new RotationRouteNotLiveError("off"), "approve")).toBe("unavailable")
     expect(screen(new RotationRouteNotLiveError("off"), "resume")).toBe("inline")
-    expect(screen(new RootPasskeyRequiredError(), "resume")).toBe("firstPasskey")
-    expect(screen(new RootPasskeyRequiredError(), "move")).toBe("firstPasskey")
+    const firstPasskey = new WalletError("account.firstPasskeyRequired")
+    expect(screen(firstPasskey, "resume")).toBe("firstPasskey")
+    expect(screen(firstPasskey, "move")).toBe("firstPasskey")
   })
 
   it("raises another device's change over a tap, and leaves the driver's run to retry it", () => {

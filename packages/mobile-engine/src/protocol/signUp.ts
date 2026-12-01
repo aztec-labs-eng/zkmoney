@@ -24,4 +24,9 @@ export interface SignUpRequests {
    * and passkey. Refused once an account has signed in.
    */
   signUp: { params: null; result: SignedInAccount }
+  /**
+   * The app offered a sign-up, as its sheet opened. The page reports the start of the web's sign-up
+   * funnel, once per page.
+   */
+  signUpOffered: { params: null; result: null }
 }

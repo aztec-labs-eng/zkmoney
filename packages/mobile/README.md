@@ -82,7 +82,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
 
-1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), except the node's key. That is the app's own staging gateway key, which the repository secret `MOBILE_STAGING_NODE_API_KEY` holds, separate from the web wallet's. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
+1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), except the node's key and the L1 RPC. Both are the app's own, in repository secrets separate from the web wallet's: `MOBILE_STAGING_NODE_API_KEY` holds the app's staging gateway key, and `MOBILE_STAGING_L1_RPC_URL` a Sepolia L1 RPC:
 
    ```sh
    VITE_NETWORK=testnet
@@ -96,6 +96,8 @@ The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is
    Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it.
 
    Without `VITE_L1_RPC_URL`, the page reads L1 through the staging profile's RPC, a public node that has pruned older event logs. Sign-in scans L1 event logs that are days old, so it then fails right after the passkey answers, with "Something went wrong."
+
+   The L1 RPC's key must allow the app's origins: `app`, which is how Alchemy reads the iOS page's `zkm-engine://app`, and `appassets.androidplatform.net`, the Android page's. A key with no origin allowlist works too. The web wallet's key allows only `https://wallet.staging.zk.money`, so it answers the app with a 403 and no CORS headers, and the app says "zk.money can't reach the network". The EAS build refuses to build the staging page while `MOBILE_STAGING_L1_RPC_URL` is empty.
 
 2. Build the page in that mode, once its dependencies are built (`pnpm build:mobile-engine`):
 
@@ -177,17 +179,37 @@ EAS builds the release versions and sends them to the testers. [The mobile app](
 
      GitHub offers a workflow this way only from `main`.
 
-2. The run builds the wallet page from the commit. It takes the native prover from GitHub's cache when an earlier run compiled the same pin, scripts and sources, and compiles it otherwise. Then it starts the EAS build and waits for it. Compiling the Android libraries can take 80 minutes, so after a prover change EAS can start an hour and a half into the run. The summary links each build on expo.dev, lists the hashes of the page and the prover it shipped, and names the run that compiled the prover.
+2. The run builds the wallet page from the commit, and stops there unless each endpoint the page calls answers the app ([Check a page before a release](#check-a-page-before-a-release)). It takes the native prover from GitHub's cache when an earlier run compiled the same pin, scripts and sources, and compiles it otherwise. Then it starts the EAS build and waits for it. Compiling the Android libraries can take 80 minutes, so after a prover change EAS can start an hour and a half into the run. The summary links each build on expo.dev, lists the hashes of the page and the prover it shipped, and names the run that compiled the prover.
 
 3. With sending on, EAS sends the iOS build to TestFlight, where the team's internal testers can install it once App Store Connect has processed it, and the Android build to the Play internal testing track. Anything further, such as external testers, production or App Review, stays a step by hand.
 
 `eas build --profile staging` from a checkout makes the same build from that checkout's page and prover. Use the workflow for every build a tester gets: only its builds come from a known commit.
 
+### Check a page before a release
+
+The page calls its L1 RPC, the Aztec node, the config profile, the Oxide manifest, the account service and the usage proxy from the app's own origins: `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android. An endpoint that allows only the web wallet's origin refuses the app, and the app says it can't reach the network, as both release builds did on 2026-11-30. So the release workflow runs `scripts/check-endpoints.mts` on the page it built, and the EAS build starts only when no check fails. From each of the two origins, the check sends each endpoint a request the page sends it:
+
+- **L1 RPC:** a CORS preflight, an `eth_chainId` that must name the profile's L1, a batched request, since viem batches the page's, and an `eth_getLogs` over 10,000 blocks, the narrowest range the page's log scans fall back to when an RPC refuses a wider one. It starts where those scans start, at the first block of the earliest deployment the Oxide manifest lists on the profile's rollup, which is never later than the block the deposit replay starts at. Each must come back as a result the page can read, not a refused origin, a plan's range limit or a refusal to read old blocks.
+- **Aztec node:** a preflight that must allow `x-api-key`, and `node_getNodeInfo` with the page's key.
+- **Config profile and Oxide manifest:** the page's own GETs.
+- **Account service:** the preflight before each of the sign-up's POSTs, which must allow the signature header the gated ones carry.
+- **Usage proxy:** an event with no name, which the API refuses with a 400 and doesn't store, but whose answer must name the origin. A problem here only warns for now: a refused event loses usage data and error reports, but the app still works. Production's usage proxy doesn't name the app's origins until [#4641](https://github.com/aztec-labs-eng/zkmoney/pull/4641) is deployed there, and this check becomes a failure once it is.
+
+Each problem names the endpoint's host and the origin. The check prints no URL or key, even one an endpoint's error message repeats, and on a runner it masks both before its first request. It retries an endpoint once after a 5xx, a 429 or a JSON-RPC rate limit. zk.money's edge refuses a few regions outright, New York among them, whatever the origin. From there the check warns that it couldn't check that endpoint, and doesn't fail. GitHub's runners ran from Virginia, Chicago and Iowa in the 2026-12-01 probes.
+
+To check a page built by hand, such as a staging page built on a Mac, run this from `packages/mobile`. It needs Node 24 and nothing installed, and exits with 1 when a check fails:
+
+```sh
+node scripts/check-endpoints.mts --page ../mobile-engine/dist
+```
+
+Without `--page`, it reads the shell's `VITE_*` variables, as the page's build does.
+
 ### Set up EAS once
 
 These steps hold secrets, so the person who holds the team's Apple and Google accounts runs them, from `packages/mobile` in a checkout of the branch.
 
-1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secrets `MOBILE_STAGING_NODE_API_KEY` and `MOBILE_PRODUCTION_NODE_API_KEY` hold the node gateway keys of the staging and production pages. They are the app's own keys, separate from the web wallet's, and the workflow stops when the one its page needs is empty.
+1. **The project.** The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with. The repository secrets `MOBILE_STAGING_NODE_API_KEY` and `MOBILE_PRODUCTION_NODE_API_KEY` hold the node gateway keys of the staging and production pages, and `MOBILE_STAGING_L1_RPC_URL` and `MOBILE_PRODUCTION_L1_RPC_URL` their L1 RPCs. They are the app's own, separate from the web wallet's, and the workflow stops when a secret its page needs is empty.
 2. **iOS.** EAS makes the distribution certificate and each app ID's App Store provisioning profile through the team's App Store Connect API key. The key needs the Admin role, or App Manager with access to Certificates, Identifiers and Profiles. With the key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, and `EXPO_APPLE_TEAM_ID=YL5MS3Z639`, run `pnpm dlx eas-cli@27.11.0 credentials -p ios` for each build profile, and set up the same key there as the App Store Connect API key for submissions. Set up that submit key with the three `EXPO_ASC_*` variables unset: answer No when EAS offers to log in to Apple, then give the key's path, its ID and its issuer ID. With them set, EAS asks for an Apple ID login to look up the issuer ID. Each submit profile's `ios.ascAppId` in `eas.json` is the app's Apple ID in App Store Connect.
 3. **Android.** Each variant's upload key goes to EAS from the computer that keeps it. Run `pnpm dlx eas-cli@27.11.0 credentials -p android`, pick the build profile, then "Keystore: Manage everything needed to build your project" and "Set up a new keystore". Answer No to "Generate a new Android Keystore?", then give the keystore's absolute path, its password, the key's alias and the key's password:
    - **`staging`:** `~/zkmoney-keys/zkmoney-staging.jks`, alias `staging`, whose certificate's SHA-256 is `FA:AA:FD:87:…:CA:D6`.
@@ -203,7 +225,7 @@ These steps hold secrets, so the person who holds the team's Apple and Google ac
 You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../docs/mobile/android.md) explains how the Android side differs.
 
 1. Build the page and copy it into the app, as in [Run it on a simulator](#run-it-on-a-simulator). `pnpm engine:sync` copies it into both sides of the native module.
-   To prove natively, build the prover's Android libraries and copy them in too. The build needs Linux on x86_64, and a first build takes about 14 minutes. Without them the page proves with bb.js.
+   To prove natively, build the prover's Android libraries and copy them in too. The build needs an Apple silicon Mac or Linux on x86_64. Without them the page proves with bb.js.
 
    ```sh
    pnpm --filter @obsidion/mobile-prover build:android v6
@@ -229,6 +251,8 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
    ```
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
+
+From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on staging. The command asks for the keystore's password. It stops first when `ANDROID_HOME` does not name the Android SDK, or when neither `JAVA_HOME` nor `java` gives a JDK 17 or later.
 
 Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
 
