@@ -8,8 +8,7 @@ import {
 } from "@obsidion/front-core"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import { captureSession } from "./control"
-import { demoClaimFragments } from "../../../src/dev/demoFixtures"
-import { entryPath } from "./data"
+import { captureClaimFragment, entryPath } from "./data"
 import { seedRegistration } from "./registration-seed"
 import { saveIdentity } from "../../../src/session/account"
 
@@ -18,11 +17,7 @@ export async function scannerCorpus() {
   const session = captureSession()
   const masterSecret = await session.auth.getSecretKey()
   if (!masterSecret) throw new Error("Seed the local demo wallet first")
-  // The capture profile retires a link from another rollup, and a demo link names rollup 1.
-  const paylink = encodePaylinkInline({
-    ...decodePaylinkInline(demoClaimFragments().direct),
-    rollupVersion: Number(session.page.config.profileRollupVersion),
-  })
+  const paylink = captureClaimFragment(session.page.config.profileRollupVersion)
   // A link is complete before its deposit lands, so the prepared form is the same fragment.
   const preparedPaylink = decodePaylinkInline(paylink)
   return {
@@ -40,7 +35,7 @@ export async function scannerCorpus() {
     ),
     paylink: `/link#${paylink}`,
     preparedPaylink: `/link#${encodePaylinkInline(preparedPaylink)}`,
-    request: entryPath("request"),
+    request: entryPath("request", session.page.config.profileRollupVersion),
   }
 }
 export async function scannerContacts() {
