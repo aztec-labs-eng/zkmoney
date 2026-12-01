@@ -359,6 +359,8 @@ export type ErrorCode =
   | "paylink.windowClosed"
   /** A link's status could not be read from the chain. */
   | "paylink.statusUnread"
+  /** A sponsored claim's preparation ran past its budget, so nothing was sent. */
+  | "paylink.claimTimedOut"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"

@@ -214,6 +214,8 @@ export default {
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimTimedOut":
+    "The claim took too long to prepare. Nothing was sent, so you can try again.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   "withdraw.earlierPending":
     "An earlier withdrawal of these funds is still pending. It is back in your activity.",

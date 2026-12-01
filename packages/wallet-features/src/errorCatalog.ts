@@ -242,6 +242,7 @@ export const errorCatalog = {
   "paylink.otherVersion": { words: copy["paylink.otherVersion"] },
   "paylink.windowClosed": {},
   "paylink.statusUnread": {},
+  "paylink.claimTimedOut": { words: copy["paylink.claimTimedOut"] },
   "backupPasskey.changeMismatch": {},
   "backupPasskey.upgradeUnfinished": {},
   "backupPasskey.firstPasskeyRequired": { words: copy["backupPasskey.firstPasskeyRequired"] },
