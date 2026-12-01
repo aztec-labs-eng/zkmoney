@@ -9,7 +9,7 @@ export const copy: FailureCopy = {
     "operation.running": "Another payment is on its way. Wait for it to finish.",
     "passkey.unasked": "Another passkey signed. Use the one you signed in with.",
     "passkey.none": "There's no zk.money passkey on this phone.",
-    // Proposed copy, pending review.
+    // Proposed copy, pending review: a phone with no screen lock, at sign-up and at log-in.
     "passkey.noScreenLock":
       "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again. No money moved.",
     "contact.unregistered": "No account uses that @tag.",
