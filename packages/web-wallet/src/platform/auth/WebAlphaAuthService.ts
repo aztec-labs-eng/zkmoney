@@ -26,6 +26,7 @@ import {
   WalletError,
   type SigningReport,
   type StoredRecoveryMetadata,
+  within,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -117,14 +118,11 @@ const PROBE_WAIT_MS = 1000
 
 /** `probe`'s answer, or `fallback` when the browser has not given one in time to open the sheet. */
 async function answeredInTime<T>(probe: Promise<T>, fallback: T): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const expired = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), PROBE_WAIT_MS)
-  })
   try {
-    return await Promise.race([probe, expired])
-  } finally {
-    clearTimeout(timer)
+    return await within(probe, "passkey probe", { ms: PROBE_WAIT_MS })
+  } catch (error) {
+    if (error instanceof WalletError && error.code === "timeout") return fallback
+    throw error
   }
 }
 
@@ -243,6 +241,8 @@ export type WebAlphaAuthServiceOptions = {
   sessionLock: SessionLock
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
   rpId: string
+  /** The page's clock, which stamps when a passkey was saved and last used. */
+  now: () => number
   rpName?: string
   ceremony?: PasskeyCeremony
   /** Hears each transaction signature, which a proof waits for: the page's prover. */
@@ -355,7 +355,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       save: (record) => writeDeviceKeys(options.database, { passkeyEnv: JSON.stringify(record) }),
     }
     this.withSessionLock = options.sessionLock
-    this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId)
+    this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId, options.now)
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture

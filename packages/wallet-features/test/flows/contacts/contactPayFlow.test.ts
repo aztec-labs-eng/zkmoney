@@ -45,10 +45,11 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
   const paying: Paying[] = []
   let now = 10_000
   const seconds = memoryStore(now)
-  /** Moves the page's clock on, ticking its seconds as the page does. */
-  const pass = (ms: number) => {
+  /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
+  const pass = async (ms: number) => {
     now += ms
     seconds.set(Math.floor(now / 1000) * 1000)
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
   const deps: ContactPayDeps = {
     route: { mode: "send", idOrTag: "alice", ...route },
@@ -323,11 +324,11 @@ describe("a submit", () => {
     paying.resolve({})
     await done
     expect(w.flow.state.get().phase).toBe("sent")
-    w.pass(1000)
+    await w.pass(1000)
     expect(w.went).toEqual([])
-    w.pass(1000)
+    await w.pass(1000)
     expect(w.went).toEqual([["/contacts/alice", { replace: true }]])
-    w.pass(1000)
+    await w.pass(1000)
     expect(w.went).toHaveLength(1)
   })
 
@@ -340,7 +341,7 @@ describe("a submit", () => {
       paying.resolve({})
       await done
       w.shown.abort()
-      w.pass(2000)
+      await w.pass(2000)
       expect(w.went).toEqual([])
     },
   )

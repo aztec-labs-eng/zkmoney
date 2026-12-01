@@ -200,7 +200,7 @@ function phone() {
   })
   h.service = service
   openTestSession({ auth: h.service })
-  const map = new WebPasskeyIdentityMap(storage, "localhost")
+  const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
   return { service, ceremony, storage, map }
 }
 
@@ -223,7 +223,7 @@ function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform"
   })
   h.service = service
   openTestSession({ auth: h.service })
-  const map = new WebPasskeyIdentityMap(storage, "localhost")
+  const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
   return { service, ceremony, storage, map }
 }
 
@@ -528,7 +528,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const { service, storage } = phone()
     const a = await service.createPasskey("@alice")
     // The record holds a different key than the one the passkey signs with.
-    await new WebPasskeyIdentityMap(storage, "localhost").upsert({
+    await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).upsert({
       credentialId: a.credentialId,
       l2Address: ADDR,
       pubkey: "ab".repeat(64),
