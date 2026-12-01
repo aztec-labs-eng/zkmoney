@@ -92,8 +92,7 @@ and the relayer.
 
 The portal's own caps cannot be raised without a new portal contract. Each portal fixes its maximum
 per transaction and its deposit capacity when it is deployed, and nothing can change them
-afterwards. For Main Account that maximum is 5,000 DAI. The $5,000 limit is set by the zk.money
-wallet, a little below the portal's maximum.
+afterwards. The $5,000 limit is set by the zk.money wallet, a little below the portal's maximum.
 
 A new limit therefore needs a new portal contract, and it needs you to choose to move your funds to
 it. The caps are expected to grow as the system spreads across more operators. There is no set date
