@@ -40,6 +40,14 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2390 (the symptom of ZKM-2384 and ZKM-2389): signup stayed on "Create your passkey" after Continue, and its
+  # passkey-ready card never showed in 180 s, on main at 49bc44fb52 (CI3 03d8760d90247c02). It passed when run again at
+  # that commit. Remove this entry once the deflake finds why Continue left the sheet up.
+  - regex: 'web-wallet e2e/bridge/withdraw\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''signup-ready-continue''\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*sirasistant]
   # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
   # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
