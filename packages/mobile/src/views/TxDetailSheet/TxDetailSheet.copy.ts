@@ -15,6 +15,5 @@ export const copy = {
   openContact: "Open {name}",
   share: "Share",
   copyPaylink: "Copy paylink",
-  // Proposed copy, pending review: the web wallet's words for a link it can still cancel.
   cancelLink: "Cancel link",
 }

@@ -1,6 +1,5 @@
 import { copy as claim } from "../ClaimSheet/ClaimSheet.copy"
 
-// Proposed copy, pending review: every string here is new but `beat`, which is the claim sheet's.
 // The confirmation is the Content System's destructive dialog.
 
 /** `{amount}` is dollars, such as `$20.00`. */
