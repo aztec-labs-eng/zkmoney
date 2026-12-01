@@ -68,7 +68,7 @@ export interface InboxInput {
   xmtpCursors: XmtpCursors
   /** Whether the network has XMTP's history server: `local` has none. */
   deviceSync: boolean
-  /** The client's history import, which never rejects: a start that runs again joins the one still in flight. */
+  /** The client's history import, which never rejects. */
   historyImport(): Promise<void>
   /** A tag's Registry binding over a fresh manifest. */
   verifyTag(tag: string): Promise<{ xmtpAddress?: string } | null>
@@ -247,15 +247,6 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
     deriveDbKey: port.deriveDbKey,
     createClient: (key, signal) => port.createClient(key, session.xmtpInbox, signal),
   })
-  /** Each client's history import still in flight, so a start that runs again joins it. */
-  const imports = new WeakMap<MessagingClient, Promise<void>>()
-  const historyImport = (built: MessagingClient) => {
-    const running = imports.get(built)
-    if (running) return running
-    const started = importHistory(built, console).finally(() => imports.delete(built))
-    imports.set(built, started)
-    return started
-  }
   const inbox = task("xmtpInbox", {
     needs: { client, wallet: session.wallet },
     every: "once",
@@ -268,7 +259,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
         contacts: session.contacts,
         xmtpCursors: session.xmtpCursors,
         deviceSync: port.deviceSync,
-        historyImport: () => historyImport(client),
+        historyImport: () => importHistory(client, console),
         verifyTag: session.verifyTag,
         allowNonContactRequests: port.allowNonContactRequests,
         onState: session.xmtpCatchUp.set,

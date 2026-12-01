@@ -16,7 +16,6 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  service,
   startRuntime,
   XMTP_CREATE_CLIENT_TIMEOUT_MS,
   type IdentityView,
@@ -562,41 +561,6 @@ describe("openMessaging", () => {
     expect(catchUp.get()).toBe("ready")
     expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
     expect(warn.mock.calls.some(([tag]) => tag === "[messaging.failed]")).toBe(true)
-  })
-
-  it("a restart joins the history import still in flight, and one that has settled is dropped", async () => {
-    vi.useFakeTimers()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    const client = fakeClient({ isFirstInstallation: true })
-    let imports = 0
-    let finish!: () => void
-    client.processSyncArchive = () =>
-      ++imports === 1 ? new Promise<void>((resolve) => (finish = resolve)) : Promise.resolve()
-    const walletUp = memoryStore(true)
-    const wallet = service(
-      "wallet",
-      { from: [], when: walletUp.readonly, retry: "manual" },
-      async () => ({ networkId: "aztec-dev" }),
-    )
-    const { catchUp } = messagingFor([async () => client], { deviceSync: true }, { wallet })
-    const restart = async () => {
-      walletUp.set(false)
-      await vi.advanceTimersByTimeAsync(0)
-      walletUp.set(true)
-      await vi.advanceTimersByTimeAsync(0)
-    }
-    await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
-    expect(catchUp.get()).toBe("ready")
-
-    await restart()
-    expect(imports).toBe(1)
-
-    finish()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(catchUp.get()).toBe("ready")
-
-    await restart()
-    expect(imports).toBe(2)
   })
 
   it("a request sent while the client builds goes once it is built", async () => {
