@@ -396,7 +396,7 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     f.state.bootstrapSpent = true
     const { controller } = f.make({ external: true })
     await controller.advance(true)
-    expect(controller.getSnapshot()?.error).toContain("allowance is already spent")
+    expect(controller.getSnapshot()?.error).toMatchObject({ code: "migration.allowanceSpent" })
     expect(f.sends).toHaveLength(0)
   })
   it("rejects a saved plan when the destination metadata coordinates change", async () => {

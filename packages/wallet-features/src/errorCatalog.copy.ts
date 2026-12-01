@@ -63,6 +63,12 @@ export default {
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
+  "migration.sourceOpen": "The old version is not closed yet.",
+  "migration.amountBelowMinimum": "This amount is too small to move.",
+  "migration.priceStale": "Price data is out of date. Try again later.",
+  "migration.subsidyLow": "The fund that pays for moves is low. Try again later.",
+  "migration.subsidyPaused": "Moves are paused. Try again later.",
+  "migration.subsidyUnavailable": "Moves are not available now. Try again later.",
   "deposit.broadcastDropped": "The network dropped the broadcast",
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",

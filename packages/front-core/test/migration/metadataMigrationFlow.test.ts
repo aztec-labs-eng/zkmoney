@@ -4,6 +4,7 @@ import type { MigrationSendGate } from "@obsidion/sdk"
 import {
   advanceMetadataMigration,
   newMetadataMigration,
+  parseMetadataMigrationRecord,
   type MetadataMigrationObservation,
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
@@ -139,11 +140,13 @@ describe("shared metadata migration", () => {
   it("keeps an unpublished plan through any other stop and rebuilds it on the user's next start", async () => {
     const { steps, drive, stored } = fixture()
     const submit = steps.broadcast
+    const cause = "node unreachable"
     steps.broadcast = vi.fn(async () => {
-      throw new Error("node unreachable")
+      throw new Error(cause)
     })
     await drive({ start: true })
     expect(stored()).toMatchObject({ phase: "needsAttention", plan: "signed-plan" })
+    expect(stored().error).toEqual({ code: "migration.stepUnfinished", detail: cause })
     expect(stored().stale).toBeUndefined()
     steps.broadcast = submit
     await drive({ start: true })
@@ -381,13 +384,13 @@ describe("shared metadata migration", () => {
       throw notReady
     })
     await drive()
-    expect(stored()).toMatchObject({ phase: "waiting", waitReason: notReady.message })
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: ["migration.priceStale"] })
     expect(stored().error).toBeUndefined()
     // Each pass keeps the reason: the run does not read as sending between them.
     persist.mockClear()
     await drive({ promptless: true })
     expect(persist.mock.calls.map(([record]) => record.phase)).not.toContain("recovering")
-    expect(stored()).toMatchObject({ phase: "waiting", waitReason: notReady.message })
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: ["migration.priceStale"] })
     vi.mocked(steps.recoverRemaining).mockResolvedValue(undefined)
     await drive({ promptless: true })
     expect(stored().phase).toBe("recovering")
@@ -410,10 +413,7 @@ describe("shared metadata migration", () => {
       signal,
       expect.any(Function),
     )
-    expect(stored()).toMatchObject({
-      phase: "waiting",
-      waitReason: "The fund that pays for moves is low. Try again later.",
-    })
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: ["migration.subsidyLow"] })
     vi.mocked(steps.reconcileRemaining).mockResolvedValue(undefined)
     await drive({ observeOnly: true, signal })
     expect(stored().phase).toBe("arriving")
@@ -469,6 +469,7 @@ describe("shared metadata migration", () => {
     })
     await drive()
     expect(stored()).toMatchObject({ phase: "needsApproval", plan: "signed-plan" })
+    expect(stored().error).toMatchObject({ code: "migration.stepUnfinished" })
   })
 
   it("saves how many batch approvals preparing has collected", async () => {
@@ -726,7 +727,7 @@ describe("shared metadata migration", () => {
     const { drive, observed, steps, stored } = fixture()
     observed.bootstrapSpent = true
     await drive()
-    expect(stored().error).toContain("does not renew")
+    expect(stored().error).toMatchObject({ code: "migration.allowanceSpent" })
     expect(steps.broadcast).not.toHaveBeenCalled()
   })
 
@@ -816,7 +817,7 @@ describe("shared metadata migration", () => {
       ...newMetadataMigration("migration", "bound-deployments"),
       phase: "needsAttention" as const,
       halt: "account" as const,
-      error: "changed",
+      error: { code: "migration.stepUnfinished" as const, detail: "changed" },
     }
     await advanceMetadataMigration(halted, steps, persist)
     expect(stored()).toMatchObject({ phase: "needsApproval", binding: "bound-deployments" })
@@ -926,4 +927,33 @@ it("persists all preparation before a queue authorizes any transaction", async (
   expect(f.steps.prepare).toHaveBeenCalledTimes(1)
   expect(f.steps.ready).toHaveBeenCalledWith("signed-plan", undefined, false, expect.any(Function))
   expect(f.steps.broadcast).toHaveBeenCalledTimes(1)
+})
+
+describe("parseMetadataMigrationRecord", () => {
+  const run = newMetadataMigration("migration", "bound-deployments")
+
+  it("reads an earlier version's words as codes, in the order it saved them", () => {
+    const cause = "relayer down"
+    const waitReason = [
+      "The fund that pays for moves is low. Try again later.",
+      "Price data is out of date. Try again later.",
+    ].join(" ")
+    const saved = JSON.stringify({ ...run, phase: "waiting", error: cause, waitReason })
+    expect(parseMetadataMigrationRecord(saved)).toEqual({
+      ...run,
+      phase: "waiting",
+      error: { code: "migration.stepUnfinished", detail: cause },
+      waitReason: ["migration.subsidyLow", "migration.priceStale"],
+    })
+  })
+
+  it("keeps a record that already holds codes", () => {
+    const record: MetadataMigrationRecord = {
+      ...run,
+      phase: "waiting",
+      error: { code: "migration.allowanceSpent" },
+      waitReason: ["migration.priceStale"],
+    }
+    expect(parseMetadataMigrationRecord(JSON.stringify(record))).toEqual(record)
+  })
 })

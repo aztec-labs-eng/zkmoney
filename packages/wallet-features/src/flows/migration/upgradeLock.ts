@@ -8,7 +8,7 @@ import {
   UpgradeActivity,
   memoryStore,
   movedFrom,
-  type MetadataMigrationRecord,
+  parseMetadataMigrationRecord,
   type PageChainConfig,
   type RotationMarks,
   type WalletPlatform,
@@ -158,7 +158,7 @@ async function unfinishedRun(page: UpgradeLockPage, account: string): Promise<bo
     if (!key.startsWith(prefix) || !key.endsWith(`/${account.toLowerCase()}`)) continue
 
     const raw = await page.platform.storage.account.getItem(run)
-    const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
+    const record = raw ? parseMetadataMigrationRecord(raw) : undefined
     if (record && record.phase !== "done") return true
   }
   return false

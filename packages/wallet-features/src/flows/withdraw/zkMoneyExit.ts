@@ -75,7 +75,11 @@ async function register(ws: WithdrawableSource, run: typeof runMetadataMigration
   const record = await run(controller, { signal: new AbortController().signal })
   if (record?.phase !== "done")
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(record?.error ?? "Your account couldn't be set up on this version. Try again.")
+    throw new Error(
+      record?.error?.detail ??
+        record?.error?.code ??
+        "Your account couldn't be set up on this version. Try again.",
+    )
 }
 
 /** What a run reads: the records' page, and its wall time. */
