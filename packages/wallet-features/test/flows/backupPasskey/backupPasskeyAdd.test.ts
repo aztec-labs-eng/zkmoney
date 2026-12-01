@@ -8,6 +8,7 @@ import {
   openMasterKey,
   pubkeyToR1KeyArg,
   recoverySecret,
+  sealMasterKey,
   type MemoryBackend,
 } from "@obsidion/front-core/headless"
 import {
@@ -81,7 +82,7 @@ function makeAddDeps(
     passkey: { base64Url },
     store,
     upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
-    ...(opts.seal ? { seal: opts.seal } : {}),
+    seal: opts.seal ?? sealMasterKey,
     sealPointer: backupPointerEntry,
     now: () => ++now,
     attemptId: () => "attempt-1",

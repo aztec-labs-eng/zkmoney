@@ -3,6 +3,7 @@ import type { BackupKeyCreation } from "@obsidion/core/types"
 import {
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
+  sealMasterKey,
   stageTicketSignupAccount,
   type OnboardingKeys,
   type Session,
@@ -52,6 +53,7 @@ export async function makeSignupBackup<C extends BackupKeyCreation>(input: {
       owner,
       masterKey: () => new Uint8Array(secretKey.toBuffer()),
       passkey: page.platform.passkey,
+      seal: sealMasterKey,
       sealPointer: backupPointerEntry,
     })
     // The key the registration installs for the backup: an id it can't carry refuses here.

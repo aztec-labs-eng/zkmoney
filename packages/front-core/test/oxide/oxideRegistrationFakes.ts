@@ -222,12 +222,17 @@ export function resumeDeps(
 }
 
 /** The unlocked wallet's sign deps, over a claim server the test can steer. */
-export function signDeps(signDomain = vi.fn(async (): Promise<unknown> => CLAIM)) {
+export function signDeps(
+  signDomain = vi.fn(async (): Promise<unknown> => CLAIM),
+  nonDiscoverable: readonly (typeof R1KEY)[] = [],
+) {
   return {
     masterSecret: MSK,
     accountService: { signDomain },
     r1Key: R1KEY,
     credentialId: CREDENTIAL_ID,
+    nonDiscoverable: (key: typeof R1KEY) =>
+      nonDiscoverable.some((k) => k.qx === key.qx && k.qy === key.qy),
     l1: {
       readAccountMetadataRegistry: vi.fn(async () => AMR),
       readR1InstallGas: vi.fn(async () => EARLIER_R1_GAS),
