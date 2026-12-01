@@ -151,7 +151,6 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     startProver: refuse("startProver"),
     errors: pageErrors(usage, origin),
     telemetry: pageTelemetry(usage),
-    messaging: { broadcaster: () => null, unavailableCode: () => "messaging.unsupported" },
     provers: absent("provers"),
     links: {
       origin: linkOrigin,

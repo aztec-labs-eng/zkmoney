@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { runInNewContext } from "node:vm"
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import type { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../../src/ceremony/bytes.js"
 import { KEPT_PASSKEY_API_KEY, NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"
@@ -458,6 +459,20 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(isEvictedRequestError(error)).toBe(true)
     expect(isWedgedTabError(error)).toBe(false)
     expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it("names the eviction when a second bundled copy of the ceremony evicts the holder", async () => {
+    get.mockImplementationOnce(wedged())
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    const stuck = new BrowserPasskeyCeremony(timing).assert(request).catch((e: unknown) => e)
+
+    vi.resetModules()
+    const copy = await import("../../src/ceremony/passkeyCeremony.js")
+    expect(copy.BrowserPasskeyCeremony).not.toBe(BrowserPasskeyCeremony)
+    expect((await new copy.BrowserPasskeyCeremony(timing).assert(request)).credentialId).toBe(
+      "cred-1",
+    )
+    expect(isEvictedRequestError(await stuck)).toBe(true)
   })
 
   it("proceeds when a wedged holder ignores its abort", async () => {
@@ -1211,8 +1226,8 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(isUnsupportedAlgorithmError(error)).toBe(true)
     // The hook hears the answer before the refusal.
     expect(phases()).toEqual(["issued", "answered"])
-    expect((error as Error).message).toContain("-257")
-    expect((error as Error).message).toContain("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
+    expect((error as WalletError).detail).toContain("-257")
+    expect((error as WalletError).detail).toContain("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     // The authenticator saved the key before the wallet could refuse it.
     expect(passkeyWritten(error)).toBe(true)
     expect(written).toEqual(["cred-1"])
@@ -1227,7 +1242,7 @@ describe("BrowserPasskeyCeremony create", () => {
       getAuthenticatorData: undefined,
     }).catch((e: unknown) => e)
     expect(isUnsupportedAlgorithmError(error)).toBe(true)
-    expect((error as Error).message).toContain("unreported")
+    expect((error as WalletError).detail).toContain("unreported")
   })
 
   it("reads the manager id and the backup flag from the authenticator data", async () => {

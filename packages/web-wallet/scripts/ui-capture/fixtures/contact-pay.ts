@@ -5,8 +5,12 @@ import type { OperationHandle } from "@obsidion/wallet-features/operations/opera
 import { field, TOKEN_INFO, TX_HASH, ROLLUP } from "./data"
 export * from "@obsidion/wallet-features/flows/contacts/contactPay"
 let sequence = 0
-export const requestFromContact: typeof actual.requestFromContact = async (session, args) => {
-  if (!fixtureState()) return actual.requestFromContact(session, args)
+export const requestFromContact: typeof actual.requestFromContact = async (
+  session,
+  args,
+  signal,
+) => {
+  if (!fixtureState()) return actual.requestFromContact(session, args, signal)
   await operation("request")
   await session.requests.add({
     id: field((++sequence + 16).toString(16)),
@@ -27,12 +31,16 @@ export const requestFromContact: typeof actual.requestFromContact = async (sessi
 export const runContactPay: typeof actual.runContactPay = async (args, onStage) => {
   if (!fixtureState()) return actual.runContactPay(args, onStage)
   if (args.mode !== "send") {
-    await requestFromContact(args.session, {
-      tag: args.tag,
-      requesterTag: args.senderTag,
-      amountDisplay: args.amountDisplay,
-      note: args.note,
-    })
+    await requestFromContact(
+      args.session,
+      {
+        tag: args.tag,
+        requesterTag: args.senderTag,
+        amountDisplay: args.amountDisplay,
+        note: args.note,
+      },
+      args.signal,
+    )
     return {}
   }
   const entry = ((await args.session.contacts?.all()) ?? []).find((entry) => entry.tag === args.tag)

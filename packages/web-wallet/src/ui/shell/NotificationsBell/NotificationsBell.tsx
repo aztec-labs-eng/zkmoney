@@ -20,7 +20,7 @@ import {
 } from "../NotificationsPanel/NotificationsPanel"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
-import { useSession, useOpenSession } from "../../../session/session"
+import { useOpenSession, useSession, useSessionKey } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { useDomEffect } from "../../parts/useDomEffect"
@@ -64,12 +64,13 @@ interface NotificationsBellProps {
 }
 
 /**
- * The bell over the current Session. A visitor's page stays mounted through the switch to the
- * account's Session, so the switch builds the bell again over the account's.
+ * The bell over the current Session. A page stays mounted through a switch of Session, the
+ * visitor's to the account's or a replacement in the same namespace, so each switch builds the
+ * bell again over the new one.
  */
 export function NotificationsBell(props: NotificationsBellProps) {
-  const { namespace } = useSession()
-  return <SessionBell key={namespace.prefix} {...props} />
+  const sessionKey = useSessionKey()
+  return <SessionBell key={sessionKey} {...props} />
 }
 
 /** The bell over the Session it mounts in, which its flow keeps. */

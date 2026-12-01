@@ -20,6 +20,9 @@ import {
   rememberTicketSpent,
   ticketKnownSpent,
 } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
+import { installNodeWebStorage } from "../../../support/nodeWebStorage"
+
+installNodeWebStorage()
 
 const account = { credentialId: "created-passkey", l2Address: `0x${"ab".repeat(32)}` }
 
