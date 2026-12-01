@@ -17,9 +17,10 @@ import {
  * Runs one try of a backup add's move send, or of a chunk from the previous account, as its
  * Operation: the user's when the try may prompt, else on the background reservation, so a covered
  * send the Task resumes waits for the user's. A try with a send to claim claims it once the
- * Operation began, so a second try finds it taken and its Operation goes unsent. The hash is on the Operation before the move's record saves the try's
- * expiry, and the Operation stays `sent` for the chain, which settles or fails it. Past the submit
- * boundary a failure is the chain's to judge too, unless a receipt says the send failed.
+ * Operation began, so a second try finds it taken and its Operation goes unsent. The hash is on
+ * the Operation before the move's record saves the try's expiry, and the Operation stays `sent`
+ * for the chain, which settles or fails it. Past the submit boundary a failure is the chain's to
+ * judge too, unless a receipt says the send failed.
  */
 export function runMoveSend(
   session: RunSession,
