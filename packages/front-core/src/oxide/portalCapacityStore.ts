@@ -1,7 +1,7 @@
 /**
- * Shared, self-refreshing portal capacity reads. One store per capacity bucket, so every screen that shows capacity
- * for a portal sees the same observation and sends one request. A network or deployment change selects another
- * store, which starts empty.
+ * Shared portal capacity reads: one **Query** entry per capacity bucket, so every screen that shows capacity for a
+ * portal sees the same read and sends one request. A network or deployment change selects another bucket, which
+ * starts unread.
  */
 import type { Address } from "viem"
 import {
@@ -10,8 +10,8 @@ import {
   type PortalCapacityUnsupportedReason,
 } from "@obsidion/sdk"
 import { WalletError } from "../engine/errors"
-import type { QueryFactory } from "../engine/runtime/query"
-import { memoryStore } from "../engine/store/store"
+import type { QueryEntry, QueryFactory, QueryState } from "../engine/runtime/query"
+import { within } from "../engine/runtime/runtime"
 
 /**
  * One capacity bucket: a portal on a chain, metered in the portal's settlement token. The bucket lives in the portal
@@ -187,21 +187,23 @@ function checkedReference(raw: unknown): ReferenceTime {
 }
 
 interface ReferenceSource {
-  /** `force` starts a new fetch; otherwise a fetch started less than `referenceMaxAgeMs` ago is shared. */
-  get(force: boolean): Promise<ReferenceTime>
+  /** A fetch started less than `referenceMaxAgeMs` ago is shared, unless `expire` dropped it since. */
+  get(): Promise<ReferenceTime>
+  /** The next `get` starts a new fetch. */
+  expire(): void
 }
 
 function referenceSource(
   fetch: PortalCapacityReference,
   maxAgeMs: number,
-  monotonic: () => number,
+  now: () => number,
 ): ReferenceSource {
   let shared: { startedAt: number; time: Promise<ReferenceTime> } | undefined
   return {
-    get(force) {
-      const startedAt = monotonic()
+    get() {
+      const startedAt = now()
       const age = shared ? startedAt - shared.startedAt : Infinity
-      if (!force && shared && age >= 0 && age < maxAgeMs) return shared.time
+      if (shared && age >= 0 && age < maxAgeMs) return shared.time
       const time = new Promise<unknown>((resolve) => resolve(fetch())).then(
         checkedReference,
         (error) => {
@@ -222,19 +224,25 @@ function referenceSource(
       })
       return time
     },
+    expire() {
+      shared = undefined
+    },
   }
 }
-
-const defaultMonotonic = (): (() => number) =>
-  typeof performance !== "undefined" && typeof performance.now === "function"
-    ? () => performance.now()
-    : Date.now
 
 interface Observation {
   snapshot: PortalCapacitySnapshot
   /** Epoch ms when the read started. */
   fetchedAt: number
 }
+
+/**
+ * What one read of a bucket found: a snapshot, with the head check it failed if any, or why the bucket cannot be read.
+ * A regressed head holds the newer snapshot already seen.
+ */
+export type CapacityRead =
+  | ({ kind: "snapshot"; head?: HeadCheck } & Observation)
+  | { kind: "unsupported"; reason: CapacityUnsupportedReason; detail: string }
 
 export type PortalCapacityState =
   | { status: "loading"; key: PortalCapacityKey }
@@ -245,11 +253,10 @@ export type PortalCapacityState =
       status: "unavailable"
       key: PortalCapacityKey
       error: unknown
-      failedAt: number
-      /** The last accepted snapshot. It is not current. */
+      /** The last snapshot read. It is not current. */
       lastSnapshot?: PortalCapacitySnapshot
       lastFetchedAt?: number
-      /** `lastSnapshot` was published as `fresh`, and no stale or unsupported state has been published since. */
+      /** `lastSnapshot` passed its head checks. */
       lastWasFresh?: boolean
     }
   | {
@@ -268,10 +275,8 @@ export interface PortalCapacityStoreOptions {
    */
   reference?: PortalCapacityReference
   policy?: Partial<PortalCapacityPolicy>
-  /** Device clock, epoch ms. */
-  now?: () => number
-  /** Elapsed-time clock in ms for the reference's age. Defaults to `performance.now()`. */
-  monotonic?: () => number
+  /** The page's wall time, ms epoch: read times, block ages and the reference's age count on it. */
+  now: () => number
   /** The page's: polls run at its pace while subscribed and visible. */
   query: QueryFactory
 }
@@ -279,12 +284,10 @@ export interface PortalCapacityStoreOptions {
 export interface PortalCapacityStore {
   readonly key: PortalCapacityKey
   readonly policy: PortalCapacityPolicy
-  /** Stable between changes, so it can back `useSyncExternalStore`. */
-  getState(): PortalCapacityState
-  /** Polls while subscribed. */
-  subscribe(listener: () => void): () => void
-  /** Reads now, or joins the read already running. Resolves to the resulting state; never rejects. */
-  refresh(): Promise<PortalCapacityState>
+  /** The bucket's reads. A subscriber polls them every `refreshMs` while the page is visible. */
+  readonly reads: QueryEntry<CapacityRead>
+  /** The bucket's state at `now`, epoch ms. The same object until the reads or the snapshot's age change it. */
+  state(now: number): PortalCapacityState
   /** For a Retry action: starts a new read, with a new reference fetch, even while one is running. Never rejects. */
   retry(): Promise<PortalCapacityState>
   /**
@@ -295,62 +298,68 @@ export interface PortalCapacityStore {
   refreshForSubmit(): Promise<PortalCapacityState>
 }
 
+/** The state `entry` shows at `now`: a snapshot is stale from `staleAfterMs` after its read started. */
+function capacityState(
+  key: PortalCapacityKey,
+  entry: QueryState<CapacityRead>,
+  now: number,
+  staleAfterMs: number,
+): PortalCapacityState {
+  if (entry.status === "pending") return { status: "loading", key }
+  if (entry.status === "failed") return { status: "unavailable", key, error: entry.error }
+  const read = entry.value
+  if (entry.error !== undefined) {
+    if (read.kind === "unsupported") return { status: "unavailable", key, error: entry.error }
+    return {
+      status: "unavailable",
+      key,
+      error: entry.error,
+      lastSnapshot: read.snapshot,
+      lastFetchedAt: read.fetchedAt,
+      lastWasFresh: read.head === undefined,
+    }
+  }
+  if (read.kind === "unsupported") {
+    return { status: "unsupported", key, reason: read.reason, detail: read.detail }
+  }
+  const { snapshot, fetchedAt, head } = read
+  if (head) return { status: "stale", key, reason: "head", head, snapshot, fetchedAt }
+  if (now - fetchedAt >= staleAfterMs) {
+    return { status: "stale", key, reason: "age", snapshot, fetchedAt }
+  }
+  return { status: "fresh", key, snapshot, fetchedAt }
+}
+
 /** Throws on a malformed key or policy. The key is normalized, so a checksummed key names the same bucket. */
 export function createPortalCapacityStore(
   bucket: PortalCapacityKey,
   options: PortalCapacityStoreOptions,
 ): PortalCapacityStore {
-  const policy = checkedPolicy({ ...DEFAULT_PORTAL_CAPACITY_POLICY, ...options.policy })
-  const source =
-    options.reference &&
-    referenceSource(
-      options.reference,
-      policy.referenceMaxAgeMs,
-      options.monotonic ?? defaultMonotonic(),
-    )
-  return storeFor(bucket, options, policy, source)
+  return createPortalCapacityRegistry(options).store(bucket)
 }
 
-function storeFor(
-  bucket: PortalCapacityKey,
+export interface PortalCapacityRegistry {
+  /** The one store for `key`'s bucket, created on first use. */
+  store(key: PortalCapacityKey): PortalCapacityStore
+}
+
+/** One reference fetch is shared by every bucket in the registry. */
+export function createPortalCapacityRegistry(
   options: PortalCapacityStoreOptions,
-  policy: PortalCapacityPolicy,
-  source: ReferenceSource | undefined,
-): PortalCapacityStore {
-  const key = portalCapacityKey(bucket)
-  const now = options.now ?? Date.now
-  const state = memoryStore<PortalCapacityState>({ status: "loading", key })
-  /** The newest accepted snapshot, and when its block number last advanced. */
-  let accepted: (Observation & { advancedAt: number }) | undefined
-  let lastWasFresh = false
-  let started = 0
-  let applied = 0
-  let running: Promise<PortalCapacityState> | undefined
-  let staleTimer: ReturnType<typeof setTimeout> | undefined
+): PortalCapacityRegistry {
+  const policy = checkedPolicy({ ...DEFAULT_PORTAL_CAPACITY_POLICY, ...options.policy })
+  const { now } = options
+  const source =
+    options.reference && referenceSource(options.reference, policy.referenceMaxAgeMs, now)
+  /** Each bucket's newest accepted snapshot, and when its block number last advanced. */
+  const accepted = new Map<string, Observation & { advancedAt: number }>()
 
-  const set = (next: PortalCapacityState) => {
-    if (next.status !== "unavailable") lastWasFresh = next.status === "fresh"
-    state.set(next)
-  }
-
-  // A timer can fire before the clock shows the full age (a clock step back, a coarse clock), so it checks the age
-  // and schedules itself again for the rest.
-  function expire() {
-    clearTimeout(staleTimer)
-    const current = state.get()
-    if (current.status !== "fresh") return
-    const remaining = current.fetchedAt + policy.staleAfterMs - now()
-    if (remaining > 0) {
-      staleTimer = setTimeout(expire, remaining)
-      return
-    }
-    const { snapshot, fetchedAt } = current
-    set({ status: "stale", key, snapshot, fetchedAt, reason: "age" })
-  }
-
-  const mismatch = (snapshot: PortalCapacitySnapshot): PortalCapacityState | undefined => {
-    const unsupported = (reason: CapacityUnsupportedReason, detail: string) =>
-      ({ status: "unsupported", key, reason, detail } as const)
+  const mismatch = (key: PortalCapacityKey, snapshot: PortalCapacitySnapshot) => {
+    const unsupported = (reason: CapacityUnsupportedReason, detail: string): CapacityRead => ({
+      kind: "unsupported",
+      reason,
+      detail,
+    })
     if (snapshot.chainId !== key.chainId) {
       return unsupported(
         "chain-mismatch",
@@ -367,36 +376,29 @@ function storeFor(
   }
 
   const accept = (
+    key: PortalCapacityKey,
     snapshot: PortalCapacitySnapshot,
     fetchedAt: number,
     reference: ReferenceTime | undefined,
-  ) => {
-    const refused = mismatch(snapshot)
-    if (refused) return set(refused)
-    const arrivedAt = now()
+  ): CapacityRead => {
+    const refused = mismatch(key, snapshot)
+    if (refused) return refused
     const blockMs = Number(snapshot.blockTimestamp) * 1000
-    const blockAgeMs = arrivedAt - blockMs
+    const blockAgeMs = now() - blockMs
     const ages =
       reference === undefined
         ? { blockAgeMs }
         : { blockAgeMs, referenceAgeMs: Number(reference.seconds) * 1000 - blockMs }
+    const id = portalCapacityKeyId(key)
+    const last = accepted.get(id)
     // A load-balanced RPC can answer from a replica behind a block already seen; that answer is not current.
-    if (accepted && snapshot.blockNumber < accepted.snapshot.blockNumber) {
+    if (last && snapshot.blockNumber < last.snapshot.blockNumber) {
       const head: HeadCheck = { cause: "regressed", ...ages }
-      return set({
-        status: "stale",
-        key,
-        snapshot: accepted.snapshot,
-        fetchedAt: accepted.fetchedAt,
-        reason: "head",
-        head,
-      })
+      return { kind: "snapshot", snapshot: last.snapshot, fetchedAt: last.fetchedAt, head }
     }
     const advancedAt =
-      accepted && snapshot.blockNumber === accepted.snapshot.blockNumber
-        ? accepted.advancedAt
-        : fetchedAt
-    accepted = { snapshot, fetchedAt, advancedAt }
+      last && snapshot.blockNumber === last.snapshot.blockNumber ? last.advancedAt : fetchedAt
+    accepted.set(id, { snapshot, fetchedAt, advancedAt })
     const cause =
       ages.referenceAgeMs !== undefined && ages.referenceAgeMs > policy.maxHeadAgeMs
         ? "behind-reference"
@@ -405,44 +407,14 @@ function storeFor(
         : fetchedAt - advancedAt > policy.maxHeadAgeMs
         ? "stalled"
         : undefined
-    if (cause) {
-      return set({
-        status: "stale",
-        key,
-        snapshot,
-        fetchedAt,
-        reason: "head",
-        head: { cause, ...ages },
-      })
-    }
-    // A read that arrives after its snapshot's stale age (a slow read, or staleAfterMs below readTimeoutMs) is
-    // published as stale directly, so no subscriber sees it as fresh.
-    if (arrivedAt - fetchedAt >= policy.staleAfterMs) {
-      return set({ status: "stale", key, snapshot, fetchedAt, reason: "age" })
-    }
-    set({ status: "fresh", key, snapshot, fetchedAt })
-    expire()
+    if (cause) return { kind: "snapshot", snapshot, fetchedAt, head: { cause, ...ages } }
+    return { kind: "snapshot", snapshot, fetchedAt }
   }
 
-  const fail = (error: unknown) => {
-    if (error instanceof PortalCapacityUnsupportedError) {
-      return set({ status: "unsupported", key, reason: error.reason, detail: error.message })
-    }
-    set({
-      status: "unavailable",
-      key,
-      error,
-      failedAt: now(),
-      lastSnapshot: accepted?.snapshot,
-      lastFetchedAt: accepted?.fetchedAt,
-      lastWasFresh,
-    })
-  }
-
-  /** The reference for this read, checked against the key's chain. Undefined when no reference applies. */
-  const referenceFor = (force: boolean): Promise<ReferenceTime> | undefined => {
+  /** The reference for a read, checked against the key's chain. Undefined when no reference applies. */
+  const referenceFor = (key: PortalCapacityKey): Promise<ReferenceTime> | undefined => {
     if (!source || policy.maxHeadAgeMs === Infinity) return undefined
-    return source.get(force).then((time) => {
+    return source.get().then((time) => {
       if (time.chainId !== key.chainId) {
         throw unbounded(
           "chain-mismatch",
@@ -453,20 +425,9 @@ function storeFor(
     })
   }
 
-  const read = (force: boolean): Promise<PortalCapacityState> => {
-    const seq = ++started
+  const read = async (key: PortalCapacityKey, signal: AbortSignal): Promise<CapacityRead> => {
     const fetchedAt = now()
-    // A result applies only if no read started later has applied already. A read that timed out has applied, so its
-    // late answer is dropped.
-    const settle = (apply: () => void) => {
-      if (seq > applied) {
-        applied = seq
-        apply()
-      }
-      return state.get()
-    }
-    let deadline: ReturnType<typeof setTimeout> | undefined
-    const reference = referenceFor(force)
+    const reference = referenceFor(key)
     // The reference is observed before the capacity read starts. A current RPC's block is then no older than the
     // reference's, so the check cannot mark a current RPC stale.
     const observed: Promise<[PortalCapacitySnapshot, ReferenceTime | undefined]> = reference
@@ -475,75 +436,41 @@ function storeFor(
         new Promise<PortalCapacitySnapshot>((resolve) => resolve(options.read(key))).then(
           (snapshot) => [snapshot, undefined],
         )
-    const answer = Promise.race([
-      observed,
-      new Promise<never>((_, reject) => {
-        deadline = setTimeout(
-          () =>
-            reject(
-              new WalletError(
-                "timeout",
-                `capacity read did not finish within ${policy.readTimeoutMs} ms`,
-              ),
-            ),
-          policy.readTimeoutMs,
-        )
-      }),
-    ])
-    const request = answer
-      .then(
-        ([snapshot, time]) => settle(() => accept(snapshot, fetchedAt, time)),
-        (error) => settle(() => fail(error)),
-      )
-      .finally(() => {
-        clearTimeout(deadline)
-        if (running === request) running = undefined
+    try {
+      const [snapshot, time] = await within(observed, "capacity read", {
+        ms: policy.readTimeoutMs,
+        signal,
       })
-    running = request
-    return request
+      return accept(key, snapshot, fetchedAt, time)
+    } catch (error) {
+      if (!(error instanceof PortalCapacityUnsupportedError)) throw error
+      return { kind: "unsupported", reason: error.reason, detail: error.message }
+    }
   }
 
-  const refresh = () => running ?? read(false)
-
-  const polls = options.query("portalCapacity", {
-    load: refresh,
+  const reads = options.query<[PortalCapacityKey], CapacityRead>("portalCapacity", {
+    load: read,
     poll: policy.refreshMs,
-  })(portalCapacityKeyId(key))
+  })
 
-  return {
-    key,
-    policy,
-    getState: state.get,
-    subscribe(listener) {
-      const offs = [state.subscribe(listener), polls.subscribe(() => {})]
-      expire()
-      return () => {
-        for (const off of offs) off()
-      }
-    },
-    refresh,
-    retry: () => read(true),
-    refreshForSubmit: () => read(true),
+  const storeFor = (key: PortalCapacityKey): PortalCapacityStore => {
+    const entry = reads(key)
+    let shown: { from: QueryState<CapacityRead>; state: PortalCapacityState } | undefined
+    const state = (at: number) => {
+      const from = entry.get()
+      const next = capacityState(key, from, at, policy.staleAfterMs)
+      if (shown?.from !== from || shown.state.status !== next.status) shown = { from, state: next }
+      return shown.state
+    }
+    const reread = async () => {
+      source?.expire()
+      entry.refresh()
+      await Promise.allSettled([entry.read()])
+      return state(now())
+    }
+    return { key, policy, reads: entry, state, retry: reread, refreshForSubmit: reread }
   }
-}
 
-export interface PortalCapacityRegistry {
-  /** The one store for `key`'s bucket, created on first use. */
-  store(key: PortalCapacityKey): PortalCapacityStore
-}
-
-/** One reference fetch is shared by every store in the registry. */
-export function createPortalCapacityRegistry(
-  options: PortalCapacityStoreOptions,
-): PortalCapacityRegistry {
-  const policy = checkedPolicy({ ...DEFAULT_PORTAL_CAPACITY_POLICY, ...options.policy })
-  const source =
-    options.reference &&
-    referenceSource(
-      options.reference,
-      policy.referenceMaxAgeMs,
-      options.monotonic ?? defaultMonotonic(),
-    )
   const stores = new Map<string, PortalCapacityStore>()
   return {
     store(bucket) {
@@ -551,7 +478,7 @@ export function createPortalCapacityRegistry(
       const id = portalCapacityKeyId(key)
       let store = stores.get(id)
       if (!store) {
-        store = storeFor(key, options, policy, source)
+        store = storeFor(key)
         stores.set(id, store)
       }
       return store

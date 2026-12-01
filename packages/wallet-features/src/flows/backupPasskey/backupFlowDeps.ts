@@ -37,7 +37,6 @@ import {
   type OnboardingKeys,
   type StoredRecoveryMetadata,
   type Write,
-  RAIL_REGISTERED,
   generationFactories,
   within,
   unlockedSessionKeys,
@@ -53,6 +52,7 @@ import {
   INTENTS_PER_SIGNATURE,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   assertBackupSweepProfitable,
   backupSweepRefused,
   buildBackupSweep,
@@ -929,7 +929,6 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
                   onAuthorized,
                 },
               ),
-            reportContext: "backup:fund",
           }),
       )
       if (!result) return
@@ -1046,7 +1045,6 @@ function quoteSweep(
     sender: args.owner,
     sipa: args.sipa,
     token: tuple.token,
-    depositSubsidy: tuple.depositSubsidy,
     funding: args.funding,
   })
 }

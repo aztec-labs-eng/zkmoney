@@ -5,6 +5,7 @@
  */
 import type { BarretenbergSync } from "@aztec-foundation/bb.js"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { syncBackend } from "../barretenberg"
 import type { IosSettings } from "../barretenberg"
 import {
@@ -21,8 +22,6 @@ import {
 const TREE_DEPTH = 19
 const PAST_USER = 1n
 const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
-
-export class NotPastUserError extends Error {}
 
 type Hash = (left: Uint8Array, right: Uint8Array) => Uint8Array
 
@@ -88,7 +87,7 @@ export async function pastUserInputs(req: {
   const address = await recoverAddress({ hash: messageHash, signature: req.signature })
   const index = indexOf(req.leaves, leafOf(api, address))
   console.log(`[past-user] leaf index ${index}`, import.meta.env.DEV ? address : "")
-  if (index < 0) throw new NotPastUserError("not a past zk.money user")
+  if (index < 0) throw new WalletError("pastUser.notListed", "not a past zk.money user")
   const { root, siblings } = merklePath(req.leaves, index, hash)
   const publicKey = hexToBytes(
     await recoverPublicKey({ hash: messageHash, signature: req.signature }),

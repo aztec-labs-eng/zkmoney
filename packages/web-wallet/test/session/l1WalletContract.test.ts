@@ -11,6 +11,7 @@ import { connect } from "wagmi/actions"
 import type { L1Wallet } from "@obsidion/front-core"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { fakeL1Wallet } from "../support/fakeL1Wallet"
+import { testErrors } from "../support/errors"
 
 const A = getAddress(`0x${"a1".repeat(20)}`)
 
@@ -29,7 +30,7 @@ function real(): Side {
     transports: { [foundry.id]: http() },
     storage: null,
   })
-  const wallet = openL1Wallet({ wagmi })
+  const wallet = openL1Wallet({ wagmi, report: testErrors().report })
   onTestFinished(wallet.view.subscribe(() => {}))
   return {
     wallet,

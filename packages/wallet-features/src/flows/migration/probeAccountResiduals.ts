@@ -99,6 +99,7 @@ function pendingPaylinkService(own: LinkSession, steps: ProbeSteps, checkSpent?:
       notifications,
       accountTransactions: rows,
       checkSpent,
+      now: own.page.now,
       ownsStorage: () => platform.session.stillCommitted(own),
     }),
   }
@@ -385,49 +386,55 @@ export async function probeAccountResiduals(
   const passes = new Map<string, Promise<boolean>>()
   for (const tuple of historic) {
     if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
-    const pass = chainFor(tuple)
-      .then(async (chain) => {
-        if (chain.kind !== "generation") return true
-        const { session: migration } = chain
-        // `/tags`: a source read before counterparty tags were checked is read once more for them.
-        const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
-          migration.rollupAddress
-        }/${tuple.l2Token.toLowerCase()}/tags`
-        const replay = importHistoricActivityOnce(session, storageId, {
-          key,
-          read: () =>
-            readSourceHistory({
-              page: session.page,
-              session: migration,
-              tuple,
-              publicClient,
-              masterSecret: msk,
-              scanHead,
-              handle,
-              derivation: steps.derivation,
-              // A settled source still names the portal of a Savings move made through it.
-              deployments: [...historic, ...settled].filter(
-                (t) => t.rollupVersion === tuple.rollupVersion,
-              ),
+    const pass = bestEffort(
+      "refund.unchecked",
+      chainFor(tuple)
+        .then(async (chain) => {
+          if (chain.kind !== "generation") return true
+          const { session: migration } = chain
+          // `/tags`: a source read before counterparty tags were checked is read once more for
+          // them.
+          const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
+            migration.rollupAddress
+          }/${tuple.l2Token.toLowerCase()}/tags`
+          const replay = bestEffort(
+            "scan.incomplete",
+            importHistoricActivityOnce(session, storageId, {
+              key,
+              read: () =>
+                readSourceHistory({
+                  page: session.page,
+                  session: migration,
+                  tuple,
+                  publicClient,
+                  masterSecret: msk,
+                  scanHead,
+                  handle,
+                  derivation: steps.derivation,
+                  // A settled source still names the portal of a Savings move made through it.
+                  deployments: [...historic, ...settled].filter(
+                    (t) => t.rollupVersion === tuple.rollupVersion,
+                  ),
+                }),
+            }).catch((error: unknown) => {
+              throw new WalletError("scan.incomplete", tuple.portal, { cause: error })
             }),
-        }).catch((error) =>
-          console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
-        )
-        if (!(await session.milestones.after(REFUNDED_AFTER))) return false
-        // Its boot stage reports a failed import of this browser's databases.
-        await Promise.allSettled([replay, importHistoricActivityOnce(session, storageId)])
-        await markRefundedSourceLinks({ session: migration, tuple, current, own: session })
-        if (!platform.session.stillCommitted(session)) return false
-        // A link row either import brings in later would miss its refund check.
-        const imported = await Promise.all(
-          [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => platform.storage.account.getItem(k)),
-        )
-        return imported.every((marker) => marker !== null)
-      })
-      .catch((error) => {
-        console.warn(`[migration] refunded link check failed for ${tuple.portal}:`, error)
-        return false
-      })
+          )
+          if (!(await session.milestones.after(REFUNDED_AFTER))) return false
+          // Its boot stage reports a failed import of this browser's databases.
+          await Promise.allSettled([replay, importHistoricActivityOnce(session, storageId)])
+          await markRefundedSourceLinks({ session: migration, tuple, current, own: session })
+          if (!platform.session.stillCommitted(session)) return false
+          // A link row either import brings in later would miss its refund check.
+          const imported = await Promise.all(
+            [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => platform.storage.account.getItem(k)),
+          )
+          return imported.every((marker) => marker !== null)
+        })
+        .catch((error: unknown) => {
+          throw new WalletError("refund.unchecked", tuple.portal, { cause: error })
+        }),
+    ).then((done) => done ?? false)
     passes.set(tuple.portal.toLowerCase(), pass)
   }
   const awaitingFreeze = await Promise.all(
@@ -496,20 +503,25 @@ export async function probeAccountResiduals(
       recordRetiredSourceRead(session, accountId, r.tuple.portal, { empty: false })
       continue
     }
-    void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
-      .then(async (done) => {
-        if (!done || !platform.session.stillCommitted(session)) return
-        // Read once the source's reads are done, so it is past every refund they saw.
-        const tip = await publicClient.getBlock({ blockTag: "latest" })
-        recordRetiredSourceRead(session, accountId, r.tuple.portal, {
-          empty: true,
-          tip: { number: tip.number, hash: tip.hash },
-          priorFinal: await onFinalChain(
-            retiredSourceCandidate(session.page, accountId, r.tuple.portal),
-          ),
+    void bestEffort(
+      "migration.settledUnsaved",
+      (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
+        .then(async (done) => {
+          if (!done || !platform.session.stillCommitted(session)) return
+          // Read once the source's reads are done, so it is past every refund they saw.
+          const tip = await publicClient.getBlock({ blockTag: "latest" })
+          recordRetiredSourceRead(session, accountId, r.tuple.portal, {
+            empty: true,
+            tip: { number: tip.number, hash: tip.hash },
+            priorFinal: await onFinalChain(
+              retiredSourceCandidate(session.page, accountId, r.tuple.portal),
+            ),
+          })
         })
-      })
-      .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))
+        .catch((error: unknown) => {
+          throw new WalletError("migration.settledUnsaved", r.tuple.portal, { cause: error })
+        }),
+    )
   }
   return {
     current,

@@ -6,7 +6,6 @@ import {
   readStash,
   type KeyedSession,
   type PageIdentityConfig,
-  type PlatformErrors,
   type PlatformL1Wallet,
   type TabStash,
 } from "@obsidion/front-core/headless"
@@ -48,7 +47,7 @@ export function createPastUser(
   prover: PastUserProver,
   auth: KeyedSession["auth"],
   config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
-  errors: Pick<PlatformErrors, "sessionChanged">,
+  now: () => number,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
 ): PastUser {
   const state = memoryStore({
@@ -103,13 +102,10 @@ export function createPastUser(
         dispatch(owner, { type: "signed" })
         let listed: boolean
         if (obsidionAccount) {
-          const keys = await collectOnboardingKeys(
-            { auth, page: { platform: { errors } } },
-            obsidionAccount,
-          )
+          const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           listed = await claimPastUser(signature, {
             keys,
-            accountService: accountServiceFor(config, keys),
+            accountService: accountServiceFor(config, keys, now),
             prove: prover.prove,
           })
         } else {

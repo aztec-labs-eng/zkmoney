@@ -359,8 +359,6 @@ export interface DeviceStash {
 export interface PlatformErrors {
   /** Reports a logout that failed; `retry` runs the failed step again. */
   logoutFailed(error: unknown, retry?: () => void): void
-  /** The session changed while the work ran: a commit, a sign-out, or another tab's. */
-  sessionChanged(): Error
   /** The asserted passkey derives a different account than the one the claim was started with. */
   passkeyMismatch(): Error
   /** Shows a failure the user can report; `context` names the step, as in "registration:fund". */
@@ -369,8 +367,6 @@ export interface PlatformErrors {
     context: string,
     options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
   ): void
-  /** Shows a known failure in the front's own words, with nothing to report. */
-  notice(notice: { title: string; message: string }): void
   /** Sends a bug report with the device's details; whether the reports took it. */
   send(report: { title: string; message: string; context: string }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */
@@ -700,10 +696,6 @@ export interface AuthErrors {
   mismatchVerdict(error: unknown): MismatchVerdict | undefined
   /** The observation a recovery's error carries. */
   observed(error: unknown): Observation | undefined
-  /** The hinted key is not one the assertion's signature recovers to. */
-  isHintedKeyMismatch(error: unknown): boolean
-  /** The session key this device recorded is not the one its passkey signs with: no retry signs. */
-  isSignerKeyMismatch(error: unknown): boolean
 }
 
 /** A signing client over the front's connected L1 wallet, on the chain a call asked for. */
@@ -802,10 +794,6 @@ export interface L1Exits {
   helperPageChannel(params: HelperPageChannelParams): L1ExitChannel
   /** Hands `transfer` to the helper page; resolves with the hash its wallet reports. */
   helperPageTransfer(transfer: HelperPageTransfer): Promise<Hex>
-  /** An approved helper page send reported no hash: its wallet may still send it. */
-  isTransferUnresolved(error: unknown): boolean
-  /** The helper page refused the transfer before anything was sent, in words a sheet shows. */
-  isTransferRefused(error: unknown): error is Error
 }
 
 /** What a front gives the engine: each field is a capability of its host. */
@@ -983,7 +971,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     config,
     chain,
     fpcRefuelCursors: createFpcRefuelCursors({ db: database.scoped(CHAIN_READS_PREFIX) }),
-    sponsors: pageSponsors(platform.errors),
+    sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
     readAuthKeys: (account) =>

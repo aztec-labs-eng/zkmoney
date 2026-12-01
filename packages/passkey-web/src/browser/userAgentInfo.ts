@@ -197,7 +197,12 @@ export async function currentUserAgentInfoSoon(): Promise<UserAgentInfo> {
     timer = setTimeout(() => resolve(currentUserAgentInfoSync()), HINTS_WAIT_MS)
   })
   try {
-    return await Promise.race([currentUserAgentInfo().catch(currentUserAgentInfoSync), expired])
+    return await Promise.race([
+      bestEffort("invariant", currentUserAgentInfo()).then(
+        (info) => info ?? currentUserAgentInfoSync(),
+      ),
+      expired,
+    ])
   } finally {
     clearTimeout(timer)
   }

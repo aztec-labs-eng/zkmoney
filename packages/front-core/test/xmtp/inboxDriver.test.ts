@@ -669,6 +669,31 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("error paths", () => {
+    it("loads the saved cursors once, starts nothing and reads nothing, when that load fails", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+      })
+      const receiver = acceptingRequestReceiver()
+      const load = vi.fn(() => Promise.reject(new Error("cursors unreadable")))
+      const driver = new XmtpInboxReceiverDriver({
+        xmtp,
+        requestReceiver: receiver,
+        currentAccount: async () => SAMPLE_ACCOUNT,
+        cursors: { load, save: async () => {} },
+        logger: { log: () => {}, warn: () => {} },
+      })
+
+      expect(await driver.start()).toBe(false)
+      await driver.pollOnce()
+      await driver.probeOnce()
+
+      expect(load).toHaveBeenCalledOnce()
+      expect(receiver.process).not.toHaveBeenCalled()
+      driver.stop()
+      vi.restoreAllMocks()
+    })
+
     it("currentAccount null defers the whole cycle", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],

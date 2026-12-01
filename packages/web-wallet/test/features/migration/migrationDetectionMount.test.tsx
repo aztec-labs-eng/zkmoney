@@ -20,6 +20,7 @@ const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
 
 const h = vi.hoisted(() => ({
   networkReady: true,
+  report: vi.fn(),
   probe: vi.fn(),
   reconcile: vi.fn(),
   live: vi.fn(),
@@ -35,6 +36,8 @@ const h = vi.hoisted(() => ({
   balance: { main: 0n, known: true },
   savings: { lines: [] as { position: { value: bigint; assetDecimals: number } }[] },
   registrations: [] as { l2Address: string }[],
+  /** This browser's registration records don't read. */
+  registrationsFailed: false,
   demo: false,
   tokenCreate: vi.fn(),
   featureListed: vi.fn(async () => false),
@@ -67,7 +70,9 @@ const notes = vi.hoisted(() => ({
 vi.mock("../../../src/session/session", async (importOriginal) => {
   const { useOpenSession } = await importOriginal<typeof import("../../../src/session/session")>()
   const core = await import("@obsidion/front-core")
-  const { notificationText } = await import("../../../src/ui/shell/notificationText")
+  const { notificationText } = await import(
+    "@obsidion/wallet-features/flows/notifications/notificationText"
+  )
   const bell = core.createNotifications({
     db: core.openDatabase(core.memoryBackend()),
     now: () => Date.now(),
@@ -125,7 +130,11 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
   // Stable, like the session's.
   const registrations = {
     view: {
-      get: () => ({ records: h.registrations, loaded: true, failed: false }),
+      get: () => ({
+        records: h.registrations,
+        loaded: !h.registrationsFailed,
+        failed: h.registrationsFailed,
+      }),
       subscribe: () => () => {},
     },
   }
@@ -160,6 +169,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
       platform: {
         passkey: { isCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled },
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
+        errors: { report: h.report },
         telemetry: {
           event: h.event,
           firstInTab: (await import("../../support/analytics")).testAnalytics().firstInTab,
@@ -260,7 +270,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   PaylinkService: class {},
   TokenService: { create: h.tokenCreate },
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
@@ -317,7 +326,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (im
   },
 }))
 
-const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 const { useSession: mockedSession } = await import("../../../src/session/session")
@@ -390,6 +398,7 @@ beforeEach(() => {
   h.railPending = undefined
   h.railReadFailed = false
   h.registrations = []
+  h.registrationsFailed = false
   h.demo = false
   h.keyFor = undefined
   h.savings = { lines: [] }
@@ -1440,7 +1449,7 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       { prepare: true, prompts: undefined },
       { prepare: false, prompts: false },
     ])
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
   })
 
   it("is done only once the sUSDS run lands after the DAI run", async () => {
@@ -2024,7 +2033,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Stop upgrade")!.click())
     expect(signal.aborted).toBe(true)
     expect(operation()).toBeUndefined()
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
     expect(detectedModal()?.textContent).not.toContain("Upgrading...")
   })
 
@@ -2066,7 +2075,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await act(async () => button("Stop upgrade")!.click())
     expect(signal.aborted).toBe(true)
     expect(detectedModal()?.textContent).not.toContain("Leave upgrade?")
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
   })
 
   it("hands the run to the bell once everything is approved, and keeps it running", async () => {
@@ -2563,6 +2572,26 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     } finally {
       h.account.obsidionAccount = {}
     }
+  })
+
+  it("fails, rather than keep checking, when this browser's registration records don't read", async () => {
+    h.railPending = true
+    h.registrationsFailed = true
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
+    probe()
+    await render({ request: false })
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
+  it("lands on failed again on Try again while this browser's registration records stay unread", async () => {
+    h.railPending = true
+    h.registrationsFailed = true
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
+    probe()
+    await render()
+    expect(upgradeStatus().state).toBe("failed")
+    await act(async () => retryButton()!.click())
+    expect(upgradeStatus().state).toBe("failed")
   })
 
   it("is nothing to do for an account this browser registered on this version", async () => {

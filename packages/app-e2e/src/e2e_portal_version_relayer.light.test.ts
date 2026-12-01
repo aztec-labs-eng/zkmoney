@@ -39,7 +39,7 @@ import {
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 import {
   WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
   depositToAlice,
@@ -90,7 +90,7 @@ describe('e2e_portal_version_relayer', () => {
   const relayerPrivateKey = getL1PrivateKey(9);
   const relayerAddress = EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address);
 
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let l1Client: ExtendedViemWalletClient;
   let publicClient: PublicClient;
   let broadcaster: BroadcasterContract;
@@ -102,7 +102,7 @@ describe('e2e_portal_version_relayer', () => {
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await LightRollupSetup.start();
     const { accounts, wallet, deployL1ContractsValues } = rollupSetup.context;
     l1Client = deployL1ContractsValues.l1Client;
     publicClient = createPublicClient({ chain: foundry, transport: http(getL1RpcUrl(rollupSetup)), ccipRead: false });
@@ -280,24 +280,21 @@ describe('e2e_portal_version_relayer', () => {
       await setEthUsdPrice(rollupSetup, FEED_ANSWER);
       const { portal } = entry;
       await depositToAlice(rollupSetup, portal, WITHDRAWAL_AMOUNT);
-      const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
+      const before = {
+        recipient: await tokenBalance(portal, BOB_L1_RECIPIENT),
+        relayer: await tokenBalance(portal, relayerAddress),
+      };
+      const startBlock = await l1Client.getBlockNumber();
+      // The light node proves the initiation when it seals it, so the relayer quotes the withdrawal at once. The base
+      // fee is set first.
+      await setNextL1BaseFee(rollupSetup, GWEI, { mine: true });
+      const { operationId } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: WITHDRAWAL_AMOUNT,
         processorTip: PROCESSOR_TIP,
         proverTip: PROVER_TIP,
       });
       entry.withdrawalOperation = operationId;
-      // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the
-      // withdrawal message.
-      await relayer.waitForOperation(operationId, row => row.status === 'waiting', entry.store);
-      const before = {
-        recipient: await tokenBalance(portal, BOB_L1_RECIPIENT),
-        relayer: await tokenBalance(portal, relayerAddress),
-      };
-      const startBlock = await l1Client.getBlockNumber();
-
-      await setNextL1BaseFee(rollupSetup, GWEI, { mine: true });
-      await rollupSetup.waitForReceiptProven(receipt);
       await relayer.waitForOperation(operationId, row => row.status === 'executed', entry.store);
 
       const relayerTxOf = { token: portal.token.address, executor, relayer: relayerAddress };

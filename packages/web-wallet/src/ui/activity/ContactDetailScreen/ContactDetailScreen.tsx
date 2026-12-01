@@ -30,7 +30,6 @@ import {
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
@@ -270,7 +269,7 @@ function ContactDetail() {
       if (e instanceof WalletError && e.code === "contact.nameTaken") {
         setRenameError(copy.errors.aliasTaken)
       } else {
-        showReportableError(e, "contact:rename")
+        session.page.platform.errors.report(e, "contact:rename")
       }
     } finally {
       setSavingAlias(false)
@@ -292,7 +291,10 @@ function ContactDetail() {
         requestDraft.note,
       )
       if (!row) {
-        showReportableError(new WalletError("request.invalidAmount"), "contact:request-compose")
+        session.page.platform.errors.report(
+          new WalletError("request.invalidAmount"),
+          "contact:request-compose",
+        )
         return
       }
       await session.requests.add(row)
@@ -370,13 +372,28 @@ function ContactDetail() {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
-        onClick: () => void declineRequestById(session, m.id).catch(console.warn),
+        onClick: () =>
+          void declineRequestById(session, m.id).catch((cause: unknown) =>
+            session.page.platform.errors.report(
+              new WalletError("request.undeclined", m.id, { cause }),
+              "contact:decline",
+            ),
+          ),
         secondary: true,
       }
       if (notUpgraded) return [decline]
       return [
         decline,
-        { label: copy.actions.send, onClick: () => void payRequest(m).catch(console.warn) },
+        {
+          label: copy.actions.send,
+          onClick: () =>
+            void payRequest(m).catch((cause: unknown) =>
+              session.page.platform.errors.report(
+                new WalletError("request.unread", m.id, { cause }),
+                "contact:pay-request",
+              ),
+            ),
+        },
       ]
     }
     if (m.role === "request-out") {
