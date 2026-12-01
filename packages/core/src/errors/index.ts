@@ -15,6 +15,8 @@ export type ErrorCode =
   | "withdrawal.dropped"
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
+  /** One withdrawal's tracking step failed this pass; `detail` is its L2 hash. */
+  | "withdrawal.stepUnfinished"
   | "operation.running"
   | "operation.sent"
   | "sponsorship.paused"
@@ -65,6 +67,8 @@ export type ErrorCode =
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
+  /** The contact book refused to save a contact, so nothing was added. */
+  | "contact.unsaved"
   /**
    * A connect link or code that is malformed, tampered, or of an unknown version or kind, or one
    * whose contact add failed.
@@ -78,6 +82,10 @@ export type ErrorCode =
   | "request.undelivered"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
+  /** A request link's address could not be checked against the active deployment. */
+  | "request.deploymentUnread"
+  /** No ready deposit address could be read for a receive code, so the code has none yet. */
+  | "receive.addressUnread"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
   | "messaging.anotherTab"
@@ -93,6 +101,8 @@ export type ErrorCode =
   | "passkey.capabilitiesUnread"
   /** Client Hints refused the platform version and architecture, so the UA string answers alone. */
   | "passkey.clientHintsUnread"
+  /** The passkey provider refused the signal that renames a passkey. */
+  | "passkey.renameRefused"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"
@@ -101,6 +111,10 @@ export type ErrorCode =
   | "migration.noResolverRegistry"
   /** A direct migration batch's commitment does not derive from its coordinates. */
   | "migration.batchMismatch"
+  /** The account's L1 metadata record could not be read. */
+  | "migration.recordUnread"
+  /** A retired version read as empty was not recorded as settled; `detail` is its portal. */
+  | "migration.settledUnsaved"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
@@ -136,6 +150,10 @@ export type ErrorCode =
   | "withdraw.detailsUnstored"
   /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
   | "withdraw.escrowUnstored"
+  /** The chain reads that time proofs failed, so speed estimates use the fallback latencies. */
+  | "withdraw.calibrationUnread"
+  /** An old version's refund gas could not be estimated, so the screens show no figure. */
+  | "withdraw.gasUnestimated"
   /** This wallet's account does not open an escrow's recovery commitment; `data.owner` names it. */
   | "escrow.recoveryAccountMismatch"
   | "deposit.overCap"
@@ -192,6 +210,10 @@ export type ErrorCode =
   | "registration.priceCommitted"
   | "registration.quoteUnusable"
   | "registration.capUnread"
+  /** The registration fee schedule or sweep fee could not be read, so it stays unknown. */
+  | "registration.feeUnread"
+  /** A confirmed NameClaim was not cached, so a later subscribe scans the logs for it. */
+  | "registration.nameClaimUncached"
   | "registration.depositShort"
   | "registration.sweepReverted"
   | "registration.sweepRevertedCapacity"
@@ -309,6 +331,10 @@ export type ErrorCode =
   | "move.signerUnreachable"
   /** The node disagrees with L1 on `data.field`; `data.expected` is L1's, `data.got` the node's. */
   | "node.identityMismatch"
+  /** The prover's warm-up failed; the work that needs it starts it again. */
+  | "prover.unwarmed"
+  /** A circuit's assertion failed; `detail` holds the assertion it decoded. */
+  | "prover.assertionFailed"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   | "timeout"
