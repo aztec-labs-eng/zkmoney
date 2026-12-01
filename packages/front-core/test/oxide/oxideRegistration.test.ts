@@ -371,7 +371,11 @@ describe("startOxideRegistrationSession", () => {
   it("writes what the sweep installs to the recovery entries, before it is swept", async () => {
     const prf = new Uint8Array(32).fill(9)
     const pointer = recoveryEntryToHex(
-      await backupPointerEntry(prf, { account: OWNER, envelope: BACKUP.envelope }),
+      await backupPointerEntry(prf, {
+        account: OWNER,
+        envelope: BACKUP.envelope,
+        key: BACKUP.pubkey,
+      }),
     )
     const { deps, at } = sessionDeps({
       nonDiscoverable: true,
@@ -400,6 +404,7 @@ describe("startOxideRegistrationSession", () => {
     expect(decodeBackupPointer(opens!)).toEqual({
       account: getAddress(OWNER),
       envelope: BACKUP.envelope,
+      key: BACKUP.pubkey,
     })
     const record = await at(SIPA)
     expect(record).toMatchObject({ nonDiscoverable: true, backup: { pointer } })

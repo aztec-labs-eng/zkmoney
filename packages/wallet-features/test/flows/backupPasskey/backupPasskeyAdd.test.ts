@@ -6,10 +6,13 @@ import {
   memoryBackend,
   openDatabase,
   openMasterKey,
+  pubkeyToR1KeyArg,
+  recoverySecret,
   type MemoryBackend,
 } from "@obsidion/front-core/headless"
 import {
   decodeBackupPointer,
+  deriveMskFromPrfOutput,
   openRecoveryPayload,
   recoveryEntryFromHex,
   RecoveryEntryKind,
@@ -106,16 +109,20 @@ describe("starting a backup add", () => {
     expect(outcomes).toEqual(["succeeded"])
   })
 
-  it("seals a recovery pointer to the envelope under the same PRF output, kept across a reload", async () => {
+  it("seals a recovery pointer to the envelope under the backup's sign-in candidate, kept across a reload", async () => {
     const { deps, backend } = makeAddDeps()
     const record = await startBackupAdd(deps)
     const reloaded = await createBackupRotations({ db: openDatabase(backend) }).get(OWNER)
     const pointer = recoveryEntryFromHex(reloaded!.backup.pointer!)
-    const key = await recoveryKey(RecoveryEntryKind.BackupPointer, PRF)
+    const key = await recoveryKey(
+      RecoveryEntryKind.BackupPointer,
+      recoverySecret(deriveMskFromPrfOutput(PRF)),
+    )
     expect(pointer.tag.equals(key.tag)).toBe(true)
     expect(decodeBackupPointer(openRecoveryPayload(key, pointer.payload)!)).toEqual({
       account: OWNER,
       envelope: `0x${record.backup.envelopeHex}`,
+      key: pubkeyToR1KeyArg(record.backup.pubkeyHex),
     })
   })
 

@@ -25,7 +25,11 @@ const CREATED_AT = 1_764_590_000_000
 async function rotation(over: { nonDiscoverable?: true; pointer?: boolean; tag?: string }) {
   const pointer = over.pointer
     ? recoveryEntryToHex(
-        await backupPointerEntry(PRF, { account: OWNER, envelope: BACKUP.envelope }),
+        await backupPointerEntry(PRF, {
+          account: OWNER,
+          envelope: BACKUP.envelope,
+          key: BACKUP.pubkey,
+        }),
       )
     : undefined
   return rotationRecoveryEntries({
@@ -77,6 +81,7 @@ describe("rotationRecoveryEntries", () => {
     expect(decodeBackupPointer(pointer!)).toEqual({
       account: getAddress(OWNER),
       envelope: BACKUP.envelope,
+      key: BACKUP.pubkey,
     })
     const nameHash = composeWireNameHash("alice", ENV.ensDomain)
     const [listed] = await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))

@@ -1,6 +1,8 @@
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import {
   fundingStarted,
+  pubkeyToR1KeyArg,
+  recoverySecret,
   sealMasterKey,
   type BackupRotationRecord,
   type BackupRotations,
@@ -10,7 +12,12 @@ import {
 } from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
-import { backupPointerEntry, recoveryEntryToHex, type RecoveryEntry } from "@obsidion/sdk"
+import {
+  backupPointerEntry,
+  deriveMskFromPrfOutput,
+  recoveryEntryToHex,
+  type RecoveryEntry,
+} from "@obsidion/sdk"
 import { bytesToHex, type Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
@@ -106,7 +113,10 @@ export async function sealBackup(
       account: deps.owner,
       credentialId: created.credentialId,
     })
-    pointer = await (deps.sealPointer ?? backupPointerEntry)(creation.prfOutput, {
+    // Sealed under the candidate a sign-in with this passkey derives from the same PRF output.
+    const candidate = recoverySecret(deriveMskFromPrfOutput(creation.prfOutput))
+    pointer = await (deps.sealPointer ?? backupPointerEntry)(candidate, {
+      key: pubkeyToR1KeyArg(toHex(created.pubkey)),
       account: deps.owner,
       envelope: bytesToHex(envelope),
     })
