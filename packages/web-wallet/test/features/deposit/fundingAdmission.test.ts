@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
-import { createPace } from "@obsidion/core/cadence"
 import {
   admitDeposit,
   createBridgeIns,
@@ -138,7 +137,7 @@ async function sendFromEthereum(ask: Ask) {
       l1Wallet: { view: view.readonly, switchNetwork: async () => true },
       platform: testPlatform(),
       walletPrompt: createWalletPrompt(),
-      pace: createPace({ signalled: true }),
+      seconds: memoryStore(0).readonly,
       now: () => 0,
       chainId: 1,
       fundDeposit: (params) => fundDeposit(params, deps),

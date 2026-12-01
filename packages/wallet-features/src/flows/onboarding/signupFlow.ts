@@ -10,6 +10,7 @@ import {
   chainOf,
   type ChosenTag,
   clearClaimStash,
+  clockPasses,
   clearTicketSignup,
   closeRegistration,
   collectOnboardingKeys,
@@ -633,15 +634,11 @@ export function openSignupFlow<P extends CreateTypes>(
     const { signal } = op
     dispatch({ type: "claiming" })
     const { now, seconds } = session.page
-    const due = now() + 200_000
-    let wait: (() => void) | undefined = seconds.subscribe(() => {
-      if (seconds.get() < due) return
-      wait?.()
-      wait = undefined
+    void clockPasses(seconds, now() + 200_000, signal).then((passed) => {
+      if (!passed) return
       dispatch({ type: "opEnded" })
       enterWallet()
     })
-    signal.addEventListener("abort", () => wait?.(), { once: true })
   }
 
   const logIn = () => {
