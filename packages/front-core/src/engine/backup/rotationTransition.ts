@@ -131,10 +131,9 @@ export function cancellable(record: BackupRotationRecord): boolean {
   switch (record.phase) {
     case "created":
     case "signed":
+    case "published":
     case "conflict":
       return true
-    case "published":
-      return !record.fundings.some(fundingLanding)
     case "attention":
       return (
         (record.attention === "route" || record.attention === "corrupt") &&
