@@ -71,6 +71,8 @@ describe("openProfilerFlow", () => {
     const { page, built } = openPage()
     startFlow(page, new AbortController().signal)
     expect(page.walletWanted.get()).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(page.walletWanted.get()).toBe(false)
 
     page.wantWallet()
     await page.wallet.ready()
