@@ -1,11 +1,7 @@
 // @vitest-environment node
 // The sign-in's pure readings: the card and code each failure and each pinned miss gets.
 import { afterEach, describe, expect, it } from "vitest"
-import {
-  AccountServiceTimeoutError,
-  PasskeyEnvelopeError,
-  StoredAddressMismatchError,
-} from "@obsidion/front-core"
+import { PasskeyEnvelopeError, StoredAddressMismatchError, WalletError } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
@@ -103,7 +99,7 @@ describe("classifyEntryFailure", () => {
     ],
     [
       "an account-service lookup that timed out",
-      () => new AccountServiceTimeoutError("/domain/reservation", 15_000),
+      () => new WalletError("timeout", "/domain/reservation"),
       "pinned",
       { code: undefined, reported: true, refusal: { name: "error" } },
     ],

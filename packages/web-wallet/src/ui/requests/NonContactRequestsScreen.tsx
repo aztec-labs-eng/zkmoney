@@ -1,6 +1,9 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../parts/useScreenFlow"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
   GlassCircleButton,
@@ -120,7 +123,14 @@ function RequestRow({
 export function NonContactRequestsScreen() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const back = useBack("/contacts")
   const { requests, allowed, unavailable } = useNonContactInbox()
   const [detailId, setDetailId] = useState<string | null>(null)

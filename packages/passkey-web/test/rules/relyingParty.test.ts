@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
 import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../../src/rules/relyingParty.js"
 
+const configInvalid = expect.objectContaining({ code: "config.invalid" })
+
 describe("deployment RP selection", () => {
   it.each([
     ["production", "auth.zk.money"],
@@ -24,13 +26,15 @@ describe("deployment RP selection", () => {
     (rpId) => {
       expect(() =>
         selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_PASSKEY_RP_ID: rpId }),
-      ).toThrow(/conflicts/)
+      ).toThrow(configInvalid)
     },
   )
 
   it("refuses a hosted override without an environment, and an unknown environment", () => {
-    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "auth.zk.money" })).toThrow(/conflicts/)
-    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(/Unknown/)
+    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "auth.zk.money" })).toThrow(
+      configInvalid,
+    )
+    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(configInvalid)
   })
 
   it.each(["5173-csfttlkdzx.capysandbox.net", "wallet-dev.ngrok.app", "devbox.tail1234.ts.net"])(
@@ -46,7 +50,7 @@ describe("deployment RP selection", () => {
       ).toBe(host)
       expect(() =>
         assertWebPasskeyBuild({ VITE_PASSKEY_RP_ID: host, VITE_WALLET_URL: `http://${host}` }),
-      ).toThrow(/VITE_WALLET_URL/)
+      ).toThrow(configInvalid)
     },
   )
 
@@ -62,7 +66,7 @@ describe("deployment RP selection", () => {
   ])("refuses %s as a local build's RP", (rpId) => {
     expect(() =>
       selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "local", VITE_PASSKEY_RP_ID: rpId }),
-    ).toThrow(/conflicts/)
+    ).toThrow(configInvalid)
   })
 
   it.each([
@@ -75,7 +79,7 @@ describe("deployment RP selection", () => {
   ])("refuses a public host as the RP of deployed environment %o", (env) => {
     expect(() =>
       selectWebPasskeyRpId({ ...env, VITE_PASSKEY_RP_ID: "wallet-dev.ngrok.app" }),
-    ).toThrow(/conflicts/)
+    ).toThrow(configInvalid)
   })
 
   it.each([

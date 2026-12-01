@@ -242,6 +242,7 @@ async function openPage() {
       async () => ({ wallet: true, node: {} } as never),
       page.tabState,
       page.analytics,
+      page.now,
     ),
   )
   page.wantWallet()
@@ -361,12 +362,10 @@ describe("EnterAppScreen reservation", () => {
   const confirmStep = () => byTestId("confirm-tag")
 
   it("a lookup that fails after the commit is the network refusal; retry asks again, not the passkey", async () => {
-    const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
+    const { WalletError } = await import("@obsidion/front-core")
     await render("/enter?choose=1")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    h.reservedNameHashes.mockRejectedValueOnce(
-      new AccountServiceTimeoutError("/domain/reservation", 15_000),
-    )
+    h.reservedNameHashes.mockRejectedValueOnce(new WalletError("timeout", "/domain/reservation"))
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
     // The account is committed: the way on is the signup it holds, never the screen.

@@ -6,6 +6,7 @@ import { AccountServiceClient } from "../../oxide/accountServiceClient"
 import { normalizeTag } from "../../utils/normalizeTag"
 import { lookup } from "../runtime/lookup"
 import type { QueryFactory } from "../runtime/query"
+import { within } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
 import type { SignupStash } from "./signupStash"
@@ -70,22 +71,16 @@ export async function probeNameAvailability(
   page: NamePage,
   handle: string,
   grantToken?: string,
+  signal?: AbortSignal,
 ): Promise<NameProbe> {
   const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // The client's read retries would stretch the per-request timeout to several seconds.
-  const deadline = new Promise<never>((_, reject) => {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-    timer = setTimeout(
-      () => reject(new WalletError("timeout", "Name availability timed out")),
-      TIMEOUT_MS,
-    )
-  })
   try {
-    const { status, blocked, grantValid, grantBound } = await Promise.race([
+    // The client's read retries would stretch the per-request timeout to several seconds.
+    const { status, blocked, grantValid, grantBound } = await within(
       readAvailability(page, handle, grantToken),
-      deadline,
-    ])
+      "name availability",
+      { ms: TIMEOUT_MS, signal },
+    )
     if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status
@@ -96,8 +91,6 @@ export async function probeNameAvailability(
     }
   } catch {
     return unknown
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -115,6 +108,14 @@ const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: f
 /** What a tag check reads: the probe's page and its query constructor. */
 export type ProbePage = NamePage & { query: QueryFactory }
 
+/** The claim server's answer for a tag and grant. Each new reader probes afresh. */
+export function nameProbes(page: ProbePage) {
+  return page.query<[string, string | undefined], NameProbe>("nameProbe", {
+    load: (handle, grantToken, signal) => probeNameAvailability(page, handle, grantToken, signal),
+    stale: 0,
+  })
+}
+
 /**
  * The probe of the tag being typed; `key` is undefined while there is nothing to check. `check`
  * reads "checking" from a key's change until its own answer lands, so the debounce and the request
@@ -124,10 +125,7 @@ export function nameCheck(page: ProbePage, key: ReadonlyStore<NameKey | undefine
   const same = (a?: NameKey, b?: NameKey) =>
     a?.handle === b?.handle && a?.grantToken === b?.grantToken
   const stable = derived([key], (k) => k, same)
-  const probes = page.query<[string, string | undefined], NameProbe>("nameProbe", {
-    load: (handle, grantToken) => probeNameAvailability(page, handle, grantToken),
-    stale: 0,
-  })
+  const probes = nameProbes(page)
   const probe = lookup(stable, (k) => probes(k.handle, k.grantToken), { delayMs: DEBOUNCE_MS })
   const answer = derived([probe], (p) =>
     p.status === "answered" && p.key ? { key: p.key, probe: p.value } : undefined,

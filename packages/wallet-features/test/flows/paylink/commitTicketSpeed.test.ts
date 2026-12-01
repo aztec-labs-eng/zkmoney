@@ -21,6 +21,8 @@ const seeded = {
   sipaAddress: SIPA,
   nameHash: `0x${"77".repeat(32)}`,
   l2Address: `0x${"cd".repeat(32)}`,
+  r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+  credentialId: "Y3JlZC1pZC0wMDE",
   tag: "alice",
   l1ChainId: 11155111,
   depositToken: `0x${"bb".repeat(20)}`,

@@ -98,18 +98,15 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
   const live = () => !disposed && deps.visible.get()
 
   const waitForPass = () => {
-    let resolve!: () => void
-    const promise = new Promise<void>((r) => (resolve = r))
+    let settle!: () => void
+    const passed = new Promise<void>((resolve) => (settle = resolve))
+    const capped = within(passed, "transfer refresh", { ms: REFRESH_WAIT_MS })
     const request = {
-      promise,
-      settle: () => {
-        clearTimeout(timer)
+      settle,
+      promise: bestEffort("timeout", capped).then(() => {
         if (waiting === request) waiting = null
-        resolve()
-      },
+      }),
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-    const timer = setTimeout(request.settle, REFRESH_WAIT_MS)
     return request
   }
 

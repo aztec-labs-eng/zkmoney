@@ -24,6 +24,15 @@ export interface PendingRegistrationR1Key {
   qy: Hex
 }
 
+/** A backup passkey the registration installs beside the device passkey, as a backup add names it. */
+export interface PendingRegistrationBackup {
+  pubkey: PendingRegistrationR1Key
+  /** The raw credential id. */
+  credentialId: Hex
+  /** The wallet key sealed under the backup passkey's PRF output. */
+  envelope: Hex
+}
+
 export interface PendingRegistrationRecord {
   /** Predicted L1 OxideAccount (the record's `owner`). */
   account: string
@@ -38,16 +47,18 @@ export interface PendingRegistrationRecord {
   /** The passkey credential id (base64url) the install records as the r1 key's metadata — pinned so a
    *  resumed rebuild is identical. */
   credentialId?: string
+  /** The backup passkey the install adds after the r1 key — pinned so a resumed rebuild is identical. */
+  backup?: PendingRegistrationBackup
   /** Chain the session started on; a tick under a different chain no-ops. */
   l1ChainId: number
 
   // ── registration SIPA custody ──────────────────────────────────────────
   /** The registration SIPA a sender funds — the deposit address whose sweep registers the name. */
   sipaAddress: string
-  /** The exact fee (base units, decimal string) and the allowlisted funder the SIPA address commits
-   *  to; the sweep pays exactly these. */
+  /** The exact fee (base units, decimal string) the SIPA address commits to; the sweep pays it. */
   fee: string
-  beneficiary: Hex
+  /** Written by older builds; nothing reads it. */
+  beneficiary?: Hex
   /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
   /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */

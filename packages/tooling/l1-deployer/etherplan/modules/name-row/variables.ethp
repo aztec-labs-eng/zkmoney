@@ -21,19 +21,22 @@ variable "operationExecutor" {
   type = address
 }
 
-# The SIPAFactory of the name-core: an output of its module.
-variable "sipaFactory" {
+# The SIPA factories of the name-core: outputs of its module.
+variable "depositSIPAFactory" {
+  type = address
+}
+
+variable "registrationSIPAFactory" {
+  type = address
+}
+
+variable "addPasskeySIPAFactory" {
   type = address
 }
 
 variable "token" {
   type = address
   description = "The underlying token of the row's Portal."
-}
-
-variable "rollupVersion" {
-  type = string
-  description = "The forwarding table's rollup version; the row's Portal is on it."
 }
 
 variable "priceFeedAddress" {
@@ -55,5 +58,5 @@ variable "previousDepositConfig" {
 
 variable "sweepGasCeilings" {
   type = any
-  description = "One field for each intent with a ceiling. Each field holds the intent number, the gas and the previous gas."
+  description = "One field for each SIPA type. Each field holds the type, the gas and the previous listing and gas."
 }

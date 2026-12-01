@@ -11,9 +11,10 @@ export async function discardIncompatiblePasskeyState(
   db: Database,
   device: ReadonlyStore<DeviceState>,
   rpId: string,
+  now: () => number,
   clearIdentity: (w: Write) => void,
 ): Promise<void> {
-  const identities = new WebPasskeyIdentityMap(db, rpId)
+  const identities = new WebPasskeyIdentityMap(db, rpId, now)
   const { credentialId } = device.get()
   const record = credentialId ? await identities.get(credentialId) : undefined
   if (!record || !device.get().storageId) {

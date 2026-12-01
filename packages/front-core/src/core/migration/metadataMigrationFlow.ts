@@ -395,8 +395,8 @@ export async function advanceMetadataMigration(
       }
     } else {
       if (observed.bootstrapSpent && !observed.recurringSponsorship) {
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(
+        throw new WalletError(
+          "migration.allowanceSpent",
           "This identity has already used its initial sponsored transaction on this FPC. Changing metadata does not renew that allowance",
         )
       }

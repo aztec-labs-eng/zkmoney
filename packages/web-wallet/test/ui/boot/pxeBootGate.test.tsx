@@ -7,10 +7,11 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { PortalIdentityCall } from "@obsidion/sdk"
+import type { PublicClient } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../../support/demo"
 import { createAnalytics } from "../../../src/lib/analytics"
-import type { BootError } from "../../../src/ui/shell/PxeBoot"
+import type { BootError } from "../../../src/app/pxeBoot"
 import type { EndpointProvenance } from "../../../src/config/env"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -25,14 +26,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: (...args: unknown[]) => h.readPortal(...args),
-}))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => "l1-client",
-}))
-vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/errors/errorModal")>()),
-  showReportableError: h.showReportableError,
 }))
 
 /** The page's analytics, whose sends the checks spy on. */
@@ -99,6 +92,8 @@ const customNode = () => {
 }
 
 const node = { getNodeInfo: () => h.getNodeInfo() } as unknown as AztecNode
+/** The page's L1 client; the portal reads it is handed to are the fake above. */
+const l1 = {} as PublicClient
 
 let consoleError: ReturnType<typeof vi.spyOn>
 
@@ -114,9 +109,11 @@ const l1Unavailable = async (call: PortalIdentityCall, cause: unknown) => {
 
 /** Runs the identity check as the gate does: the identity, or the refusal and its description. */
 async function check(): Promise<{ identity?: ChainIdentity; thrown?: unknown; error?: BootError }> {
-  const { describeBootError, verifiedIdentity } = await import("../../../src/ui/shell/PxeBoot")
+  const { identityReads, verifiedIdentity } = await import("../../../src/session/chainIdentity")
+  const { describeBootError } = await import("../../../src/app/pxeBoot")
   try {
-    return { identity: await verifiedIdentity(analytics, h.config as never, node) }
+    const reads = identityReads(h.config as never, l1, node)
+    return { identity: await verifiedIdentity(analytics, h.config as never, reads) }
   } catch (thrown) {
     return { thrown, error: describeBootError(thrown, h.config as never) }
   }
@@ -140,7 +137,7 @@ describe("verifiedIdentity", () => {
   it("all agree: the wallet boots on the L1 identity", async () => {
     const { identity } = await check()
     expect(identity).toEqual(L1)
-    expect(h.readPortal).toHaveBeenCalledWith("l1-client", PORTAL, L1.l1ChainId)
+    expect(h.readPortal).toHaveBeenCalledWith(l1, PORTAL, L1.l1ChainId)
     expect(fireEvent).not.toHaveBeenCalledWith("node_identity_unverified", expect.anything())
     expect(fireEvent).not.toHaveBeenCalledWith("profile_rollup_skew", expect.anything())
   })
@@ -222,10 +219,11 @@ describe("verifiedIdentity", () => {
   it("a node that accepts the connection but never answers is unreachable once the deadline passes", async () => {
     vi.useFakeTimers()
     try {
-      const { verifiedIdentity } = await import("../../../src/ui/shell/PxeBoot")
+      const { identityReads, verifiedIdentity } = await import("../../../src/session/chainIdentity")
       h.getNodeInfo.mockReturnValue(new Promise(() => {}))
       let outcome: string | undefined
-      void verifiedIdentity(analytics, h.config as never, node).then(
+      const reads = identityReads(h.config as never, l1, node)
+      void verifiedIdentity(analytics, h.config as never, reads).then(
         () => (outcome = "resolved"),
         (e: Error) => (outcome = e.name),
       )
@@ -271,9 +269,8 @@ describe("assertCustomL1RpcSimulates", () => {
     h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
   }
   async function probe(): Promise<{ thrown?: unknown; error?: BootError }> {
-    const { assertCustomL1RpcSimulates, describeBootError } = await import(
-      "../../../src/ui/shell/PxeBoot"
-    )
+    const { assertCustomL1RpcSimulates } = await import("../../../src/session/chainIdentity")
+    const { describeBootError } = await import("../../../src/app/pxeBoot")
     try {
       await assertCustomL1RpcSimulates(h.config as never)
       return {}
@@ -325,8 +322,9 @@ describe("assertCustomL1RpcSimulates", () => {
 
 describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
-    const { reportBootFailure } = await import("../../../src/ui/shell/PxeBoot")
-    reportBootFailure(analytics, e, h.config as never, { bootStartedAt: undefined, attempts: 0 })
+    const { reportBootFailure } = await import("../../../src/app/pxeBoot")
+    const target = { bootStartedAt: undefined, attempts: 0 }
+    reportBootFailure(analytics, e, h.config as never, target, () => Date.now(), h.showReportableError)
   }
   const bootFailedCode = () =>
     fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code

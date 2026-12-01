@@ -61,6 +61,8 @@ function palette(theme: Theme, background: Background) {
       tile,
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
+      /** A danger button's fill: the bad tone, faint. */
+      danger: design["surface-pink"],
       /** A focused field's rim. */
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */

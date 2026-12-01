@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { createUsage, deviceBaseId, type Usage } from "@obsidion/front-core"
 import { createContext, useContext } from "react"
 import type { DemoMode } from "../dev/demoFlag"
@@ -155,7 +155,7 @@ export type OnboardingEvent =
   | "name_sheet_opened"
   | "name_route_chosen"
   | "onboarding_handle_checked"
-  // The passkey exists; `route` is how its tag was got.
+  // The account is saved, at the claim; `route` is how its tag was got.
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry. A submitted op fires it from the detection tick
   // with custody_to_confirmed_ms from the durable record, so it never needs cross-session pairing.
@@ -279,13 +279,12 @@ export function createAnalytics(landing: Landing, demo: Pick<DemoMode, "active">
   }
   const firstInTab = (name: string): boolean => {
     const key = `zkm.once.${name}` as const
-    try {
+    const stashed = () => {
       if (tabStash.get(key)) return false
       tabStash.set(key, "1")
       return true
-    } catch {
-      return firstInPage(key)
     }
+    return bestEffortSync("storage.unavailable", stashed, undefined) ?? firstInPage(key)
   }
   const fireOnboardingEvent = (event: OnboardingEvent, props?: AnalyticsProps): void =>
     usage.signupEvent(

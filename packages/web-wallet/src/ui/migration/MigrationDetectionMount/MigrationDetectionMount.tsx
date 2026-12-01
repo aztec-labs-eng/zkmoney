@@ -6,7 +6,8 @@ import {
   backgroundSend,
   runGatedMigrationQueue,
 } from "@obsidion/wallet-features/flows/migration/gatedMigration"
-import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../parts/Modal"
 /**
@@ -61,7 +62,7 @@ import {
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
 import { showReportableError } from "../../../errors/errorModal"
-import { BootSplash } from "../../shell/PxeBoot"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { useAnalytics } from "../../../lib/analytics"
 import {
   migrationSource,
@@ -100,7 +101,7 @@ import {
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
 import {

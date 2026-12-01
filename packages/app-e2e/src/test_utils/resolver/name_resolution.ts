@@ -7,17 +7,15 @@ import {
   setResolverOperator,
   setUserRecord,
 } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import {
-  DEFAULT_FORWARDING_TABLE_INTENTS,
-  deployForwardingTable,
-} from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployForwardingTable, addForwardingTableRow, defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployMockPortal } from '@obsidion/l1-contracts/deploy/deploy_mock_portal.js';
 import { deployNameRegistryStack } from '@obsidion/l1-contracts/deploy/deploy_name_registry_stack.js';
 import { deployResolverVerifierAndZkTranscriptLib } from '@obsidion/l1-contracts/deploy/deploy_resolver_verifier.js';
-import { deploySIPAImplementations } from '@obsidion/l1-contracts/deploy/deploy_sipa_implementations.js';
 import { claimName, signDomainAuth, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
 import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
   type Address,
   type Hex,
@@ -63,14 +61,14 @@ export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view ret
 export type ResolverStack = {
   verifierAddress: Address;
   portalAddress: Address;
-  /** The table that lists the portal's underlying at the portal. The factory approves it. */
+  /** The table that the SIPA factories pin. It lists the portal's underlying at the portal. */
   forwardingTableAddress: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
-  sipaFactoryAddress: Address;
+  /** The deposit SIPA factory that the resolver predicts SIPAs on. */
+  depositSIPAFactoryAddress: Address;
   sipaResolverAddress: Address;
-  /** The deposit-intent implementation serving {@link ROLLUP_VERSION}, blessed on the factory. Resolutions are
-   *  predicted against it. */
+  /** The implementation of the deposit factory. Resolutions are predicted against it. */
   depositSIPAImplementation: Address;
 };
 
@@ -78,9 +76,9 @@ export type ResolverStack = {
  *  deployed for it; the forwarding table only compares the address with the portal's underlying. */
 export const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 
-/** Deploys the resolver verifier, a mock portal of `underlying`, the name-resolution stack
- * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), a forwarding table that lists the
- * portal, and the intent implementations. The factory blesses the implementations and approves the table. */
+/** Deploys the resolver verifier, a mock portal of `underlying`, a forwarding table, the name-resolution stack (the
+ * SIPA factories on that table, NameRegistry, AccountMetadataRegistry and the wired SIPAResolver), and the table row
+ * that lists the portal. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -95,30 +93,35 @@ export async function deployResolverStack(params: {
   const portalAddress = await deployMockPortal(deployerWallet, publicClient, underlying, ROLLUP_VERSION);
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
-  const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
-    deployerWallet,
-    publicClient,
-    verifierAddress,
-    domainOwner.address,
-  );
   const forwardingTableAddress = await deployForwardingTable(deployerWallet, publicClient, {
     owner: deployer.address,
     rollupVersion: ROLLUP_VERSION,
     beneficiary: deployer.address,
-    rows: [{ token: underlying, portal: portalAddress, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
+    rows: [],
   });
-  const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
-    sipaFactory,
-    forwardingTable: forwardingTableAddress,
-    nameRegistry,
+  const accountFactory = await deployOxideAccountFactory(deployerWallet, publicClient);
+  // No name notification runs here, so the deployer stands in for the Aztec registry of the NamePortal.
+  const { nameRegistry, accountMetadataRegistry, depositSIPAFactory, registrationSIPAFactory, sipaResolver } =
+    await deployNameRegistryStack(deployerWallet, publicClient, {
+      verifier: verifierAddress,
+      domainOwner: domainOwner.address,
+      forwardingTable: forwardingTableAddress,
+      accountFactory,
+      aztecRegistry: deployer.address,
+    });
+  await addForwardingTableRow(deployerWallet, publicClient, forwardingTableAddress, {
+    token: underlying,
+    portal: portalAddress,
+    factories: defaultForwardingTableFees({ depositSIPAFactory, registrationSIPAFactory }),
   });
+  const depositSIPAImplementation = await readSIPAImplementation(publicClient, depositSIPAFactory);
   return {
     verifierAddress,
     portalAddress,
     forwardingTableAddress,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
-    sipaFactoryAddress: sipaFactory,
+    depositSIPAFactoryAddress: depositSIPAFactory,
     sipaResolverAddress: sipaResolver,
     depositSIPAImplementation,
   };

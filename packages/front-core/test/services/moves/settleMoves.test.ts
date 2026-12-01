@@ -4,10 +4,18 @@ import { settlePass } from "../../../src/core/services/moves/settleMoves"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/engine/moves/moveScanCursor"
 import type { MoveStore } from "../../../src/engine/moves/moves"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
-import { SKY_HOLDING } from "./fixtures"
-import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
+import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import {
+  moveWorld,
+  releaseMove,
+  runRoute,
+  runVaultRoute,
+  strangerRun,
+  type MoveWorld,
+} from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
+const STRANGER = `0x${"5e".repeat(20)}` as const
 
 /** Mines `n` empty blocks. */
 async function mine(world: Pick<MoveWorld, "l1">, n: number) {
@@ -55,12 +63,12 @@ describe("settlePass", () => {
     expect(seen).toEqual(["claimed"])
   })
 
-  it("finds a deposit a reorg moved behind the last head, since the cursor keeps the margin", async () => {
+  it("finds a run a reorg moved behind the last head, since the cursor keeps the margin", async () => {
     let hidden = true
     const world = await moveWorld({
       routes: (routes) => ({
         ...routes,
-        findDeposit: async (...args) => (hidden ? undefined : routes.findDeposit(...args)),
+        outcome: async (...args) => (hidden ? undefined : routes.outcome(...args)),
       }),
     })
     const move = await world.service.add(SKY, 100n, "op-1")
@@ -70,7 +78,8 @@ describe("settlePass", () => {
 
     await world.settle()
     const searched = await world.read(move.id)
-    expect(searched).toMatchObject({ phase: "released", scannedTo: head - MOVE_SCAN_MARGIN })
+    expect(searched).toMatchObject({ phase: "burned", scannedTo: head - MOVE_SCAN_MARGIN })
+    expect(searched.releasedIn).toBeDefined()
     expect(searched.scannedTo).toBeLessThan(made.blockNumber)
 
     hidden = false
@@ -81,7 +90,7 @@ describe("settlePass", () => {
   it("commits a move's release and its cursor together or not at all", async () => {
     const world = await moveWorld()
     const move = await world.service.add(SKY, 100n, "op-1")
-    // The deposit lands past the first span, so the pass that sees the run records a cursor.
+    // The run lands past the first span, so the pass that sees the release records a cursor.
     const gap = Number(MOVE_SCAN_SPAN + MOVE_SCAN_MARGIN)
     await runRoute(world, move, { assets: 97n, deposit: 90n, gap })
     const { moves } = world.deps
@@ -96,10 +105,12 @@ describe("settlePass", () => {
     await settlePass(crashed, world.ports, new AbortController().signal)
     expect(await world.read(move.id)).toMatchObject({ phase: "burned" })
     expect((await world.read(move.id)).scannedTo).toBeUndefined()
+    expect((await world.read(move.id)).releasedIn).toBeUndefined()
 
     await world.settle()
     expect(await world.read(move.id)).toMatchObject({
-      phase: "released",
+      phase: "burned",
+      releasedIn: { logIndex: 0 },
       scannedTo: move.scanFrom + MOVE_SCAN_SPAN - 1n,
     })
   })
@@ -127,8 +138,8 @@ describe("settlePass", () => {
 
   it.each([
     { during: "withdrawalSpent", phase: "burned" },
-    { during: "outcome", phase: "burned" },
-    { during: "findDeposit", phase: "depositSeen" },
+    { during: "release", phase: "burned" },
+    { during: "outcome", phase: "depositSeen" },
   ] as const)(
     "reads and claims nothing more once the pass's signal aborts during $during",
     async ({ during, phase }) => {
@@ -148,8 +159,8 @@ describe("settlePass", () => {
         routes: (routes) => ({
           ...routes,
           withdrawalSpent: watched("withdrawalSpent", routes.withdrawalSpent),
+          release: watched("release", routes.release),
           outcome: watched("outcome", routes.outcome),
-          findDeposit: watched("findDeposit", routes.findDeposit),
         }),
       })
       const move = await world.service.add(SKY, 100n, "op-1")
@@ -188,16 +199,115 @@ describe("settlePass", () => {
     for (const key of Object.keys(calls)) delete calls[key]
 
     await world.settle()
-    // Waiting: its release. Run: its release, run and deposit.
+    // Waiting: whether it is released. Run: that, its release, and its run with its deposit.
     expect(calls).toEqual({
       head: 1,
       read: 1,
       withdrawalSpent: 3,
+      release: 2,
       outcome: 2,
-      findDeposit: 2,
     })
     expect((await world.read(waiting.id)).phase).toBe("burned")
     for (const move of ran) expect((await world.read(move.id)).phase).toBe("claimed")
+  })
+})
+
+// Anyone can fund and run a move's escrow, any number of times, or deposit to its commitment: only
+// its own release's run and the deposit that run makes are the move's (ZKM-2143, ZKM-1969).
+describe("a move's own run and deposit", () => {
+  it("claims the run its release paid for, not a stranger's run of its escrow before or after it", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    await strangerRun(world, move, 1n)
+    await releaseMove(world, move)
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "burned" })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
+
+    const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await strangerRun(world, move, 2n)
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({
+      phase: "claimed",
+      assets: 97n,
+      deposit: made.deposit,
+      l1: { depositTx: made.txHash },
+    })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+  })
+
+  // A reorg can drop the release and mine it again later, past a stranger's run of the escrow.
+  it("reads a release again where a reorg moved it, so a run before its new place is not the move's", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    const first = await releaseMove(world, move)
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ releasedIn: { txHash: first.txHash } })
+
+    world.l1.reorg(first.txHash)
+    await strangerRun(world, move, 2n)
+    const again = await releaseMove(world, move)
+    const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({
+      phase: "claimed",
+      releasedIn: { txHash: again.txHash },
+      deposit: made.deposit,
+    })
+  })
+
+  it("claims the deposit its run made, not one a stranger made to its commitment", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    const portal = SKY_HOLDING.held.portal as typeof DAI_PORTAL
+    await world.l1.deposit(portal, move.recipientCommitment, 5n)
+    await releaseMove(world, move)
+    await world.l1.deposit(portal, move.recipientCommitment, 6n)
+    const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "claimed", deposit: made.deposit })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+  })
+
+  it("claims the deposit a vault move's release made, not one a stranger made to its commitment", async () => {
+    const amount = 1_000n * 10n ** 18n
+    const world = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
+    const move = await world.service.add(VAULT_HOLDING.id, amount, "op-1")
+    await world.l1.deposit(VAULT_PORTAL, move.recipientCommitment, 5n)
+    const made = await runVaultRoute(world, move, { assets: 900n, deposit: 900n })
+    await world.l1.deposit(VAULT_PORTAL, move.recipientCommitment, 6n)
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({
+      phase: "claimed",
+      assets: 900n,
+      deposit: made.deposit,
+    })
+    expect(await world.account.balance(VAULT_HOLDING.held)).toBe(900n)
+  })
+
+  // The stranger's tx deposits around the release and forges a recovery of it with a portal of its
+  // own. A node behind the chain can leave the deposit out of a pass's read.
+  it("claims a vault move's own deposit when a stranger wraps its release in a tx of their own", async () => {
+    const amount = 1_000n * 10n ** 18n
+    const world = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
+    const move = await world.service.add(VAULT_HOLDING.id, amount, "op-1")
+    const made = await runVaultRoute(world, move, {
+      assets: 900n,
+      deposit: 900n,
+      ahead: 1n,
+      forged: STRANGER,
+      behind: 2n,
+    })
+    world.l1.shortDepositReads = 1
+    await world.settle()
+    expect((await world.read(move.id)).phase).toBe("burned")
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({
+      phase: "claimed",
+      assets: 900n,
+      deposit: made.deposit,
+    })
+    expect(await world.account.balance(VAULT_HOLDING.held)).toBe(900n)
   })
 })
 

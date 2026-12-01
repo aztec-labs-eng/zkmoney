@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,17 @@ import { PassThrough } from 'node:stream';
 import { ProtocolError, type ProtocolVersion } from './protocol.js';
 import { RunnerCallError, RunnerClient } from './runner_client.js';
 import { type RunnerHandlers, serveRunner } from './runner_server.js';
+
+// While `on`, each write to a runner's log lands 250 ms late, as on a busy disk.
+const slowLog = vi.hoisted(() => ({ on: false }));
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  const write = ((...args: Parameters<typeof fs.write>) =>
+    slowLog.on ? setTimeout(() => fs.write(...args), 250) : fs.write(...args)) as typeof fs.write;
+  const createWriteStream: typeof fs.createWriteStream = (path, options) =>
+    fs.createWriteStream(path, { ...(options as object), fs: { open: fs.open, write, close: fs.close } });
+  return { ...fs, createWriteStream };
+});
 
 const HELLO = {
   protocol: 1 as const,
@@ -138,6 +149,7 @@ describe('RunnerClient', () => {
   let client: RunnerClient | undefined;
 
   afterEach(async () => {
+    slowLog.on = false;
     await client?.kill();
     client = undefined;
     if (dir) {
@@ -166,6 +178,17 @@ describe('RunnerClient', () => {
     expect(await client.call('hello', {}, { timeoutMs: 10_000 })).toEqual(HELLO);
     await client.shutdown({ timeoutMs: 10_000 });
     expect(await readFile(logFile, 'utf8')).toContain('fake runner got hello in protocol 1');
+  });
+
+  it.each([
+    ['shutdown', 'shutdown'],
+    ['kill', 'hello'],
+  ] as const)('has written the whole log once %s resolves', async (stop, last) => {
+    slowLog.on = true;
+    const { client, logFile } = await start('good');
+    await client.call('hello', {}, { timeoutMs: 10_000 });
+    await (stop === 'kill' ? client.kill() : client.shutdown({ timeoutMs: 10_000 }));
+    expect(await readFile(logFile, 'utf8')).toContain(`fake runner got ${last} in protocol 1`);
   });
 
   it.each([

@@ -92,13 +92,17 @@ const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
-const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({ list })
+const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
+  list,
+  madeLink: () => undefined,
+})
 
 /** The Session's payments, each made at once unless `over` says otherwise. */
 const bridged = (
   over: {
     send?: BridgedSession["payments"]["send"]["run"]
     createPaylink?: BridgedSession["payments"]["createPaylink"]["run"]
+    cancelPaylink?: BridgedSession["payments"]["cancelPaylink"]["run"]
   } = {},
   operations = memoryStore<RecordsView<OperationView>>({
     records: [],
@@ -112,6 +116,11 @@ const bridged = (
     createPaylink: {
       flow: "paylink-create",
       run: over.createPaylink ?? ((_params, link) => (link(PAYLINK.url), Promise.resolve(PAYLINK))),
+    },
+    cancelPaylink: {
+      flow: "paylink-reclaim",
+      run: over.cancelPaylink ?? (() => Promise.resolve(SENT)),
+      about: () => ({ amount: "5" }),
     },
     withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
   },
@@ -1571,6 +1580,20 @@ describe("engine payments", () => {
       failure: { code: "aborted" },
     })
     expect(run(page)).toBeUndefined()
+  })
+
+  it.each([
+    { revert: "Existing nullifier", said: { linkCancel: "spent" } },
+    { revert: "Invalid expiration timestamp", said: { linkCancel: "windowClosed" } },
+    { revert: "node said no", said: { report: expect.any(String) } },
+  ] as const)("says a cancel that reverted with $revert moved nothing", async (c) => {
+    const cancelPaylink = () => Promise.reject(new Error(c.revert))
+    const page = (open = running(holding(account({ bridged: bridged({ cancelPaylink }) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const failure = { code: "unknown", detail: c.revert, ...c.said }
+    expect(await page.request("cancelPaylink", '{"id":"link-1"}')).toEqual({ ok: false, failure })
+    expect(run(page)).toMatchObject({ kind: "cancelPaylink", amount: "5", failure })
   })
 
   it("runs no flow once the payment's preparation refuses it, as while network fees are high", async () => {

@@ -1,5 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
+import { useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
   Avatar,
@@ -19,22 +20,46 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { expiryLabel, figure, rowView, sheetHead, sheetStatus } from "../../logic/activity/activity"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
+import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
 import { copy } from "./TxDetailSheet.copy"
 
-/** A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status. */
+/**
+ * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
+ * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
+ * place.
+ */
 export function TxDetailSheet({
+  engine,
   item,
   onClose,
   contact,
 }: {
+  engine: EngineClient
   item: ActivityItem
   onClose(): void
   /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
   contact?: { name: string; open(): void }
 }) {
+  const [cancelling, setCancelling] = useState(false)
+  const run = useCancelLink(engine, item)
+  // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
+  if (cancelling) {
+    return (
+      <Sheet onClose={run.closable ? onClose : undefined}>
+        <CancelLink
+          run={run}
+          item={item}
+          reports={engine.reports}
+          onKeep={() => setCancelling(false)}
+          onClose={onClose}
+        />
+      </Sheet>
+    )
+  }
   const now = Date.now()
   const head = sheetHead(item)
   const status = sheetStatus(item)
@@ -81,6 +106,7 @@ export function TxDetailSheet({
         ]
       : [[copy.row.amount, amount], ...note, [copy.row.date, date], hash, "divider", badge]
   const url = item.kind === "paylink" ? item.url : undefined
+  const cancellable = item.kind === "paylink" && item.cancellable
   const copyLink = async (link: string) => {
     await Clipboard.setStringAsync(link)
     onClose()
@@ -114,6 +140,9 @@ export function TxDetailSheet({
             <Button icon="copy" title={copy.copyPaylink} onPress={() => void copyLink(url)} />
           </View>
         </View>
+      )}
+      {cancellable && (
+        <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />
       )}
     </Sheet>
   )

@@ -56,7 +56,6 @@ import {
   readSipaDeployed,
   revertedSweepError,
   submitSweep,
-  sweepManifestFrom,
 } from "@obsidion/front-core/headless"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -192,7 +191,7 @@ export async function runRegistrationSweep(
   record: PendingRegistrationRecord,
   opts: Pick<ManualRegistrationSweepOptions, "keys" | "screen" | "onNotice">,
 ): Promise<Hex> {
-  const { env, tuple, client: publicClient } = deps
+  const { env, client: publicClient } = deps
   const submitted = record.submittedSweep
   const learned = (tx: SubmittedTx) =>
     bestEffort(
@@ -214,7 +213,6 @@ export async function runRegistrationSweep(
       nameHash: record.nameHash as Hex,
       l2Address: record.l2Address as Hex,
       fee: BigInt(record.fee),
-      beneficiary: record.beneficiary as Address,
       masterSecret: opts.keys.secretKey,
     },
     record.sipaAddress as Address,
@@ -288,8 +286,8 @@ export async function runRegistrationSweep(
   const checkCapacity = () => deps.capacity(live)
   await assertSweepCapacity(checkCapacity)
 
-  // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
-  // the committed SIPA against its own caller, so both are read the same way the sweep will.
+  // The SIPA resolves the metadata registry off the NameRegistry at sweep time, and signs the
+  // consent over its own address, so both are read the same way the sweep will.
   const { reader } = deps
   const bootstrap = deriveBootstrapKey(opts.keys.secretKey)
   const consentSig = await signAccountDigest({
@@ -328,11 +326,12 @@ export async function runRegistrationSweep(
     reader,
     record.r1Key,
     record.credentialId,
+    derivation.origin.implementation,
+    record.backup,
   )
 
   const channel = await deps.channel()
   await assertScreened(opts.screen, channel.target)
-  const manifest = sweepManifestFrom(tuple)
   const deployed = await readSipaDeployed(publicClient, record.sipaAddress as Address)
   const call = buildRegistrationSelfSweepCall(
     {
@@ -353,7 +352,7 @@ export async function runRegistrationSweep(
       deployed,
       relayer: channel.target,
       manifest: {
-        sipaFactory: manifest.sipaFactory,
+        sipaFactory: derivation.origin.sipaFactory,
         token: token.address,
       },
     },

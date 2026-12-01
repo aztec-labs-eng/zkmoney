@@ -6,13 +6,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
 import { TxInFlightError } from "@obsidion/core/errors"
-import { operationRows, type Session } from "@obsidion/front-core"
+import {
+  createPageWallet,
+  memoryStore,
+  operationRows,
+  service,
+  type Session,
+} from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
 
 const h = vi.hoisted(() => ({
-  announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
   requestAdd: undefined as unknown as MockInstance,
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   addEntry: vi.fn(async (_entry: object) => {}),
@@ -31,12 +36,6 @@ const contacts = {
   removeEntry: h.removeEntry,
 } as never
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  RequestBroadcaster: class {
-    announce = h.announce
-  },
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   nextOperationId: () => "op",
@@ -52,9 +51,20 @@ vi.mock("@obsidion/core/constants", async (original) => ({
   },
 }))
 const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
-const { setXmtpSender } = await import("../../../src/platform/xmtp/xmtpLifecycle")
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
+
+/** Each request the account's client sent. */
+const sent: { peer: string; content: object }[] = []
+
+/** The account's client: every recipient can be messaged, and each request it sends is kept. */
+const xmtpClient = {
+  canMessage: async (addresses: string[]) => Object.fromEntries(addresses.map((a) => [a, true])),
+  sendRequest: async (peer: string, content: object) => {
+    sent.push({ peer, content })
+    return "m1"
+  },
+}
 
 /** Where the Registry resolves every tag but "stale". */
 const ADDR = "0x" + "1a".repeat(32)
@@ -102,14 +112,14 @@ beforeEach(() => {
     contractService: {},
     contacts,
     sponsors: { context: async () => ({ subscribe: false, fpcAddress: "0xfpc" } as never) },
+    xmtpClient,
   })
   assignReads(session.page.chain, registry)
   h.requestAdd = vi.spyOn(session.requests, "add")
-  setXmtpSender({} as never)
+  sent.length = 0
 })
 afterEach(() => {
   vi.restoreAllMocks()
-  setXmtpSender(null)
   closeTestSession()
 })
 /** The send's operation, its record; `nextOperationId` names every one "op". */
@@ -117,7 +127,7 @@ const sendOp = () => operationRecord("op")
 
 const token = {
   fetchTokenInformation: async () => ({
-    address: "0xtoken",
+    address: `0x${"33".repeat(32)}`,
     name: "DAI",
     symbol: "DAI",
     decimals: 18,
@@ -184,11 +194,97 @@ describe("contact pay note", () => {
         senderTag: "bob",
         amountDisplay: "5",
         note: "dinner",
+        signal: new AbortController().signal,
       },
       () => {},
     )
-    expect(h.announce.mock.calls[0][0]).toMatchObject({ note: "dinner" })
+    expect(sent[0]?.content).toMatchObject({ note: "dinner" })
     expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ note: "dinner" })
+  })
+
+  it("stops a request whose screen closes while the client builds: nothing goes and no row is stored", async () => {
+    const building = service(
+      "xmtpClient",
+      { from: [], when: memoryStore(false).readonly, retry: "manual" },
+      async () => xmtpClient,
+    )
+    Object.defineProperty(session, "xmtpClient", { configurable: true, value: building })
+    const screen = new AbortController()
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: screen.signal,
+      },
+      () => {},
+    )
+    screen.abort()
+
+    await expect(requested).rejects.toMatchObject({ code: "aborted" })
+    expect(sent).toEqual([])
+    expect(h.requestAdd).not.toHaveBeenCalled()
+  })
+
+  it("stops a request whose screen closes while the account's services build: nothing goes and no row is stored", async () => {
+    const building = service(
+      "token",
+      { from: [], when: memoryStore(false).readonly, retry: "manual" },
+      async () => token,
+    )
+    const waited = vi.spyOn(building, "ready")
+    Object.defineProperty(session, "token", { configurable: true, value: building })
+    const screen = new AbortController()
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: screen.signal,
+      },
+      () => {},
+    )
+    await vi.waitFor(() => expect(waited).toHaveBeenCalled())
+    screen.abort()
+
+    await expect(requested).rejects.toMatchObject({ code: "aborted" })
+    expect(sent).toEqual([])
+    expect(h.requestAdd).not.toHaveBeenCalled()
+  })
+
+  it("asks for the wallet before it waits for the client, so a request goes on a page that never asked", async () => {
+    const page = createPageWallet({ contractService: {} as never })
+    page.openWallet(async () => ({ networkId: "0xnet", pxe: { stop() {} } } as never))
+    const client = service(
+      "xmtpClient",
+      { from: [page.wallet], retry: "manual" },
+      async () => xmtpClient,
+    )
+    Object.defineProperty(session, "wallet", { configurable: true, value: page.wallet })
+    Object.defineProperty(session, "xmtpClient", { configurable: true, value: client })
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: new AbortController().signal,
+      },
+      () => {},
+    )
+
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await requested
+    expect(page.walletWanted.get()).toBe(true)
+    expect(h.requestAdd).toHaveBeenCalledOnce()
   })
 
   it("persists a send note in the same write as the transaction row", async () => {
