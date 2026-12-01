@@ -6,6 +6,7 @@ import {
   encodeRecord,
   fixed,
   memoryBackend,
+  memoryStore,
   openDatabase,
   openSession,
   registrationId,
@@ -17,6 +18,7 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { webFront, webPorts } from "../../src/app/sessionTasks"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { FrontPorts, TaskGroup } from "@obsidion/wallet-features/flows/sessionFront"
+import type { MessagingClient, MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { PreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import type { WebWalletConfig } from "../../src/config/env"
 import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
@@ -110,6 +112,7 @@ describe("an account session's tasks", () => {
       "reorg",
       "operationsSettle",
       "interruptedSweep",
+      "xmtpInbox",
       "transferScan",
       "withdrawalRescan",
       "savingsLookup",
@@ -289,5 +292,60 @@ describe("an account session's tasks", () => {
     const passes = chainSeconds.mock.calls.length
     await (saved ? change(session.page.config) : save())
     await vi.waitFor(() => expect(chainSeconds.mock.calls.length).toBeGreaterThan(passes))
+  })
+})
+
+describe("an account session's messaging", () => {
+  /** An account's session over a front whose every client build is kept, with its page's showing. */
+  function messagingSession() {
+    const clients: { closed: boolean }[] = []
+    const messaging: MessagingPort = {
+      supported: true,
+      deriveDbKey: async () => new Uint8Array(32),
+      createClient: async () => {
+        const client = { closed: false, close: () => void (client.closed = true) }
+        clients.push(client)
+        return client as unknown as MessagingClient
+      },
+      deviceSync: false,
+      allowNonContactRequests: () => true,
+    }
+    const shown = memoryStore(true)
+    const { session } = open(
+      [],
+      {},
+      { visible: shown.readonly },
+      { front: (page) => webFront(page, { ...webPorts(testDemo()), messaging }) },
+    )
+    return { session, shown, clients }
+  }
+
+  /** Long enough for a build that may start to reach its client. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+  it("builds the client only while the page shows and once the first balance is read, and a hide closes it", async () => {
+    const { session, shown, clients } = messagingSession()
+    await settle()
+    expect(clients).toEqual([])
+
+    shown.set(false)
+    session.milestones.mark("firstBalance")
+    await settle()
+    expect(clients).toEqual([])
+
+    shown.set(true)
+    await vi.waitFor(() => expect(clients).toHaveLength(1))
+    shown.set(false)
+    await vi.waitFor(() => expect(clients[0]!.closed).toBe(true))
+  })
+
+  it("closes the client when the session closes", async () => {
+    const { session, clients } = messagingSession()
+    session.milestones.mark("firstBalance")
+    await vi.waitFor(() => expect(clients).toHaveLength(1))
+
+    session.close()
+
+    await vi.waitFor(() => expect(clients[0]!.closed).toBe(true))
   })
 })

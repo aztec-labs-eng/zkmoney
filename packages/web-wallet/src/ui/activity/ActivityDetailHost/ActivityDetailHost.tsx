@@ -2,7 +2,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useState,
   type Context,
   type ReactNode,
@@ -50,7 +49,9 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import type { LinkOrigins } from "@obsidion/front-core"
 import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
@@ -77,7 +78,6 @@ import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetail
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
-import { ledgerNote } from "@obsidion/front-core"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../withdraw/OldVersionRefundExitModal"
 import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -226,7 +226,14 @@ export function ActivityDetailHost({
 }) {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -234,7 +241,6 @@ export function ActivityDetailHost({
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps(session)
   const { checkAgain } = useWithdrawals(session)
-  const savingsLine = useStore(session.savingsLine)
   const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>
     holdingId === undefined ? undefined : holdingPrices.get(holdingId)
@@ -340,13 +346,6 @@ export function ActivityDetailHost({
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
   const routed = routedDetail(feed, routerState)
-
-  // The savings ledger's figure may be off: the console says why, once per change.
-  const ledgerOff = ledgerNote(savingsLine)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (ledgerOff) console.info(`[savings] earnings: ${ledgerOff}`)
-  }, [ledgerOff])
 
   const host: ActivityHost = {
     feed,

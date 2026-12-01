@@ -4,7 +4,7 @@
  */
 import {
   BROADCAST_WAIT_MS,
-  BroadcastDeferred,
+  broadcastDeferredError,
   WalletError,
   isTerminalRegistrationPhase,
   rebuildRegistrationBroadcast,
@@ -107,14 +107,14 @@ async function rebuild(
     },
   })
   if (result.kind === "payload") return result.payload
-  if (result.kind === "wait") throw new BroadcastDeferred(session.page.now() + result.ms)
+  if (result.kind === "wait") throw broadcastDeferredError(session.page.now() + result.ms)
   throw new WalletError("deposit.addressRetired", result.kind)
 }
 
 /**
  * What publishes a registration's address, and the unlocked account that sends it: the session's
  * own payload while its claim and terms hold, else one rebuilt and re-signed. Throws
- * `BroadcastDeferred` while the wallet is locked or the rebuild must wait, and `BroadcastAbandoned`
+ * `broadcast.deferred` while the wallet is locked or the rebuild must wait, and `BroadcastAbandoned`
  * when nothing is left to publish.
  */
 export async function registrationBroadcastPayload(
@@ -130,7 +130,8 @@ export async function registrationBroadcastPayload(
   const keys = await unlockedSessionKeys(session, wallet)
   const owned =
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-  if (!keys || !owned) throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "unlock")
+  if (!keys || !owned)
+    throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "unlock")
   // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
   const cached = session.registrationPayloads.get(record.sipaAddress.toLowerCase())
   const fresh =
