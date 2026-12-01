@@ -3,7 +3,6 @@ import { useState } from "react"
 import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import { showReportableError } from "../../../errors/errorModal"
 import { useAnalytics } from "../../../lib/analytics"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { fmt } from "../../../lib/fmt"
@@ -137,7 +136,7 @@ export function FrozenDepositRefundModal({
       onError={(e) => {
         if (flowCancelled(session.page.platform)(e)) return
         analytics.fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
-        showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
+        session.page.platform.errors.report(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
       done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}
       onClose={onClose}

@@ -1,4 +1,6 @@
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { OperationFailureCause, OperationRecord } from "@obsidion/front-core/headless"
+import { errorCatalog } from "../errorCatalog"
 import type { OperationFlow } from "./operations"
 import copy from "./operation.copy"
 
@@ -18,10 +20,10 @@ interface FlowCopy {
   outcome: "operation" | "record"
   /** Row text for a failure the store recorded itself; `null` writes no row. */
   causes: Readonly<Record<OperationFailureCause, string | null>>
-  /** Row text for a failure the flow threw: its message stays on the record, never on screen. */
+  /** Row text for a failure the flow threw. */
   thrown: string
-  /** Row text for a thrown failure the flow can name. */
-  describeError?: (error: string) => string | undefined
+  /** The whole row text, without the summary, for a thrown failure the flow names by its code. */
+  describeFailure?: (code: ErrorCode | undefined) => string | undefined
 }
 
 /** `balanceKept`: the amount came out of the balance, so the user needs to hear it is still there. */
@@ -68,6 +70,10 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     icon: "arrow.down.left",
     outcome: "operation",
     ...failures(false),
+    describeFailure: (code) =>
+      code === "paylink.windowNotOpen" || code === "paylink.windowClosed"
+        ? errorCatalog[code].words
+        : undefined,
   },
   "paylink-claim-l1": {
     ...flows["paylink-claim-l1"],
@@ -111,7 +117,7 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     // It runs before the burn: nothing moved, and the move is offered again.
     causes: { interrupted: null, dropped: null },
     thrown: copy.migrationArrival,
-    describeError: () => copy.migrationArrival,
+    describeFailure: () => copy.migrationArrival,
   },
 }
 

@@ -2,7 +2,9 @@
  * An ended operation as the notifications panel lists it, read straight off the record: nothing is
  * written for it, so the list follows the store and the active scope with nothing to reconcile.
  */
+import { isSponsorshipRefusal } from "@obsidion/core/errors"
 import type { OperationRecord } from "@obsidion/front-core/headless"
+import { errorCatalog } from "../errorCatalog"
 import { flowCopy } from "./operationCopy"
 
 const PREFIX = "operation:"
@@ -12,26 +14,10 @@ export function operationIdOf(entryId: string): string | undefined {
   return entryId.startsWith(PREFIX) ? entryId.slice(PREFIX.length) : undefined
 }
 
-/**
- * The words an ended operation's failure takes from other domains, which each front passes: the
- * activity row's own tab-close text, a refusal the flow's own domain names, and the sponsor's.
- */
+/** The words an ended operation's failure takes from other domains, which each front passes. */
 export interface FailureWords {
   /** The activity row's tab-close text, for a flow whose row writes one. */
   interrupted(flow: string): string | undefined
-  /** A thrown failure the flow's own domain names, such as a claim outside its window. */
-  named(flow: string, error: string): string | undefined
-  /** A batch the ClaimFPC could not sponsor, by the context the flow reports its failures under. */
-  refused(error: string, context: string): string | undefined
-}
-
-/** The context each flow's screen reports its failures under, which the allowance copy keys on. */
-const REPORT_CONTEXT: Partial<Record<string, string>> = {
-  "send": "contact:send",
-  "withdraw": "withdraw:submit",
-  "paylink-create": "paylink:create",
-  "deposit": "deposit:resolve",
-  "request-link": "request-link:create",
 }
 
 function failureText(
@@ -39,12 +25,10 @@ function failureText(
   copy: ReturnType<typeof flowCopy>,
   words: FailureWords,
 ): string {
-  if (record.error !== undefined) {
-    const named = copy.describeError?.(record.error) ?? words.named(record.flow, record.error)
-    if (named) return named
-    const refused = words.refused(record.error, REPORT_CONTEXT[record.flow] ?? record.flow)
-    if (refused) return `${record.summary}. ${refused}`
-  }
+  const code = record.failure?.code
+  const named = record.cause === undefined && copy.describeFailure?.(code)
+  if (named) return named
+  if (isSponsorshipRefusal(code)) return `${record.summary}. ${errorCatalog[code].words}`
   const caused =
     record.cause &&
     ((record.cause === "interrupted" && words.interrupted(record.flow)) ||

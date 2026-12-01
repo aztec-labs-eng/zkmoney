@@ -1,4 +1,5 @@
 /** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
+import { testErrors } from "../../support/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -107,7 +108,6 @@ const snapshot = (): PortalCapacitySnapshot => ({
   availableAtomic: capacity.availableAtomic,
   txAmountCapAtomic: TX_AMOUNT_CAP,
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, twoRowTokens } = await import(
     "../../support/depositTokens"
@@ -770,13 +770,12 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
   })
 
   it("swallows a rejection that arrives after Cancel", async () => {
-    const { showReportableError } = await import("../../../src/errors/errorModal")
-    vi.mocked(showReportableError).mockClear()
+    vi.mocked(testErrors().report).mockClear()
     const held = await toPrompt()
     await stall()
     await cancel()
     await act(async () => held.reject(new Error("wallet closed")))
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
     expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
     expect(onSendFailed).not.toHaveBeenCalled()
     expect(button("Send DAI").disabled).toBe(false)

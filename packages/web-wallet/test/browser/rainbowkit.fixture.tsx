@@ -21,7 +21,7 @@ const config = getDefaultConfig({
   chains: [mainnet],
   transports: { [mainnet.id]: http("http://127.0.0.1:1") },
 })
-const l1Wallet = openL1Wallet({ wagmi: config })
+const l1Wallet = openL1Wallet({ wagmi: config, report: (error) => console.error(error) })
 function Fixture() {
   const [outer, setOuter] = useState(false)
   const [inner, setInner] = useState(false)

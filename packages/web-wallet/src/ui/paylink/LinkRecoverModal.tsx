@@ -1,4 +1,3 @@
-import { errorMessage } from "../../errors/catalog"
 import { Modal } from "../parts/Modal"
 /**
  * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
@@ -14,7 +13,6 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
-  PAYLINK_ALREADY_SPENT_MESSAGE,
   TxInFlightError,
 } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
@@ -24,10 +22,8 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
-import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import copy from "@obsidion/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
 import type { CreatorLinkAction } from "@obsidion/front-core"
 import {
@@ -72,6 +68,7 @@ export function LinkRecoverModal({
   const words = copy.actions[action]
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
+  const { errors } = useSession().page.platform
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)
@@ -82,7 +79,7 @@ export function LinkRecoverModal({
 
   const submit = async () => {
     if (!deps) {
-      showReportableError(new WalletError("wallet.notReady"), ACTION_TAG[action])
+      errors.report(new WalletError("wallet.notReady"), ACTION_TAG[action])
       return
     }
     setPhase("working")
@@ -98,21 +95,12 @@ export function LinkRecoverModal({
       analytics.fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
       if (left.current) return
       setPhase("form")
-      if (isPaylinkAlreadySpentRevert(e)) {
-        showErrorModal({
-          title: copy.alreadySpentTitle,
-          message: PAYLINK_ALREADY_SPENT_MESSAGE,
-          context: ACTION_TAG[action],
-        })
-      } else if (isPaylinkWindowRevert(e)) {
-        showErrorModal({
-          title: claimWindowCopy.windowClosedTitle,
-          message: errorMessage(new WalletError("paylink.windowClosed")),
-          context: ACTION_TAG[action],
-        })
-      } else {
-        showReportableError(e, ACTION_TAG[action])
-      }
+      const code = isPaylinkAlreadySpentRevert(e)
+        ? "paylink.alreadySpent"
+        : isPaylinkWindowRevert(e)
+        ? "paylink.windowClosed"
+        : undefined
+      errors.report(code ? new WalletError(code, undefined, { cause: e }) : e, ACTION_TAG[action])
     }
   }
 

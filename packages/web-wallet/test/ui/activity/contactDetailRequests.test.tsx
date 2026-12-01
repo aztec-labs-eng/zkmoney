@@ -7,7 +7,8 @@ import { WalletError } from "@obsidion/core/errors"
 import type { RegistryTagResolution, Session } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import { errorMessage } from "../../../src/errors/catalog"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { assignReads } from "../../support/fakeReads"
 import { setIdentity } from "../../support/identity"
 import { closeTestSession, pageRoot } from "../../support/page"
@@ -59,7 +60,7 @@ beforeEach(async () => {
     kind: "contact",
   })
   sheets = []
-  unsubscribe = subscribeErrorModal((sheet) => sheets.push(sheet))
+  unsubscribe = onReported((sheet) => sheets.push(sheet))
   container = document.createElement("div")
   document.body.append(container)
   root = pageRoot(container)
