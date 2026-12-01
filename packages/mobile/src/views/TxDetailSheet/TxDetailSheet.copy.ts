@@ -15,4 +15,5 @@ export const copy = {
   openContact: "Open {name}",
   share: "Share",
   copyPaylink: "Copy paylink",
+  cancelLink: "Cancel link",
 }
