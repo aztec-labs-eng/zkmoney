@@ -26,14 +26,13 @@ import {
   selectBackupScreen,
   selectSheetClose,
   timeShows,
-  type BackupAddOptions,
-  type BackupDevice,
   type BackupScreen,
   type BackupScreenInput,
   type EntryInput,
   type KeysRead,
   type MoveTokens,
 } from "../../../src/flows/backupPasskey/backupScreen"
+import type { BackupAddOptions, BackupDevice } from "../../../src/flows/identity/backupPasskeyTerms"
 import {
   BACKUP_PASSKEY,
   BITWARDEN,

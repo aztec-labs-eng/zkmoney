@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createClock, lapTimer } from "../../../src/engine/store/clock"
+import { clockPasses, createClock, lapTimer } from "../../../src/engine/store/clock"
 import { legacyRecords } from "../../../src/engine/store/recordSource"
 import { memoryStore } from "../../../src/engine/store/store"
 
@@ -57,14 +57,30 @@ describe("legacyRecords", () => {
     const store = legacyRecords({
       list: () => [1],
       load: () => Promise.reject(new Error("locked")),
+      isLoaded: () => false,
       onListChanged: (l) => ((listener = l), () => {}),
     })
-    expect(store.get()).toEqual({ records: [1], hydrated: false })
+    expect(store.get()).toEqual({ records: [1], hydrated: false, failed: false })
     listener([1, 2])
     expect(store.get().records).toEqual([1, 2])
     await Promise.resolve()
     await Promise.resolve()
-    expect(store.get()).toEqual({ records: [1], hydrated: true })
+    expect(store.get()).toEqual({ records: [1], hydrated: true, failed: true })
+  })
+
+  it("reads failed while the source can't read, and clears it once a later load lists the records", async () => {
+    let listener: (records: number[]) => void = () => {}
+    let loaded = false
+    const store = legacyRecords({
+      list: () => [],
+      load: async () => {},
+      isLoaded: () => loaded,
+      onListChanged: (l) => ((listener = l), () => {}),
+    })
+    await vi.waitFor(() => expect(store.get()).toMatchObject({ hydrated: true, failed: true }))
+    loaded = true
+    listener([1])
+    expect(store.get()).toEqual({ records: [1], hydrated: true, failed: false })
   })
 })
 
@@ -76,5 +92,39 @@ describe("lapTimer", () => {
     expect(lap()).toBe(250)
     at = 1_400
     expect(lap()).toBe(150)
+  })
+})
+
+describe("clockPasses", () => {
+  it("settles true once the clock reads the time, then stops reading it", async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const clock = createClock(1_000, () => Date.now())
+    let passed: boolean | undefined
+    void clockPasses(clock, 3_500).then((value) => (passed = value))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(passed).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(passed).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("settles false once its signal aborts, then stops reading the clock", async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const clock = createClock(1_000, () => Date.now())
+    const stop = new AbortController()
+    const passes = clockPasses(clock, 10_000, stop.signal)
+    await vi.advanceTimersByTimeAsync(2_000)
+    stop.abort()
+    expect(await passes).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(await clockPasses(clock, 0, stop.signal)).toBe(false)
+  })
+
+  it("lets go of a clock that moved past the time as the wait first read it", async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const clock = createClock(1_000, () => Date.now())
+    vi.setSystemTime(6_000)
+    expect(await clockPasses(clock, 5_000)).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

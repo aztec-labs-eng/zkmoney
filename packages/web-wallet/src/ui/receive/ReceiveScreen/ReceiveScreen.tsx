@@ -2,12 +2,11 @@ import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   requestAmountBucket,
-  NO_SERVICE,
   parseRequestAmount,
-  serviceStatus,
   type ReceiveCodes,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -22,10 +21,7 @@ import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import {
-  RecipientNotUpgradedError,
-  requestFromContact,
-} from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
@@ -39,13 +35,13 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
-const demoCode = (tag: string, codes: ReceiveCodes) =>
+const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
   import("../../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => ({
-    deps: demoCodeDeps(tag, codes),
+    deps: demoCodeDeps(tag, codes, now),
     payment: demoPayment(location.search),
   }))
 
@@ -67,10 +63,14 @@ export function ReceiveScreen() {
   const codes = session.receiveCodes
   const demo =
     import.meta.env.DEV && session.page.demo.active() && codes
-      ? (demoTag: string) => demoCode(demoTag, codes)
+      ? (demoTag: string) => demoCode(demoTag, codes, session.page.now)
       : undefined
-  const flow = useScreenFlow({ contacts: contacts.contacts }, (latest) =>
-    openReceiveFlow({ session, demo }, latest),
+  const openRequests = () => navigate(REQUESTS_PATH)
+  const flow = useScreenFlow({ contacts: contacts.contacts, openRequests }, (latest) =>
+    openReceiveFlow(
+      { session, demo, request: (args, signal) => requestFromContact(session, args, signal) },
+      latest,
+    ),
   )
   const form = useStore(flow.state)
   const { code } = form
@@ -139,49 +139,19 @@ export function ReceiveScreen() {
   const amountProblem = amountError(form.amount.trim())
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
-  const tokenBuilt = useStore(session.token ?? NO_SERVICE, serviceStatus) === "ready"
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
-  const [sending, setSending] = useState<string>()
-  const [sendError, setSendError] = useState("")
-  const [sendHint, setSendHint] = useState("")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
+  const { requestFailure, notUpgraded } = form
 
-  const requestContact = async (contact: string) => {
-    const requesterTag = session.identity.get().value?.handle
+  const requestContact = (contact: string) => {
     if (!amount) {
       setShake(true)
       amountInput.current?.focus()
       return
     }
-    if (!tokenBuilt || !walletBuilt || !requesterTag) return
-    setSending(contact)
-    setSendError("")
-    setSendHint("")
-    try {
-      await requestFromContact(session, {
-        tag: contact,
-        requesterTag,
-        amountDisplay: String(amount),
-        note: form.note.trim() || undefined,
-      })
-      analytics.fireEvent("request_created", {
-        source: "contact",
-        amount_bucket: requestAmountBucket(amount),
-      })
-      // The contact's request is the one row; the code holding the same amount would be a second.
-      await bestEffort("unknown", flow.clearAmount())
-      navigate(REQUESTS_PATH)
-    } catch (e) {
-      if (e instanceof RecipientNotUpgradedError) {
-        setSendHint(recipientNotUpgradedCopy.requestHint(contact))
-      } else {
-        setSendError(errorCopy(e) ?? copy.sendFailed)
-      }
-      setSending(undefined)
-    }
+    void flow.requestContact(contact)
   }
 
   const tab = (value: typeof who, label: string, icon: string) => (
@@ -307,12 +277,24 @@ export function ReceiveScreen() {
       ) : (
         <div role="tabpanel">
           <RequestContactPicker
-            sending={sending}
+            sending={form.sending}
             dimmed={!amount}
-            onRequest={(tag) => void requestContact(tag)}
+            onRequest={requestContact}
           />
-          {sendError && <span className="ww-receive__error">{sendError}</span>}
-          {sendHint && <span className="ww-receive__hint">{sendHint}</span>}
+          {requestFailure && (
+            <span className="ww-receive__error">
+              {(requestFailure.code &&
+                errorCopy(
+                  new WalletError(requestFailure.code, undefined, { data: requestFailure.data }),
+                )) ??
+                copy.sendFailed}
+            </span>
+          )}
+          {notUpgraded && (
+            <span className="ww-receive__hint">
+              {recipientNotUpgradedCopy.requestHint(notUpgraded)}
+            </span>
+          )}
         </div>
       )}
       {who === "anyone" && (

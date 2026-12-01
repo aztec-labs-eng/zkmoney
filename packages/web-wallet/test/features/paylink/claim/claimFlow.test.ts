@@ -344,7 +344,7 @@ describe("Home's claim sheet", () => {
     const h = await sheet({ claimDeps: undefined })
     await h.reads.answer(fresh())
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
-    expect(shown).toEqual([expect.objectContaining({ code: "paylink.claimLoading" })])
+    expect(shown).toEqual([expect.objectContaining({ code: "wallet.notReady" })])
     expect(h.claim.calls).toBe(0)
     off()
   })
@@ -353,7 +353,7 @@ describe("Home's claim sheet", () => {
     const h = await sheet({ claimDeps: undefined })
     await h.reads.answer(fresh())
     await expect(h.flow.claimToL1({} as never, () => {})).rejects.toMatchObject({
-      code: "paylink.claimLoading",
+      code: "wallet.notReady",
     })
   })
 
@@ -397,6 +397,14 @@ describe("Home's claim sheet", () => {
     await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS - 16_200)
     expect(deciding.flow.state.get().detectExpired).toBe(true)
     expect(decided.flow.state.get().detectExpired).toBe(false)
+  })
+
+  it("never gives up on a sheet that closed before the budget", async () => {
+    vi.useFakeTimers()
+    const h = await sheet({ detecting: true })
+    h.end()
+    await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS + 1_000)
+    expect(h.flow.state.get().detectExpired).toBe(false)
   })
 
   it("decides whether to give up once, at the budget", async () => {

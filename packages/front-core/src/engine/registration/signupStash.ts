@@ -137,6 +137,12 @@ export function createSignupStash(stash: TabStash) {
     setChosenTag: (chosenTag?: ChosenTag) =>
       write({ chosenTag }, [[KEYS.chosenTag, chosenTag && JSON.stringify(chosenTag)]]),
     setTagDraft: (tagDraft: string) => write({ tagDraft }, [[KEYS.tagDraft, tagDraft]]),
+    /** A sign-out ends the tab's signup: the next one starts from a new draw. */
+    clear: () =>
+      write(
+        { grant: undefined, drawnOffer: undefined, chosenTag: undefined, tagDraft: "" },
+        Object.values(KEYS).map((key) => [key, undefined]),
+      ),
   }
 }
 

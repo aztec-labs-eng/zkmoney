@@ -9,6 +9,8 @@ export function flowFixturePlugin(walletDir) {
       ["dev/demoDeposit.ts", "demo-deposit.ts"],
       ["../../wallet-features/src/flows/contacts/contactPay.ts", "contact-pay.ts"],
       ["../../wallet-features/src/flows/paylink/sponsoredPaylink.ts", "paylinks.ts"],
+      ["../../wallet-features/src/flows/paylink/linkStatus.ts", "link-status.ts"],
+      ["../../wallet-features/src/flows/paylink/useClaimCountdown.ts", "claim-countdown.ts"],
       ["../../wallet-features/src/flows/paylink/paylinkExit.ts", "paylink-exit.ts"],
       ["../../wallet-features/src/flows/withdraw/withdrawGateway.ts", "withdraw.ts"],
       ["../../wallet-features/src/flows/deposit/fundDeposit.ts", "deposits.ts"],
@@ -40,6 +42,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
+      ["../../front-core/src/engine/paylinks/ticketOffer.ts", "golden-ticket-offer.ts"],
     ].map(([source, fixture]) => [
       path.join(walletDir, "src", source),
       path.join(fixtures, fixture),
@@ -65,6 +68,12 @@ export function flowFixturePlugin(walletDir) {
       "../../wallet-features/src/flows/deposit/useTargetCapacity.ts",
       "../../wallet-features/src/flows/deposit/useFundingCapacity.ts",
       "../../wallet-features/src/flows/limits/useAboutLimitsCapacity.ts",
+    ].map((file) => path.join(walletDir, "src", file)),
+  )
+  const chainClockReaders = new Set(
+    [
+      "ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx",
+      "ui/activity/TxDetailModal/TxDetailModal.tsx",
     ].map((file) => path.join(walletDir, "src", file)),
   )
   const rotationReaders = new Set(
@@ -125,6 +134,15 @@ export function flowFixturePlugin(walletDir) {
         resolved?.id === path.join(walletDir, "src/session/chainIdentity.ts")
       ) {
         return path.join(fixtures, "request-identity.ts")
+      }
+      // The claim sheet and a paylink's details read the chain's time through the claim fixture: no
+      // capture node answers the page's clock.
+      if (
+        chainClockReaders.has(owner) &&
+        resolved?.id ===
+          path.join(walletDir, "../wallet-features/src/flows/paylink/usePolledChainSeconds.ts")
+      ) {
+        return path.join(fixtures, "claim-chain-seconds.ts")
       }
       return resolved ? modules.get(resolved.id.split("?")[0]) ?? null : null
     },

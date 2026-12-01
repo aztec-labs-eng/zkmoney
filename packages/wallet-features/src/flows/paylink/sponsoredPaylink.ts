@@ -164,8 +164,6 @@ const PUBLISH_SETTLE_MS = 60_000
  */
 const CLAIM_PREPARE_TIMEOUT_MS =
   NOTE_READ_TIMEOUT_MS + REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS + PUBLISH_SETTLE_MS
-const CLAIM_PREPARE_TIMEOUT_MESSAGE =
-  "The claim took too long to prepare. Nothing was sent, so you can try again."
 
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
@@ -916,7 +914,9 @@ export async function claimSponsoredLink(
         const ends = now() + CLAIM_PREPARE_TIMEOUT_MS
         const prepare: Prepare = (step) =>
           within(step, "claim preparation", { ms: ends - now() }).catch((e: unknown) => {
-            throw now() >= ends ? new Error(CLAIM_PREPARE_TIMEOUT_MESSAGE, { cause: e }) : e
+            throw now() >= ends
+              ? new WalletError("paylink.claimTimedOut", undefined, { cause: e })
+              : e
           })
         return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, opts)
       },
@@ -1106,7 +1106,9 @@ function burnArgs({ l1Recipient, amount, proverTip, withdrawal }: RegistrationSl
  * from signup, whose claim it also funds (`fundRegistration`), or one whose name has not reached
  * L2. A funding claim with no voucher left cannot proceed: the burn needs the escrow to pay. A
  * voucher that could not be read decides nothing: the read's {@link VoucherReadError} comes back
- * to retry on, and only a read that succeeded can call the voucher spent.
+ * to retry on, and only a read that succeeded can call the voucher spent. Only the rail's refusal
+ * of an account with no rail, `registration.pending`, turns to the voucher. Any other
+ * error from the rail read fails the claim as it is, and the voucher stays unspent.
  */
 export async function claimRail(
   deps: ReadyPaylinkDeps,
@@ -1132,6 +1134,7 @@ export async function claimRail(
       voucherRail: undefined,
     }
   } catch (err) {
+    if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
     const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS, voucherUses)
     if (!voucherRail) throw err
     return { sponsor: voucherRail, voucherRail }

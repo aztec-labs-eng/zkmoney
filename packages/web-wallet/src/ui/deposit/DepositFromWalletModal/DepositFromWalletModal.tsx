@@ -213,7 +213,7 @@ export function DepositFromWalletModal({
         l1Wallet: page.l1Wallet,
         platform: page.platform,
         walletPrompt: page.walletPrompt,
-        pace: page.pace,
+        seconds: page.seconds,
         now: page.now,
         chainId: config.l1ChainId,
         fundDeposit: session.fundDeposit,

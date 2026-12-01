@@ -24,6 +24,9 @@ import { testPage, committed } from "../../support/page"
 const deviceDb = testPage().database
 
 const RP = "localhost"
+/** The page's clock, which a test sets. It reads far from the system's, so a stamp read off `Date.now` shows. */
+let pageAt = 1_000
+const now = () => pageAt
 const entry = (credentialId: string) => ({
   credentialId,
   l2Address: `0x${credentialId.repeat(32).slice(0, 64)}`,
@@ -41,7 +44,7 @@ describe("WebPasskeyIdentityMap creation list", () => {
   beforeEach(() => localStorage.clear())
 
   it("two writers racing with different lists: the first to take the lock is kept", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     expect(await map.get("a")).toBeUndefined()
     await Promise.all([
       map.upsert({ ...entry("a"), transports: ["hybrid", "internal"] }),
@@ -58,7 +61,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   beforeEach(() => localStorage.clear())
 
   it("a usertag hint racing an upsert keeps both effects", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("a"))
     await Promise.all([map.upsert(entry("b")), rememberUsertag(deviceDb, RP, "a", "alice")])
     expect(usertagFor(committed().passkeyMap, RP, "a")).toBe("alice")
@@ -66,7 +69,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   })
 
   it("an inferred list lands only on an entry with no creation list and no inference", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...entry("a"), prfSlot: "first" })
     await rememberUsertag(deviceDb, RP, "a", "alice")
     const before = stored("a")
@@ -87,12 +90,12 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   })
 
   it("an entry under another RP is neither healed nor cleared", async () => {
-    const other = new WebPasskeyIdentityMap(deviceDb, "other.example")
+    const other = new WebPasskeyIdentityMap(deviceDb, "other.example", now)
     await other.upsert(entry("a"))
     await other.setInferredTransports("a", ["nfc"])
     const before = stored("a")
     expect(before.inferredTransports).toEqual(["nfc"])
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.setInferredTransports("a", undefined)
     expect(stored("a")).toEqual(before)
     await map.setInferredTransports("a", ["usb"])
@@ -100,7 +103,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   })
 
   it("a re-record keeps a stored inference and cannot write one of its own", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("a"))
     await map.setInferredTransports("a", ["usb"])
     await map.upsert({ ...entry("a"), inferredTransports: ["ble"] })
@@ -110,18 +113,18 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   })
 
   it("healing an older root never makes it the newest", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("old"))
-    await new Promise((resolve) => setTimeout(resolve, 2))
+    pageAt += 1_000
     await map.upsert(entry("new"))
     await map.setInferredTransports("old", ["usb"])
     expect((await map.getOpeningRecord())?.credentialId).toBe("new")
   })
 
   it("the record for an account is the one that opened it, not the newest; none when this browser has none for it", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("old"))
-    await new Promise((resolve) => setTimeout(resolve, 2))
+    pageAt += 1_000
     await map.upsert(entry("new"))
     expect((await map.getOpeningRecord(entry("old").l2Address))?.credentialId).toBe("old")
     expect((await map.getOpeningRecord(entry("old").l2Address.toUpperCase()))?.credentialId).toBe(
@@ -131,7 +134,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   })
 
   it("a creation list that lands first vetoes a heal issued against an older snapshot", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("a"))
     await Promise.all([
       map.upsert({ ...entry("a"), transports: ["usb"] }),
@@ -141,7 +144,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   })
 
   it("rememberUsertag asks stillOwns under the lock", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("a"))
     let owns = true
     const writes = Promise.all([
@@ -155,7 +158,7 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
   })
 
   it("a clear racing an upsert leaves the map empty or whole, never half", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("a"))
     await Promise.all([map.upsert(entry("b")), map.clear()])
     const raw = walletStorage.getItem("obsidion.obsidion_web_passkey_identity_map")
@@ -173,19 +176,16 @@ describe("the remembered accounts a sign-in screen lists", () => {
     at: number,
     meta: Parameters<WebPasskeyIdentityMap["upsert"]>[0] = entry("x"),
   ) => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(at)
-    try {
-      await map.upsert(meta)
-    } finally {
-      now.mockRestore()
-    }
+    pageAt = at
+    await map.upsert(meta)
   }
 
   it("every root record with a claimed tag, newest first, in the candidate's key form", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await upsertAt(map, 1000, { ...entry("a"), pubkey: `0x${"AB".repeat(64)}` })
     await upsertAt(map, 2000, entry("b"))
     await upsertAt(map, 3000, entry("c"))
+    expect(stored("a").createdAt).toBe(1000)
     await rememberUsertag(deviceDb, RP, "a", "alice")
     await rememberUsertag(deviceDb, RP, "c", "carol")
     expect(listUsertagCandidates(committed().passkeyMap, RP)).toEqual([
@@ -207,7 +207,7 @@ describe("the remembered accounts a sign-in screen lists", () => {
   })
 
   it("a backup record with a tag is listed and says so; a rotated signing record is not", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await upsertAt(map, 1000, { ...entry("b"), isMskRoot: false, backup: BACKUP })
     await rememberUsertag(deviceDb, RP, "b", "bob")
     await upsertAt(map, 2000, { ...entry("r"), isMskRoot: false })
@@ -224,13 +224,13 @@ describe("the remembered accounts a sign-in screen lists", () => {
   })
 
   it("another RP, a non-root record, a record with no address and one with no tag are left out", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("untagged"))
     await map.upsert({ ...entry("nonroot"), isMskRoot: false })
     await rememberUsertag(deviceDb, RP, "nonroot", "nobody")
     await map.upsert({ ...entry("homeless"), l2Address: "" })
     await rememberUsertag(deviceDb, RP, "homeless", "drifter")
-    await new WebPasskeyIdentityMap(deviceDb, "auth.zk.money").upsert(entry("z"))
+    await new WebPasskeyIdentityMap(deviceDb, "auth.zk.money", now).upsert(entry("z"))
     await rememberUsertag(deviceDb, "auth.zk.money", "z", "zed")
     await map.upsert(entry("kept"))
     await rememberUsertag(deviceDb, RP, "kept", "keeper")
@@ -256,7 +256,7 @@ describe("a remembered wallet's keys", () => {
   }
 
   it("lists the set in its order, each key with this browser's record for the same wallet", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...root, passkeySet: [ROOT, `0x${SPARE.toUpperCase()}`] })
     await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
     const keys = [
@@ -271,16 +271,12 @@ describe("a remembered wallet's keys", () => {
   })
 
   it("carries when each key last opened the wallet here, stamped only on an entry that exists", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...root, passkeySet: [ROOT, SPARE] })
     await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
-    const now = vi.spyOn(Date, "now").mockReturnValue(4242)
-    try {
-      await map.setUsed("spare")
-      await map.setUsed("missing")
-    } finally {
-      now.mockRestore()
-    }
+    pageAt = 4242
+    await map.setUsed("spare")
+    await map.setUsed("missing")
     expect(walletKeysFor(committed().passkeyMap, RP, "root")?.map((k) => k.record?.usedAt)).toEqual(
       [undefined, 4242],
     )
@@ -291,7 +287,7 @@ describe("a remembered wallet's keys", () => {
   })
 
   it("leaves a key without a record here bare, and a record for another wallet does not count", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...root, passkeySet: [ROOT, SPARE] })
     await map.upsert({ ...spare, l2Address: "0xelsewhere" })
     expect(walletKeysFor(committed().passkeyMap, RP, "root")).toEqual([
@@ -301,7 +297,7 @@ describe("a remembered wallet's keys", () => {
   })
 
   it("is one key for a record without a set, and nothing for a credential that opens no wallet here", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(root)
     await map.upsert({ ...entry("signer"), isMskRoot: false })
     expect(walletKeysFor(committed().passkeyMap, RP, "root")).toHaveLength(1)
@@ -315,7 +311,7 @@ describe("records that open the wallet", () => {
   beforeEach(() => localStorage.clear())
 
   it("a backup record opens it: found, counted as a breadcrumb; a rotated record does neither", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...entry("rotated"), isMskRoot: false })
     expect(await map.getOpeningRecord()).toBeUndefined()
     expect(await map.getOpeningRecord(entry("rotated").l2Address)).toBeUndefined()
@@ -327,7 +323,7 @@ describe("records that open the wallet", () => {
   })
 
   it("a write without an envelope drops a stored one, root or not; the record then opens nothing", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...entry("b"), isMskRoot: false, backup: BACKUP })
     expect((await map.getOpeningRecord())?.credentialId).toBe("b")
     await map.upsert({ ...entry("b"), isMskRoot: false })
@@ -341,7 +337,7 @@ describe("records that open the wallet", () => {
   })
 
   it("a set that lacks the record's own key is refused, and nothing is written", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await expect(map.upsert({ ...entry("a"), passkeySet: ["cd".repeat(64)] })).rejects.toThrow(
       "passkey set",
     )
@@ -359,7 +355,7 @@ describe("several records staged in a caller's write", () => {
   beforeEach(() => localStorage.clear())
 
   it("commit with the caller's other writes in one transaction, each keeping its stored fields", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...entry("a"), transports: ["usb"] })
     await rememberUsertag(deviceDb, RP, "a", "alice")
     const saves: string[][] = []
@@ -384,7 +380,7 @@ describe("several records staged in a caller's write", () => {
   })
 
   it("refuse a record whose set lacks its own key, so the caller's write saves nothing", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await expect(
       deviceDb.write(async (w) => {
         w.put("beside", "1")
@@ -400,11 +396,11 @@ describe("WebPasskeyIdentityMap answered", () => {
   beforeEach(() => localStorage.clear())
 
   it("no entry, another RP's entry, or an attempt that ended: nothing is written", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.setAnswered("missing", "remote")
     expect(await map.get("missing")).toBeUndefined()
 
-    await new WebPasskeyIdentityMap(deviceDb, "other.example").upsert(entry("b"))
+    await new WebPasskeyIdentityMap(deviceDb, "other.example", now).upsert(entry("b"))
     await map.setAnswered("b", "remote")
     expect(stored("b")).not.toHaveProperty("answered")
 
@@ -414,7 +410,7 @@ describe("WebPasskeyIdentityMap answered", () => {
   })
 
   it("a re-record, a tag hint and a cleared inference all keep it", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("a"))
     await map.setAnswered("a", "remote")
     await map.setInferredTransports("a", ["usb"])
@@ -433,8 +429,8 @@ describe("answerRecordFor", () => {
   beforeEach(() => localStorage.clear())
 
   it("reads where a credential's passkey answered from, under any RP", async () => {
-    await new WebPasskeyIdentityMap(deviceDb, "other.example").upsert(entry("a"))
-    await new WebPasskeyIdentityMap(deviceDb, "other.example").setAnswered("a", "remote")
+    await new WebPasskeyIdentityMap(deviceDb, "other.example", now).upsert(entry("a"))
+    await new WebPasskeyIdentityMap(deviceDb, "other.example", now).setAnswered("a", "remote")
     expect(answerRecordFor(committed().passkeyMap, "a")).toMatchObject({ answered: "remote" })
     expect(answerRecordFor(committed().passkeyMap, "missing")).toBeUndefined()
     expect(answerRecordFor(null, "a")).toBeUndefined()
@@ -445,7 +441,7 @@ describe("WebPasskeyIdentityMap backup flag", () => {
   beforeEach(() => localStorage.clear())
 
   it("is written once: a re-record, a reroot onto a set and a later reading all keep the first", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert({ ...entry("a"), backupEligible: false })
     await map.upsert({ ...entry("a"), backupEligible: true })
     await map.setBackupEligible("a", true)
@@ -459,7 +455,7 @@ describe("WebPasskeyIdentityMap backup flag", () => {
   })
 
   it("a reading fills a record without one; no entry, another RP's or an ended attempt get none", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    const map = new WebPasskeyIdentityMap(deviceDb, RP, now)
     await map.upsert(entry("a"))
     await map.setBackupEligible("a", false)
     expect(stored("a")).toMatchObject({ backupEligible: false })
@@ -467,7 +463,7 @@ describe("WebPasskeyIdentityMap backup flag", () => {
     await map.setBackupEligible("missing", false)
     expect(await map.get("missing")).toBeUndefined()
 
-    await new WebPasskeyIdentityMap(deviceDb, "other.example").upsert(entry("b"))
+    await new WebPasskeyIdentityMap(deviceDb, "other.example", now).upsert(entry("b"))
     await map.setBackupEligible("b", false)
     expect(stored("b")).not.toHaveProperty("backupEligible")
 
