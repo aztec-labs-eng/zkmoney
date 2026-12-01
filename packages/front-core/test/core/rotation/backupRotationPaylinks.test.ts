@@ -6,7 +6,7 @@ import {
   resumeRotation,
   retryMove,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { moveDeclined } from "../../../src/engine/backup/backupRotations"
+import { moveDeclined } from "../../../src/engine/backup/rotationTransition"
 import { WalletError } from "../../../src/engine/errors"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
 import { harness, receipt } from "./rotationFlowHarness"

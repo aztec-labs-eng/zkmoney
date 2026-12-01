@@ -9,6 +9,7 @@ import type {
 import type { MoveSendEvent } from "../../../src/engine/backup/moveSends"
 import {
   rotationTransition,
+  type HeldSendEvent,
   type RotationEvent,
   type RotationStep,
 } from "../../../src/engine/backup/rotationTransition"
@@ -97,11 +98,10 @@ describe("the move", () => {
     const record = moving([run([chunk()])])
     const claim = { id: "c1", session: "life-1" }
     const claimed: MoveSendEvent = { type: "claimed", send: { chunk: 0 }, claim }
-    expect(on(record, { type: "moveSend", event: claimed })?.move?.runs[0]?.chunks[0]).toEqual(
-      chunk({ state: "claimed", claim }),
-    )
+    const next = on(record, { type: "moveSend", event: claimed, basis: record })
+    expect(next?.move?.runs[0]?.chunks[0]).toEqual(chunk({ state: "claimed", claim }))
     const mined = moving([run([chunk({ state: "mined" })])])
-    expect(on(mined, { type: "moveSend", event: claimed })).toBeUndefined()
+    expect(on(mined, { type: "moveSend", event: claimed, basis: mined })).toBeUndefined()
     const recut = moving([run([chunk(), chunk()])])
     expect(on(recut, { type: "moveSend", event: claimed, basis: record })).toBeUndefined()
     // A refund's send is judged over the refunds alone.
@@ -110,8 +110,30 @@ describe("the move", () => {
     })
     const refund: MoveSendEvent = { type: "claimed", send: { refund: 0 }, claim }
     const planned = { ...refunds, move: { runs: [run([chunk()])] } }
-    const next = on(planned, { type: "moveSend", event: refund, basis: refunds })
-    expect(next?.refunds?.links[0]?.state).toBe("claimed")
+    const taken = on(planned, { type: "moveSend", event: refund, basis: refunds })
+    expect(taken?.refunds?.links[0]?.state).toBe("claimed")
+  })
+
+  it("writes what the send holding a chunk learned, only while its claim or its hash holds the chunk", () => {
+    const held = moving([
+      run([chunk({ state: "claimed", claim: { id: "c1", session: "life-1" } })]),
+    ])
+    const sent: HeldSendEvent = {
+      type: "sent",
+      send: { chunk: 0 },
+      claim: "c1",
+      txHash: word(80),
+      expiresAtMs: 99,
+    }
+    expect(on(held, { type: "heldSend", event: sent })?.move?.runs[0]?.chunks[0]).toEqual(SENT)
+    expect(on(held, { type: "heldSend", event: { ...sent, claim: "c2" } })).toBeUndefined()
+    const rejected: HeldSendEvent = { type: "rejected", send: { chunk: 0 }, txHash: word(81) }
+    expect(on(moving([run([SENT])]), { type: "heldSend", event: rejected })).toBeUndefined()
+    const replanned = on(moving([run([SENT])]), {
+      type: "heldSend",
+      event: { ...rejected, txHash: word(80) },
+    })
+    expect(replanned?.move?.runs[0]?.chunks[0]).toEqual(chunk())
   })
 
   it("lists the open paylinks once, before any run, each riding the covered send that names it", () => {

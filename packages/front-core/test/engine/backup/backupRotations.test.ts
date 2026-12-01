@@ -22,6 +22,7 @@ import {
   type BackupRotationRecord,
   type BackupRotationStored,
   type BackupRotations,
+  type RotationEvent,
 } from "../../../src/index.js"
 import { seededRotations } from "../../__test-helpers__/backupRotation"
 
@@ -470,6 +471,21 @@ describe("createBackupRotations", () => {
       WalletError,
     )
     expect(await rotationsOver(entries).store.get(OWNER)).toBeNull()
+  })
+
+  it("refuses a change over a saved record the next load could not read, and keeps the record", async () => {
+    const { entries, store } = rotationsOver()
+    await store.put(record())
+    const signed = {
+      type: "signed",
+      attemptId: "attempt-1",
+      at: 2,
+      plan: record().plan!,
+      rotation: stored(),
+      fromBlock: 50n,
+    } as unknown as RotationEvent
+    await expect(store.apply(OWNER, signed)).rejects.toBeInstanceOf(WalletError)
+    expect((await rotationsOver(entries).store.get(OWNER))?.phase).toBe("created")
   })
 
   it("shows each committed change in its view", async () => {

@@ -21,14 +21,9 @@ import type { Address, Hex } from "viem"
 import { WalletError } from "../../engine/errors"
 import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../services/chain/receiptTypes"
 import {
-  fundingLanding,
   fundingLocalId,
-  fundingStarted,
-  moveDeclined,
   persistedRotation,
   storeRotation,
-  sweepGone,
-  sweepWatched,
   type BackupFunding,
   type BackupPublish,
   type BackupRotationPhase,
@@ -48,8 +43,14 @@ import {
 import {
   cancellable,
   fundingInFlight,
+  fundingLanding,
+  fundingStarted,
+  moveDeclined,
   moveSendLanded,
   recoverable,
+  sweepGone,
+  sweepWatched,
+  type HeldSendEvent,
   type ResumeOutcome,
   type RotationEvent,
   type RotationStep,
@@ -579,14 +580,10 @@ export async function fundRotation(
     await deps.fund(seeded, entry, onTxHash)
   } catch (err) {
     try {
-      const current = await deps.store.get(record.owner)
-      const sent = current?.fundings.find((f) => f.attemptId === attemptId)
-      if (sent && !sent.txHash && sent.outcome === "pending") {
-        await save(deps, seeded, { type: "fundingUnsent", funding: attemptId })
-      }
+      await save(deps, seeded, { type: "fundingUnsent", funding: attemptId })
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
-      // The entry stays pending; a resume ends it.
+      // The entry keeps its hash, or stays pending for a resume to end.
     }
     throw err
   }
@@ -959,7 +956,7 @@ async function sendNextChunk(
     event: { type: "claimed", send, claim },
   })
   /** Applies `event` over the record as it reads now; it declines once the send lost the chunk. */
-  const apply = (event: MoveSendEvent) => save(deps, claimed, { type: "moveSend", event })
+  const apply = (event: HeldSendEvent) => save(deps, claimed, { type: "heldSend", event })
   let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await apply({
@@ -1003,7 +1000,9 @@ async function sendNextChunk(
       )
     }
     if (envelope || (await refusedForGood(refusal))) {
-      return { record: await save(deps, record, { type: "parked", reason: "move" }) }
+      return {
+        record: await save(deps, record, { type: "parked", reason: "move", basis: record }),
+      }
     }
     if (!declined && !withdrawn && !spent && !refusal) throw err
   }
@@ -1104,7 +1103,7 @@ async function sendNextRefund(
     event: { type: "claimed", send, claim },
   })
   /** Applies `event` over the record as it reads now; it declines once the send lost the link. */
-  const apply = (event: MoveSendEvent) => save(deps, claimed, { type: "moveSend", event })
+  const apply = (event: HeldSendEvent) => save(deps, claimed, { type: "heldSend", event })
   let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await apply({
@@ -1152,7 +1151,9 @@ async function sendNextRefund(
       )
     }
     if (envelopeRefused(err) || (await refusedForGood(refusal))) {
-      return { record: await save(deps, current, { type: "parked", reason: "move" }) }
+      return {
+        record: await save(deps, current, { type: "parked", reason: "move", basis: current }),
+      }
     }
     if (!declined && !withdrawn && !spent && !refusal && refundable === "now") throw err
   }
@@ -1409,7 +1410,9 @@ async function resumeOnce(
       throw err
     }
     if (verdict.verdict === "corrupt") {
-      return { record: await save(deps, current, { type: "parked", reason: "corrupt" }) }
+      return {
+        record: await save(deps, current, { type: "parked", reason: "corrupt", basis: current }),
+      }
     }
   }
   if (current.rotation && current.fromBlock !== undefined && current.phase !== "created") {

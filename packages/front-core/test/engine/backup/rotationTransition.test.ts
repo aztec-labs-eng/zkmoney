@@ -56,7 +56,8 @@ describe("rotationTransition", () => {
   })
 
   it("stamps each step's time, and when the record entered its side state", () => {
-    const route = on(signedRecord("funded"), { type: "parked", reason: "route" })!
+    const funded = signedRecord("funded")
+    const route = on(funded, { type: "parked", reason: "route", basis: funded })!
     expect(route).toMatchObject({
       phase: "attention",
       attention: "route",
@@ -64,9 +65,9 @@ describe("rotationTransition", () => {
       heldAt: AT,
       updatedAt: AT,
     })
-    const still = on(route, { type: "parked", reason: "route" }, { at: 900 })!
+    const still = on(route, { type: "parked", reason: "route", basis: route }, { at: 900 })!
     expect(still).toMatchObject({ heldAt: AT, updatedAt: 900 })
-    const stranded = on(still, { type: "parked", reason: "stranded" }, { at: 950 })!
+    const stranded = on(still, { type: "parked", reason: "stranded", basis: still }, { at: 950 })!
     expect(stranded).toMatchObject({ attention: "stranded", suspended: "funded", heldAt: 950 })
     const lifted = on(stranded, { type: "lifted", basis: stranded }, { at: 990 })!
     expect(lifted).toMatchObject({ phase: "funded", updatedAt: 990 })
@@ -251,6 +252,8 @@ describe("the publish and the funding", () => {
     })
     const dead = signedRecord("published", { fundings: [funding({ outcome: "dead" })] })
     expect(on(dead, unsent)).toBeUndefined()
+    const hashed = signedRecord("funded", { fundings: [funding({ txHash: word(0x101) })] })
+    expect(on(hashed, unsent)).toBeUndefined()
   })
 
   it("funds a record whose deposit address already holds the funding", () => {
@@ -343,8 +346,8 @@ describe("judging the change", () => {
       suspended: "funded",
       fundings,
     })
-    // A park decided over no read applies over whatever the record holds.
-    expect(on(moved(funded), { type: "parked", reason: "move" })?.attention).toBe("move")
+    const move = moved(funded)
+    expect(on(move, { type: "parked", reason: "move", basis: move })?.attention).toBe("move")
   })
 
   it("marks a conflict, and restarts a superseded change at created with the backup kept", () => {

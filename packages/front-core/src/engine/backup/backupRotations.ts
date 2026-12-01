@@ -17,8 +17,6 @@ import {
   type RotationEvent,
 } from "./rotationTransition"
 
-export * from "./rotationTransition"
-
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
  * change is signed (`signed`), its deposit address is published to the relayer (`published`), a

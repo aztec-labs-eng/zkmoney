@@ -236,6 +236,9 @@ type Reroot = NonNullable<BackupRotationRecord["reroot"]>
 /** The record as the step read it: the step applies only while the store still reads so. */
 type Basis = { basis: BackupRotationRecord }
 
+/** A move send's event that names the send holding it: by its claim, or by its hash once sent. */
+export type HeldSendEvent = Extract<MoveSendEvent, { type: "sent" | "failed" | "rejected" }>
+
 /** Where a resume's reads leave the record once its fundings, phase and sweep are reconciled. */
 export type ResumeOutcome =
   | { type: "swept"; sweep: SweepKept }
@@ -254,12 +257,7 @@ export type RotationStep =
   /** The change ran on chain and is not settled yet. */
   | ({ type: "appliedPending" } & Basis)
   /** A reason the user must see, with the fundings when a reconciliation read them. */
-  | {
-      type: "parked"
-      reason: BackupRotationAttention
-      basis?: BackupRotationRecord
-      fundings?: BackupFunding[]
-    }
+  | ({ type: "parked"; reason: BackupRotationAttention; fundings?: BackupFunding[] } & Basis)
   /** The account's keys changed elsewhere. */
   | ({ type: "conflicted" } & Basis)
   /** The factory no longer clones the signed change. */
@@ -285,7 +283,7 @@ export type RotationStep =
     }
   /** The tracker did not take the funding's hash, so the send is aborted. */
   | { type: "fundingUnstamped"; funding: string }
-  /** The funding's send threw before its hash. */
+  /** The funding's send threw; only an entry still pending with no hash was never sent. */
   | { type: "fundingUnsent"; funding: string }
   /** The sweep is settled, with the fundings as the reconciliation read them. */
   | ({ type: "swept"; sweep: SweepKept; fundings: BackupFunding[] } & Basis)
@@ -311,8 +309,10 @@ export type RotationStep =
     } & Basis)
   /** Every chunk of the run is included, and not all of them are checkpointed. */
   | { type: "runIncluded" }
-  /** A move send's event; with `basis`, only while its sends still read so. */
-  | { type: "moveSend"; event: MoveSendEvent; basis?: BackupRotationRecord }
+  /** A move send's event, only while its sends still read as `basis`. */
+  | ({ type: "moveSend"; event: MoveSendEvent } & Basis)
+  /** What the send holding a chunk or refund learned; its claim or its hash is the guard. */
+  | { type: "heldSend"; event: HeldSendEvent }
   /** The one-key account's open paylinks, listed once before the first run. */
   | ({ type: "refundsListed"; links: string[] } & Basis)
   /** What the node shows of the paylink refunds. */
@@ -399,7 +399,7 @@ function stepped(
     case "appliedPending":
       return unmoved(c, e.basis) ? {} : undefined
     case "parked":
-      if (e.basis && !unmoved(c, e.basis)) return undefined
+      if (!unmoved(c, e.basis)) return undefined
       return { ...(e.fundings && { fundings: e.fundings }), ...attention(c, e.reason) }
     case "conflicted":
       return unmoved(c, e.basis) ? CONFLICT : undefined
@@ -432,7 +432,8 @@ function stepped(
         fundings: withEntry(c, e.funding, { outcome: "never-sent" }),
       }
     case "fundingUnsent":
-      if (!pending(c, e.funding)) return undefined
+      if (!pending(c, e.funding) || c.fundings.some((f) => f.attemptId === e.funding && f.txHash))
+        return undefined
       return { fundings: withEntry(c, e.funding, { outcome: "never-sent" }) }
     case "swept":
       return unmoved(c, e.basis) ? { fundings: e.fundings, ...swept(c, e.sweep) } : undefined
@@ -458,9 +459,11 @@ function stepped(
       return c.phase === "rerooted" ? { phase: "moved" } : {}
     case "moveSend": {
       const same = "chunk" in e.event.send ? sameRuns : sameRefunds
-      if (e.basis && !same(c, e.basis)) return undefined
+      if (!same(c, e.basis)) return undefined
       return moveSendTransition(c, e.event)
     }
+    case "heldSend":
+      return moveSendTransition(c, e.event)
     case "refundsListed":
       return refundsUnplanned(c, e.basis) ? listedRefunds(c, e.links) : undefined
     case "refundsRead": {
