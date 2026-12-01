@@ -137,7 +137,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
 export async function redeemLinkedGoldenTicket(
   session: TicketDevice &
     Pick<Session, "contractService"> & {
-      page: Pick<Page, "platform"> & {
+      page: Pick<Page, "platform" | "now"> & {
         chain: Parameters<typeof activeWithdrawalFee>[0]
         preparedTicket: PreparedTicket
       }
@@ -154,7 +154,7 @@ export async function redeemLinkedGoldenTicket(
     wallet,
 
     contractService: await session.contractService.ready(),
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, session.page.now),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
     device: session,

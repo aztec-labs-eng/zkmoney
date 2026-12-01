@@ -440,7 +440,7 @@ export function claimTag(
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(
         session.page.platform.storage.deviceStash,
-        accountServiceFor(config, keys),
+        accountServiceFor(config, keys, session.page.now),
         session.page.now(),
       )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
@@ -478,7 +478,8 @@ export const claimChosenName =
 type EnterPage = RegistrationPage &
   Pick<SignInPage, "config" | "oxideGenerations" | "readAuthKeys" | "readInstalledPasskeyKey"> & {
     platform: Pick<WalletPlatform, "passkey" | "errors" | "identityMap" | "telemetry">
-  } & Pick<TagPage, "chain">
+  } & Pick<TagPage, "chain"> &
+  Pick<Page, "now">
 
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
@@ -631,7 +632,7 @@ async function enterOnce(
     // A record the chain's list has moved past still picks the key, by the set it was written with;
     // the entry then derives under the chain's set and rewrites the record to it.
     ...(recovered.staleSet ? { recordAddress: deriveAddressWith(wallet, recovered.staleSet) } : {}),
-    tiers: options.tiers ?? enterTiers(config, generations, grant, addressesFor),
+    tiers: options.tiers ?? enterTiers(config, page.now, generations, grant, addressesFor),
     identity: generations,
     retiredAddress: addressesFor,
     ensDomain,

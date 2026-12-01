@@ -200,6 +200,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
+      now: deps.page.now,
     }
   }
 
@@ -215,6 +216,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     tuple: inputs.tuple,
     rows: inputs.rows,
     tokenServiceFor,
+    now: deps.page.now,
   })
 
   /** The resolver's addresses with no record yet, read while the page is shown. */
@@ -237,6 +239,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
     await ensureDirectMigrationDepositRecords({
       store,
+      now: deps.page.now,
       // Only this account's runs: a run's key ends in its account (`webMetadataMigrationKey`).
       batches: async () =>
         (
