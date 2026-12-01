@@ -38,6 +38,14 @@ describe("payment transition", () => {
     })
   })
 
+  it("dates a prepared send from its prepare, where its Operation began", () => {
+    const prepared = { ...BEGIN, startedAt: AT - 600 } as PaymentEvent
+    expect(paymentTransition(undefined, prepared, AT)).toMatchObject({
+      startedAt: AT - 600,
+      since: AT,
+    })
+  })
+
   it.each([
     { from: at("passkey"), event: { kind: "asked" } },
     { from: at("preparing"), event: { kind: "proved" } },
