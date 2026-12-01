@@ -13,7 +13,7 @@ import {
   RAIL_REGISTERED,
   transferScan,
   type RegistryTagResolution,
-  type SponsorRide,
+  type FeeSponsor,
   type SessionCore,
   type SessionFeatures,
   type TransferScan,
@@ -45,8 +45,8 @@ export interface AccountReads
   contactsByL2(): WalletSyncCoordinatorOptions["contacts"]
   /** The rows a pending transfer may sit in: it settles wherever it sits, even past the newest. */
   transactions(): WalletSyncCoordinatorOptions["transactions"]
-  /** The ClaimFPC instance and payer an account's sponsored batches last rode, if any yet. */
-  lastRide(acting: AztecAddress): SponsorRide | undefined
+  /** The ClaimFPC instance and payer an account's sponsored batches last used, if any yet. */
+  lastFeeSponsor(acting: AztecAddress): FeeSponsor | undefined
 }
 
 /** The account's chain sync and sent-link sweep, which the front's account work builds over. */
@@ -123,7 +123,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
       const warmContracts = paymentWarmTargets({
         account: account.getAddress(),
         token: AztecAddress.fromStringUnsafe(token.metadata.address),
-        lastRide: () => reads.lastRide(account.getAddress()),
+        lastFeeSponsor: () => reads.lastFeeSponsor(account.getAddress()),
         railFpc: async () =>
           (await claimSponsorRail({ wallet, contractService }, RAIL_REGISTERED)).sponsor.fpcAddress,
       })
@@ -181,7 +181,7 @@ declare module "@obsidion/front-core/headless" {
  * The contracts a send syncs beyond the token the scan already synced, in the order a warm-up
  * syncs them:
  * 1. the account contract;
- * 2. the ClaimFPC the account's batches last rode, else the registered rail's current one;
+ * 2. the ClaimFPC the account's batches last used, else the registered rail's current one;
  * 3. the token, only when another account pays.
  * When another account pays, the send runs for both accounts, so each contract syncs for both.
  * The current ClaimFPC is read once, and again after a failed read.
@@ -189,7 +189,7 @@ declare module "@obsidion/front-core/headless" {
 export function paymentWarmTargets(deps: {
   account: AztecAddress
   token: AztecAddress
-  lastRide: () => SponsorRide | undefined
+  lastFeeSponsor: () => FeeSponsor | undefined
   railFpc: () => Promise<AztecAddress>
 }): () => LazySyncTarget[] {
   let railFpcRead: Promise<AztecAddress | undefined> | undefined
@@ -200,14 +200,14 @@ export function paymentWarmTargets(deps: {
       return undefined
     }))
   return () => {
-    const ride = deps.lastRide()
-    const payer = ride?.payer && !ride.payer.equals(deps.account) ? ride.payer : undefined
+    const last = deps.lastFeeSponsor()
+    const payer = last?.payer && !last.payer.equals(deps.account) ? last.payer : undefined
     const scopes = payer ? [payer, deps.account] : [deps.account]
     const syncFor = (contractAddress: AztecAddress | undefined) =>
       contractAddress && { contractAddress, scopes }
     return [
       async () => syncFor(deps.account),
-      async () => syncFor(ride?.fpcAddress ?? (await currentFpc())),
+      async () => syncFor(last?.fpcAddress ?? (await currentFpc())),
       ...(payer ? [async () => syncFor(deps.token)] : []),
     ]
   }

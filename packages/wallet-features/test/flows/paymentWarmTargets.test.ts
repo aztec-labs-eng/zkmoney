@@ -23,12 +23,12 @@ describe("paymentWarmTargets", async () => {
   )
   const s = (a: AztecAddress) => a.toString()
 
-  it("syncs the account, then the ClaimFPC the account last rode, for the account alone", async () => {
+  it("syncs the account, then the ClaimFPC the account last used, for the account alone", async () => {
     const railFpc = vi.fn(async () => current)
     const targets = paymentWarmTargets({
       account,
       token,
-      lastRide: () => ({ fpcAddress: retired }),
+      lastFeeSponsor: () => ({ fpcAddress: retired }),
       railFpc,
     })
     expect(await warmed(targets())).toEqual([
@@ -42,7 +42,7 @@ describe("paymentWarmTargets", async () => {
     const targets = paymentWarmTargets({
       account,
       token,
-      lastRide: () => ({ fpcAddress: retired, payer }),
+      lastFeeSponsor: () => ({ fpcAddress: retired, payer }),
       railFpc: async () => current,
     })
     const scopes = [s(payer), s(account)]
@@ -53,13 +53,13 @@ describe("paymentWarmTargets", async () => {
     ])
   })
 
-  it("syncs the registered rail's current ClaimFPC before any ride, reading it again only after a failed read", async () => {
+  it("syncs the registered rail's current ClaimFPC before any sponsored batch, reading it again only after a failed read", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const railFpc = vi
       .fn<() => Promise<AztecAddress>>()
       .mockRejectedValueOnce(new Error("manifest unreachable"))
       .mockResolvedValue(current)
-    const targets = paymentWarmTargets({ account, token, lastRide: () => undefined, railFpc })
+    const targets = paymentWarmTargets({ account, token, lastFeeSponsor: () => undefined, railFpc })
 
     expect(await warmed(targets())).toEqual([[s(account), [s(account)]]])
     expect(warn).toHaveBeenCalledTimes(1)
