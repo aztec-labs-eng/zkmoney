@@ -29,7 +29,7 @@ describe("engine config", () => {
 
 describe("the page's platform", () => {
   it("has no backup passkey for any account, so a sign-up's registration goes on without one", () => {
-    const platform = mobilePlatform({ network: "staging" } as MobilePlatformDeps)
+    const platform = mobilePlatform({ network: "testnet" } as MobilePlatformDeps)
     const address = "0x0f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
     expect(platform.identityMap.accountBackupFor(null, "zk.money", address)).toBeUndefined()
   })
