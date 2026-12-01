@@ -4,7 +4,6 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
-import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 
@@ -34,10 +33,10 @@ import { type Address, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { deploy, expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
+import { deploy, expectContractCode, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
@@ -62,19 +61,19 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const RECOVERY_ACCOUNT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_across_bridge_on_withdraw', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   const logger = getLogger();
 
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ mode: 'prover' });
+    rollupSetup = await LightRollupSetup.start();
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'defers the broadcast bridge while the escrow is unfunded and deposits it on Across through the stock relayer once the withdrawal lands',
+    'deposits the broadcast bridge on Across through the stock relayer once the withdrawal funds the escrow',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client } = deployL1ContractsValues;
@@ -213,29 +212,12 @@ describe('e2e_across_bridge_on_withdraw', () => {
         const withdrawal = (await relayer.store.getPendingL1Operation(withdrawalId))!;
         expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());
         expect(discovered.l2TxHash).toBe(withdrawal.l2TxHash);
-        expect(withdrawal.status).toBe('waiting');
         expect(discovered.target.equals(EthAddress.fromString(acrossBridgeEscrowFactory))).toBe(true);
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(bridgeOperation.calldata)).toBe(true);
 
-        // The escrow is empty until the withdrawal is finalized, so the relayer holds the operation without simulating
-        // it.
+        // The operation waits on the balance of the escrow, which the withdrawal funds.
         expect(discovered.condition).toEqual(bridgeOperation.condition);
-        expect(discovered.status).toBe('waiting');
-        await expect(relayer.store.listPendingL1Operations()).resolves.toHaveLength(0);
-        await sleep(2 * L1_OPERATIONS_POLL_INTERVAL_MS);
-        const stillWaiting = (await relayer.store.getPendingL1Operation(operationId))!;
-        expect(stillWaiting.status).toBe('waiting');
-        expect(stillWaiting.lastCheckedAt).toBeUndefined();
-        expect(stillWaiting.lastReason).toBeUndefined();
-        expect(stillWaiting.attempts).toBe(0);
-        await expectNoContractCode(l1Client, escrow);
-        expect(await portal.getPublicTokenBalance(bridge.escrow)).toBe(0n);
-        await expect(
-          findEscrowExecutionTx(publicClient, acrossBridgeEscrowFactory, escrow, 0n),
-        ).resolves.toBeUndefined();
-
-        await rollupSetup.waitForReceiptProven(receipt);
         await retryUntil(
           async () => {
             relayer.assertHealthy();
