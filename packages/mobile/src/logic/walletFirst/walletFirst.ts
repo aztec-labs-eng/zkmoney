@@ -45,7 +45,7 @@ export type WalletSheet =
       unlock?: KeptMissed
     }
   /**
-   * The one account the phone offers: log in as it, or use another passkey. `unlock` after Face
+   * The one account the phone offers: log in as it, or use another account. `unlock` after Face
    * ID or a fingerprint didn't open it. `registering` when it is a new account whose @tag still
    * registers, which the sheet offers alone and never forgets: until its @tag registers only this
    * phone's data opens it, and opening another account would delete that data.

@@ -109,7 +109,7 @@ function TagForm({
  * doesn't carry, and a first run's log in and sign-up.
  */
 export function WayInSheet({
-  sheet,
+  sheet: asked,
   reports,
   route,
   dataStayed,
@@ -127,6 +127,13 @@ export function WayInSheet({
   const held = useRef(false)
   /** The account whose Remove a swipe shows. */
   const [swiped, setSwiped] = useState<string>()
+  /** The person chose another account on a one-account Welcome back. */
+  const [elsewhere, setElsewhere] = useState(false)
+  /** Welcome back gives way to the first run's Log in and Create an account, until it closes. */
+  const left = elsewhere && asked.kind === "welcomeBack" && !asked.registering
+  const sheet: WalletSheet = left
+    ? { kind: "firstRun", closed: asked.closed, ...(asked.failure && { failure: asked.failure }) }
+    : asked
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   const remove = (tag: string) =>
@@ -140,16 +147,6 @@ export function WayInSheet({
           onRemove(tag)
         },
       },
-    ])
-  const notYou = (tag: string) =>
-    Alert.alert(fill(copy.notYou.title, { tag }), fill(copy.notYou.body, { tag }), [
-      { text: copy.create, onPress: onCreate },
-      {
-        text: fill(copy.notYou.forget, { tag }),
-        style: "destructive",
-        onPress: () => onRemove(tag),
-      },
-      { text: copy.notYou.cancel, style: "cancel" },
     ])
   /** A line under the title once Face ID or a fingerprint didn't open the account the phone kept. */
   const unlockLine = (unlock: KeptMissed) =>
@@ -217,12 +214,13 @@ export function WayInSheet({
             onPress={onLogIn}
           />
           {links(
-            <TextButton key="another" label={copy.anotherPasskey} onPress={onAnotherPasskey} />,
-            !registering && (
+            registering ? (
+              <TextButton key="another" label={copy.anotherPasskey} onPress={onAnotherPasskey} />
+            ) : (
               <TextButton
-                key="not"
-                label={fill(copy.notYou.label, { tag })}
-                onPress={() => notYou(tag)}
+                key="elsewhere"
+                label={copy.accounts.another}
+                onPress={() => setElsewhere(true)}
               />
             ),
           )}
@@ -265,19 +263,20 @@ export function WayInSheet({
       )
       break
     }
-    case "firstRun":
-      close = onGuest
+    case "firstRun": {
+      const away = left ? () => setElsewhere(false) : onGuest
+      close = away
       head = (
         <SheetHead
           mark={<BrandTile size={size.sheetAvatar} />}
           title={copy.title}
           subtitle={copy.lead}
-          onClose={onGuest}
+          onClose={away}
         />
       )
       actions = (
         <>
-          <Button title={copy.logIn} isDisabled={off} onPress={onLogIn} />
+          <Button title={copy.logIn} isDisabled={off} onPress={left ? onAnotherPasskey : onLogIn} />
           <Button buttonStyle="secondary" title={copy.create} onPress={onCreate} />
         </>
       )
@@ -285,6 +284,7 @@ export function WayInSheet({
       closed = sheet.closed
       legal = true
       break
+    }
     case "noPasskey":
       head = (
         <SheetHead

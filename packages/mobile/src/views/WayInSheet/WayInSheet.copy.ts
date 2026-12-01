@@ -29,16 +29,11 @@ export const copy = {
   accounts: {
     title: "Choose an account",
     line: "Accounts used on this phone",
-    /** Any passkey of the domain, as Use another passkey. */
+    /**
+     * Under the list, any passkey of the domain, as Use another passkey. On a one-account Welcome
+     * back, the first run's Log in and Create an account in its place.
+     */
     another: "Use another account",
-  },
-  /** The one account on Welcome back isn't this person's: create one, or forget it. */
-  notYou: {
-    label: "Not @{tag}?",
-    title: "Not @{tag}?",
-    body: "Create an account, or forget @{tag} on this phone.",
-    forget: "Forget @{tag}",
-    cancel: "Cancel",
   },
   /** Asked once, after a swipe showed Remove. */
   remove: {
