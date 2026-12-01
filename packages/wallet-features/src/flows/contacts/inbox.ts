@@ -123,15 +123,13 @@ export async function startInbox(
   }
   const stopImporter = deviceSync ? startHistoryImporter(client, console) : null
   void driver.startStream()
-  const drain = driver
-    .pollNow()
-    .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
+  const drain = bestEffort("messaging.failed", driver.pollNow())
   // eslint-disable-next-line local/timer-in-view -- ZKM-2312
   void bestEffort("timeout", withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS)).then(() => {
     if (disposed) return
     onState("ready")
     // Publish history for other installations that can access the sync group.
-    if (deviceSync) stopPublisher = startArchivePublisher(client, console)
+    if (deviceSync) stopPublisher = startArchivePublisher(client)
   })
 
   return {

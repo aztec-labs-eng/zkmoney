@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /** The read surface of a `RecordStorage`-backed store not yet moved onto a persistent store. */
@@ -18,6 +19,6 @@ export function legacyRecords<T>(source: RecordSource<T>): ReadonlyStore<Loaded<
   const store = memoryStore<Loaded<T>>({ records: source.list(), hydrated: false })
   source.onListChanged((records) => store.update((s) => ({ ...s, records })))
   const hydrate = () => store.set({ records: source.list(), hydrated: true })
-  void source.load().then(hydrate, hydrate)
+  void bestEffort("storage.unavailable", source.load()).then(hydrate)
   return store.readonly
 }

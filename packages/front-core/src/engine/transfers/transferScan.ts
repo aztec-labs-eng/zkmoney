@@ -171,7 +171,8 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
     async refreshBalance() {
       if (!built) return
       if (!live()) return built.wake()
-      await built.coordinator.readBalanceCoalesced().catch(built.wake)
+      const read = await bestEffort("balance.unread", built.coordinator.readBalanceCoalesced())
+      if (read === undefined) await built.wake()
     },
     dispose() {
       disposed = true

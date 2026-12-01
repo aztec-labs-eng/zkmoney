@@ -1,5 +1,6 @@
 import { erc20Abi, type Address, type PublicClient } from "viem"
 import type { Network } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeOfTuple,
@@ -143,9 +144,9 @@ export function createChainFacts(
       const [listed, others] = await withTimeout(
         Promise.all([
           loadManifestBridges(config.oxideProfile.manifestUrl),
-          otherManifestSources.read(signal).catch(() => {
-            listedAll = false
-            return []
+          bestEffort("config.unread", otherManifestSources.read(signal)).then((sources) => {
+            if (!sources) listedAll = false
+            return sources ?? []
           }),
         ]),
         ASSET_TUPLE_TIMEOUT_MS,
