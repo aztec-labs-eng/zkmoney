@@ -56,8 +56,7 @@ async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
   canvas.width = 1200
   canvas.height = 1700
   const ctx = canvas.getContext("2d")
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!ctx) throw new Error("no canvas")
+  if (!ctx) throw new WalletError("receive.cardUnrendered", "no canvas")
   const font = getComputedStyle(document.body).fontFamily
   const text = (s: string, y: number, size: number, weight = 700, color = "#141413") => {
     ctx.font = `${weight} ${size}px ${font}`
@@ -75,8 +74,10 @@ async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
   ctx.font = `500 36px ${font}`
   wrap(ctx, blurb(tag), 960).forEach((line, i) => text(line, 1390 + i * 50, 36, 500, "#141413"))
   return new Promise((resolve, reject) =>
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no image"))), "image/png"),
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new WalletError("receive.cardUnrendered", "no image"))),
+      "image/png",
+    ),
   )
 }
 

@@ -207,9 +207,6 @@ const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 
-/** The upgrade stopped for the user: the dialog and the bell say why. */
-class UpgradeStopped extends Error {}
-
 function useProfileRepoint({ config, liveProfilePortal }: Session["page"]): boolean {
   const booted = config.oxideProfile.portal.toLowerCase()
   const { data } = useQuery({
@@ -1776,7 +1773,12 @@ export function MigrationDetectionMount({
                 return beforeApproval(approved, total, run.signal)
               },
               onEnd: (sent) => {
-                if (!sent) throw new UpgradeStopped("Upgrade stopped before every source was sent")
+                if (!sent) {
+                  throw new WalletError(
+                    "migration.stopped",
+                    "Upgrade stopped before every source was sent",
+                  )
+                }
               },
             },
           )
@@ -1839,7 +1841,10 @@ export function MigrationDetectionMount({
               run.signal.throwIfAborted()
               if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
                 console.warn("[migration] stopped:", record.error)
-                throw new UpgradeStopped(record.error?.detail ?? record.error?.code)
+                throw new WalletError(
+                  "migration.stopped",
+                  record.error?.detail ?? record.error?.code,
+                )
               }
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
@@ -1905,7 +1910,7 @@ export function MigrationDetectionMount({
         !left.current &&
         !run.signal.aborted &&
         !flowCancelled(session.page.platform)(error) &&
-        !(error instanceof UpgradeStopped)
+        !(error instanceof WalletError && error.code === "migration.stopped")
       ) {
         reportMigrationError(
           session.page.platform,

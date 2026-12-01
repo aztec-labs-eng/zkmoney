@@ -74,7 +74,6 @@ const pageChain = Object.assign(
 )
 const platform = {
   session: { stillCommitted: () => true },
-  errors: { sessionChanged: () => new Error("the session changed") },
   storage: {
     account: new InMemoryStorageAdapter(),
     locks: {

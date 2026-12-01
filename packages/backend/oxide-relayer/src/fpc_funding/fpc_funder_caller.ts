@@ -21,7 +21,7 @@ import {
   type TokenPriceSource,
   assertTokenPriced,
   readTokenUnitsPerEth,
-} from '../price_oracle/price_oracle.js';
+} from '@obsidion/app-client/price_oracle/price_oracle.js';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
 
